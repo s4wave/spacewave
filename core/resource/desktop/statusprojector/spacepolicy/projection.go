@@ -1,7 +1,6 @@
 package spacepolicy
 
 import (
-	"slices"
 	"strconv"
 
 	"github.com/aperturerobotics/util/ccontainer"
@@ -14,9 +13,12 @@ const maxProjectedSpaces = 5
 
 // Row contains one session space row to project into desktop navigation.
 type Row struct {
+	// SessionIndex identifies the owning Session row.
 	SessionIndex uint32
+	// SessionLabel is the display label for the owning Session.
 	SessionLabel string
-	Space        *space.SpaceSoListEntry
+	// Space is the projected Space list entry.
+	Space *space.SpaceSoListEntry
 }
 
 // Build maps session space rows into desktop runtime navigation items.
@@ -73,9 +75,13 @@ func BuildSessionSpaces(
 	if err != nil {
 		return nil, err
 	}
+	excluded := make(map[string]struct{}, len(excludedBlockStoreIDs))
+	for _, id := range excludedBlockStoreIDs {
+		excluded[id] = struct{}{}
+	}
 	out := spaces[:0]
 	for _, sp := range spaces {
-		if slices.Contains(excludedBlockStoreIDs, sp.GetEntry().GetRef().GetBlockStoreId()) {
+		if _, skip := excluded[sp.GetEntry().GetRef().GetBlockStoreId()]; skip {
 			continue
 		}
 		out = append(out, sp)

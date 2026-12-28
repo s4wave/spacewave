@@ -51,7 +51,13 @@ func (r *FSHandleResource) uploadDetachedTree(strm s4wave_unixfs.SRPCFSHandleRes
 }
 
 // uploadDetachedEntry creates a directory or streams one file at its relative path.
-func uploadDetachedEntry(ctx context.Context, root *unixfs.FSHandle, strm s4wave_unixfs.SRPCFSHandleResourceService_UploadTreeStream, state *uploadTreeState, msg *s4wave_unixfs.HandleUploadTreeRequest) (string, error) {
+func uploadDetachedEntry(
+	ctx context.Context,
+	root *unixfs.FSHandle,
+	strm s4wave_unixfs.SRPCFSHandleResourceService_UploadTreeStream,
+	state *uploadTreeState,
+	msg *s4wave_unixfs.HandleUploadTreeRequest,
+) (string, error) {
 	// Validate the next entry and create any parent directories it requires.
 	dir, file := msg.GetDirectory(), msg.GetFileStart()
 	entry := dir.GetPath()

@@ -27,7 +27,7 @@ func (r *SessionResource) EnsureDeveloperSpace(
 	ctx context.Context,
 	req *s4wave_session.EnsureDeveloperSpaceRequest,
 ) (*s4wave_session.EnsureDeveloperSpaceResponse, error) {
-	// Mount the account settings.
+	// Resolve the account settings provider and its SharedObject feature.
 	providerAcc := r.session.GetProviderAccount()
 	settingsAcc, ok := providerAcc.(accountSettingsProvider)
 	if !ok {
@@ -37,6 +37,8 @@ func (r *SessionResource) EnsureDeveloperSpace(
 	if err != nil {
 		return nil, err
 	}
+
+	// Look up and mount the account settings SharedObject.
 	settingsRef, err := settingsAcc.GetAccountSettingsRef(ctx)
 	if err != nil {
 		return nil, err
@@ -139,6 +141,7 @@ func readAccountSettings(ctx context.Context, so sobject.SharedObject) (*account
 
 // spaceExists reports whether the account lists the SharedObject id.
 func spaceExists(ctx context.Context, soFeature sobject.SharedObjectProvider, id string) (bool, error) {
+	// Access the account's SharedObject list and check for id.
 	soListCtr, release, err := soFeature.AccessSharedObjectList(ctx, nil)
 	if err != nil {
 		return false, err

@@ -177,28 +177,37 @@ func (r *SpacewaveSessionResource) revokeSpaceDevice(ctx context.Context, spaceI
 
 // cloudSpaceRevoker is the cloud SharedObject surface revokeSpaceDevice uses.
 type cloudSpaceRevoker interface {
+	// PullLatestState fetches the latest remote SharedObject state.
 	PullLatestState(ctx context.Context) error
+	// GetHostState returns the currently held SharedObject state.
 	GetHostState(ctx context.Context) (*sobject.SOState, error)
+	// ReadConfigLineage returns the config chain ending at chainHash.
 	ReadConfigLineage(ctx context.Context, chainHash []byte) ([]*sobject.SOConfigChange, error)
+	// RemoveParticipant removes targetPeerIDStr from the SharedObject.
 	RemoveParticipant(ctx context.Context, targetPeerIDStr string) (bool, error)
 }
 
 type cloudSOAdapter struct {
+	// swSO is the mounted cloud SharedObject.
 	swSO *provider_spacewave.SharedObject
 }
 
+// PullLatestState delegates to the underlying cloud SharedObject.
 func (a cloudSOAdapter) PullLatestState(ctx context.Context) error {
 	return a.swSO.PullLatestState(ctx)
 }
 
+// GetHostState returns the underlying host's state.
 func (a cloudSOAdapter) GetHostState(ctx context.Context) (*sobject.SOState, error) {
 	return a.swSO.GetSOHost().GetHostState(ctx)
 }
 
+// ReadConfigLineage reads the config lineage ending at chainHash.
 func (a cloudSOAdapter) ReadConfigLineage(ctx context.Context, chainHash []byte) ([]*sobject.SOConfigChange, error) {
 	return a.swSO.GetSOHost().ReadConfigLineage(ctx, chainHash)
 }
 
+// RemoveParticipant removes targetPeerIDStr through the cloud SharedObject.
 func (a cloudSOAdapter) RemoveParticipant(ctx context.Context, targetPeerIDStr string) (bool, error) {
 	return a.swSO.RemoveParticipant(ctx, targetPeerIDStr)
 }

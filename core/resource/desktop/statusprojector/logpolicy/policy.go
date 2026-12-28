@@ -14,7 +14,9 @@ const (
 
 // Decision describes how to log a desktop tray projection publish result.
 type Decision struct {
-	Level   Level
+	// Level is the log severity for the publish result.
+	Level Level
+	// Message is the log message for the publish result.
 	Message string
 }
 

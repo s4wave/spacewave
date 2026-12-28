@@ -540,7 +540,10 @@ func loadInstalledAssets(ctx context.Context, b bus.Bus, pluginID string, grace 
 				missing = nil
 			case absent && missing == nil:
 				missing = time.AfterFunc(grace, func() {
-					cancel(errors.Errorf("%s is not installed on this device%s: install it with \"spacewave plugin import-manifest --db DIR --manifest-id %s\"", pluginID, reason, pluginID))
+					cancel(errors.Errorf(
+						"%s is not installed on this device%s: install it with \"spacewave plugin import-manifest --db DIR --manifest-id %s\"",
+						pluginID, reason, pluginID,
+					))
 				})
 			}
 			return nil

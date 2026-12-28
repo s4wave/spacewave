@@ -89,6 +89,7 @@ func (r *SessionResource) AccessPeerTransport(
 
 // peerTransportEnsurer starts an account's configured session transport on demand.
 type peerTransportEnsurer interface {
+	// EnsureConfiguredSessionTransport starts the account's configured transport.
 	EnsureConfiguredSessionTransport(ctx context.Context, sessionKey crypto.PrivKey) error
 }
 

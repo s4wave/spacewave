@@ -23,9 +23,6 @@ type linkedCopiesProvider interface {
 	WatchKeepLinkedCopies(ctx context.Context, emit func(keep bool, revision uint64) error) error
 }
 
-// _ is a type assertion: the local provider account stores the setting.
-var _ linkedCopiesProvider = (*provider_local.ProviderAccount)(nil)
-
 // linkedCopiesProvider returns the provider account's keep-full-copy setting.
 func (r *SessionResource) linkedCopiesProvider() (linkedCopiesProvider, error) {
 	prov, ok := r.session.GetProviderAccount().(linkedCopiesProvider)
@@ -71,3 +68,6 @@ func (r *SessionResource) WatchKeepLinkedCopies(
 		return strm.Send(&s4wave_session.WatchKeepLinkedCopiesResponse{Keep: keep, Revision: revision})
 	})
 }
+
+// _ is a type assertion: the local provider account stores the setting.
+var _ linkedCopiesProvider = (*provider_local.ProviderAccount)(nil)

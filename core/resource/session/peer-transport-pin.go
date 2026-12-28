@@ -36,7 +36,9 @@ func (r *SessionResource) checkPinnedPeerTransport(
 
 	// Refuse host-wide resource serving and UDP listener/peer bindings.
 	if req.GetServeResources() || req.GetUdpListenAddr() != "" || len(req.GetUdpPeerAddrs()) > 0 {
-		return "", errors.New("s4wave.session.SessionResourceService/AccessPeerTransport: serve_resources and UDP options are not available to a plugin outside the host set")
+		return "", errors.New(
+			"s4wave.session.SessionResourceService/AccessPeerTransport: serve_resources and UDP options are not available to a plugin outside the host set",
+		)
 	}
 	return pinnedProv.GetId(), nil
 }

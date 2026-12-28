@@ -88,19 +88,21 @@ func (r *SpaceResource) readNodeTypePlugins(
 		return nil, 0, err
 	}
 
-	// Read the manifest catalog and select the plugins hinting at a type.
+	// Read the manifest catalog through the tracked transaction.
 	wtx := reads.Track(tx)
 	manifestRefs, err := collectAvailablePluginManifestRefs(ctx, wtx)
 	if err != nil {
 		return nil, 0, err
 	}
-	wanted := make(map[string]struct{}, len(typeIDs))
-	for _, id := range typeIDs {
-		wanted[id] = struct{}{}
-	}
 	plugins, err := collectAvailablePlugins(ctx, wtx, manifestRefs, bldr_manifest_world.LookupManifest)
 	if err != nil {
 		return nil, 0, err
+	}
+
+	// Select the plugins whose declared node type IDs intersect typeIDs.
+	wanted := make(map[string]struct{}, len(typeIDs))
+	for _, id := range typeIDs {
+		wanted[id] = struct{}{}
 	}
 	var pluginIDs []string
 	for _, plugin := range plugins {

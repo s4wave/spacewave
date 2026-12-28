@@ -4,53 +4,79 @@ package desktop_tray
 type DesktopTrayEntryKind int32
 
 const (
+	// DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_UNSPECIFIED marks an unset entry kind.
 	DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_UNSPECIFIED DesktopTrayEntryKind = 0
-	DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_SECTION     DesktopTrayEntryKind = 1
-	DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_SEPARATOR   DesktopTrayEntryKind = 2
-	DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_STATUS      DesktopTrayEntryKind = 3
-	DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_ACTION      DesktopTrayEntryKind = 4
-	DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_SUBMENU     DesktopTrayEntryKind = 5
+	// DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_SECTION marks a section header row.
+	DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_SECTION DesktopTrayEntryKind = 1
+	// DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_SEPARATOR marks a visual separator row.
+	DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_SEPARATOR DesktopTrayEntryKind = 2
+	// DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_STATUS marks a status text row.
+	DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_STATUS DesktopTrayEntryKind = 3
+	// DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_ACTION marks an interactive action row.
+	DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_ACTION DesktopTrayEntryKind = 4
+	// DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_SUBMENU marks a submenu container row.
+	DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_SUBMENU DesktopTrayEntryKind = 5
 )
 
 // DesktopTrayActionKind describes selectable action semantics.
 type DesktopTrayActionKind int32
 
 const (
-	DesktopTrayActionKind_DESKTOP_TRAY_ACTION_KIND_UNSPECIFIED      DesktopTrayActionKind = 0
-	DesktopTrayActionKind_DESKTOP_TRAY_ACTION_KIND_OPEN_ROUTE       DesktopTrayActionKind = 1
-	DesktopTrayActionKind_DESKTOP_TRAY_ACTION_KIND_NEW_WINDOW       DesktopTrayActionKind = 2
-	DesktopTrayActionKind_DESKTOP_TRAY_ACTION_KIND_COPY_TEXT        DesktopTrayActionKind = 3
-	DesktopTrayActionKind_DESKTOP_TRAY_ACTION_KIND_REVEAL_PATH      DesktopTrayActionKind = 4
+	// DesktopTrayActionKind_DESKTOP_TRAY_ACTION_KIND_UNSPECIFIED marks an unset action kind.
+	DesktopTrayActionKind_DESKTOP_TRAY_ACTION_KIND_UNSPECIFIED DesktopTrayActionKind = 0
+	// DesktopTrayActionKind_DESKTOP_TRAY_ACTION_KIND_OPEN_ROUTE opens an app route.
+	DesktopTrayActionKind_DESKTOP_TRAY_ACTION_KIND_OPEN_ROUTE DesktopTrayActionKind = 1
+	// DesktopTrayActionKind_DESKTOP_TRAY_ACTION_KIND_NEW_WINDOW opens a new window.
+	DesktopTrayActionKind_DESKTOP_TRAY_ACTION_KIND_NEW_WINDOW DesktopTrayActionKind = 2
+	// DesktopTrayActionKind_DESKTOP_TRAY_ACTION_KIND_COPY_TEXT copies Value to the clipboard.
+	DesktopTrayActionKind_DESKTOP_TRAY_ACTION_KIND_COPY_TEXT DesktopTrayActionKind = 3
+	// DesktopTrayActionKind_DESKTOP_TRAY_ACTION_KIND_REVEAL_PATH reveals Value in the file manager.
+	DesktopTrayActionKind_DESKTOP_TRAY_ACTION_KIND_REVEAL_PATH DesktopTrayActionKind = 4
+	// DesktopTrayActionKind_DESKTOP_TRAY_ACTION_KIND_ATTACHED_HANDLER runs an attached handler.
 	DesktopTrayActionKind_DESKTOP_TRAY_ACTION_KIND_ATTACHED_HANDLER DesktopTrayActionKind = 5
-	DesktopTrayActionKind_DESKTOP_TRAY_ACTION_KIND_QUIT             DesktopTrayActionKind = 6
+	// DesktopTrayActionKind_DESKTOP_TRAY_ACTION_KIND_QUIT quits the application.
+	DesktopTrayActionKind_DESKTOP_TRAY_ACTION_KIND_QUIT DesktopTrayActionKind = 6
 )
 
 // DesktopTrayIconState describes projected tray icon state.
 type DesktopTrayIconState int32
 
 const (
-	DesktopTrayIconState_DESKTOP_TRAY_ICON_STATE_UNSPECIFIED  DesktopTrayIconState = 0
-	DesktopTrayIconState_DESKTOP_TRAY_ICON_STATE_NORMAL       DesktopTrayIconState = 1
-	DesktopTrayIconState_DESKTOP_TRAY_ICON_STATE_ACTIVE       DesktopTrayIconState = 2
-	DesktopTrayIconState_DESKTOP_TRAY_ICON_STATE_ATTENTION    DesktopTrayIconState = 3
+	// DesktopTrayIconState_DESKTOP_TRAY_ICON_STATE_UNSPECIFIED marks an unset icon state.
+	DesktopTrayIconState_DESKTOP_TRAY_ICON_STATE_UNSPECIFIED DesktopTrayIconState = 0
+	// DesktopTrayIconState_DESKTOP_TRAY_ICON_STATE_NORMAL marks the idle icon state.
+	DesktopTrayIconState_DESKTOP_TRAY_ICON_STATE_NORMAL DesktopTrayIconState = 1
+	// DesktopTrayIconState_DESKTOP_TRAY_ICON_STATE_ACTIVE marks active background work.
+	DesktopTrayIconState_DESKTOP_TRAY_ICON_STATE_ACTIVE DesktopTrayIconState = 2
+	// DesktopTrayIconState_DESKTOP_TRAY_ICON_STATE_ATTENTION marks items requiring attention.
+	DesktopTrayIconState_DESKTOP_TRAY_ICON_STATE_ATTENTION DesktopTrayIconState = 3
+	// DesktopTrayIconState_DESKTOP_TRAY_ICON_STATE_DISCONNECTED marks a disconnected state.
 	DesktopTrayIconState_DESKTOP_TRAY_ICON_STATE_DISCONNECTED DesktopTrayIconState = 4
-	DesktopTrayIconState_DESKTOP_TRAY_ICON_STATE_QUITTING     DesktopTrayIconState = 5
+	// DesktopTrayIconState_DESKTOP_TRAY_ICON_STATE_QUITTING marks shutdown in progress.
+	DesktopTrayIconState_DESKTOP_TRAY_ICON_STATE_QUITTING DesktopTrayIconState = 5
 )
 
 // DesktopTraySeverity describes projected tray row severity.
 type DesktopTraySeverity int32
 
 const (
+	// DesktopTraySeverity_DESKTOP_TRAY_SEVERITY_UNSPECIFIED marks an unset severity.
 	DesktopTraySeverity_DESKTOP_TRAY_SEVERITY_UNSPECIFIED DesktopTraySeverity = 0
-	DesktopTraySeverity_DESKTOP_TRAY_SEVERITY_INFO        DesktopTraySeverity = 1
-	DesktopTraySeverity_DESKTOP_TRAY_SEVERITY_WARNING     DesktopTraySeverity = 2
-	DesktopTraySeverity_DESKTOP_TRAY_SEVERITY_CRITICAL    DesktopTraySeverity = 3
+	// DesktopTraySeverity_DESKTOP_TRAY_SEVERITY_INFO marks informational severity.
+	DesktopTraySeverity_DESKTOP_TRAY_SEVERITY_INFO DesktopTraySeverity = 1
+	// DesktopTraySeverity_DESKTOP_TRAY_SEVERITY_WARNING marks warning severity.
+	DesktopTraySeverity_DESKTOP_TRAY_SEVERITY_WARNING DesktopTraySeverity = 2
+	// DesktopTraySeverity_DESKTOP_TRAY_SEVERITY_CRITICAL marks critical severity.
+	DesktopTraySeverity_DESKTOP_TRAY_SEVERITY_CRITICAL DesktopTraySeverity = 3
 )
 
 // DesktopTrayAction describes one projected tray action.
 type DesktopTrayAction struct {
-	Kind  DesktopTrayActionKind
+	// Kind selects the action behavior.
+	Kind DesktopTrayActionKind
+	// Route is the app route for open-route actions.
 	Route string
+	// Value carries the text or path payload for the action.
 	Value string
 }
 
@@ -76,89 +102,4 @@ func (x *DesktopTrayAction) GetValue() string {
 		return ""
 	}
 	return x.Value
-}
-
-// DesktopTrayEntry describes one projected tray row.
-type DesktopTrayEntry struct {
-	Id        string
-	Kind      DesktopTrayEntryKind
-	Label     string
-	Active    bool
-	Enabled   bool
-	Action    *DesktopTrayAction
-	Order     int32
-	IconState DesktopTrayIconState
-	Severity  DesktopTraySeverity
-}
-
-// GetId returns the row id.
-func (x *DesktopTrayEntry) GetId() string {
-	if x == nil {
-		return ""
-	}
-	return x.Id
-}
-
-// GetKind returns the row kind.
-func (x *DesktopTrayEntry) GetKind() DesktopTrayEntryKind {
-	if x == nil {
-		return DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_UNSPECIFIED
-	}
-	return x.Kind
-}
-
-// GetLabel returns the row label.
-func (x *DesktopTrayEntry) GetLabel() string {
-	if x == nil {
-		return ""
-	}
-	return x.Label
-}
-
-// GetActive returns whether the row is active.
-func (x *DesktopTrayEntry) GetActive() bool {
-	if x == nil {
-		return false
-	}
-	return x.Active
-}
-
-// GetEnabled returns whether the row is enabled.
-func (x *DesktopTrayEntry) GetEnabled() bool {
-	if x == nil {
-		return false
-	}
-	return x.Enabled
-}
-
-// GetAction returns the row action.
-func (x *DesktopTrayEntry) GetAction() *DesktopTrayAction {
-	if x == nil {
-		return nil
-	}
-	return x.Action
-}
-
-// GetOrder returns the row order.
-func (x *DesktopTrayEntry) GetOrder() int32 {
-	if x == nil {
-		return 0
-	}
-	return x.Order
-}
-
-// GetIconState returns the row icon state.
-func (x *DesktopTrayEntry) GetIconState() DesktopTrayIconState {
-	if x == nil {
-		return DesktopTrayIconState_DESKTOP_TRAY_ICON_STATE_UNSPECIFIED
-	}
-	return x.IconState
-}
-
-// GetSeverity returns the row severity.
-func (x *DesktopTrayEntry) GetSeverity() DesktopTraySeverity {
-	if x == nil {
-		return DesktopTraySeverity_DESKTOP_TRAY_SEVERITY_UNSPECIFIED
-	}
-	return x.Severity
 }

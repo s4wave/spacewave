@@ -115,7 +115,10 @@ func (r *BucketLookupCursorResource) PutBlock(ctx context.Context, req *s4wave_b
 }
 
 // PutBlockBatch puts a batch of blocks.
-func (r *BucketLookupCursorResource) PutBlockBatch(ctx context.Context, req *s4wave_bucket_lookup.PutBlockBatchRequest) (*s4wave_bucket_lookup.PutBlockBatchResponse, error) {
+func (r *BucketLookupCursorResource) PutBlockBatch(
+	ctx context.Context,
+	req *s4wave_bucket_lookup.PutBlockBatchRequest,
+) (*s4wave_bucket_lookup.PutBlockBatchResponse, error) {
 	// The bytes come from another process, so each entry's data must hash to
 	// the entry's ref before the cursor takes any of the batch.
 	entries := make([]*block.PutBatchEntry, len(req.GetEntries()))
@@ -141,7 +144,10 @@ func (r *BucketLookupCursorResource) PutBlockBatch(ctx context.Context, req *s4w
 }
 
 // GetBlockExistsBatch checks whether each block exists.
-func (r *BucketLookupCursorResource) GetBlockExistsBatch(ctx context.Context, req *s4wave_bucket_lookup.GetBlockExistsBatchRequest) (*s4wave_bucket_lookup.GetBlockExistsBatchResponse, error) {
+func (r *BucketLookupCursorResource) GetBlockExistsBatch(
+	ctx context.Context,
+	req *s4wave_bucket_lookup.GetBlockExistsBatchRequest,
+) (*s4wave_bucket_lookup.GetBlockExistsBatchResponse, error) {
 	found, err := r.cursor.GetBlockExistsBatch(ctx, req.GetRefs())
 	if err != nil {
 		return nil, err
@@ -150,7 +156,10 @@ func (r *BucketLookupCursorResource) GetBlockExistsBatch(ctx context.Context, re
 }
 
 // BuildTransaction builds a transaction at the current position.
-func (r *BucketLookupCursorResource) BuildTransaction(ctx context.Context, req *s4wave_bucket_lookup.BuildTransactionRequest) (*s4wave_bucket_lookup.BuildTransactionResponse, error) {
+func (r *BucketLookupCursorResource) BuildTransaction(
+	ctx context.Context,
+	req *s4wave_bucket_lookup.BuildTransactionRequest,
+) (*s4wave_bucket_lookup.BuildTransactionResponse, error) {
 	// Find the Resource client that will retain the transaction.
 	resourceCtx, err := resource_server.MustGetResourceClientContext(ctx)
 	if err != nil {
@@ -182,7 +191,10 @@ func (r *BucketLookupCursorResource) BuildTransaction(ctx context.Context, req *
 }
 
 // BuildTransactionAtRef builds a transaction at a specific block reference.
-func (r *BucketLookupCursorResource) BuildTransactionAtRef(ctx context.Context, req *s4wave_bucket_lookup.BuildTransactionAtRefRequest) (*s4wave_bucket_lookup.BuildTransactionAtRefResponse, error) {
+func (r *BucketLookupCursorResource) BuildTransactionAtRef(
+	ctx context.Context,
+	req *s4wave_bucket_lookup.BuildTransactionAtRefRequest,
+) (*s4wave_bucket_lookup.BuildTransactionAtRefResponse, error) {
 	// Find the Resource client that will retain the transaction.
 	resourceCtx, err := resource_server.MustGetResourceClientContext(ctx)
 	if err != nil {

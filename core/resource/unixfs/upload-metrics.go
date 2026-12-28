@@ -4,12 +4,15 @@ import "context"
 
 // UploadMetric records one memory-relevant resource upload stage.
 type UploadMetric struct {
+	// Stage names the upload stage being recorded.
 	Stage string
+	// Bytes counts bytes processed in Stage.
 	Bytes int
 }
 
 // UploadMetricsRecorder consumes resource upload metrics.
 type UploadMetricsRecorder interface {
+	// RecordUploadMetric records one resource upload stage measurement.
 	RecordUploadMetric(UploadMetric)
 }
 

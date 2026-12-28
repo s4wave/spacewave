@@ -87,7 +87,10 @@ func (r *ProviderResource) GetProviderInfo(ctx context.Context, req *s4wave_prov
 }
 
 // AccessProviderAccount mounts a provider account and returns a resource ID.
-func (r *ProviderResource) AccessProviderAccount(ctx context.Context, req *s4wave_provider.AccessProviderAccountRequest) (*s4wave_provider.AccessProviderAccountResponse, error) {
+func (r *ProviderResource) AccessProviderAccount(
+	ctx context.Context,
+	req *s4wave_provider.AccessProviderAccountRequest,
+) (*s4wave_provider.AccessProviderAccountResponse, error) {
 	// Resolve the caller's Resource generation before mounting an account.
 	resourceCtx, err := resource_server.MustGetResourceClientContext(ctx)
 	if err != nil {

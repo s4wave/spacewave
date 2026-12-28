@@ -6,7 +6,6 @@ import (
 
 	desktop_runtime "github.com/s4wave/spacewave/bldr/web/electron/desktop-runtime"
 	"github.com/s4wave/spacewave/core/provider"
-	"github.com/s4wave/spacewave/core/provider/spacewave/selfenrollmentprojection"
 	"github.com/s4wave/spacewave/core/session"
 )
 
@@ -14,20 +13,16 @@ const maxProjectedSessions = 5
 
 // SessionProjection contains tray-visible session rows and attention items.
 type SessionProjection struct {
-	Sessions       []*desktop_runtime.DesktopRuntimeNavigationItem
-	Spaces         []*desktop_runtime.DesktopRuntimeNavigationItem
-	Activity       []*desktop_runtime.DesktopRuntimeActivityItem
-	Update         *desktop_runtime.DesktopRuntimeUpdateStatus
+	// Sessions holds the projected Session navigation items.
+	Sessions []*desktop_runtime.DesktopRuntimeNavigationItem
+	// Spaces holds the projected Space navigation items.
+	Spaces []*desktop_runtime.DesktopRuntimeNavigationItem
+	// Activity holds the projected activity items.
+	Activity []*desktop_runtime.DesktopRuntimeActivityItem
+	// Update holds the desktop update status item.
+	Update *desktop_runtime.DesktopRuntimeUpdateStatus
+	// AttentionItems holds the projected attention items.
 	AttentionItems []*desktop_runtime.DesktopRuntimeAttentionItem
-}
-
-// SessionProjectionRow carries one Session row snapshot into
-// BuildSessionProjection.
-type SessionProjectionRow struct {
-	Entry          *session.SessionListEntry
-	Metadata       *session.SessionMetadata
-	AccountStatus  provider.ProviderAccountStatus
-	SelfEnrollment *selfenrollmentprojection.Projection
 }
 
 // BuildSessionProjection builds the desktop-visible Session projection.

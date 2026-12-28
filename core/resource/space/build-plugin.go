@@ -301,7 +301,11 @@ type queuedPluginFrontend struct {
 
 // queuePluginFrontend places one live compiler attachment on the selected Device.
 // The Execution is retained by the attaching Resource, not by a Job.
-func (r *SpaceResource) queuePluginFrontend(ctx context.Context, req *s4wave_space.BuildSpacePluginRequest, config *space_exec.PluginBuildConfig) (*queuedPluginFrontend, error) {
+func (r *SpaceResource) queuePluginFrontend(
+	ctx context.Context,
+	req *s4wave_space.BuildSpacePluginRequest,
+	config *space_exec.PluginBuildConfig,
+) (*queuedPluginFrontend, error) {
 	// Open the transaction and resolve the Device and pinned source.
 	tx, err := r.space.GetWorldEngine().NewTransaction(ctx, true)
 	if err != nil {

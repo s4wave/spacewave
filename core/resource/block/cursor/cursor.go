@@ -325,7 +325,10 @@ func (r *BlockCursorResource) Detach(ctx context.Context, req *s4wave_block_curs
 }
 
 // DetachTransaction creates a new ephemeral transaction rooted at the cursor.
-func (r *BlockCursorResource) DetachTransaction(ctx context.Context, req *s4wave_block_cursor.DetachTransactionRequest) (*s4wave_block_cursor.DetachTransactionResponse, error) {
+func (r *BlockCursorResource) DetachTransaction(
+	ctx context.Context,
+	req *s4wave_block_cursor.DetachTransactionRequest,
+) (*s4wave_block_cursor.DetachTransactionResponse, error) {
 	// Detach the cursor into a new ephemeral transaction.
 	newCursor := r.cursor.DetachTransaction()
 	if newCursor == nil {
@@ -349,7 +352,10 @@ func (r *BlockCursorResource) DetachTransaction(ctx context.Context, req *s4wave
 }
 
 // DetachRecursive clones the cursor position and all referenced positions.
-func (r *BlockCursorResource) DetachRecursive(ctx context.Context, req *s4wave_block_cursor.DetachRecursiveRequest) (*s4wave_block_cursor.DetachRecursiveResponse, error) {
+func (r *BlockCursorResource) DetachRecursive(
+	ctx context.Context,
+	req *s4wave_block_cursor.DetachRecursiveRequest,
+) (*s4wave_block_cursor.DetachRecursiveResponse, error) {
 	// Clone the cursor and referenced positions with the requested block options.
 	newCursor := r.cursor.DetachRecursive(req.GetDetachTx(), req.GetCloneBlocks(), req.GetMarkDirty())
 	if newCursor == nil {

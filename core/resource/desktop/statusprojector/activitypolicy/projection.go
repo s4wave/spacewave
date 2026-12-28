@@ -39,15 +39,25 @@ const (
 
 // Row contains one session sync status row to project into desktop activity.
 type Row struct {
-	SessionIndex          uint32
-	SessionLabel          string
-	State                 SyncState
-	Direction             SyncDirection
-	PendingUploadCount    uint64
-	PendingDownloadCount  uint64
-	InFlightUploadCount   uint64
-	LastError             string
-	LastActivityAtUnixMs  int64
+	// SessionIndex identifies the Session row in the projection.
+	SessionIndex uint32
+	// SessionLabel is the display label for the Session.
+	SessionLabel string
+	// State is the coarse sync state for the Session.
+	State SyncState
+	// Direction is the active sync direction.
+	Direction SyncDirection
+	// PendingUploadCount counts uploads waiting to start.
+	PendingUploadCount uint64
+	// PendingDownloadCount counts downloads waiting to start.
+	PendingDownloadCount uint64
+	// InFlightUploadCount counts uploads currently running.
+	InFlightUploadCount uint64
+	// LastError holds the most recent sync error message.
+	LastError string
+	// LastActivityAtUnixMs is the Unix millisecond timestamp of the last activity.
+	LastActivityAtUnixMs int64
+	// HasLastActivityAtTime reports whether LastActivityAtUnixMs is set.
 	HasLastActivityAtTime bool
 }
 

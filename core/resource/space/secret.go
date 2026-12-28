@@ -345,7 +345,10 @@ func (r *SpaceResource) bindSecret(ctx context.Context, secret *s4wave_secret.Se
 	// Keep a ref that already selects the Space's account.
 	spaceRef := r.space.GetSharedObjectRef().GetProviderResourceRef()
 	nestedRef := secret.GetRef().GetProviderResourceRef()
-	if spaceRef == nil || nestedRef == nil || nestedRef.GetProviderId() != spaceRef.GetProviderId() || nestedRef.GetProviderAccountId() == spaceRef.GetProviderAccountId() {
+	if spaceRef == nil ||
+		nestedRef == nil ||
+		nestedRef.GetProviderId() != spaceRef.GetProviderId() ||
+		nestedRef.GetProviderAccountId() == spaceRef.GetProviderAccountId() {
 		return secret, nil
 	}
 

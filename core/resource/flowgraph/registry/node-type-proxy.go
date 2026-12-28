@@ -92,12 +92,13 @@ func (p *nodeTypeProxy) Compile(ctx context.Context, node *s4wave_flowgraph.Plac
 		if name == "" || encoded == nil {
 			return nil, errors.New("plugin returned an invalid node entry")
 		}
-		if _, ok := p.configIDs[encoded.GetId()]; !ok {
+		switch p.classifyCompiledEntry(encoded.GetId()) {
+		case compiledEntryUndeclared:
 			return nil, errors.Errorf("plugin emitted undeclared config ID %q", encoded.GetId())
-		}
-		if _, ok := p.pluginConfigIDs[encoded.GetId()]; ok {
+		case compiledEntryPlugin:
 			entries[name] = &pluginConfig{configID: encoded.GetId(), data: bytes.Clone(encoded.GetConfig()), reg: p.reg}
 			continue
+		case compiledEntryCore:
 		}
 		resolved, err := encoded.Resolve(ctx, p.b)
 		if err != nil {
@@ -105,23 +106,60 @@ func (p *nodeTypeProxy) Compile(ctx context.Context, node *s4wave_flowgraph.Plac
 		}
 		conf := resolved.GetConfig()
 		if lookup, ok := conf.(*stream_srpc_server_lookup.Config); ok && len(p.reg.metadata.GetPluginServiceIds()) != 0 {
-			// Require this node's authored stream port before binding its route.
-			port, found := strings.CutPrefix(lookup.GetServerId(), "spacewave/"+node.FlowgraphKey+"/"+node.NodeID+"/")
-			expected, portErr := s4wave_flowgraph.NodePortProtocolID(node.FlowgraphKey, node.NodeID, port)
-			_, declared := ports[port]
-			if !found || portErr != nil || string(expected) != lookup.GetServerId() || !declared {
-				return nil, errors.New("plugin lookup must serve this node's stream port")
+			if err := p.bindPluginPortLookup(lookup, node, ports); err != nil {
+				return nil, err
 			}
-
-			// Bind the port route to the registration that compiled it.
-			if len(lookup.GetProtocolIds()) != 1 || lookup.GetServerId() != lookup.GetProtocolIds()[0] || !slices.Equal(lookup.GetPeerIds(), []string{node.DevicePeerID}) {
-				return nil, errors.New("plugin port lookup must name one protocol, its server ID and the Device peer")
-			}
-			lookup.ServerId = "flowgraph-plugin/" + strconv.FormatUint(uint64(p.reg.id), 10) + "/" + lookup.ServerId
 		}
 		entries[name] = conf
 	}
 	return entries, nil
+}
+
+// compiledEntryKind classifies a compiled config ID against the registration.
+type compiledEntryKind uint8
+
+const (
+	// compiledEntryUndeclared marks a config ID the plugin did not declare.
+	compiledEntryUndeclared compiledEntryKind = iota
+	// compiledEntryPlugin marks a config ID served by the plugin registration.
+	compiledEntryPlugin
+	// compiledEntryCore marks a core config ID resolved on the host bus.
+	compiledEntryCore
+)
+
+// classifyCompiledEntry classifies configID against p's declared config sets.
+func (p *nodeTypeProxy) classifyCompiledEntry(configID string) compiledEntryKind {
+	if _, ok := p.configIDs[configID]; !ok {
+		return compiledEntryUndeclared
+	}
+	if _, ok := p.pluginConfigIDs[configID]; ok {
+		return compiledEntryPlugin
+	}
+	return compiledEntryCore
+}
+
+// bindPluginPortLookup validates and scopes a plugin stream port lookup config.
+func (p *nodeTypeProxy) bindPluginPortLookup(
+	lookup *stream_srpc_server_lookup.Config,
+	node *s4wave_flowgraph.PlacedFlowgraphNode,
+	ports map[string]struct{},
+) error {
+	// Require this node's authored stream port before binding its route.
+	port, found := strings.CutPrefix(lookup.GetServerId(), "spacewave/"+node.FlowgraphKey+"/"+node.NodeID+"/")
+	expected, portErr := s4wave_flowgraph.NodePortProtocolID(node.FlowgraphKey, node.NodeID, port)
+	_, declared := ports[port]
+	if !found || portErr != nil || string(expected) != lookup.GetServerId() || !declared {
+		return errors.New("plugin lookup must serve this node's stream port")
+	}
+
+	// Bind the port route to the registration that compiled it.
+	if len(lookup.GetProtocolIds()) != 1 ||
+		lookup.GetServerId() != lookup.GetProtocolIds()[0] ||
+		!slices.Equal(lookup.GetPeerIds(), []string{node.DevicePeerID}) {
+		return errors.New("plugin port lookup must name one protocol, its server ID and the Device peer")
+	}
+	lookup.ServerId = "flowgraph-plugin/" + strconv.FormatUint(uint64(p.reg.id), 10) + "/" + lookup.ServerId
+	return nil
 }
 
 // idSet returns the set of ids.

@@ -133,7 +133,10 @@ var defaultICEServers = []webrtc.ICEServer{
 }
 
 // CreateLocalPairingOffer generates a WebRTC SDP offer for no-cloud pairing.
-func (r *SessionResource) CreateLocalPairingOffer(ctx context.Context, _ *s4wave_session.CreateLocalPairingOfferRequest) (*s4wave_session.CreateLocalPairingOfferResponse, error) {
+func (r *SessionResource) CreateLocalPairingOffer(
+	ctx context.Context,
+	_ *s4wave_session.CreateLocalPairingOfferRequest,
+) (*s4wave_session.CreateLocalPairingOfferResponse, error) {
 	// Refuse an offer while the Session is locked.
 	privKey := r.session.GetPrivKey()
 	if privKey == nil {
@@ -184,7 +187,10 @@ func (r *SessionResource) CreateLocalPairingOffer(ctx context.Context, _ *s4wave
 }
 
 // AcceptLocalPairingOffer accepts a remote SDP offer and returns an answer.
-func (r *SessionResource) AcceptLocalPairingOffer(ctx context.Context, req *s4wave_session.AcceptLocalPairingOfferRequest) (*s4wave_session.AcceptLocalPairingOfferResponse, error) {
+func (r *SessionResource) AcceptLocalPairingOffer(
+	ctx context.Context,
+	req *s4wave_session.AcceptLocalPairingOfferRequest,
+) (*s4wave_session.AcceptLocalPairingOfferResponse, error) {
 	// Refuse an answer while the Session is locked.
 	privKey := r.session.GetPrivKey()
 	if privKey == nil {
@@ -251,7 +257,10 @@ func (r *SessionResource) AcceptLocalPairingOffer(ctx context.Context, req *s4wa
 }
 
 // AcceptLocalPairingAnswer accepts a remote SDP answer to complete the connection.
-func (r *SessionResource) AcceptLocalPairingAnswer(ctx context.Context, req *s4wave_session.AcceptLocalPairingAnswerRequest) (*s4wave_session.AcceptLocalPairingAnswerResponse, error) {
+func (r *SessionResource) AcceptLocalPairingAnswer(
+	ctx context.Context,
+	req *s4wave_session.AcceptLocalPairingAnswerRequest,
+) (*s4wave_session.AcceptLocalPairingAnswerResponse, error) {
 	// Decode the remote pairing answer.
 	remoteAnswer, err := s4wave_session.DecodeLocalPairingAnswer(req.GetAnswerPayload())
 	if err != nil {

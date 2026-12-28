@@ -114,7 +114,10 @@ func (r *SessionResource) CompletePairing(ctx context.Context, req *s4wave_sessi
 }
 
 // SelectPairingAccount fixes the account proposal before either client approves it.
-func (r *SessionResource) SelectPairingAccount(ctx context.Context, req *s4wave_session.SelectPairingAccountRequest) (*s4wave_session.SelectPairingAccountResponse, error) {
+func (r *SessionResource) SelectPairingAccount(
+	ctx context.Context,
+	req *s4wave_session.SelectPairingAccountRequest,
+) (*s4wave_session.SelectPairingAccountResponse, error) {
 	// Resolve the mounted Session's operation and submit the selected relationship.
 	engine, err := r.getPairingEngine()
 	if err != nil {

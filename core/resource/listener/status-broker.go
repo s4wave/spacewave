@@ -4,22 +4,6 @@ import (
 	"github.com/aperturerobotics/util/broadcast"
 )
 
-// ListenerStatus is the current listener state emitted to UI
-// subscribers.
-type ListenerStatus struct {
-	// SocketPath is the resolved absolute socket path. Populated as
-	// soon as the controller resolves the configured path, before the
-	// first bind attempt.
-	SocketPath string
-	// Listening is true when the listener has an open Unix socket.
-	// False before the first bind, while the runtime is handed off,
-	// and while tearing down.
-	Listening bool
-	// ConnectedClients is the count of currently accepted client
-	// connections on the listener socket.
-	ConnectedClients uint32
-}
-
 // StatusBroker tracks the desktop resource listener state behind a
 // single broadcast.Broadcast and exposes a snapshot + wait-channel
 // interface for UI subscribers.

@@ -76,6 +76,7 @@ func newHostDesktopTrayPublisher(ctx context.Context, b bus.Bus) (*desktopTrayPu
 	}, nil
 }
 
+// Release tears down every published tray entry and releases the host tray.
 func (p *desktopTrayPublisher) Release(ctx context.Context) error {
 	// Release every published tray entry and retain the first failure.
 	var releaseErr error
@@ -92,6 +93,7 @@ func (p *desktopTrayPublisher) Release(ctx context.Context) error {
 	return releaseErr
 }
 
+// Publish reconciles the host tray entries with state.
 func (p *desktopTrayPublisher) Publish(
 	ctx context.Context,
 	state *desktop_runtime.DesktopRuntimeState,

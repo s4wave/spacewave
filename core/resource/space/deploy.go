@@ -483,7 +483,13 @@ func copyBlockWithTransform(
 	// Write raw data to dest and require content identity. Put a block dest
 	// holds too: presence does not establish ownership, and the put is what
 	// holds it and its children for the manifest.
-	if _, _, err := dest.PutBlock(ctx, data, &block.PutOpts{ForceBlockRef: block.IdentityRef(ref), Refs: block.IdentityRefs(edges.Walk), HeldRefs: block.IdentityRefs(edges.Held), RefsKnown: blk != nil}); err != nil {
+	puts := &block.PutOpts{
+		ForceBlockRef: block.IdentityRef(ref),
+		Refs:          block.IdentityRefs(edges.Walk),
+		HeldRefs:      block.IdentityRefs(edges.Held),
+		RefsKnown:     blk != nil,
+	}
+	if _, _, err := dest.PutBlock(ctx, data, puts); err != nil {
 		return errors.Wrapf(err, "put block: %s", refStr)
 	}
 	if blk == nil {

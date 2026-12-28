@@ -73,7 +73,10 @@ func (r *BlockTransactionResource) Write(ctx context.Context, req *s4wave_block_
 }
 
 // GetRootCursor returns the root cursor of the transaction.
-func (r *BlockTransactionResource) GetRootCursor(ctx context.Context, req *s4wave_block_transaction.GetRootCursorRequest) (*s4wave_block_transaction.GetRootCursorResponse, error) {
+func (r *BlockTransactionResource) GetRootCursor(
+	ctx context.Context,
+	req *s4wave_block_transaction.GetRootCursorRequest,
+) (*s4wave_block_transaction.GetRootCursorResponse, error) {
 	// Find the resource client that will retain the transaction root cursor.
 	resourceCtx, err := resource_server.MustGetResourceClientContext(ctx)
 	if err != nil {
