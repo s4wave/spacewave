@@ -1,6 +1,6 @@
 // Package s4wave_timeline_runner implements the timeline-runner Flowgraph node
-// type, the explicit TimelineRun state machine, and Bifrost RTT offset clock
-// synchronization.
+// type, the explicit TimelineRun state machine, the standing TimelineRunService
+// with exclusive control leases, and Bifrost RTT offset clock synchronization.
 package s4wave_timeline_runner
 
 import (
@@ -19,8 +19,14 @@ const ConfigID = "spacewave/timeline/runner"
 // DefaultSyncIntervalMs is the default Bifrost RTT clock sync interval in ms.
 const DefaultSyncIntervalMs uint64 = 250
 
+// DefaultLeaseTTLMs is the default control lease duration in milliseconds.
+const DefaultLeaseTTLMs uint64 = 15000
+
+// MaxLeaseTTLMs bounds any configured or requested control lease duration.
+const MaxLeaseTTLMs uint64 = 3_600_000
+
 // Validate checks that Config names the World engine, controlled Timeline,
-// Flowgraph node, Device peer, and an optional valid clock protocol ID.
+// Flowgraph node, Device peer, and valid optional protocol IDs.
 func (c *Config) Validate() error {
 	// Require the World engine, Timeline object, and Flowgraph node identity.
 	if c.GetEngineId() == "" {
@@ -36,13 +42,18 @@ func (c *Config) Validate() error {
 		return errors.New("node_id is empty")
 	}
 
-	// Require a valid local Device peer ID and valid optional clock protocol.
+	// Require a valid local Device peer ID and valid optional protocol IDs.
 	if _, err := peer.IDB58Decode(c.GetLocalPeerId()); err != nil {
 		return errors.Wrap(err, "local peer")
 	}
 	if pid := c.GetClockProtocolId(); pid != "" {
 		if err := protocol.ID(pid).Validate(); err != nil {
 			return errors.Wrap(err, "clock protocol")
+		}
+	}
+	if pid := c.GetRunProtocolId(); pid != "" {
+		if err := protocol.ID(pid).Validate(); err != nil {
+			return errors.Wrap(err, "run protocol")
 		}
 	}
 	return nil
@@ -56,6 +67,16 @@ func (c *Config) SyncInterval() time.Duration {
 		ms = DefaultSyncIntervalMs
 	}
 	return time.Duration(ms) * time.Millisecond
+}
+
+// LeaseTTL returns the control lease duration, defaulting to DefaultLeaseTTLMs
+// when unset.
+func (c *Config) LeaseTTL() time.Duration {
+	ms := c.GetLeaseTtlMs()
+	if ms == 0 {
+		ms = DefaultLeaseTTLMs
+	}
+	return time.Duration(min(ms, MaxLeaseTTLMs)) * time.Millisecond
 }
 
 // GetConfigID returns the timeline-runner controller configuration ID.

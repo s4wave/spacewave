@@ -16,6 +16,7 @@ import type { SmpteTimebase } from '@s4wave/sdk/timeline/timeline.pb.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { Button } from '@s4wave/web/ui/button.js'
 
+import { ControlLeaseControls } from './ControlLeaseControls.js'
 import { PRIMARY_SETTLE_MS } from './operator-console-constants.js'
 import type { PlayheadClock } from './playhead-clock.js'
 import { formatTimebase, formatTimecode } from './smpte.js'
@@ -23,6 +24,7 @@ import { nextStop, segmentAt, type TimelineModel } from './timeline-model.js'
 import {
   operatorBanner,
   operatorPrimary,
+  outputsSummary,
   runTone,
   transportPresses,
   type RunState,
@@ -62,35 +64,136 @@ const bannerClasses: Record<RunTone, string> = {
   fault: 'border-error bg-error text-background',
 }
 
-// OperatorConsole is the touch-first live-show surface of a Timeline run: a
-// state banner, the SMPTE timecode, a cue card with the current segment and
-// the next gate, one oversized primary press, and an E-stop that is always on
-// screen. Every state and press comes from the TimelineRun.tla run through
-// operatorBanner, operatorPrimary, and transportPresses, so the console and
-// the editor's transport bar never disagree. The timecode and cue card follow
-// the clock each display frame through refs, so a running playhead never
-// renders the console. blocked names the presses the Timeline cannot take yet;
-// now is the clock the primary press settles on, the browser's by default.
+// ClearEstopControls renders the Clear E-STOP trigger and its confirmation card.
+function ClearEstopControls({
+  confirming,
+  blockedReason,
+  onStartConfirm,
+  onCancel,
+  onConfirm,
+}: {
+  confirming: boolean
+  blockedReason?: string
+  onStartConfirm: () => void
+  onCancel: () => void
+  onConfirm: () => void
+}) {
+  if (!confirming) {
+    return (
+      <Button
+        size="lg"
+        variant="outline"
+        disabled={!!blockedReason}
+        title={blockedReason}
+        className="h-16 w-full touch-manipulation"
+        onClick={onStartConfirm}
+      >
+        <LuRotateCcw />
+        <span className="text-lg">Clear E-STOP</span>
+      </Button>
+    )
+  }
+
+  return (
+    <dialog
+      open
+      aria-label="Confirm clear E-STOP"
+      className="border-error bg-error-bg text-foreground static m-0 flex w-full flex-col gap-3 rounded-lg border-2 p-4"
+    >
+      <p className="text-foreground text-sm">
+        Clear only when every actuator reports safe. The run returns to STANDBY
+        and must be armed again.
+      </p>
+      <div className="grid grid-cols-2 gap-3">
+        <Button
+          size="lg"
+          variant="outline"
+          className="h-14 touch-manipulation"
+          onClick={onCancel}
+        >
+          Cancel
+        </Button>
+        <Button
+          size="lg"
+          variant="destructive"
+          disabled={!!blockedReason}
+          title={blockedReason}
+          className="h-14 touch-manipulation"
+          onClick={onConfirm}
+        >
+          Confirm clear
+        </Button>
+      </div>
+    </dialog>
+  )
+}
+
+// ConsoleAlerts renders unknown-output and refusal banners in the console.
+function ConsoleAlerts({
+  unknownOutputs,
+  notice,
+}: {
+  unknownOutputs: string | null
+  notice?: string | null
+}) {
+  return (
+    <>
+      {unknownOutputs && (
+        <div
+          aria-label="Output status"
+          className="border-error bg-error/10 text-error rounded-lg border px-3 py-2 text-xs"
+        >
+          {unknownOutputs}
+        </div>
+      )}
+      {notice && (
+        <div
+          role="alert"
+          className="border-error bg-error/10 text-error rounded-lg border px-3 py-2 text-xs"
+        >
+          {notice}
+        </div>
+      )}
+    </>
+  )
+}
+
+// OperatorConsole is the touch-first live-show surface of a service-owned
+// Timeline run: a state banner, control lease status, the SMPTE timecode, a
+// cue card with the current segment and the next gate, one oversized primary
+// press, and an E-stop that is always on screen.
 export function OperatorConsole({
+  title,
   clock,
   run,
+  viewerId,
+  connected,
+  notice,
   model,
   timebase,
   blocked,
   onPress,
+  onRequestControl,
+  onReleaseControl,
   onEditor,
   now = defaultNow,
 }: {
+  title?: string
   clock: PlayheadClock
   run: RunState
+  viewerId: string
+  connected: boolean
+  notice?: string | null
   model: TimelineModel
   timebase: SmpteTimebase | undefined
   blocked: Partial<Record<TransportPress, string>>
   onPress: (press: TransportPress) => void
+  onRequestControl?: () => void
+  onReleaseControl?: () => void
   onEditor?: () => void
   now?: () => number
 }) {
-  const readout = useRef<HTMLSpanElement>(null)
+  const readout = useRef<HTMLDivElement>(null)
   const segment = useRef<HTMLSpanElement>(null)
   const next = useRef<HTMLSpanElement>(null)
   const countdown = useRef<HTMLSpanElement>(null)
@@ -113,7 +216,7 @@ export function OperatorConsole({
     return clock.subscribeTicks(sync)
   })
 
-  // Derive the banner and the presses the run allows.
+  // Derive the banner, outputs summary, and allowed presses.
   const banner = operatorBanner(run)
   const tone = runTone(run)
   const allowed = transportPresses(run)
@@ -121,8 +224,7 @@ export function OperatorConsole({
   const secondary = allowed.filter(
     (press) => press !== primary && press !== 'estop' && press !== 'clear',
   )
-  const canEstop = allowed.includes('estop')
-  const confirmingClear = run.phase === 'estop' && clearFor === run
+  const canEstop = allowed.includes('estop') && !blocked.estop
   const hint = primary ? blocked[primary] : undefined
 
   // Start the primary press's settle time when its action changes, but not
@@ -148,8 +250,8 @@ export function OperatorConsole({
     >
       <section className="flex min-w-0 flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-foreground-alt truncate text-sm">
-            Operator console
+          <span className="text-foreground truncate text-sm font-medium">
+            {title || 'Operator console'}
           </span>
           {onEditor && (
             <Button size="sm" variant="ghost" onClick={onEditor}>
@@ -161,33 +263,37 @@ export function OperatorConsole({
 
         <div
           role="status"
-          aria-live={tone === 'fault' ? 'assertive' : 'polite'}
-          aria-atomic="true"
+          data-tone={tone}
           className={cn(
-            'flex flex-col gap-1 rounded-lg border-2 px-4 py-4',
+            'flex flex-col gap-1 rounded-lg border-2 px-4 py-3',
             bannerClasses[tone],
           )}
-          data-tone={tone}
         >
-          <span className="text-3xl font-bold tracking-wide sm:text-4xl">
+          <span className="text-2xl font-bold tracking-wide">
             {banner.title}
           </span>
-          <span className="text-sm font-medium opacity-80">
-            {banner.detail}
-          </span>
+          <span className="text-sm opacity-90">{banner.detail}</span>
         </div>
 
-        <span
-          ref={readout}
-          aria-label="Timecode"
-          className="text-foreground font-mono text-5xl tabular-nums sm:text-6xl"
-          title={formatTimebase(timebase)}
+        <ControlLeaseControls
+          run={run}
+          viewerId={viewerId}
+          connected={connected}
+          onRequestControl={onRequestControl}
+          onReleaseControl={onReleaseControl}
+          className="border-border bg-background-secondary justify-between rounded-lg border px-3 py-2"
         />
 
-        <dl
-          aria-label="Cue"
-          className="border-border bg-background-secondary flex flex-col gap-1 rounded-lg border px-4 py-3 text-sm"
-        >
+        <ConsoleAlerts unknownOutputs={outputsSummary(run)} notice={notice} />
+
+        <div
+          ref={readout}
+          aria-label="Timecode"
+          title={formatTimebase(timebase)}
+          className="text-foreground font-mono text-3xl font-semibold tabular-nums sm:text-4xl"
+        />
+
+        <dl className="border-border bg-background-secondary flex flex-col gap-2 rounded-lg border p-3 text-sm">
           <div className="flex min-w-0 gap-3">
             <dt className="text-text-muted w-10 shrink-0">Now</dt>
             <dd
@@ -229,46 +335,14 @@ export function OperatorConsole({
         )}
         {hint && <span className="text-text-muted text-sm">{hint}</span>}
 
-        {run.phase === 'estop' && !confirmingClear && (
-          <Button
-            size="lg"
-            variant="outline"
-            className="h-16 w-full touch-manipulation"
-            onClick={() => setClearFor(run)}
-          >
-            <LuRotateCcw />
-            <span className="text-lg">Clear E-STOP</span>
-          </Button>
-        )}
-        {confirmingClear && (
-          <dialog
-            open
-            aria-label="Confirm clear E-STOP"
-            className="border-error bg-error-bg text-foreground static m-0 flex w-full flex-col gap-3 rounded-lg border-2 p-4"
-          >
-            <p className="text-foreground text-sm">
-              Clear only when every actuator reports safe. The run returns to
-              STANDBY and must be armed again.
-            </p>
-            <div className="grid grid-cols-2 gap-3">
-              <Button
-                size="lg"
-                variant="outline"
-                className="h-14 touch-manipulation"
-                onClick={() => setClearFor(null)}
-              >
-                Cancel
-              </Button>
-              <Button
-                size="lg"
-                variant="destructive"
-                className="h-14 touch-manipulation"
-                onClick={() => onPress('clear')}
-              >
-                Confirm clear
-              </Button>
-            </div>
-          </dialog>
+        {run.phase === 'estop' && (
+          <ClearEstopControls
+            confirming={clearFor === run}
+            blockedReason={blocked.clear}
+            onStartConfirm={() => setClearFor(run)}
+            onCancel={() => setClearFor(null)}
+            onConfirm={() => onPress('clear')}
+          />
         )}
 
         {secondary.length > 0 && (
@@ -294,7 +368,7 @@ export function OperatorConsole({
           size="lg"
           variant="destructive"
           disabled={!canEstop}
-          title={canEstop ? undefined : 'No hardware armed'}
+          title={canEstop ? undefined : (blocked.estop ?? 'No hardware armed')}
           className="h-20 w-full touch-manipulation"
           onClick={() => onPress('estop')}
         >

@@ -18,8 +18,11 @@ import type { SmpteTimebase } from '@s4wave/sdk/timeline/timeline.pb.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { Button, type ButtonVariant } from '@s4wave/web/ui/button.js'
 
+import { ControlLeaseControls } from './ControlLeaseControls.js'
+import type { PlayheadClock } from './playhead-clock.js'
 import { formatTimebase, formatTimecode } from './smpte.js'
 import {
+  outputsSummary,
   runLabel,
   runTone,
   transportPresses,
@@ -27,7 +30,6 @@ import {
   type RunTone,
   type TransportPress,
 } from './timeline-run.js'
-import type { PlayheadClock } from './playhead-clock.js'
 
 // PressLook is how the bar draws one transport press.
 interface PressLook {
@@ -60,17 +62,103 @@ const toneClasses: Record<RunTone, string> = {
   fault: 'border-error/40 bg-error/10 text-error',
 }
 
+// TransportNotices renders unknown-output, refusal, E-stop, or disabled hints.
+function TransportNotices({
+  run,
+  notice,
+  hint,
+}: {
+  run: RunState
+  notice?: string | null
+  hint?: string
+}) {
+  const unknownOutputs = outputsSummary(run)
+  return (
+    <>
+      {unknownOutputs && (
+        <span aria-label="Output status" className="text-error text-xs">
+          {unknownOutputs}
+        </span>
+      )}
+      {notice && (
+        <span role="alert" className="text-error text-xs">
+          {notice}
+        </span>
+      )}
+      {run.phase === 'estop' && run.estopReason && (
+        <span className="text-error text-xs">{run.estopReason}</span>
+      )}
+      {!notice && !unknownOutputs && hint && (
+        <span className="text-text-muted text-xs">{hint}</span>
+      )}
+    </>
+  )
+}
+
+// ViewToggles renders the Beats, Scene split, and Console switches.
+function ViewToggles({
+  beats,
+  onBeats,
+  scene,
+  onScene,
+  onConsole,
+}: {
+  beats: boolean | null
+  onBeats: () => void
+  scene: boolean | null
+  onScene: () => void
+  onConsole?: () => void
+}) {
+  return (
+    <div className="flex items-center gap-1">
+      {beats !== null && (
+        <Button
+          size="sm"
+          variant={beats ? 'secondary' : 'ghost'}
+          aria-pressed={beats}
+          onClick={onBeats}
+        >
+          <LuMusic />
+          Beats
+        </Button>
+      )}
+      {scene !== null && (
+        <Button
+          size="sm"
+          variant={scene ? 'secondary' : 'ghost'}
+          aria-pressed={scene}
+          onClick={onScene}
+        >
+          <LuColumns2 />
+          Scene
+        </Button>
+      )}
+      {onConsole && (
+        <Button size="sm" variant="ghost" onClick={onConsole}>
+          <LuMonitorSmartphone />
+          Console
+        </Button>
+      )}
+    </div>
+  )
+}
+
 // TransportBar is the top of the Timeline viewer: the playhead's SMPTE
-// timecode, the run's phase, the presses that phase allows, the Beats and
-// Scene toggles, and the switch to the Operator Console. The timecode follows the clock each display frame
-// through a ref, so a running playhead never renders the bar. blocked names
-// the shown presses the Timeline cannot take yet, with the reason as a hint.
+// timecode, the service-owned run's phase, the control lease holder and
+// request/release button, the presses that phase allows, any unknown-output or
+// refusal notice, and the view toggles. The timecode follows the clock each
+// display frame through a ref, so a running playhead never renders the bar.
 export function TransportBar({
   clock,
   run,
+  viewerId,
+  connected,
+  notice,
   timebase,
   blocked,
   onPress,
+  onRequestControl,
+  onReleaseControl,
   beats,
   onBeats,
   scene,
@@ -79,9 +167,14 @@ export function TransportBar({
 }: {
   clock: PlayheadClock
   run: RunState
+  viewerId: string
+  connected: boolean
+  notice?: string | null
   timebase: SmpteTimebase | undefined
   blocked: Partial<Record<TransportPress, string>>
   onPress: (press: TransportPress) => void
+  onRequestControl?: () => void
+  onReleaseControl?: () => void
   beats: boolean | null
   onBeats: () => void
   scene: boolean | null
@@ -90,7 +183,7 @@ export function TransportBar({
 }) {
   const readout = useRef<HTMLSpanElement>(null)
   const presses = transportPresses(run)
-  const hints = presses.flatMap((press) => blocked[press] ?? [])
+  const firstHint = presses.map((p) => blocked[p]).find(Boolean)
 
   // Write the timecode on every clock tick outside React, and after each
   // render so it matches the clock again.
@@ -125,6 +218,13 @@ export function TransportBar({
       >
         {runLabel(run)}
       </span>
+      <ControlLeaseControls
+        run={run}
+        viewerId={viewerId}
+        connected={connected}
+        onRequestControl={onRequestControl}
+        onReleaseControl={onReleaseControl}
+      />
       <div className="flex flex-1 flex-wrap items-center gap-1.5">
         {presses.map((press) => {
           const look = pressLooks[press]
@@ -144,40 +244,14 @@ export function TransportBar({
           )
         })}
       </div>
-      {run.phase === 'estop' && run.estopReason && (
-        <span className="text-error text-xs">{run.estopReason}</span>
-      )}
-      {hints.length > 0 && (
-        <span className="text-text-muted text-xs">{hints[0]}</span>
-      )}
-      {beats !== null && (
-        <Button
-          size="sm"
-          variant={beats ? 'selectedBrand' : 'ghost'}
-          aria-pressed={beats}
-          onClick={onBeats}
-        >
-          <LuMusic />
-          Beats
-        </Button>
-      )}
-      {scene !== null && (
-        <Button
-          size="sm"
-          variant={scene ? 'selectedBrand' : 'ghost'}
-          aria-pressed={scene}
-          onClick={onScene}
-        >
-          <LuColumns2 />
-          Scene
-        </Button>
-      )}
-      {onConsole && (
-        <Button size="sm" variant="ghost" onClick={onConsole}>
-          <LuMonitorSmartphone />
-          Console
-        </Button>
-      )}
+      <TransportNotices run={run} notice={notice} hint={firstHint} />
+      <ViewToggles
+        beats={beats}
+        onBeats={onBeats}
+        scene={scene}
+        onScene={onScene}
+        onConsole={onConsole}
+      />
     </div>
   )
 }

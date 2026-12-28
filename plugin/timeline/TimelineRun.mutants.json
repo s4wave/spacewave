@@ -3,8 +3,8 @@
     "name": "a simulation moves actuators",
     "replace": [
       [
-        "phase' = \"simulate\"\n                 /\\ safetyVerified' = TRUE\n                 /\\ actuatorsMoving' = FALSE",
-        "phase' = \"simulate\"\n                 /\\ safetyVerified' = TRUE\n                 /\\ actuatorsMoving' = TRUE"
+        "  /\\ phase' = \"simulate\"\n  /\\ safetyVerified' = TRUE\n  /\\ actuatorsMoving' = FALSE",
+        "  /\\ phase' = \"simulate\"\n  /\\ safetyVerified' = TRUE\n  /\\ actuatorsMoving' = TRUE"
       ]
     ],
     "expect": "NoMotionWithoutSafety",
@@ -14,8 +14,8 @@
     "name": "a gate holds with actuators still moving",
     "replace": [
       [
-        "phase' = \"holding\"\n           /\\ actuatorsMoving' = FALSE",
-        "phase' = \"holding\"\n           /\\ actuatorsMoving' = TRUE"
+        "  /\\ phase' = \"holding\"\n  /\\ actuatorsMoving' = FALSE",
+        "  /\\ phase' = \"holding\"\n  /\\ actuatorsMoving' = TRUE"
       ]
     ],
     "expect": "NoMotionWithoutSafety",
@@ -25,8 +25,8 @@
     "name": "E-stop leaves actuators moving",
     "replace": [
       [
-        "phase' = \"estop\"\n                /\\ actuatorsMoving' = FALSE\n                /\\ estopLatched' = TRUE",
-        "phase' = \"estop\"\n                /\\ actuatorsMoving' = TRUE\n                /\\ estopLatched' = TRUE"
+        "  /\\ phase' = \"estop\"\n  /\\ actuatorsMoving' = FALSE\n  /\\ estopLatched' = TRUE",
+        "  /\\ phase' = \"estop\"\n  /\\ actuatorsMoving' = TRUE\n  /\\ estopLatched' = TRUE"
       ]
     ],
     "expect": "NoMotionWithoutSafety",
@@ -36,11 +36,88 @@
     "name": "E-stop does not latch",
     "replace": [
       [
-        "phase' = \"estop\"\n                /\\ actuatorsMoving' = FALSE\n                /\\ estopLatched' = TRUE",
-        "phase' = \"estop\"\n                /\\ actuatorsMoving' = FALSE\n                /\\ estopLatched' = FALSE"
+        "  /\\ phase' = \"estop\"\n  /\\ actuatorsMoving' = FALSE\n  /\\ estopLatched' = TRUE",
+        "  /\\ phase' = \"estop\"\n  /\\ actuatorsMoving' = FALSE\n  /\\ estopLatched' = FALSE"
       ]
     ],
     "expect": "EstopHaltsAndLatches",
+    "config": "TimelineRun.cfg"
+  },
+  {
+    "name": "a second operator joins an active lease",
+    "replace": [
+      [
+        "  /\\ holders = {}\n  /\\ holders' = {op}",
+        "  /\\ op \\notin holders\n  /\\ holders' = holders \\cup {op}"
+      ]
+    ],
+    "expect": "SingleLeaseHolder",
+    "config": "TimelineRun.cfg"
+  },
+  {
+    "name": "a second operator steals an active lease",
+    "replace": [
+      [
+        "  /\\ holders = {}\n  /\\ holders' = {op}",
+        "  /\\ op \\notin holders\n  /\\ holders' = {op}"
+      ]
+    ],
+    "expect": "NoLeaseTakeover",
+    "config": "TimelineRun.cfg"
+  },
+  {
+    "name": "arming succeeds without holding a control lease",
+    "replace": [
+      [
+        "ArmTimeline(op) ==\n  /\\ CanCommand(op)\n  /\\ outputsKnown",
+        "ArmTimeline(op) ==\n  /\\ outputsKnown"
+      ]
+    ],
+    "expect": "NoRunWithoutLease",
+    "config": "TimelineRun.cfg"
+  },
+  {
+    "name": "lost lease leaves the run active",
+    "replace": [
+      [
+        "  /\\ actuatorsMoving' = FALSE\n  /\\ outputsKnown' = FALSE\n  /\\ lostAckPending' = TRUE\n  /\\ phase' = IF phase = \"estop\" THEN \"estop\" ELSE \"stopped\"",
+        "  /\\ actuatorsMoving' = actuatorsMoving\n  /\\ outputsKnown' = FALSE\n  /\\ lostAckPending' = TRUE\n  /\\ phase' = phase"
+      ]
+    ],
+    "expect": "NoRunWithoutLease",
+    "config": "TimelineRun.cfg"
+  },
+  {
+    "name": "lost lease retains the lease holder",
+    "replace": [
+      [
+        "  /\\ holders' = {}\n  /\\ leaseLost' = TRUE",
+        "  /\\ holders' = holders\n  /\\ leaseLost' = TRUE"
+      ]
+    ],
+    "expect": "LostLeaseStopsCommands",
+    "config": "TimelineRun.cfg"
+  },
+  {
+    "name": "lost lease keeps outputs marked known",
+    "replace": [
+      [
+        "  /\\ outputsKnown' = FALSE\n  /\\ lostAckPending' = TRUE",
+        "  /\\ outputsKnown' = TRUE\n  /\\ lostAckPending' = TRUE"
+      ]
+    ],
+    "expect": "UnknownOutputsUntilReported",
+    "config": "TimelineRun.cfg"
+  },
+  {
+    "name": "arming succeeds while outputs remain unknown after lease loss",
+    "replace": [
+      [
+        "ArmTimeline(op) ==\n  /\\ CanCommand(op)\n  /\\ outputsKnown\n  /\\ phase = \"stopped\"",
+        "ArmTimeline(op) ==\n  /\\ CanCommand(op)\n  /\\ phase = \"stopped\""
+      ]
+    ],
+    "expect": "UnknownOutputsUntilReported",
     "config": "TimelineRun.cfg"
   }
 ]

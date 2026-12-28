@@ -1,5 +1,5 @@
 ---
-title: "Timeline lifecycle: simulate, arm, live execution, gates, and E-stop recovery"
+title: "Timeline lifecycle: lease control, simulate, arm, live execution, gates, and E-stop recovery"
 ---
 stateDiagram-v2
   state "Legend" as legend {
@@ -18,27 +18,36 @@ stateDiagram-v2
   class lg5 pink
   s0: Stopped (editing allowed)
   s1: Simulating in 3D Scene (hardware disarmed)
-  s2: Armed (safety bounds locked on Devices)
-  s3: E-stop latched (local safe-land / halt)
-  s4: Playing live (clock locked, actuators active)
-  s5: Holding at operator or sensor gate
+  s2: Stopped (lease lost, outputs unknown)
+  s3: Armed (safety bounds locked on Devices)
+  s4: E-stop latched (local safe-land / halt)
+  s5: Playing live (clock locked, actuators active)
+  s6: Holding at operator or sensor gate
   [*] --> s0
   s0 --> s1: press Simulate
-  s0 --> s2: load safety bounds and Arm
+  s0 --> s2: control lease lost (commands stop, outputs unknown)
+  s0 --> s3: load safety bounds and Arm
   s1 --> s0: stop simulation
-  s2 --> s0: Disarm
-  s2 --> s3: E-stop pressed or watchdog expires
-  s2 --> s4: operator calls GO
-  s3 --> s0: all actuators safe#59; operator clears E-stop
-  s4 --> s0: run finishes and disarms
-  s4 --> s3: E-stop pressed or watchdog expires
-  s4 --> s5: reach operator or sensor gate
+  s1 --> s2: control lease lost (commands stop, outputs unknown) or stop simulation
+  s2 --> s0: outputs report safe
+  s3 --> s0: Disarm
+  s3 --> s2: control lease lost (commands stop, outputs unknown)
+  s3 --> s4: E-stop pressed or watchdog expires
+  s3 --> s5: operator calls GO
+  s2 --> s1: press Simulate
+  s4 --> s0: all actuators safe#59; operator clears E-stop
   s5 --> s0: run finishes and disarms
-  s5 --> s3: E-stop pressed or watchdog expires
-  s5 --> s4: operator confirms GO or condition met
+  s5 --> s2: control lease lost (commands stop, outputs unknown)
+  s5 --> s4: E-stop pressed or watchdog expires
+  s5 --> s6: reach operator or sensor gate
+  s6 --> s0: run finishes and disarms
+  s6 --> s2: control lease lost (commands stop, outputs unknown)
+  s6 --> s4: E-stop pressed or watchdog expires
+  s6 --> s5: operator confirms GO or condition met
   class s0 tan
   class s1 purple
-  class s2 yellow
-  class s3 pink
-  class s4 teal
-  class s5 orange
+  class s2 pink
+  class s3 yellow
+  class s4 pink
+  class s5 teal
+  class s6 orange

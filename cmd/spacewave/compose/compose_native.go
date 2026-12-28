@@ -32,6 +32,7 @@ import (
 	core_tagdetector "github.com/s4wave/spacewave/core/tagdetector"
 	terminal_remoteshell "github.com/s4wave/spacewave/core/terminal/remoteshell"
 	terminal_sshdelegate "github.com/s4wave/spacewave/core/terminal/sshdelegate"
+	core_timelinerunner "github.com/s4wave/spacewave/core/timelinerunner"
 	track_relay "github.com/s4wave/spacewave/core/track/relay"
 	"github.com/s4wave/spacewave/core/transport"
 	forge_skiffos "github.com/s4wave/spacewave/forge/lib/skiffos"
@@ -96,6 +97,7 @@ func composeNative(composition *compose.Composition) {
 		func(b bus.Bus) controller.Factory { return space_world_replica_controller.NewFactory(b) },
 		func(b bus.Bus) controller.Factory { return core_tagdetector.NewFactory(b) },
 		func(b bus.Bus) controller.Factory { return core_poserecorder.NewFactory(b) },
+		func(b bus.Bus) controller.Factory { return core_timelinerunner.NewFactory(b) },
 		func(_ bus.Bus) controller.Factory { return forge_skiffos.NewFactory() },
 		func(_ bus.Bus) controller.Factory { return forge_skiffos_audit.NewFactory() },
 		func(_ bus.Bus) controller.Factory { return forge_skiffos_update.NewFactory() },

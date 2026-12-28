@@ -2,7 +2,6 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useState,
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
@@ -15,13 +14,25 @@ import {
 } from '@s4wave/web/state/persist-store.js'
 
 import { OperatorConsole } from './OperatorConsole.js'
-
 import { PlayheadClock, type FrameScheduler } from './playhead-clock.js'
-import { buildTimelineModel } from './timeline-model.js'
-import type { TransportPress } from './timeline-run.js'
-import { TimelineTransport } from './timeline-transport.js'
+import { buildTimelineModel, type TimelineModel } from './timeline-model.js'
+import { controlBlockedReasons, type TransportPress } from './timeline-run.js'
+import {
+  TimelineTransport,
+  type TimelineRunClient,
+} from './timeline-transport.js'
 import { TrackLanes } from './TrackLanes.js'
 import { TransportBar } from './TransportBar.js'
+
+// emptyTimelineModel is a placeholder handed to TimelineTransport before the
+// workspace effect syncs the authored TimelineModel.
+const emptyTimelineModel: TimelineModel = {
+  durationNs: 0,
+  lanes: [],
+  segments: [],
+  gates: [],
+  beats: [],
+}
 
 // WorkspaceMode is the face a Timeline workspace shows: the editor's lanes or
 // the touch-first Operator Console.
@@ -31,28 +42,42 @@ export type WorkspaceMode = 'editor' | 'console'
 // Operator Console until the operator picks a mode.
 const phoneQuery = '(max-width: 639px)'
 
-// TimelineWorkspace runs and draws one Timeline in one of two modes. The
-// editor shows the transport bar over the ruler and lanes, and the Scene
-// preview beside them when scenePane is set and the Scene toggle is on. The
-// Operator Console shows the same run as a live-show gate pad. The run follows
-// TimelineRun.tla in one TimelineTransport both modes share, so switching
-// modes keeps the run; the workspace renders when the run changes state, never
-// per display frame. The mode persists once picked and otherwise follows the
-// viewport width. frames replaces the browser's frame clock in tests.
+// TimelineWorkspace displays one Timeline and watches its standing
+// TimelineRunService in either editor or Operator Console mode. Both modes
+// share one TimelineTransport subscription, so switching modes keeps the same
+// watch stream without mutating run state in the browser.
 export function TimelineWorkspace({
   timeline,
+  runClient = null,
+  holderId = 'viewer/local',
+  holderName = 'Operator',
+  serviceNotice = null,
   scenePane,
   frames,
 }: {
   timeline: Timeline
+  runClient?: TimelineRunClient | null
+  holderId?: string
+  holderName?: string
+  serviceNotice?: string | null
   scenePane?: ReactNode
   frames?: FrameScheduler
 }) {
   const model = useMemo(() => buildTimelineModel(timeline), [timeline])
-  const [transport] = useState(
-    () => new TimelineTransport(model, new PlayheadClock(frames)),
+  const transport = useMemo(
+    () =>
+      new TimelineTransport(emptyTimelineModel, runClient, {
+        holderId,
+        holderName,
+        clock: new PlayheadClock(frames),
+      }),
+    [runClient, holderId, holderName, frames],
   )
   const run = useSyncExternalStore(transport.subscribe, transport.getRun)
+  const transportNotice = useSyncExternalStore(
+    transport.subscribe,
+    transport.getNotice,
+  )
   const ns = useStateNamespace(['timeline'])
   const [beats, setBeats] = useStateAtom(ns, 'beats', true)
   const [scene, setScene] = useStateAtom(ns, 'scene-split', false)
@@ -60,12 +85,14 @@ export function TimelineWorkspace({
   const phone = useMediaQuery(phoneQuery)
   const mode: WorkspaceMode = picked || (phone ? 'console' : 'editor')
 
-  // Hand an edited Timeline to the running transport, and stop its frame loop
-  // when the workspace goes away.
+  // Hand an edited Timeline to the watching transport, and abort its watch
+  // stream when the workspace unmounts or switches runner clients.
   useEffect(() => transport.setModel(model), [transport, model])
   useEffect(() => () => transport.dispose(), [transport])
 
-  // Disable the presses this Timeline cannot take, saying why.
+  // Merge timeline validation blocks with service connection, lease, and
+  // unknown-output blocks so every disabled button states why.
+  const connected = transport.isConnected()
   const blocked = useMemo(() => {
     const out: Partial<Record<TransportPress, string>> = {}
     if (model.durationNs <= 0) {
@@ -74,28 +101,48 @@ export function TimelineWorkspace({
     } else if (!timeline.safetyBounds) {
       out.arm = 'Set safety bounds before arming'
     }
+    const controlBlocks = controlBlockedReasons(run, holderId, connected)
+    for (const [press, reason] of Object.entries(controlBlocks) as [
+      TransportPress,
+      string,
+    ][]) {
+      if (!out[press]) out[press] = reason
+    }
     return out
-  }, [model.durationNs, timeline.safetyBounds])
+  }, [model.durationNs, timeline.safetyBounds, run, holderId, connected])
 
   const onPress = useCallback(
     (press: TransportPress) => {
-      transport.press(press)
+      void transport.press(press)
     },
     [transport],
   )
+  const onRequestControl = useCallback(() => {
+    void transport.requestControl()
+  }, [transport])
+  const onReleaseControl = useCallback(() => {
+    void transport.releaseControl()
+  }, [transport])
   const now = useMemo(() => (frames ? () => frames.now() : undefined), [frames])
+  const notice = transportNotice ?? serviceNotice
   const showScene = scenePane !== undefined && scene
 
-  // Show the Operator Console over the shared run.
+  // Show the Operator Console over the watched run.
   if (mode === 'console') {
     return (
       <OperatorConsole
+        title={timeline.name || 'Timeline'}
         clock={transport.clock}
         run={run}
+        viewerId={holderId}
+        connected={connected}
+        notice={notice}
         model={model}
         timebase={timeline.timebase}
         blocked={blocked}
         onPress={onPress}
+        onRequestControl={onRequestControl}
+        onReleaseControl={onReleaseControl}
         onEditor={() => setPicked('editor')}
         now={now}
       />
@@ -107,9 +154,14 @@ export function TimelineWorkspace({
       <TransportBar
         clock={transport.clock}
         run={run}
+        viewerId={holderId}
+        connected={connected}
+        notice={notice}
         timebase={timeline.timebase}
         blocked={blocked}
         onPress={onPress}
+        onRequestControl={onRequestControl}
+        onReleaseControl={onReleaseControl}
         beats={model.beats.length > 0 ? beats : null}
         onBeats={() => setBeats(!beats)}
         scene={scenePane !== undefined ? scene : null}

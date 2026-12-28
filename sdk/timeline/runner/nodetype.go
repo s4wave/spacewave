@@ -15,6 +15,8 @@ const NodeTypeID = "timeline-runner"
 
 // Output port names declared by timeline-runner.
 const (
+	// RunPort serves TimelineRunService SRPC on a Flowgraph stream port.
+	RunPort = "run"
 	// ClockPort serves Bifrost RTT clock synchronization on track/clock.
 	ClockPort = "clock"
 	// AudioPort emits timed audio tracks on track/audio.
@@ -27,8 +29,15 @@ const (
 	SpatialPort = "spatial"
 )
 
+// RunPortTypeID is the Flowgraph stream port type ID used by RunPort so
+// clients open TimelineRunService through FlowgraphResource.OpenNodePort.
+const RunPortTypeID = "stream"
+
 // ParamSyncIntervalMs optionally overrides the RTT clock sync interval in ms.
 const ParamSyncIntervalMs = "sync-interval-ms"
+
+// ParamLeaseTTLMs optionally overrides the control lease TTL in ms.
+const ParamLeaseTTLMs = "lease-ttl-ms"
 
 // NodeType is the timeline-runner Flowgraph node type. A placed runner binds
 // a spacewave/timeline object (with Reads=false) and therefore holds exclusive
@@ -40,10 +49,15 @@ func (NodeType) GetDisplayName() string {
 	return "Timeline Runner"
 }
 
-// GetPorts returns the clock, audio, control, signal, and spatial output track
-// ports declared by a timeline-runner node.
+// GetPorts returns the run stream port and the clock, audio, control, signal,
+// and spatial output track ports declared by a timeline-runner node.
 func (NodeType) GetPorts() []*s4wave_flowgraph.FlowgraphPort {
 	return []*s4wave_flowgraph.FlowgraphPort{
+		{
+			Name:      RunPort,
+			Direction: s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT,
+			TypeId:    RunPortTypeID,
+		},
 		{
 			Name:      ClockPort,
 			Direction: s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT,
@@ -98,6 +112,10 @@ func NewConfigFromNode(node *s4wave_flowgraph.PlacedFlowgraphNode) (*Config, err
 	if err != nil {
 		return nil, err
 	}
+	runProto, err := s4wave_flowgraph.NodePortProtocolID(node.FlowgraphKey, node.NodeID, RunPort)
+	if err != nil {
+		return nil, err
+	}
 	conf := &Config{
 		EngineId:        node.EngineID,
 		TimelineKey:     node.Node.GetObjectKey(),
@@ -105,15 +123,23 @@ func NewConfigFromNode(node *s4wave_flowgraph.PlacedFlowgraphNode) (*Config, err
 		NodeId:          node.NodeID,
 		LocalPeerId:     node.DevicePeerID,
 		ClockProtocolId: string(clockProto),
+		RunProtocolId:   string(runProto),
 	}
 
-	// Parse optional sync-interval-ms parameter when provided.
+	// Parse optional sync-interval-ms and lease-ttl-ms parameters when provided.
 	if raw := node.Node.GetParameters()[ParamSyncIntervalMs]; raw != "" {
 		ms, parseErr := strconv.ParseUint(raw, 10, 64)
 		if parseErr != nil {
 			return nil, errors.Errorf("parameter %s %q is not an unsigned integer", ParamSyncIntervalMs, raw)
 		}
 		conf.SyncIntervalMs = ms
+	}
+	if raw := node.Node.GetParameters()[ParamLeaseTTLMs]; raw != "" {
+		ms, parseErr := strconv.ParseUint(raw, 10, 64)
+		if parseErr != nil {
+			return nil, errors.Errorf("parameter %s %q is not an unsigned integer", ParamLeaseTTLMs, raw)
+		}
+		conf.LeaseTtlMs = ms
 	}
 	if err := conf.Validate(); err != nil {
 		return nil, err

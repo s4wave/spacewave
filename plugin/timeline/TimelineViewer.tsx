@@ -1,7 +1,15 @@
+import { useState } from 'react'
 import { LuClapperboard } from 'react-icons/lu'
 
+import {
+  useResource,
+  useResourceValue,
+} from '@aptre/bldr-sdk/hooks/useResource.js'
+import { FlowgraphHandle } from '@s4wave/sdk/flowgraph/flowgraph.js'
 import { Timeline } from '@s4wave/sdk/timeline/timeline.pb.js'
+import { TimelineRunServiceClient } from '@s4wave/sdk/timeline/runner/runner_srpc.pb.js'
 import type { ObjectQuery } from '@s4wave/sdk/sync/object-query.js'
+import { iriToKey, keyToIRI } from '@s4wave/sdk/world/graph-utils.js'
 import { accessObjectRootWorldState } from '@s4wave/sdk/world/utils.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
@@ -11,6 +19,25 @@ import { useObjectQuery } from '@s4wave/web/sync/useObjectQuery.js'
 import { ScenePreview } from './ScenePreview.js'
 import { TimelineWorkspace } from './TimelineWorkspace.js'
 
+// CONTROL_PREDICATE is the Flowgraph World edge recording exclusive control
+// of one standing timeline-runner node over its Timeline object.
+const CONTROL_PREDICATE = '<flowgraph/controls>'
+
+// RUN_PORT is the Flowgraph stream port serving TimelineRunService.
+const RUN_PORT = 'run'
+
+// viewerCounter numbers fallback viewer IDs when crypto.randomUUID is absent.
+let viewerCounter = 0
+
+// createViewerId mints a stable identity for one mounted TimelineViewer tab.
+function createViewerId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
+    return `viewer/${crypto.randomUUID()}`
+  }
+  viewerCounter += 1
+  return `viewer/${viewerCounter}`
+}
+
 // readTimeline decodes the Timeline block at the object's root.
 const readTimeline: ObjectQuery<Timeline | null> = async (object, signal) => {
   using cursor = await accessObjectRootWorldState(object, signal)
@@ -18,15 +45,66 @@ const readTimeline: ObjectQuery<Timeline | null> = async (object, signal) => {
   return block.found && block.data ? Timeline.fromBinary(block.data) : null
 }
 
-// TimelineViewer shows a spacewave/timeline object: its tracks and segments
-// on an SMPTE ruler, the transport that simulates or runs it, and a Scene
-// preview beside it. The run's transport is local to the viewer.
+// decodeNodeId unquotes the Go strconv.Quote label stored on a
+// <flowgraph/controls> graph quad.
+function decodeNodeId(label: string | undefined): string {
+  if (!label) return ''
+  try {
+    const parsed: unknown = JSON.parse(label)
+    if (typeof parsed === 'string') return parsed
+  } catch {
+    // Fall back to raw label when not JSON-quoted.
+  }
+  return label
+}
+
+// TimelineViewer shows a spacewave/timeline object and connects to the
+// standing timeline-runner Flowgraph service that controls it.
 export default function TimelineViewer({
   objectInfo,
   worldState,
 }: ObjectViewerComponentProps) {
   const timelineKey = getObjectKey(objectInfo)
   const timeline = useObjectQuery(worldState, timelineKey, readTimeline)
+  const [viewerId] = useState(createViewerId)
+
+  // Resolve the standing timeline-runner Flowgraph node controlling this
+  // Timeline and open its "run" SRPC stream port.
+  const runnerResource = useResource(
+    worldState,
+    async (world, signal, cleanup) => {
+      // Find the one Flowgraph node holding <flowgraph/controls> on timelineKey.
+      if (!world || !timelineKey) return null
+      const quads = await world.lookupGraphQuads(
+        undefined,
+        CONTROL_PREDICATE,
+        keyToIRI(timelineKey),
+        undefined,
+        1,
+        signal,
+      )
+      const edge = quads.quads?.[0]
+      const flowgraphKey = edge?.subject ? iriToKey(edge.subject) : ''
+      const nodeId = decodeNodeId(edge?.label)
+      if (!flowgraphKey || !nodeId) return null
+
+      // Access the Flowgraph resource and open the runner node's "run" stream port.
+      const access = await world.accessTypedObject(flowgraphKey, signal)
+      if (!access.resourceId) return null
+      const ref = world.getResourceRef().createRef(access.resourceId)
+      const flowgraph = cleanup(new FlowgraphHandle(ref))
+      return new TimelineRunServiceClient(
+        flowgraph.openNodePort(nodeId, RUN_PORT),
+      )
+    },
+    [timelineKey],
+  )
+  const runClient = useResourceValue(runnerResource)
+  const serviceNotice = runnerResource.error
+    ? `Timeline runner unavailable: ${runnerResource.error.message}`
+    : !runnerResource.loading && !runClient
+      ? 'No timeline-runner service is attached to this Timeline'
+      : null
 
   // Show the failed read, the wait, or an object without a Timeline block.
   if (timeline.error) {
@@ -54,6 +132,10 @@ export default function TimelineViewer({
   return (
     <TimelineWorkspace
       timeline={timeline.value}
+      runClient={runClient}
+      holderId={viewerId}
+      holderName="Operator"
+      serviceNotice={serviceNotice}
       scenePane={<ScenePreview worldState={worldState} />}
     />
   )

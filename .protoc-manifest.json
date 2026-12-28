@@ -401,6 +401,24 @@
         }
       }
     },
+    "5d6eac972d6d2f5a5b09ba60d080d82229645c3e8a3a173414d2e4b4430b5bde": {
+      "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
+      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
+      "packages": {
+        "github.com/s4wave/spacewave/sdk/timeline/runner": {
+          "hash": "6a3845e6283333b416ab0128bd9f8e6dd0b4c3deb4d202a566da2ce33f589fdf",
+          "generatedFiles": [
+            "sdk/timeline/runner/runner.pb.go",
+            "sdk/timeline/runner/runner.pb.ts",
+            "sdk/timeline/runner/runner_srpc.pb.go",
+            "sdk/timeline/runner/runner_srpc.pb.ts"
+          ],
+          "protoFiles": [
+            "sdk/timeline/runner/runner.proto"
+          ]
+        }
+      }
+    },
     "64c6e1549f10bf264d4c30ca7d7ecc4989b0e99fc6852515fcb45148a5cc11c4": {
       "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
       "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
@@ -5738,10 +5756,12 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/timeline/runner": {
-          "hash": "e7f78d66c9723ce1e32a013cb6e7761483a40632d33144be923e56310d5d0e01",
+          "hash": "6a3845e6283333b416ab0128bd9f8e6dd0b4c3deb4d202a566da2ce33f589fdf",
           "generatedFiles": [
             "sdk/timeline/runner/runner.pb.go",
-            "sdk/timeline/runner/runner.pb.ts"
+            "sdk/timeline/runner/runner.pb.ts",
+            "sdk/timeline/runner/runner_srpc.pb.go",
+            "sdk/timeline/runner/runner_srpc.pb.ts"
           ],
           "protoFiles": [
             "sdk/timeline/runner/runner.proto"

@@ -66,7 +66,156 @@ export const TimelineRunState_Enum = /* @__PURE__ */ createEnumType(
 )
 
 /**
- * Config configures a timeline-runner controller on a Device's Session.
+ * ControlLeaseStatus reports the lifecycle state of the control lease.
+ *
+ * @generated from enum s4wave.timeline.runner.ControlLeaseStatus
+ */
+export enum ControlLeaseStatus {
+  /**
+   * CONTROL_LEASE_STATUS_UNKNOWN is the unset lease status.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * CONTROL_LEASE_STATUS_AVAILABLE means no operator holds the control lease.
+   */
+  AVAILABLE = 1,
+
+  /**
+   * CONTROL_LEASE_STATUS_HELD means one named operator holds an active lease.
+   */
+  HELD = 2,
+
+  /**
+   * CONTROL_LEASE_STATUS_LOST means the active lease expired before renewal;
+   * commands are stopped until a new lease is acquired and outputs report.
+   */
+  LOST = 3,
+}
+
+export const ControlLeaseStatus_Enum = /* @__PURE__ */ createEnumType(
+  's4wave.timeline.runner.ControlLeaseStatus',
+  [
+    [0, 'CONTROL_LEASE_STATUS_UNKNOWN'],
+    [1, 'CONTROL_LEASE_STATUS_AVAILABLE'],
+    [2, 'CONTROL_LEASE_STATUS_HELD'],
+    [3, 'CONTROL_LEASE_STATUS_LOST'],
+  ],
+)
+
+/**
+ * OutputReportStatus reports whether an output state is confirmed or unknown.
+ *
+ * @generated from enum s4wave.timeline.runner.OutputReportStatus
+ */
+export enum OutputReportStatus {
+  /**
+   * OUTPUT_REPORT_STATUS_UNKNOWN means the output has not confirmed its state,
+   * for example after a lost control lease.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * OUTPUT_REPORT_STATUS_CONFIRMED means the output reported its state cleanly.
+   */
+  CONFIRMED = 1,
+
+  /**
+   * OUTPUT_REPORT_STATUS_STOPPED means the output explicitly confirmed safe stop.
+   */
+  STOPPED = 2,
+}
+
+export const OutputReportStatus_Enum = /* @__PURE__ */ createEnumType(
+  's4wave.timeline.runner.OutputReportStatus',
+  [
+    [0, 'OUTPUT_REPORT_STATUS_UNKNOWN'],
+    [1, 'OUTPUT_REPORT_STATUS_CONFIRMED'],
+    [2, 'OUTPUT_REPORT_STATUS_STOPPED'],
+  ],
+)
+
+/**
+ * RunCommandKind selects one state transition requested against a TimelineRun.
+ *
+ * @generated from enum s4wave.timeline.runner.RunCommandKind
+ */
+export enum RunCommandKind {
+  /**
+   * RUN_COMMAND_KIND_UNKNOWN is the unset command.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * RUN_COMMAND_KIND_SIMULATE transitions STOPPED -> SIMULATING.
+   */
+  SIMULATE = 1,
+
+  /**
+   * RUN_COMMAND_KIND_ARM verifies safety bounds and transitions STOPPED -> ARMED.
+   */
+  ARM = 2,
+
+  /**
+   * RUN_COMMAND_KIND_DISARM transitions ARMED -> STOPPED.
+   */
+  DISARM = 3,
+
+  /**
+   * RUN_COMMAND_KIND_PLAY transitions ARMED -> RUNNING.
+   */
+  PLAY = 4,
+
+  /**
+   * RUN_COMMAND_KIND_HOLD pauses a running or simulating run at a gate or hold.
+   */
+  HOLD = 5,
+
+  /**
+   * RUN_COMMAND_KIND_GO releases the active gate or hold.
+   */
+  GO = 6,
+
+  /**
+   * RUN_COMMAND_KIND_STOP stops simulation or finishes a live run.
+   */
+  STOP = 7,
+
+  /**
+   * RUN_COMMAND_KIND_ESTOP latches emergency stop immediately.
+   */
+  ESTOP = 8,
+
+  /**
+   * RUN_COMMAND_KIND_CLEAR_ESTOP clears a latched E-stop back to STOPPED.
+   */
+  CLEAR_ESTOP = 9,
+
+  /**
+   * RUN_COMMAND_KIND_SEEK moves the playhead while STOPPED or SIMULATING.
+   */
+  SEEK = 10,
+}
+
+export const RunCommandKind_Enum = /* @__PURE__ */ createEnumType(
+  's4wave.timeline.runner.RunCommandKind',
+  [
+    [0, 'RUN_COMMAND_KIND_UNKNOWN'],
+    [1, 'RUN_COMMAND_KIND_SIMULATE'],
+    [2, 'RUN_COMMAND_KIND_ARM'],
+    [3, 'RUN_COMMAND_KIND_DISARM'],
+    [4, 'RUN_COMMAND_KIND_PLAY'],
+    [5, 'RUN_COMMAND_KIND_HOLD'],
+    [6, 'RUN_COMMAND_KIND_GO'],
+    [7, 'RUN_COMMAND_KIND_STOP'],
+    [8, 'RUN_COMMAND_KIND_ESTOP'],
+    [9, 'RUN_COMMAND_KIND_CLEAR_ESTOP'],
+    [10, 'RUN_COMMAND_KIND_SEEK'],
+  ],
+)
+
+/**
+ * Config configures a timeline-runner controller on a Device Session.
  *
  * @generated from message s4wave.timeline.runner.Config
  */
@@ -84,7 +233,7 @@ export interface Config {
    */
   flowgraphKey?: string
   /**
-   * NodeId is the runner node's ID within the Flowgraph.
+   * NodeId is the runner node ID within the Flowgraph.
    */
   nodeId?: string
   /**
@@ -101,6 +250,16 @@ export interface Config {
    * the default interval.
    */
   syncIntervalMs?: bigint
+  /**
+   * RunProtocolId is the Bifrost protocol ID serving TimelineRunService on the
+   * run stream port.
+   */
+  runProtocolId?: string
+  /**
+   * LeaseTtlMs is the default control lease duration in milliseconds. Zero uses
+   * the service default.
+   */
+  leaseTtlMs?: bigint
 }
 
 export const Config: MessageType<Config> =
@@ -114,6 +273,8 @@ export const Config: MessageType<Config> =
       [5, 'local_peer_id', 9],
       [6, 'clock_protocol_id', 9],
       [7, 'sync_interval_ms', 4],
+      [8, 'run_protocol_id', 9],
+      [9, 'lease_ttl_ms', 4],
     ],
   )
 
@@ -129,7 +290,7 @@ export interface ClockSyncRequest {
    */
   seq?: bigint
   /**
-   * ClientSendNs is the client's monotonic/wall clock timestamp T1 on send.
+   * ClientSendNs is the client monotonic or wall clock timestamp T1 on send.
    */
   clientSendNs?: bigint
 }
@@ -159,11 +320,11 @@ export interface ClockSyncResponse {
    */
   clientSendNs?: bigint
   /**
-   * ServerRecvNs is the runner's timestamp T2 when the request arrived.
+   * ServerRecvNs is the runner timestamp T2 when the request arrived.
    */
   serverRecvNs?: bigint
   /**
-   * ServerSendNs is the runner's timestamp T3 when the response was sent.
+   * ServerSendNs is the runner timestamp T3 when the response was sent.
    */
   serverSendNs?: bigint
   /**
@@ -192,4 +353,519 @@ export const ClockSyncResponse: MessageType<ClockSyncResponse> =
       [6, 'timeline_ns', 4],
       [7, 'holding_segment_id', 9],
     ],
+  )
+
+/**
+ * ControlLease records who holds exclusive command authority over a
+ * TimelineRun and when that lease expires.
+ *
+ * @generated from message s4wave.timeline.runner.ControlLease
+ */
+export interface ControlLease {
+  /**
+   * Status reports whether the lease is available, held, or lost.
+   */
+  status?: ControlLeaseStatus
+  /**
+   * HolderId is the unique identity of the current lease holder, or empty
+   * when no lease is held.
+   */
+  holderId?: string
+  /**
+   * HolderName is the human-readable display name of the holder, or empty.
+   */
+  holderName?: string
+  /**
+   * LeaseId uniquely identifies this lease grant so stale commands or renewals
+   * from an earlier lease are refused.
+   */
+  leaseId?: string
+  /**
+   * ExpiresAtUnixMs is the Unix millisecond timestamp when the lease expires.
+   */
+  expiresAtUnixMs?: bigint
+  /**
+   * LastHolderId records the holder whose lease was lost when status is LOST.
+   */
+  lastHolderId?: string
+  /**
+   * LastHolderName records the display name of the holder whose lease was lost.
+   */
+  lastHolderName?: string
+}
+
+export const ControlLease: MessageType<ControlLease> =
+  /* @__PURE__ */ createMessageType<ControlLease>(
+    's4wave.timeline.runner.ControlLease',
+    () => [
+      [1, 'status', 14, 0, ControlLeaseStatus_Enum],
+      [2, 'holder_id', 9],
+      [3, 'holder_name', 9],
+      [4, 'lease_id', 9],
+      [5, 'expires_at_unix_ms', 3],
+      [6, 'last_holder_id', 9],
+      [7, 'last_holder_name', 9],
+    ],
+  )
+
+/**
+ * OutputStatus records the last confirmed state reported by one output target.
+ *
+ * @generated from message s4wave.timeline.runner.OutputStatus
+ */
+export interface OutputStatus {
+  /**
+   * OutputId uniquely identifies the output, such as a track ID or device key.
+   */
+  outputId?: string
+  /**
+   * Name is the human-readable output label.
+   */
+  name?: string
+  /**
+   * Status reports whether this output is confirmed, stopped, or unknown.
+   */
+  status?: OutputReportStatus
+  /**
+   * Detail optionally describes the output report or why it is unknown.
+   */
+  detail?: string
+  /**
+   * ReportedAtUnixMs is when the output last reported, or 0 if unreported.
+   */
+  reportedAtUnixMs?: bigint
+}
+
+export const OutputStatus: MessageType<OutputStatus> =
+  /* @__PURE__ */ createMessageType<OutputStatus>(
+    's4wave.timeline.runner.OutputStatus',
+    () => [
+      [1, 'output_id', 9],
+      [2, 'name', 9],
+      [3, 'status', 14, 0, OutputReportStatus_Enum],
+      [4, 'detail', 9],
+      [5, 'reported_at_unix_ms', 3],
+    ],
+  )
+
+/**
+ * RunSnapshot is the authoritative state of one service-owned TimelineRun
+ * pushed to every watcher and returned by commands.
+ *
+ * @generated from message s4wave.timeline.runner.RunSnapshot
+ */
+export interface RunSnapshot {
+  /**
+   * Revision increases monotonically on every state, lease, or output change.
+   */
+  revision?: bigint
+  /**
+   * State is the current TimelineRunState.
+   */
+  state?: TimelineRunState
+  /**
+   * BoundsLoaded reports whether SafetyBounds were loaded on arming.
+   */
+  boundsLoaded?: boolean
+  /**
+   * SafetyVerified reports whether static safety checks passed.
+   */
+  safetyVerified?: boolean
+  /**
+   * ActuatorsMoving reports whether live physical outputs are active.
+   */
+  actuatorsMoving?: boolean
+  /**
+   * EstopLatched reports whether an emergency stop fault is latched.
+   */
+  estopLatched?: boolean
+  /**
+   * EstopReason describes why E-stop was latched.
+   */
+  estopReason?: string
+  /**
+   * TimelineNs is the playhead position in nanoseconds at updated_at_unix_ms.
+   */
+  timelineNs?: bigint
+  /**
+   * PlayheadRunning reports whether the playhead clock is currently advancing.
+   */
+  playheadRunning?: boolean
+  /**
+   * HoldingSegmentId is set when waiting at a WAIT_OPERATOR gate, or empty for
+   * an explicit operator hold or when not holding.
+   */
+  holdingSegmentId?: string
+  /**
+   * HoldingGateLabel is the prompt shown while waiting at a gate or hold.
+   */
+  holdingGateLabel?: string
+  /**
+   * HoldingAtNs is the timeline position where the active gate or hold sits.
+   */
+  holdingAtNs?: bigint
+  /**
+   * HasGateHold reports whether the run is paused at a gate in HOLDING or
+   * during SIMULATING rehearsal.
+   */
+  hasGateHold?: boolean
+  /**
+   * ReleasedGateIds lists the WAIT_OPERATOR segment IDs released in this run.
+   */
+  releasedGateIds?: string[]
+  /**
+   * Lease is the current control lease state.
+   */
+  lease?: ControlLease
+  /**
+   * OutputsKnown is true when every tracked output has confirmed its state.
+   */
+  outputsKnown?: boolean
+  /**
+   * Outputs lists each tracked output confirmation status.
+   */
+  outputs?: OutputStatus[]
+  /**
+   * UpdatedAtUnixMs is the server Unix timestamp when this snapshot was taken.
+   */
+  updatedAtUnixMs?: bigint
+}
+
+export const RunSnapshot: MessageType<RunSnapshot> =
+  /* @__PURE__ */ createMessageType<RunSnapshot>(
+    's4wave.timeline.runner.RunSnapshot',
+    () => [
+      [1, 'revision', 4],
+      [2, 'state', 14, 0, TimelineRunState_Enum],
+      [3, 'bounds_loaded', 8],
+      [4, 'safety_verified', 8],
+      [5, 'actuators_moving', 8],
+      [6, 'estop_latched', 8],
+      [7, 'estop_reason', 9],
+      [8, 'timeline_ns', 4],
+      [9, 'playhead_running', 8],
+      [10, 'holding_segment_id', 9],
+      [11, 'holding_gate_label', 9],
+      [12, 'holding_at_ns', 4],
+      [13, 'has_gate_hold', 8],
+      [14, 'released_gate_ids', 9, 1],
+      [15, 'lease', 11, 0, ControlLease.codec],
+      [16, 'outputs_known', 8],
+      [17, 'outputs', 11, 1, OutputStatus.codec],
+      [18, 'updated_at_unix_ms', 3],
+    ],
+  )
+
+/**
+ * AcquireControlRequest requests or renews the exclusive control lease.
+ *
+ * @generated from message s4wave.timeline.runner.AcquireControlRequest
+ */
+export interface AcquireControlRequest {
+  /**
+   * HolderId uniquely identifies the requesting operator or viewer.
+   */
+  holderId?: string
+  /**
+   * HolderName is the human-readable name shown to other viewers.
+   */
+  holderName?: string
+  /**
+   * TtlMs optionally requests a lease duration in milliseconds. Zero uses
+   * the service default lease TTL.
+   */
+  ttlMs?: bigint
+}
+
+export const AcquireControlRequest: MessageType<AcquireControlRequest> =
+  /* @__PURE__ */ createMessageType<AcquireControlRequest>(
+    's4wave.timeline.runner.AcquireControlRequest',
+    () => [
+      [1, 'holder_id', 9],
+      [2, 'holder_name', 9],
+      [3, 'ttl_ms', 4],
+    ],
+  )
+
+/**
+ * AcquireControlResponse reports whether control was granted or refused.
+ *
+ * @generated from message s4wave.timeline.runner.AcquireControlResponse
+ */
+export interface AcquireControlResponse {
+  /**
+   * Granted is true when the caller now holds the active control lease.
+   */
+  granted?: boolean
+  /**
+   * RefusedReason explains why control was refused, naming the current holder.
+   */
+  refusedReason?: string
+  /**
+   * Snapshot is the authoritative run state including the active ControlLease.
+   */
+  snapshot?: RunSnapshot
+}
+
+export const AcquireControlResponse: MessageType<AcquireControlResponse> =
+  /* @__PURE__ */ createMessageType<AcquireControlResponse>(
+    's4wave.timeline.runner.AcquireControlResponse',
+    () => [
+      [1, 'granted', 8],
+      [2, 'refused_reason', 9],
+      [3, 'snapshot', 11, 0, RunSnapshot.codec],
+    ],
+  )
+
+/**
+ * ReleaseControlRequest voluntarily releases an active control lease.
+ *
+ * @generated from message s4wave.timeline.runner.ReleaseControlRequest
+ */
+export interface ReleaseControlRequest {
+  /**
+   * HolderId identifies the releasing holder.
+   */
+  holderId?: string
+  /**
+   * LeaseId optionally identifies the specific lease to release.
+   */
+  leaseId?: string
+}
+
+export const ReleaseControlRequest: MessageType<ReleaseControlRequest> =
+  /* @__PURE__ */ createMessageType<ReleaseControlRequest>(
+    's4wave.timeline.runner.ReleaseControlRequest',
+    () => [
+      [1, 'holder_id', 9],
+      [2, 'lease_id', 9],
+    ],
+  )
+
+/**
+ * ReleaseControlResponse returns the updated run snapshot.
+ *
+ * @generated from message s4wave.timeline.runner.ReleaseControlResponse
+ */
+export interface ReleaseControlResponse {
+  /**
+   * Released is true when the lease was released.
+   */
+  released?: boolean
+  /**
+   * RefusedReason explains why release was refused.
+   */
+  refusedReason?: string
+  /**
+   * Snapshot is the authoritative run state after the request.
+   */
+  snapshot?: RunSnapshot
+}
+
+export const ReleaseControlResponse: MessageType<ReleaseControlResponse> =
+  /* @__PURE__ */ createMessageType<ReleaseControlResponse>(
+    's4wave.timeline.runner.ReleaseControlResponse',
+    () => [
+      [1, 'released', 8],
+      [2, 'refused_reason', 9],
+      [3, 'snapshot', 11, 0, RunSnapshot.codec],
+    ],
+  )
+
+/**
+ * SendCommandRequest asks the standing runner service to apply one command.
+ *
+ * @generated from message s4wave.timeline.runner.SendCommandRequest
+ */
+export interface SendCommandRequest {
+  /**
+   * HolderId identifies the operator sending the command.
+   */
+  holderId?: string
+  /**
+   * LeaseId identifies the operator active control lease. Not required for
+   * RUN_COMMAND_KIND_ESTOP.
+   */
+  leaseId?: string
+  /**
+   * Command selects the requested transition.
+   */
+  command?: RunCommandKind
+  /**
+   * GateSegmentId optionally names the gate for HOLD or GO.
+   */
+  gateSegmentId?: string
+  /**
+   * GateLabel optionally labels a manual HOLD.
+   */
+  gateLabel?: string
+  /**
+   * TimelineNs sets the target playhead for SEEK or gate position for HOLD.
+   */
+  timelineNs?: bigint
+  /**
+   * Reason explains an ESTOP trigger.
+   */
+  reason?: string
+}
+
+export const SendCommandRequest: MessageType<SendCommandRequest> =
+  /* @__PURE__ */ createMessageType<SendCommandRequest>(
+    's4wave.timeline.runner.SendCommandRequest',
+    () => [
+      [1, 'holder_id', 9],
+      [2, 'lease_id', 9],
+      [3, 'command', 14, 0, RunCommandKind_Enum],
+      [4, 'gate_segment_id', 9],
+      [5, 'gate_label', 9],
+      [6, 'timeline_ns', 4],
+      [7, 'reason', 9],
+    ],
+  )
+
+/**
+ * SendCommandResponse reports whether the service applied or refused a command.
+ *
+ * @generated from message s4wave.timeline.runner.SendCommandResponse
+ */
+export interface SendCommandResponse {
+  /**
+   * Accepted is true when the command changed run state.
+   */
+  accepted?: boolean
+  /**
+   * RefusedReason explains why the command was refused.
+   */
+  refusedReason?: string
+  /**
+   * Snapshot is the authoritative run state after handling the command.
+   */
+  snapshot?: RunSnapshot
+}
+
+export const SendCommandResponse: MessageType<SendCommandResponse> =
+  /* @__PURE__ */ createMessageType<SendCommandResponse>(
+    's4wave.timeline.runner.SendCommandResponse',
+    () => [
+      [1, 'accepted', 8],
+      [2, 'refused_reason', 9],
+      [3, 'snapshot', 11, 0, RunSnapshot.codec],
+    ],
+  )
+
+/**
+ * ReportOutputRequest reports the confirmed state of one output back to the
+ * runner service, for example after a lost control lease.
+ *
+ * @generated from message s4wave.timeline.runner.ReportOutputRequest
+ */
+export interface ReportOutputRequest {
+  /**
+   * OutputId identifies the reporting output.
+   */
+  outputId?: string
+  /**
+   * Name optionally updates the human-readable output label.
+   */
+  name?: string
+  /**
+   * Status reports the output confirmed status.
+   */
+  status?: OutputReportStatus
+  /**
+   * Detail optionally describes the reported state.
+   */
+  detail?: string
+}
+
+export const ReportOutputRequest: MessageType<ReportOutputRequest> =
+  /* @__PURE__ */ createMessageType<ReportOutputRequest>(
+    's4wave.timeline.runner.ReportOutputRequest',
+    () => [
+      [1, 'output_id', 9],
+      [2, 'name', 9],
+      [3, 'status', 14, 0, OutputReportStatus_Enum],
+      [4, 'detail', 9],
+    ],
+  )
+
+/**
+ * ReportOutputResponse returns the updated run snapshot.
+ *
+ * @generated from message s4wave.timeline.runner.ReportOutputResponse
+ */
+export interface ReportOutputResponse {
+  /**
+   * Snapshot is the authoritative run state after recording the output report.
+   */
+  snapshot?: RunSnapshot
+}
+
+export const ReportOutputResponse: MessageType<ReportOutputResponse> =
+  /* @__PURE__ */ createMessageType<ReportOutputResponse>(
+    's4wave.timeline.runner.ReportOutputResponse',
+    () => [[1, 'snapshot', 11, 0, RunSnapshot.codec]],
+  )
+
+/**
+ * GetRunStateRequest reads the current authoritative run snapshot once.
+ *
+ * @generated from message s4wave.timeline.runner.GetRunStateRequest
+ */
+export interface GetRunStateRequest {}
+
+export const GetRunStateRequest: MessageType<GetRunStateRequest> =
+  /* @__PURE__ */ createMessageType<GetRunStateRequest>(
+    's4wave.timeline.runner.GetRunStateRequest',
+    () => [],
+  )
+
+/**
+ * GetRunStateResponse carries the current RunSnapshot.
+ *
+ * @generated from message s4wave.timeline.runner.GetRunStateResponse
+ */
+export interface GetRunStateResponse {
+  /**
+   * Snapshot is the authoritative run state.
+   */
+  snapshot?: RunSnapshot
+}
+
+export const GetRunStateResponse: MessageType<GetRunStateResponse> =
+  /* @__PURE__ */ createMessageType<GetRunStateResponse>(
+    's4wave.timeline.runner.GetRunStateResponse',
+    () => [[1, 'snapshot', 11, 0, RunSnapshot.codec]],
+  )
+
+/**
+ * WatchRunStateRequest subscribes to authoritative run state updates.
+ *
+ * @generated from message s4wave.timeline.runner.WatchRunStateRequest
+ */
+export interface WatchRunStateRequest {}
+
+export const WatchRunStateRequest: MessageType<WatchRunStateRequest> =
+  /* @__PURE__ */ createMessageType<WatchRunStateRequest>(
+    's4wave.timeline.runner.WatchRunStateRequest',
+    () => [],
+  )
+
+/**
+ * WatchRunStateResponse delivers the initial RunSnapshot and each subsequent
+ * change.
+ *
+ * @generated from message s4wave.timeline.runner.WatchRunStateResponse
+ */
+export interface WatchRunStateResponse {
+  /**
+   * Snapshot is the latest authoritative run state.
+   */
+  snapshot?: RunSnapshot
+}
+
+export const WatchRunStateResponse: MessageType<WatchRunStateResponse> =
+  /* @__PURE__ */ createMessageType<WatchRunStateResponse>(
+    's4wave.timeline.runner.WatchRunStateResponse',
+    () => [[1, 'snapshot', 11, 0, RunSnapshot.codec]],
   )

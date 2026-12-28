@@ -2,6 +2,7 @@ package s4wave_timeline_runner
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 
 	"github.com/pkg/errors"
@@ -43,21 +44,6 @@ func NewTimelineRun(tl *s4wave_timeline.Timeline) *TimelineRun {
 // NewTimelineRunWithSafety constructs a TimelineRun initialized in STOPPED
 // with static SafetyBounds verification options gating STOPPED -> ARMED.
 func NewTimelineRunWithSafety(tl *s4wave_timeline.Timeline, opts s4wave_timeline_safety.VerifyOptions) *TimelineRun {
-	// Extract and sort WAIT_OPERATOR segments by start_ns, then id.
-	var gates []*s4wave_timeline.Segment
-	for _, seg := range tl.GetSegments() {
-		if seg.GetGateMode() == s4wave_timeline.SegmentGateMode_SEGMENT_GATE_MODE_WAIT_OPERATOR {
-			gates = append(gates, seg.CloneVT())
-		}
-	}
-	slices.SortFunc(gates, func(a, b *s4wave_timeline.Segment) int {
-		// Order gates by start_ns, breaking ties by segment ID.
-		if c := cmp.Compare(a.GetStartNs(), b.GetStartNs()); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.GetId(), b.GetId())
-	})
-
 	// Clone the timeline so pre-arm verification sees a stable snapshot.
 	var cloned *s4wave_timeline.Timeline
 	if tl.SizeVT() != 0 {
@@ -67,9 +53,48 @@ func NewTimelineRunWithSafety(tl *s4wave_timeline.Timeline, opts s4wave_timeline
 		state:         TimelineRunState_TIMELINE_RUN_STATE_STOPPED,
 		timeline:      cloned,
 		safetyOpts:    opts,
-		gates:         gates,
+		gates:         extractGates(tl),
 		releasedGates: make(map[string]struct{}),
 	}
+}
+
+// extractGates returns the WAIT_OPERATOR segments of tl sorted by start_ns and
+// segment ID.
+func extractGates(tl *s4wave_timeline.Timeline) []*s4wave_timeline.Segment {
+	var gates []*s4wave_timeline.Segment
+	for _, seg := range tl.GetSegments() {
+		if seg.GetGateMode() == s4wave_timeline.SegmentGateMode_SEGMENT_GATE_MODE_WAIT_OPERATOR {
+			gates = append(gates, seg.CloneVT())
+		}
+	}
+	slices.SortFunc(gates, func(a, b *s4wave_timeline.Segment) int {
+		if c := cmp.Compare(a.GetStartNs(), b.GetStartNs()); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.GetId(), b.GetId())
+	})
+	return gates
+}
+
+// UpdateTimeline refreshes the Timeline definition and its WAIT_OPERATOR gates
+// when the run is STOPPED or SIMULATING. Live runs keep their pinned revision.
+func (r *TimelineRun) UpdateTimeline(tl *s4wave_timeline.Timeline) bool {
+	// Reject edits while the Timeline is pinned for live execution.
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.state != TimelineRunState_TIMELINE_RUN_STATE_STOPPED &&
+		r.state != TimelineRunState_TIMELINE_RUN_STATE_SIMULATING {
+		return false
+	}
+
+	// Clone the updated Timeline and refresh its WAIT_OPERATOR gates.
+	var cloned *s4wave_timeline.Timeline
+	if tl.SizeVT() != 0 {
+		cloned = tl.CloneVT()
+	}
+	r.timeline = cloned
+	r.gates = extractGates(tl)
+	return true
 }
 
 // SetSafetyOptions updates the default static verification options used by Arm.
@@ -99,6 +124,40 @@ func (r *TimelineRun) Snapshot() TimelineRunSnapshot {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.snapshotLocked()
+}
+
+// ReleasedGateIDs returns the sorted list of WAIT_OPERATOR gate segment IDs
+// released during the current run.
+func (r *TimelineRun) ReleasedGateIDs() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Sorted(maps.Keys(r.releasedGates))
+}
+
+// NextUnreleasedGate returns the earliest WAIT_OPERATOR gate at or after atNs
+// that has not yet been released in this run, or nil when none remains.
+func (r *TimelineRun) NextUnreleasedGate(atNs uint64) *s4wave_timeline.Segment {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, gate := range r.gates {
+		if _, released := r.releasedGates[gate.GetId()]; released {
+			continue
+		}
+		if gate.GetStartNs() >= atNs {
+			return gate.CloneVT()
+		}
+	}
+	return nil
+}
+
+// MarkGateReleased records gateID as released for the current run.
+func (r *TimelineRun) MarkGateReleased(gateID string) {
+	if gateID == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.releasedGates[gateID] = struct{}{}
 }
 
 // Simulate transitions STOPPED -> SIMULATING for dry-run playback without
@@ -174,6 +233,24 @@ func (r *TimelineRun) Start() error {
 	return nil
 }
 
+// Seek sets the playhead position while STOPPED or SIMULATING.
+func (r *TimelineRun) Seek(timelineNs uint64) error {
+	// Allow playhead seeks only while STOPPED or SIMULATING and E-stop clear.
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.estopLatched {
+		return ErrEStopLatched
+	}
+	if r.state != TimelineRunState_TIMELINE_RUN_STATE_STOPPED &&
+		r.state != TimelineRunState_TIMELINE_RUN_STATE_SIMULATING {
+		return errors.Wrapf(ErrInvalidTransition, "cannot seek in %s", r.state.String())
+	}
+
+	// Record the new playhead offset.
+	r.timelineNs = timelineNs
+	return nil
+}
+
 // Advance updates the timeline playhead to timelineNs while RUNNING or
 // SIMULATING. When RUNNING reaches an unreleased WAIT_OPERATOR gate, Advance
 // clamps timelineNs to the gate's start_ns and transitions RUNNING -> HOLDING.
@@ -229,6 +306,27 @@ func (r *TimelineRun) HoldAtGate(segmentID, label string) error {
 	// Record the gate details and enter HOLDING.
 	r.holdingSegmentID = segmentID
 	r.holdingGateLabel = label
+	r.state = TimelineRunState_TIMELINE_RUN_STATE_HOLDING
+	return nil
+}
+
+// HoldManual transitions RUNNING -> HOLDING at atNs for an operator-initiated
+// hold that does not consume a WAIT_OPERATOR segment gate.
+func (r *TimelineRun) HoldManual(label string, atNs uint64) error {
+	// Require RUNNING state and clear of latched ESTOP.
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.estopLatched {
+		return ErrEStopLatched
+	}
+	if r.state != TimelineRunState_TIMELINE_RUN_STATE_RUNNING {
+		return errors.Wrapf(ErrInvalidTransition, "cannot hold from %s", r.state.String())
+	}
+
+	// Record the manual hold details and enter HOLDING.
+	r.timelineNs = atNs
+	r.holdingSegmentID = ""
+	r.holdingGateLabel = cmp.Or(label, "Operator hold")
 	r.state = TimelineRunState_TIMELINE_RUN_STATE_HOLDING
 	return nil
 }

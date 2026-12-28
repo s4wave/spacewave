@@ -177,7 +177,22 @@ func (e *ClockSyncEstimator) Source() ClockOffsetSource {
 // context cancellation, stamping T2/T3 with clock and embedding the current
 // TimelineRun snapshot.
 func ServeClockSyncStream(ctx context.Context, rw io.ReadWriter, run *TimelineRun, clock ClockFunc) error {
-	// Default the clock when nil.
+	return ServeClockSyncStreamWithSnapshot(ctx, rw, run.Snapshot, clock)
+}
+
+// ServeClockSyncStreamWithSnapshot answers ClockSyncRequest probes on rw until
+// EOF or context cancellation, reading the live run state and playhead from
+// snapshotFn on every probe.
+func ServeClockSyncStreamWithSnapshot(
+	ctx context.Context,
+	rw io.ReadWriter,
+	snapshotFn func() TimelineRunSnapshot,
+	clock ClockFunc,
+) error {
+	// Require a snapshot provider and default the wall clock when nil.
+	if snapshotFn == nil {
+		return errors.New("clock sync snapshot provider is nil")
+	}
 	if clock == nil {
 		clock = DefaultClock
 	}
@@ -195,7 +210,7 @@ func ServeClockSyncStream(ctx context.Context, rw io.ReadWriter, run *TimelineRu
 			return err
 		}
 		t2 := clock()
-		snap := run.Snapshot()
+		snap := snapshotFn()
 		resp := &ClockSyncResponse{
 			Seq:              req.GetSeq(),
 			ClientSendNs:     req.GetClientSendNs(),

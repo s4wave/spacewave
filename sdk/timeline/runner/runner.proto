@@ -25,7 +25,7 @@ enum TimelineRunState {
   TIMELINE_RUN_STATE_ESTOP = 6;
 }
 
-// Config configures a timeline-runner controller on a Device's Session.
+// Config configures a timeline-runner controller on a Device Session.
 message Config {
   // EngineId is the World engine holding the Timeline object.
   string engine_id = 1;
@@ -33,7 +33,7 @@ message Config {
   string timeline_key = 2;
   // FlowgraphKey is the Flowgraph object holding this runner node.
   string flowgraph_key = 3;
-  // NodeId is the runner node's ID within the Flowgraph.
+  // NodeId is the runner node ID within the Flowgraph.
   string node_id = 4;
   // LocalPeerId is the peer ID of the Device running the node.
   string local_peer_id = 5;
@@ -43,6 +43,12 @@ message Config {
   // SyncIntervalMs is the clock sync probe interval in milliseconds. Zero uses
   // the default interval.
   uint64 sync_interval_ms = 7;
+  // RunProtocolId is the Bifrost protocol ID serving TimelineRunService on the
+  // run stream port.
+  string run_protocol_id = 8;
+  // LeaseTtlMs is the default control lease duration in milliseconds. Zero uses
+  // the service default.
+  uint64 lease_ttl_ms = 9;
 }
 
 // ClockSyncRequest is sent by a downstream peer over Bifrost to measure RTT
@@ -50,7 +56,7 @@ message Config {
 message ClockSyncRequest {
   // Seq is the monotonically increasing probe sequence number.
   uint64 seq = 1;
-  // ClientSendNs is the client's monotonic/wall clock timestamp T1 on send.
+  // ClientSendNs is the client monotonic or wall clock timestamp T1 on send.
   int64 client_send_ns = 2;
 }
 
@@ -61,9 +67,9 @@ message ClockSyncResponse {
   uint64 seq = 1;
   // ClientSendNs echoes T1 from the request.
   int64 client_send_ns = 2;
-  // ServerRecvNs is the runner's timestamp T2 when the request arrived.
+  // ServerRecvNs is the runner timestamp T2 when the request arrived.
   int64 server_recv_ns = 3;
-  // ServerSendNs is the runner's timestamp T3 when the response was sent.
+  // ServerSendNs is the runner timestamp T3 when the response was sent.
   int64 server_send_ns = 4;
   // RunState is the current TimelineRunState of the runner.
   TimelineRunState run_state = 5;
@@ -71,4 +77,256 @@ message ClockSyncResponse {
   uint64 timeline_ns = 6;
   // HoldingSegmentId is set when run_state is TIMELINE_RUN_STATE_HOLDING.
   string holding_segment_id = 7;
+}
+
+// ControlLeaseStatus reports the lifecycle state of the control lease.
+enum ControlLeaseStatus {
+  // CONTROL_LEASE_STATUS_UNKNOWN is the unset lease status.
+  CONTROL_LEASE_STATUS_UNKNOWN = 0;
+  // CONTROL_LEASE_STATUS_AVAILABLE means no operator holds the control lease.
+  CONTROL_LEASE_STATUS_AVAILABLE = 1;
+  // CONTROL_LEASE_STATUS_HELD means one named operator holds an active lease.
+  CONTROL_LEASE_STATUS_HELD = 2;
+  // CONTROL_LEASE_STATUS_LOST means the active lease expired before renewal;
+  // commands are stopped until a new lease is acquired and outputs report.
+  CONTROL_LEASE_STATUS_LOST = 3;
+}
+
+// ControlLease records who holds exclusive command authority over a
+// TimelineRun and when that lease expires.
+message ControlLease {
+  // Status reports whether the lease is available, held, or lost.
+  ControlLeaseStatus status = 1;
+  // HolderId is the unique identity of the current lease holder, or empty
+  // when no lease is held.
+  string holder_id = 2;
+  // HolderName is the human-readable display name of the holder, or empty.
+  string holder_name = 3;
+  // LeaseId uniquely identifies this lease grant so stale commands or renewals
+  // from an earlier lease are refused.
+  string lease_id = 4;
+  // ExpiresAtUnixMs is the Unix millisecond timestamp when the lease expires.
+  int64 expires_at_unix_ms = 5;
+  // LastHolderId records the holder whose lease was lost when status is LOST.
+  string last_holder_id = 6;
+  // LastHolderName records the display name of the holder whose lease was lost.
+  string last_holder_name = 7;
+}
+
+// OutputReportStatus reports whether an output state is confirmed or unknown.
+enum OutputReportStatus {
+  // OUTPUT_REPORT_STATUS_UNKNOWN means the output has not confirmed its state,
+  // for example after a lost control lease.
+  OUTPUT_REPORT_STATUS_UNKNOWN = 0;
+  // OUTPUT_REPORT_STATUS_CONFIRMED means the output reported its state cleanly.
+  OUTPUT_REPORT_STATUS_CONFIRMED = 1;
+  // OUTPUT_REPORT_STATUS_STOPPED means the output explicitly confirmed safe stop.
+  OUTPUT_REPORT_STATUS_STOPPED = 2;
+}
+
+// OutputStatus records the last confirmed state reported by one output target.
+message OutputStatus {
+  // OutputId uniquely identifies the output, such as a track ID or device key.
+  string output_id = 1;
+  // Name is the human-readable output label.
+  string name = 2;
+  // Status reports whether this output is confirmed, stopped, or unknown.
+  OutputReportStatus status = 3;
+  // Detail optionally describes the output report or why it is unknown.
+  string detail = 4;
+  // ReportedAtUnixMs is when the output last reported, or 0 if unreported.
+  int64 reported_at_unix_ms = 5;
+}
+
+// RunSnapshot is the authoritative state of one service-owned TimelineRun
+// pushed to every watcher and returned by commands.
+message RunSnapshot {
+  // Revision increases monotonically on every state, lease, or output change.
+  uint64 revision = 1;
+  // State is the current TimelineRunState.
+  TimelineRunState state = 2;
+  // BoundsLoaded reports whether SafetyBounds were loaded on arming.
+  bool bounds_loaded = 3;
+  // SafetyVerified reports whether static safety checks passed.
+  bool safety_verified = 4;
+  // ActuatorsMoving reports whether live physical outputs are active.
+  bool actuators_moving = 5;
+  // EstopLatched reports whether an emergency stop fault is latched.
+  bool estop_latched = 6;
+  // EstopReason describes why E-stop was latched.
+  string estop_reason = 7;
+  // TimelineNs is the playhead position in nanoseconds at updated_at_unix_ms.
+  uint64 timeline_ns = 8;
+  // PlayheadRunning reports whether the playhead clock is currently advancing.
+  bool playhead_running = 9;
+  // HoldingSegmentId is set when waiting at a WAIT_OPERATOR gate, or empty for
+  // an explicit operator hold or when not holding.
+  string holding_segment_id = 10;
+  // HoldingGateLabel is the prompt shown while waiting at a gate or hold.
+  string holding_gate_label = 11;
+  // HoldingAtNs is the timeline position where the active gate or hold sits.
+  uint64 holding_at_ns = 12;
+  // HasGateHold reports whether the run is paused at a gate in HOLDING or
+  // during SIMULATING rehearsal.
+  bool has_gate_hold = 13;
+  // ReleasedGateIds lists the WAIT_OPERATOR segment IDs released in this run.
+  repeated string released_gate_ids = 14;
+  // Lease is the current control lease state.
+  ControlLease lease = 15;
+  // OutputsKnown is true when every tracked output has confirmed its state.
+  bool outputs_known = 16;
+  // Outputs lists each tracked output confirmation status.
+  repeated OutputStatus outputs = 17;
+  // UpdatedAtUnixMs is the server Unix timestamp when this snapshot was taken.
+  int64 updated_at_unix_ms = 18;
+}
+
+// RunCommandKind selects one state transition requested against a TimelineRun.
+enum RunCommandKind {
+  // RUN_COMMAND_KIND_UNKNOWN is the unset command.
+  RUN_COMMAND_KIND_UNKNOWN = 0;
+  // RUN_COMMAND_KIND_SIMULATE transitions STOPPED -> SIMULATING.
+  RUN_COMMAND_KIND_SIMULATE = 1;
+  // RUN_COMMAND_KIND_ARM verifies safety bounds and transitions STOPPED -> ARMED.
+  RUN_COMMAND_KIND_ARM = 2;
+  // RUN_COMMAND_KIND_DISARM transitions ARMED -> STOPPED.
+  RUN_COMMAND_KIND_DISARM = 3;
+  // RUN_COMMAND_KIND_PLAY transitions ARMED -> RUNNING.
+  RUN_COMMAND_KIND_PLAY = 4;
+  // RUN_COMMAND_KIND_HOLD pauses a running or simulating run at a gate or hold.
+  RUN_COMMAND_KIND_HOLD = 5;
+  // RUN_COMMAND_KIND_GO releases the active gate or hold.
+  RUN_COMMAND_KIND_GO = 6;
+  // RUN_COMMAND_KIND_STOP stops simulation or finishes a live run.
+  RUN_COMMAND_KIND_STOP = 7;
+  // RUN_COMMAND_KIND_ESTOP latches emergency stop immediately.
+  RUN_COMMAND_KIND_ESTOP = 8;
+  // RUN_COMMAND_KIND_CLEAR_ESTOP clears a latched E-stop back to STOPPED.
+  RUN_COMMAND_KIND_CLEAR_ESTOP = 9;
+  // RUN_COMMAND_KIND_SEEK moves the playhead while STOPPED or SIMULATING.
+  RUN_COMMAND_KIND_SEEK = 10;
+}
+
+// AcquireControlRequest requests or renews the exclusive control lease.
+message AcquireControlRequest {
+  // HolderId uniquely identifies the requesting operator or viewer.
+  string holder_id = 1;
+  // HolderName is the human-readable name shown to other viewers.
+  string holder_name = 2;
+  // TtlMs optionally requests a lease duration in milliseconds. Zero uses
+  // the service default lease TTL.
+  uint64 ttl_ms = 3;
+}
+
+// AcquireControlResponse reports whether control was granted or refused.
+message AcquireControlResponse {
+  // Granted is true when the caller now holds the active control lease.
+  bool granted = 1;
+  // RefusedReason explains why control was refused, naming the current holder.
+  string refused_reason = 2;
+  // Snapshot is the authoritative run state including the active ControlLease.
+  RunSnapshot snapshot = 3;
+}
+
+// ReleaseControlRequest voluntarily releases an active control lease.
+message ReleaseControlRequest {
+  // HolderId identifies the releasing holder.
+  string holder_id = 1;
+  // LeaseId optionally identifies the specific lease to release.
+  string lease_id = 2;
+}
+
+// ReleaseControlResponse returns the updated run snapshot.
+message ReleaseControlResponse {
+  // Released is true when the lease was released.
+  bool released = 1;
+  // RefusedReason explains why release was refused.
+  string refused_reason = 2;
+  // Snapshot is the authoritative run state after the request.
+  RunSnapshot snapshot = 3;
+}
+
+// SendCommandRequest asks the standing runner service to apply one command.
+message SendCommandRequest {
+  // HolderId identifies the operator sending the command.
+  string holder_id = 1;
+  // LeaseId identifies the operator active control lease. Not required for
+  // RUN_COMMAND_KIND_ESTOP.
+  string lease_id = 2;
+  // Command selects the requested transition.
+  RunCommandKind command = 3;
+  // GateSegmentId optionally names the gate for HOLD or GO.
+  string gate_segment_id = 4;
+  // GateLabel optionally labels a manual HOLD.
+  string gate_label = 5;
+  // TimelineNs sets the target playhead for SEEK or gate position for HOLD.
+  uint64 timeline_ns = 6;
+  // Reason explains an ESTOP trigger.
+  string reason = 7;
+}
+
+// SendCommandResponse reports whether the service applied or refused a command.
+message SendCommandResponse {
+  // Accepted is true when the command changed run state.
+  bool accepted = 1;
+  // RefusedReason explains why the command was refused.
+  string refused_reason = 2;
+  // Snapshot is the authoritative run state after handling the command.
+  RunSnapshot snapshot = 3;
+}
+
+// ReportOutputRequest reports the confirmed state of one output back to the
+// runner service, for example after a lost control lease.
+message ReportOutputRequest {
+  // OutputId identifies the reporting output.
+  string output_id = 1;
+  // Name optionally updates the human-readable output label.
+  string name = 2;
+  // Status reports the output confirmed status.
+  OutputReportStatus status = 3;
+  // Detail optionally describes the reported state.
+  string detail = 4;
+}
+
+// ReportOutputResponse returns the updated run snapshot.
+message ReportOutputResponse {
+  // Snapshot is the authoritative run state after recording the output report.
+  RunSnapshot snapshot = 1;
+}
+
+// GetRunStateRequest reads the current authoritative run snapshot once.
+message GetRunStateRequest {}
+
+// GetRunStateResponse carries the current RunSnapshot.
+message GetRunStateResponse {
+  // Snapshot is the authoritative run state.
+  RunSnapshot snapshot = 1;
+}
+
+// WatchRunStateRequest subscribes to authoritative run state updates.
+message WatchRunStateRequest {}
+
+// WatchRunStateResponse delivers the initial RunSnapshot and each subsequent
+// change.
+message WatchRunStateResponse {
+  // Snapshot is the latest authoritative run state.
+  RunSnapshot snapshot = 1;
+}
+
+// TimelineRunService is served by the standing timeline-runner Flowgraph node
+// on its "run" stream port. Browsers and operators send requests and watch the
+// single service-owned run state through this service.
+service TimelineRunService {
+  // GetRunState returns the current run state snapshot.
+  rpc GetRunState(GetRunStateRequest) returns (GetRunStateResponse);
+  // WatchRunState streams the initial run snapshot and every subsequent change.
+  rpc WatchRunState(WatchRunStateRequest) returns (stream WatchRunStateResponse);
+  // AcquireControl acquires or renews the exclusive control lease.
+  rpc AcquireControl(AcquireControlRequest) returns (AcquireControlResponse);
+  // ReleaseControl voluntarily releases the active control lease.
+  rpc ReleaseControl(ReleaseControlRequest) returns (ReleaseControlResponse);
+  // SendCommand requests a state transition or playhead seek on the run.
+  rpc SendCommand(SendCommandRequest) returns (SendCommandResponse);
+  // ReportOutput records an output confirmed state, clearing unknown status.
+  rpc ReportOutput(ReportOutputRequest) returns (ReportOutputResponse);
 }

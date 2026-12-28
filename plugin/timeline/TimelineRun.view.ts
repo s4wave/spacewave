@@ -1,7 +1,7 @@
-type State = { phase: string }
+type State = { phase: string; outputsKnown: boolean }
 
 export const title =
-  'Timeline lifecycle: simulate, arm, live execution, gates, and E-stop recovery'
+  'Timeline lifecycle: lease control, simulate, arm, live execution, gates, and E-stop recovery'
 
 const labels: Record<string, string> = {
   stopped: 'Stopped (editing allowed)',
@@ -21,8 +21,12 @@ const groups: Record<string, string> = {
   estop: 'fault',
 }
 
-export const state = (v: State) => labels[v.phase]
-export const group = (v: State) => groups[v.phase]
+export const state = (v: State) =>
+  !v.outputsKnown && v.phase === 'stopped'
+    ? 'Stopped (lease lost, outputs unknown)'
+    : labels[v.phase]
+export const group = (v: State) =>
+  !v.outputsKnown && v.phase === 'stopped' ? 'fault' : groups[v.phase]
 export const colors: Record<string, string> = {
   idle: 'tan',
   preview: 'purple',
@@ -44,4 +48,6 @@ export const step = (action: string, _from: State, _to: State) =>
     FinishRun: 'run finishes and disarms',
     TriggerEstop: 'E-stop pressed or watchdog expires',
     ClearEstop: 'all actuators safe; operator clears E-stop',
+    LoseLease: 'control lease lost (commands stop, outputs unknown)',
+    OutputsReport: 'outputs report safe',
   })[action] ?? null
