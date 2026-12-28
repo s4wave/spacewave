@@ -46,7 +46,9 @@ func ReserveSoon(within, hold time.Duration) *Definition {
 		Hold:  hold,
 		Queries: []*alarm_watch.Query{{
 			Name: "hours",
-			Expr: `clamp_min(spacewave_volume_free_disk_bytes - spacewave_volume_reserve_bytes, 0) / (-deriv(spacewave_volume_free_disk_bytes[1h]) > 0) / 3600 < ` + strconv.FormatFloat(within.Hours(), 'g', -1, 64),
+			Expr: `clamp_min(spacewave_volume_free_disk_bytes - spacewave_volume_reserve_bytes, 0) / ` +
+				`(-deriv(spacewave_volume_free_disk_bytes[1h]) > 0) / 3600 < ` +
+				strconv.FormatFloat(within.Hours(), 'g', -1, 64),
 		}},
 		Source: reserveSoonSource,
 	}

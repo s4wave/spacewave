@@ -46,6 +46,7 @@ func ExLookupObjectTypeMetadata(
 	b bus.Bus,
 	typeID string,
 ) (*ObjectTypeMetadata, error) {
+	// Execute a one-off lookup for the registered object type metadata.
 	av, _, avRef, err := bus.ExecOneOffTyped[LookupObjectTypeMetadataValue](
 		ctx,
 		b,
@@ -94,11 +95,14 @@ func ExWatchObjectTypeMetadata(
 	di, ref, err := bus.ExecOneOffWatchCb(
 		ctx,
 		func(val directive.TypedAttachedValue[LookupObjectTypeMetadataValue]) bool {
+			// Skip delivery once the watcher has been released.
 			mtx.Lock()
 			defer mtx.Unlock()
 			if released {
 				return true
 			}
+
+			// Clone the attached metadata before invoking onChange.
 			var metadata *ObjectTypeMetadata
 			if val != nil {
 				metadata = val.GetValue().CloneVT()

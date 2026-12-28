@@ -5,7 +5,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"sync/atomic"
 	"time"
 
 	"github.com/pkg/errors"
@@ -85,90 +84,6 @@ type Setpoint struct {
 	Orientation Quat
 	// SafeLand is true when this setpoint was synthesized by local safe-land.
 	SafeLand bool
-}
-
-// LocalBounds holds an immutable, device-local snapshot of SafetyBounds and
-// dynamic keep-out zones that stays enforced even if the runner disconnects.
-type LocalBounds struct {
-	// Bounds is the cloned protobuf SafetyBounds.
-	Bounds *s4wave_timeline.SafetyBounds
-	// HumanKeepOuts are locally cached keep-out zones.
-	HumanKeepOuts []HumanKeepOut
-	// HumanKeepOutRadiusM is the default keep-out radius in meters.
-	HumanKeepOutRadiusM float64
-}
-
-// InterlockConfig configures a device-local SafetyInterlock.
-type InterlockConfig struct {
-	// AgentID identifies the device or drone guarded by this interlock.
-	AgentID string
-	// Bounds sets the initial SafetyBounds persisted locally on the device.
-	Bounds *s4wave_timeline.SafetyBounds
-	// HumanKeepOuts sets optional local human keep-out zones.
-	HumanKeepOuts []HumanKeepOut
-	// HumanKeepOutRadiusM sets the default human keep-out radius in meters.
-	HumanKeepOutRadiusM float64
-	// WatchdogTimeout sets the maximum heartbeat gap before entering safe-land.
-	// Zero uses Bounds.HeartbeatTimeoutMs (capped at 250 ms) or
-	// DefaultWatchdogTimeout (150 ms).
-	WatchdogTimeout time.Duration
-	// SafeLandAltitudeM is the target ground altitude (+Y) for local safe-land.
-	// When unset, defaults to Bounds.MinPosition.Y (or 0).
-	SafeLandAltitudeM *float64
-	// SafeLandSpeedMps is the vertical descent speed during safe-land.
-	SafeLandSpeedMps float64
-	// PersistPath optionally persists SafetyBounds locally on disk using
-	// protobuf binary encoding so bounds survive disconnects and restarts.
-	PersistPath string
-	// NowFunc optionally overrides the wall clock (nanoseconds) for testing.
-	NowFunc func() int64
-}
-
-// InterlockSnapshot captures a consistent point-in-time status of a
-// SafetyInterlock.
-type InterlockSnapshot struct {
-	// AgentID is the guarded agent identifier.
-	AgentID string
-	// Mode is the current InterlockMode.
-	Mode InterlockMode
-	// EStopLatched reports whether ESTOP is currently latched.
-	EStopLatched bool
-	// EStopReason records the initial reason ESTOP was latched.
-	EStopReason string
-	// SafeToClear reports whether the agent is currently safe for ESTOP reset.
-	SafeToClear bool
-	// SafeLandEnteredNs is the local timestamp when safe-land was entered (0 if none).
-	SafeLandEnteredNs int64
-	// LastHeartbeatNs is the local timestamp of the most recent heartbeat.
-	LastHeartbeatNs int64
-	// ActiveSetpoint is the latest atomically published Setpoint, if any.
-	ActiveSetpoint *Setpoint
-	// CurrentPosition is the latest reported agent position.
-	CurrentPosition Vec3
-}
-
-// SafetyInterlock enforces device-local safety bounds, lock-free atomic
-// setpoint handoff, sub-second watchdog safe-land fallback, and latched ESTOP
-// recovery.
-type SafetyInterlock struct {
-	agentID          string
-	watchdogTimeout  time.Duration
-	safeLandAltM     float64
-	safeLandSpeedMps float64
-	persistPath      string
-	nowFunc          func() int64
-
-	mode              atomic.Int32
-	estopLatched      atomic.Bool
-	safeToClear       atomic.Bool
-	lastHeartbeatNs   atomic.Int64
-	safeLandEnteredNs atomic.Int64
-	seq               atomic.Uint64
-
-	estopReason    atomic.Pointer[string]
-	bounds         atomic.Pointer[LocalBounds]
-	activeSetpoint atomic.Pointer[Setpoint]
-	currentPos     atomic.Pointer[Vec3]
 }
 
 // NewSafetyInterlock constructs a device-local SafetyInterlock initialized in

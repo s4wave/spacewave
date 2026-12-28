@@ -40,7 +40,12 @@ func Session(ctx context.Context, res *resource_client.Client, root *s4wave_root
 
 // SharedObject mounts a shared object by ID and returns its service and the
 // func that releases it.
-func SharedObject(ctx context.Context, res *resource_client.Client, sess *s4wave_session.Session, sharedObjectID string) (s4wave_sobject.SRPCSharedObjectResourceServiceClient, func(), error) {
+func SharedObject(
+	ctx context.Context,
+	res *resource_client.Client,
+	sess *s4wave_session.Session,
+	sharedObjectID string,
+) (s4wave_sobject.SRPCSharedObjectResourceServiceClient, func(), error) {
 	// Mount the shared object.
 	soResp, err := sess.MountSharedObject(ctx, sharedObjectID)
 	if err != nil {
@@ -59,7 +64,12 @@ func SharedObject(ctx context.Context, res *resource_client.Client, sess *s4wave
 
 // Space mounts the Space body of a shared object and returns its service and
 // the func that releases the body and the shared object.
-func Space(ctx context.Context, res *resource_client.Client, sess *s4wave_session.Session, sharedObjectID string) (s4wave_space.SRPCSpaceResourceServiceClient, func(), error) {
+func Space(
+	ctx context.Context,
+	res *resource_client.Client,
+	sess *s4wave_session.Session,
+	sharedObjectID string,
+) (s4wave_space.SRPCSpaceResourceServiceClient, func(), error) {
 	// Mount the shared object and its space body.
 	soSvc, soRelease, err := SharedObject(ctx, res, sess, sharedObjectID)
 	if err != nil {

@@ -44,9 +44,6 @@ var UnixFSType objecttype.ObjectType = unixFSObjectType{
 	ObjectType: objecttype.NewObjectType(UnixFSTypeID, UnixFSFactory),
 }
 
-// _ asserts unixFSObjectType implements MetadataProvider.
-var _ s4wave_objecttype_registry.MetadataProvider = unixFSObjectType{}
-
 // UnixFSFactory creates a FSHandleResource from a world object.
 func UnixFSFactory(
 	ctx context.Context,
@@ -102,3 +99,6 @@ func UnixFSFactory(
 
 	return resource.GetMux(), cleanup, nil
 }
+
+// _ asserts unixFSObjectType implements MetadataProvider.
+var _ s4wave_objecttype_registry.MetadataProvider = unixFSObjectType{}

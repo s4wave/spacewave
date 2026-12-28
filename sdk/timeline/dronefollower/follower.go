@@ -3,7 +3,6 @@ package s4wave_timeline_dronefollower
 import (
 	"context"
 	"io"
-	"sync/atomic"
 	"time"
 
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
@@ -32,70 +31,11 @@ type SignalEvent struct {
 	TimestampNs int64
 }
 
-// FollowerConfig configures a closed-loop drone-follower controller composing
-// a device-local SafetyInterlock and a FlightController.
-type FollowerConfig struct {
-	// AgentID identifies the guarded drone agent (defaults to TrackID or "drone-1").
-	AgentID string
-	// TrackID selects the spatial Track ID on Timeline to follow. When empty,
-	// the first unmuted spatial track on Timeline is selected.
-	TrackID string
-	// FrameKey is the SpatialFrame World key identifying the drone on track/pose.
-	// When empty, defaults to the selected track's TargetObjectKey.
-	FrameKey string
-	// Timeline supplies the authored 3D motion curve and SafetyBounds.
-	Timeline *s4wave_timeline.Timeline
-	// Controller is the underlying FlightController (MAVLink/PX4, SITL, or a
-	// custom backend such as a future ROS 2 adapter). When nil, an in-process
-	// SITLController is constructed automatically.
-	Controller FlightController
-	// TickInterval is the flight control loop step period (default 20 ms).
-	TickInterval time.Duration
-	// WatchdogTimeout is the runner clock heartbeat timeout (capped at 250 ms).
-	WatchdogTimeout time.Duration
-	// PoseTimeout is the localization pose dropout timeout (capped at 250 ms).
-	PoseTimeout time.Duration
-	// SafeLandSpeedMps overrides the vertical safe-land descent speed in m/s.
-	SafeLandSpeedMps float64
-	// TelemetrySource optionally supplies the track/pose Source for live drone
-	// telemetry output.
-	TelemetrySource *s4wave_posetrack.Source
-	// BoundsPersistPath optionally persists local SafetyBounds on disk.
-	BoundsPersistPath string
-	// NowFunc optionally overrides the local clock (nanoseconds) for tests.
-	NowFunc func() int64
-}
-
 // obsPoseSample stores the latest localization pose observed on track/pose.
 type obsPoseSample struct {
 	pos        s4wave_timeline_safety.Vec3
 	orient     s4wave_timeline_safety.Quat
 	observedNs int64
-}
-
-// Follower runs the drone-follower control loop: subscribing to track/clock
-// (timeline-runner), track/pose (apriltag-detector or mocap localization), and
-// track/signal (physical E-Stop), validating setpoints through a device-local
-// SafetyInterlock with lock-free atomic.Pointer handoff, commanding a
-// FlightController, and publishing live drone telemetry on track/pose.
-type Follower struct {
-	agentID         string
-	track           *s4wave_timeline.Track
-	frameKey        string
-	interlock       *s4wave_timeline_safety.SafetyInterlock
-	fc              FlightController
-	telemetrySource *s4wave_posetrack.Source
-	estimator       *s4wave_timeline_runner.ClockSyncEstimator
-	tickInterval    time.Duration
-	poseTimeout     time.Duration
-	nowFunc         func() int64
-
-	lastTimelineNs atomic.Uint64
-	lastPoseNs     atomic.Int64
-	lastCapturedNs atomic.Int64
-	emergencySent  atomic.Bool
-	clockConnected atomic.Bool
-	lastObs        atomic.Pointer[obsPoseSample]
 }
 
 // NewFollower constructs a Follower bound to a spatial track on cfg.Timeline

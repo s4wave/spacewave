@@ -7,6 +7,7 @@ var ErrCommitPersisted = errors.New("kv/store: commit persisted before world roo
 
 // CommitPersistedError wraps the failed world update after the inner commit succeeded.
 type CommitPersistedError struct {
+	// Err holds the underlying world root update error.
 	Err error
 }
 

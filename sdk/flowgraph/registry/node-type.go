@@ -49,12 +49,17 @@ func (n *NodeType) Validate() error {
 	}
 
 	// Keep the service grant unambiguous.
-	services := make(map[string]struct{}, len(n.GetPluginServiceIds()))
-	for _, id := range n.GetPluginServiceIds() {
-		if _, exists := services[id]; id == "" || exists {
-			return errors.New("plugin service IDs must be nonempty and distinct")
+	return validateDistinctNonEmpty(n.GetPluginServiceIds(), "plugin service IDs must be nonempty and distinct")
+}
+
+// validateDistinctNonEmpty requires every entry in values to be nonempty and unique.
+func validateDistinctNonEmpty(values []string, message string) error {
+	seen := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		if _, exists := seen[value]; value == "" || exists {
+			return errors.New(message)
 		}
-		services[id] = struct{}{}
+		seen[value] = struct{}{}
 	}
 	return nil
 }

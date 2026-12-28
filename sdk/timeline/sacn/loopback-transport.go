@@ -10,13 +10,6 @@ type LoopbackPacket struct {
 	Data []byte
 }
 
-// LoopbackTransport delivers E1.31 packets to an in-process channel, for
-// tests and for local visualizers.
-type LoopbackTransport struct {
-	// packets carries sent packets to the reader.
-	packets chan LoopbackPacket
-}
-
 // NewLoopbackTransport builds a loopback transport buffering up to size
 // packets before SendPacket blocks.
 func NewLoopbackTransport(size int) *LoopbackTransport {

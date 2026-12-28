@@ -15,7 +15,9 @@ import (
 // offers and answers.
 type localPairingMessage[T any] interface {
 	*T
+	// MarshalVT encodes the message in protobuf wire format.
 	MarshalVT() ([]byte, error)
+	// UnmarshalVT decodes the message from protobuf wire format.
 	UnmarshalVT([]byte) error
 }
 

@@ -2,7 +2,6 @@ package s4wave_timeline_dronesim
 
 import (
 	"encoding/binary"
-	"sync/atomic"
 	"time"
 
 	"github.com/pkg/errors"
@@ -58,20 +57,6 @@ func UnmarshalClockBroadcast(buf []byte) (ClockBroadcastFrame, error) {
 	}, nil
 }
 
-// RadioBudgetStats tracks radio wire usage separated into one-time pre-flight
-// curve cache loading and live per-frame clock vs trajectory bytes.
-type RadioBudgetStats struct {
-	// CacheLoadBytes is the one-time pre-arm curve cache bytes uploaded.
-	CacheLoadBytes uint64
-	// ClockFramesSent is the count of clock-only broadcast frames sent live.
-	ClockFramesSent uint64
-	// ClockBytesSent is the total clock broadcast wire bytes sent live.
-	ClockBytesSent uint64
-	// TrajectoryBytesSent is the total per-frame trajectory bytes sent live
-	// (zero when operating in onboard curve cache clock-only broadcast mode).
-	TrajectoryBytesSent uint64
-}
-
 // ClockBytesPerSecond returns the average live clock broadcast throughput in
 // bytes per second over duration.
 func (s RadioBudgetStats) ClockBytesPerSecond(duration time.Duration) float64 {
@@ -79,20 +64,6 @@ func (s RadioBudgetStats) ClockBytesPerSecond(duration time.Duration) float64 {
 		return 0
 	}
 	return float64(s.ClockBytesSent) / duration.Seconds()
-}
-
-// ClockBroadcastBus models a shared LAN/Wi-Fi/UWB broadcast medium carrying
-// compact 32-byte clock-only frames to any number of onboard-cached agents
-// while accounting for one-time cache load bytes and live radio bytes.
-type ClockBroadcastBus struct {
-	// cacheLoadBytes counts one-time pre-flight curve cache load bytes.
-	cacheLoadBytes atomic.Uint64
-	// clockFramesSent counts live clock broadcast frames transmitted.
-	clockFramesSent atomic.Uint64
-	// clockBytesSent counts live clock broadcast wire bytes transmitted.
-	clockBytesSent atomic.Uint64
-	// trajectoryBytesSent counts any per-frame trajectory bytes transmitted.
-	trajectoryBytesSent atomic.Uint64
 }
 
 // NewClockBroadcastBus constructs a zeroed ClockBroadcastBus.

@@ -19,7 +19,13 @@ import (
 )
 
 // openLiveCheckoutRoot connects the selected Device protocol to an FSHandle resource.
-func (r *DeviceResource) openLiveCheckoutRoot(ctx context.Context, owner resource_server.ResourceClientContext, device *Device, id protocol.ID, write bool) (_ uint32, rerr error) {
+func (r *DeviceResource) openLiveCheckoutRoot(
+	ctx context.Context,
+	owner resource_server.ResourceClientContext,
+	device *Device,
+	id protocol.ID,
+	write bool,
+) (_ uint32, rerr error) {
 	// Resolve the Device from its current peer and prepare the handle lifetime.
 	remote, err := peer.IDB58Decode(device.GetPeerId())
 	if err != nil {

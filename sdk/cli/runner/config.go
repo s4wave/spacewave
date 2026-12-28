@@ -15,10 +15,15 @@ type ClientFlags func(sessionIdx *uint) []cli.Flag
 
 // Config carries the injected transport and output sinks for shared CLI commands.
 type Config struct {
-	ClientFactory       ClientFactory
-	ClientFlags         ClientFlags
-	Stdout              io.Writer
-	Now                 func() time.Time
+	// ClientFactory opens a command-scoped SDK client.
+	ClientFactory ClientFactory
+	// ClientFlags constructs the session and transport flags.
+	ClientFlags ClientFlags
+	// Stdout receives command output.
+	Stdout io.Writer
+	// Now returns the current time.
+	Now func() time.Time
+	// MountSessionTimeout returns the deadline for mounting a session.
 	MountSessionTimeout func() (time.Duration, error)
 }
 

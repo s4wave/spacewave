@@ -564,7 +564,12 @@ func (r *ChatResource) commitEnvelope(ctx context.Context, req *spacewave_chat_r
 
 // appendMessage records a message inside the caller's World transaction.
 // Channel creation uses the same append path and supplies its operation timestamp.
-func (r *ChatResource) appendMessage(ctx context.Context, wtx world.WorldState, req *spacewave_chat_rpc.SendMessageRequest, timestamp *timestamppb.Timestamp) (*spacewave_chat_rpc.SendMessageResponse, error) {
+func (r *ChatResource) appendMessage(
+	ctx context.Context,
+	wtx world.WorldState,
+	req *spacewave_chat_rpc.SendMessageRequest,
+	timestamp *timestamppb.Timestamp,
+) (*spacewave_chat_rpc.SendMessageResponse, error) {
 	// Read the policy and history extent inside the caller's transaction.
 	channel, err := world.LookupObjectBody[ChatChannel](ctx, wtx, r.objectKey)
 	if err != nil {
@@ -610,7 +615,9 @@ func (r *ChatResource) appendMessage(ctx context.Context, wtx world.WorldState, 
 			personID := prior.GetPersonId()
 			// A redacted body no longer matches its retry, but the
 			// accepted identity still matches.
-			if prior.GetSenderPeerId() != r.localPeerID || personID != r.personID || prior.GetAuthor() != req.GetAuthor() || !req.GetReuseAcceptedTransaction() && prior.GetRedactedByKey() == "" && (!prior.GetContent().EqualVT(content) || prior.GetReplyToKey() != req.GetReplyToKey()) {
+			if prior.GetSenderPeerId() != r.localPeerID || personID != r.personID || prior.GetAuthor() != req.GetAuthor() ||
+				!req.GetReuseAcceptedTransaction() && prior.GetRedactedByKey() == "" &&
+					(!prior.GetContent().EqualVT(content) || prior.GetReplyToKey() != req.GetReplyToKey()) {
 				return nil, world.NewOpRefusedError(ErrSendConflict)
 			}
 			return &spacewave_chat_rpc.SendMessageResponse{MessageKey: msgKey}, nil
@@ -621,7 +628,11 @@ func (r *ChatResource) appendMessage(ctx context.Context, wtx world.WorldState, 
 	// their original targets.
 	relation := content.GetCiphertext().GetRelation()
 	eventRelation := content.GetEvent().GetRelation()
-	for _, key := range []string{relation.GetTargetKey(), relation.GetReplyToKey(), eventRelation.GetTargetKey(), eventRelation.GetReplyToKey(), content.GetAnnotation().GetTargetKey(), content.GetRedaction().GetTargetKey()} {
+	for _, key := range []string{
+		relation.GetTargetKey(), relation.GetReplyToKey(),
+		eventRelation.GetTargetKey(), eventRelation.GetReplyToKey(),
+		content.GetAnnotation().GetTargetKey(), content.GetRedaction().GetTargetKey(),
+	} {
 		if key == "" {
 			continue
 		}
@@ -653,7 +664,9 @@ func (r *ChatResource) appendMessage(ctx context.Context, wtx world.WorldState, 
 	// New local bodies follow current encryption policy. A body that arrives in
 	// an envelope already passed its room's own rules, and accepted retries
 	// retain their original result.
-	if algorithm := channel.GetEncryptionAlgorithm(); algorithm != "" && req.GetEnvelope().SizeVT() == 0 && content != nil && content.GetAnnotation() == nil && content.GetStateChange() == nil && content.GetRedaction() == nil && content.GetCiphertext().GetAlgorithm() != algorithm {
+	if algorithm := channel.GetEncryptionAlgorithm(); algorithm != "" && req.GetEnvelope().SizeVT() == 0 &&
+		content != nil && content.GetAnnotation() == nil && content.GetStateChange() == nil &&
+		content.GetRedaction() == nil && content.GetCiphertext().GetAlgorithm() != algorithm {
 		return nil, chatRefused("chat message ciphertext algorithm does not match channel")
 	}
 
@@ -892,7 +905,12 @@ func redactChatRelation(relation *ChatRelation) *ChatRelation {
 
 // resolveMessageState checks current-state conditions and unchanged unkeyed writes.
 // Returned edges are replaced only when a new message is appended.
-func (r *ChatResource) resolveMessageState(ctx context.Context, ws world.WorldState, req *spacewave_chat_rpc.SendMessageRequest, content *ChatMessageContent) ([]world.GraphQuad, string, error) {
+func (r *ChatResource) resolveMessageState(
+	ctx context.Context,
+	ws world.WorldState,
+	req *spacewave_chat_rpc.SendMessageRequest,
+	content *ChatMessageContent,
+) ([]world.GraphQuad, string, error) {
 	// Select state changes that require current-event resolution.
 	state := content.GetStateChange()
 	if state == nil {
@@ -1007,7 +1025,10 @@ func (r *ChatResource) WatchReadPositions(
 
 // UpdateReadPosition advances the authenticated person's position durably across devices.
 // Repeated or older positions return the current value without a World mutation.
-func (r *ChatResource) UpdateReadPosition(ctx context.Context, req *spacewave_chat_rpc.UpdateReadPositionRequest) (*spacewave_chat_rpc.UpdateReadPositionResponse, error) {
+func (r *ChatResource) UpdateReadPosition(
+	ctx context.Context,
+	req *spacewave_chat_rpc.UpdateReadPositionRequest,
+) (*spacewave_chat_rpc.UpdateReadPositionResponse, error) {
 	// Bind the receipt advance to the accepted author.
 	bound, err := r.operationResource(ctx)
 	if err != nil {
@@ -1029,7 +1050,10 @@ func (r *ChatResource) UpdateReadPosition(ctx context.Context, req *spacewave_ch
 }
 
 // commitReadPosition serializes receipt advancement and releases the transaction before Sync.
-func (r *ChatResource) commitReadPosition(ctx context.Context, req *spacewave_chat_rpc.UpdateReadPositionRequest) (*spacewave_chat_rpc.UpdateReadPositionResponse, error) {
+func (r *ChatResource) commitReadPosition(
+	ctx context.Context,
+	req *spacewave_chat_rpc.UpdateReadPositionRequest,
+) (*spacewave_chat_rpc.UpdateReadPositionResponse, error) {
 	// Only an attributed person may hold a read position.
 	if r.engine == nil || r.localPeerID == "" || r.personID == "" {
 		return nil, ErrChatAuthorIdentityRequired
@@ -1061,7 +1085,13 @@ func (r *ChatResource) commitReadPosition(ctx context.Context, req *spacewave_ch
 	}
 
 	// Apply the advance as a replayable operation and return the committed position.
-	op := &UpdateChatReadPositionOp{ObjectKey: r.objectKey, NextIndex: req.GetNextIndex(), Timestamp: timestamppb.Now(), ThreadRootKey: req.ThreadRootKey, Author: req.GetAuthor()}
+	op := &UpdateChatReadPositionOp{
+		ObjectKey:     r.objectKey,
+		NextIndex:     req.GetNextIndex(),
+		Timestamp:     timestamppb.Now(),
+		ThreadRootKey: req.ThreadRootKey,
+		Author:        req.GetAuthor(),
+	}
 	ctx = world.WithOperationPerson(ctx, r.personID)
 	if _, _, err := tx.ApplyWorldOp(ctx, op, r.device); err != nil {
 		return nil, err
@@ -1099,7 +1129,14 @@ func validateAuthor(author string) error {
 // author reading for the person, in the replay transaction.
 // A nil threadRootKey advances the whole-channel position and drops the timeline
 // positions it subsumes. Otherwise only that timeline advances.
-func (r *ChatResource) applyReadPosition(ctx context.Context, tx world.WorldState, author string, nextIndex uint64, threadRootKey *string, timestamp *timestamppb.Timestamp) error {
+func (r *ChatResource) applyReadPosition(
+	ctx context.Context,
+	tx world.WorldState,
+	author string,
+	nextIndex uint64,
+	threadRootKey *string,
+	timestamp *timestamppb.Timestamp,
+) error {
 	// Validate the receipt against the channel history and thread root.
 	channel, err := world.LookupObjectBody[ChatChannel](ctx, tx, r.objectKey)
 	if err != nil {
@@ -1623,14 +1660,16 @@ func normalizeSendMessageContent(req *spacewave_chat_rpc.SendMessageRequest) (*C
 			return nil, chatRefused("chat text content is missing")
 		}
 	case *ChatMessageContent_Ciphertext:
-		if value == nil || value.Ciphertext.GetAlgorithm() == "" || value.Ciphertext.GetCiphertext() == "" || value.Ciphertext.GetSenderKey() == "" || value.Ciphertext.GetSessionId() == "" {
+		if value == nil || value.Ciphertext.GetAlgorithm() == "" || value.Ciphertext.GetCiphertext() == "" ||
+			value.Ciphertext.GetSenderKey() == "" || value.Ciphertext.GetSessionId() == "" {
 			return nil, chatRefused("chat encrypted content is incomplete")
 		}
 		if err := value.Ciphertext.GetRelation().Validate(); err != nil {
 			return nil, err
 		}
 	case *ChatMessageContent_Annotation:
-		if value == nil || value.Annotation.GetTargetKey() == "" || len(value.Annotation.GetTargetKey()) > 4096 || value.Annotation.GetKey() == "" || len(value.Annotation.GetKey()) > 4096 {
+		if value == nil || value.Annotation.GetTargetKey() == "" || len(value.Annotation.GetTargetKey()) > 4096 ||
+			value.Annotation.GetKey() == "" || len(value.Annotation.GetKey()) > 4096 {
 			return nil, chatRefused("chat annotation requires a bounded target and key")
 		}
 	case *ChatMessageContent_StateChange:
@@ -1648,7 +1687,8 @@ func normalizeSendMessageContent(req *spacewave_chat_rpc.SendMessageRequest) (*C
 			return nil, err
 		}
 	case *ChatMessageContent_Redaction:
-		if value == nil || value.Redaction.GetTargetKey() == "" || len(value.Redaction.GetTargetKey()) > 4096 || len(value.Redaction.GetTargetEnvelopeId()) > 4096 || len(value.Redaction.GetReason()) > 4096 {
+		if value == nil || value.Redaction.GetTargetKey() == "" || len(value.Redaction.GetTargetKey()) > 4096 ||
+			len(value.Redaction.GetTargetEnvelopeId()) > 4096 || len(value.Redaction.GetReason()) > 4096 {
 			return nil, chatRefused("chat redaction requires a bounded target and reason")
 		}
 	default:

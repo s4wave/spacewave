@@ -237,9 +237,6 @@ func (k failedKeys) KeyForEpoch(context.Context, uint64) ([]byte, error) {
 	return nil, errors.Wrap(k.err, "resolve space frame keys")
 }
 
-// _ is a type assertion.
-var _ track.KeyProvider = failedKeys{}
-
 // resolveRelay finds a running track-relay node connected to this capability's
 // Flowgraph node on another Device.
 func (c *Client) resolveRelay(ctx context.Context, directPeer peer.ID) (peer.ID, protocol.ID, bool) {
@@ -355,3 +352,6 @@ func forwardInput(
 		}
 	}
 }
+
+// _ is a type assertion.
+var _ track.KeyProvider = failedKeys{}

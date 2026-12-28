@@ -3,7 +3,6 @@ package s4wave_timeline_runner
 import (
 	"context"
 	"net"
-	"sync"
 	"time"
 
 	"github.com/pkg/errors"
@@ -39,27 +38,6 @@ type PTPConfig struct {
 	Clock ClockFunc
 }
 
-// PTPSample is one completed IEEE 1588v2 Sync/Follow_Up + Delay_Req/Delay_Resp
-// clock-offset measurement.
-type PTPSample struct {
-	// SequenceID is the Sync sequenceId for this exchange.
-	SequenceID uint16
-	// T1 is the master Sync departure timestamp in master nanoseconds.
-	T1 int64
-	// T2 is the local Sync arrival timestamp in local nanoseconds.
-	T2 int64
-	// T3 is the local Delay_Req departure timestamp in local nanoseconds.
-	T3 int64
-	// T4 is the master Delay_Req arrival timestamp in master nanoseconds.
-	T4 int64
-	// MeanPathDelayNs is the estimated one-way LAN propagation delay in ns.
-	MeanPathDelayNs int64
-	// OffsetNs is the estimated (master - local) clock offset in nanoseconds.
-	OffsetNs int64
-	// UpdatedAtNs is the local timestamp when this sample completed.
-	UpdatedAtNs int64
-}
-
 // ComputePTPSample computes the mean path delay and (master - local) clock
 // offset from one IEEE 1588v2 four-timestamp exchange and optional transparent
 // clock correction fields.
@@ -93,37 +71,6 @@ func ComputePTPSample(
 		OffsetNs:        offset,
 		UpdatedAtNs:     updatedAtNs,
 	}, nil
-}
-
-// PTPClockProvider is an opt-in IEEE 1588 (PTPv2) LAN ClockOffsetProvider that
-// filters Sync/Follow_Up and Delay_Req/Delay_Resp samples by minimum path delay
-// to achieve sub-millisecond offset convergence.
-type PTPClockProvider struct {
-	// enabled reports whether opt-in PTP sync is active.
-	enabled bool
-	// domain is the accepted IEEE 1588 domainNumber.
-	domain uint8
-	// portID identifies this local slave port.
-	portID PTPPortIdentity
-	// maxSize is the sliding window capacity.
-	maxSize int
-	// staleTimeout expires old PTP readings so callers fall back to RTT sync.
-	staleTimeout time.Duration
-	// clock supplies local timestamps in nanoseconds.
-	clock ClockFunc
-
-	// mtx guards samples, best, hasBest, lastUpdateNs, and delayReqSeq.
-	mtx sync.Mutex
-	// samples holds the sliding window of recent PTPSample measurements.
-	samples []PTPSample
-	// best is the minimum-path-delay sample in samples.
-	best PTPSample
-	// hasBest reports whether at least one sample has been recorded.
-	hasBest bool
-	// lastUpdateNs is the local timestamp of the most recent recorded sample.
-	lastUpdateNs int64
-	// delayReqSeq is the monotonically increasing Delay_Req sequenceId.
-	delayReqSeq uint16
 }
 
 // NewPTPClockProvider constructs a PTPClockProvider from cfg.

@@ -22,33 +22,9 @@ type Vec3 struct {
 	Z float64
 }
 
-// Quat is a value-type unit quaternion (X*i + Y*j + Z*k + W).
-type Quat struct {
-	// X is the i component.
-	X float64
-	// Y is the j component.
-	Y float64
-	// Z is the k component.
-	Z float64
-	// W is the real component.
-	W float64
-}
-
 // IdentityQuat returns the identity orientation quaternion.
 func IdentityQuat() Quat {
 	return Quat{W: 1}
-}
-
-// PoseSample is an evaluated 3D pose from a spatial track or motion curve.
-type PoseSample struct {
-	// Position is the evaluated 3D position in meters.
-	Position Vec3
-	// Orientation is the evaluated unit orientation quaternion.
-	Orientation Quat
-	// ClipID is the enclosing clip ID when evaluated from a track.
-	ClipID string
-	// FrameKey is the SpatialFrame key carried by the spatial clip.
-	FrameKey string
 }
 
 // Vec3FromProto converts a scene Vec3 protobuf message into a value Vec3.

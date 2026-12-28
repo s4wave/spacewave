@@ -26,37 +26,6 @@ type CachedKeyframe struct {
 	Interpolation s4wave_timeline.CurveInterpolation
 }
 
-// CachedClip is one pre-decoded spatial clip inside an OnboardCurveCache.
-type CachedClip struct {
-	// ClipID is the authored clip identifier.
-	ClipID string
-	// FrameKey is the target SpatialFrame key for this clip.
-	FrameKey string
-	// StartNs is the clip start time on the Timeline in nanoseconds.
-	StartNs uint64
-	// EndNs is the inclusive clip end time (StartNs + DurationNs) in ns.
-	EndNs uint64
-	// Keyframes are the clip's motion keyframes sorted by OffsetNs.
-	Keyframes []CachedKeyframe
-}
-
-// OnboardCurveCache holds one agent's pre-compiled Timeline spatial clips in
-// contiguous value slices so live flight evaluates poses locally from compact
-// clock-only broadcasts with zero per-frame trajectory bytes on the radio and
-// zero heap allocations per evaluation.
-type OnboardCurveCache struct {
-	// trackID is the authored spatial Track ID.
-	trackID string
-	// frameKey is the default target SpatialFrame key.
-	frameKey string
-	// clips are the pre-decoded spatial clips sorted by StartNs.
-	clips []CachedClip
-	// keyframeCount is the total number of cached keyframes across all clips.
-	keyframeCount int
-	// loadedBytes is the serialized protobuf size loaded once at pre-arm time.
-	loadedBytes int
-}
-
 // CompileOnboardCurveCache compiles a spatial Timeline Track into an immutable
 // OnboardCurveCache ready for onboard agent storage before arming.
 func CompileOnboardCurveCache(trk *s4wave_timeline.Track) (*OnboardCurveCache, error) {

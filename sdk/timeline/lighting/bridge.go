@@ -5,8 +5,6 @@ import (
 	"io"
 	"maps"
 	"slices"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/pkg/errors"
@@ -51,28 +49,6 @@ type BridgeConfig struct {
 	NowFunc func() int64
 }
 
-// FixtureOutput is one fixture's solved output for a frame.
-type FixtureOutput struct {
-	// FrameKey is the fixture's SpatialFrame key.
-	FrameKey string
-	// Universe is the fixture's sACN universe.
-	Universe uint16
-	// Address is the fixture's 1-based start slot.
-	Address uint32
-	// Position is the fixture's world position.
-	Position s4wave_timeline_safety.Vec3
-	// Orientation is the fixture's world orientation.
-	Orientation s4wave_timeline_safety.Quat
-	// Target is the evaluated cue position the fixture aims at.
-	Target s4wave_timeline_safety.Vec3
-	// HasTarget reports whether the followed track had a position.
-	HasTarget bool
-	// Coverage is the largest share of the target a surface renders.
-	Coverage float64
-	// State is the solved attribute state.
-	State FixtureState
-}
-
 // fixture is a patched fixture resolved against its track and placement.
 type fixture struct {
 	// patch is the fixture's patch entry.
@@ -91,39 +67,6 @@ type fixture struct {
 	intensity float64
 	// last is the most recent aim, held while the track has no position.
 	last FixtureState
-}
-
-// Bridge aims patched fixtures at Timeline spatial tracks and emits their
-// DMX512 universes as sACN. A fixture's dimmer carries the share of its cue
-// that no Surface renders, so a cue crossfades from a display wall onto the
-// lights as it leaves the wall.
-type Bridge struct {
-	// fixtures are the resolved fixtures in patch order.
-	fixtures []*fixture
-	// sender emits the universes.
-	sender *s4wave_timeline_sacn.Sender
-	// surfaces share cues with the fixtures.
-	surfaces []Surface
-	// live holds live SpatialFrame poses.
-	live *s4wave_posetrack.Live
-	// livePos adapts live for spatial track evaluation.
-	livePos s4wave_timeline_safety.LivePositionFunc
-	// refresh is the keep-alive refresh period.
-	refresh time.Duration
-	// nowFunc reads the local clock.
-	nowFunc func() int64
-
-	// timelineNs is the newest track/clock playhead.
-	timelineNs atomic.Uint64
-	// showing reports whether the runner state lights cues.
-	showing atomic.Bool
-
-	// mtx serializes solving and emission.
-	mtx sync.Mutex
-	// universes are the DMX512 slot buffers by universe.
-	universes map[uint16][]byte
-	// order lists the universes in ascending order.
-	order []uint16
 }
 
 // NewBridge validates cfg's patch against its Timeline and builds a Bridge.

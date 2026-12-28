@@ -17,17 +17,6 @@ type LaneMessage struct {
 	Data []byte
 }
 
-// Frame is the device-native output of every raw Control lane on a Timeline
-// at one timeline position.
-type Frame struct {
-	// DMX maps each touched sACN universe to its 512 DMX512 slots.
-	DMX map[uint16][]byte
-	// MIDI holds MIDI channel messages in track and clip order.
-	MIDI []LaneMessage
-	// OSC holds OSC messages in track and clip order.
-	OSC []LaneMessage
-}
-
 // EvaluateFrame evaluates every unmuted control track's raw lanes on tl at
 // timeNs. Abstract control clips without a lane are skipped. Where DMX lanes
 // overlap, the later track and clip win.

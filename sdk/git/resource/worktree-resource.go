@@ -43,15 +43,6 @@ type WorktreeSnapshot struct {
 	HeadRef string
 }
 
-// GitWorktreeResource implements GitWorktreeResourceService for a git/worktree object.
-type GitWorktreeResource struct {
-	ws     world.WorldState
-	engine world.Engine
-	objKey string
-	snap   *WorktreeSnapshot
-	mux    srpc.Mux
-}
-
 // NewGitWorktreeResource creates a new GitWorktreeResource.
 func NewGitWorktreeResource(ws world.WorldState, engine world.Engine, objKey string, snap *WorktreeSnapshot) *GitWorktreeResource {
 	r := &GitWorktreeResource{ws: ws, engine: engine, objKey: objKey, snap: snap}

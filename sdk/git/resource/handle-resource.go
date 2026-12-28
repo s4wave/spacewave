@@ -45,39 +45,6 @@ type RepoSnapshot struct {
 	Tags []RefSnapshot
 }
 
-// CommitSnapshot holds snapshot data for a single commit.
-type CommitSnapshot struct {
-	// Hash is the commit hash.
-	Hash string
-	// Message is the commit message.
-	Message string
-	// AuthorName is the author name.
-	AuthorName string
-	// AuthorEmail is the author email.
-	AuthorEmail string
-	// AuthorTimestamp is the author time as Unix seconds.
-	AuthorTimestamp int64
-}
-
-// RefSnapshot holds snapshot data for a single reference.
-type RefSnapshot struct {
-	// Name is the short reference name.
-	Name string
-	// CommitHash is the commit hash.
-	CommitHash string
-	// IsHead is true if this ref matches HEAD.
-	IsHead bool
-}
-
-// GitRepoResource implements GitRepoResourceService for a git/repo object.
-// Each RPC call re-opens the repo via AccessWorldObjectRepo for read-only access.
-type GitRepoResource struct {
-	ws     world.WorldState
-	objKey string
-	snap   *RepoSnapshot
-	mux    srpc.Mux
-}
-
 // NewGitRepoResource creates a new GitRepoResource.
 func NewGitRepoResource(ws world.WorldState, objKey string, snap *RepoSnapshot) *GitRepoResource {
 	r := &GitRepoResource{ws: ws, objKey: objKey, snap: snap}
@@ -290,7 +257,10 @@ func (r *GitRepoResource) GetTreeResource(ctx context.Context, req *s4wave_git.G
 }
 
 // GetRepoFilesystemResource creates a FSHandle sub-resource for the materialized repo filesystem.
-func (r *GitRepoResource) GetRepoFilesystemResource(ctx context.Context, req *s4wave_git.GetRepoFilesystemResourceRequest) (*s4wave_git.GetRepoFilesystemResourceResponse, error) {
+func (r *GitRepoResource) GetRepoFilesystemResource(
+	ctx context.Context,
+	req *s4wave_git.GetRepoFilesystemResourceRequest,
+) (*s4wave_git.GetRepoFilesystemResourceResponse, error) {
 	// Create a repository filesystem resource with its own child context.
 	_, resourceID, err := resource_server.ConstructChildResource(ctx,
 		func(subCtx context.Context) (srpc.Invoker, *unixfs.FSHandle, func(), error) {

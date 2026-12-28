@@ -5,7 +5,6 @@ import (
 	"image"
 	"io"
 	"math"
-	"sync/atomic"
 	"time"
 
 	"github.com/pkg/errors"
@@ -38,25 +37,6 @@ type CueHit struct {
 	Coverage float64
 }
 
-// RendererConfig configures a display-wall Renderer.
-type RendererConfig struct {
-	// Timeline supplies the spatial tracks the cues render.
-	Timeline *s4wave_timeline.Timeline
-	// Wall is the wall at its SpatialFrame placement.
-	Wall *Wall
-	// FrameKey is the wall's SpatialFrame key; a live pose of it on track/pose
-	// moves the wall.
-	FrameKey string
-	// Cues are the spatial tracks rendered on the wall.
-	Cues []*WallCue
-	// Live supplies live SpatialFrame poses. Nil builds a private registry.
-	Live *s4wave_posetrack.Live
-	// FrameInterval is the render period. Zero uses DefaultFrameInterval.
-	FrameInterval time.Duration
-	// NowFunc optionally overrides the local clock (nanoseconds).
-	NowFunc func() int64
-}
-
 // wallCue is a cue resolved against its spatial track.
 type wallCue struct {
 	// track is the cue's spatial track.
@@ -65,30 +45,6 @@ type wallCue struct {
 	radius float64
 	// rgb is the color scaled by intensity, in 0-255 units.
 	rgb [3]float64
-}
-
-// Renderer evaluates a Timeline's spatial trajectory cues at the track/clock
-// playhead and renders them as radial fields on a Wall's pixel canvas.
-type Renderer struct {
-	// base is the wall at its configured placement.
-	base *Wall
-	// frameKey is the wall's SpatialFrame key.
-	frameKey string
-	// cues are the resolved cues in configuration order.
-	cues []wallCue
-	// live holds live SpatialFrame poses.
-	live *s4wave_posetrack.Live
-	// livePos adapts live for spatial track evaluation.
-	livePos s4wave_timeline_safety.LivePositionFunc
-	// interval is the render period.
-	interval time.Duration
-	// nowFunc reads the local clock.
-	nowFunc func() int64
-
-	// timelineNs is the newest track/clock playhead.
-	timelineNs atomic.Uint64
-	// showing reports whether the runner state shows cues.
-	showing atomic.Bool
 }
 
 // NewRenderer resolves cfg's cues against its Timeline and builds a Renderer.

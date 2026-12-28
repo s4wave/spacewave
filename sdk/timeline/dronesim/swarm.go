@@ -6,8 +6,6 @@ import (
 	"io"
 	"math"
 	"path/filepath"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
@@ -36,13 +34,6 @@ type TrajectorySample struct {
 	Orientation s4wave_timeline_safety.Quat
 	// Mode is the drone's SafetyInterlock mode at this step.
 	Mode s4wave_timeline_safety.InterlockMode
-}
-
-// TrajectoryRecorder stores recorded swarm trajectory samples and replays them
-// cleanly into a callback or pose track source.
-type TrajectoryRecorder struct {
-	mu      sync.RWMutex
-	samples []TrajectorySample
 }
 
 // NewTrajectoryRecorder constructs an empty TrajectoryRecorder.
@@ -134,26 +125,6 @@ func sampleToPose(s TrajectorySample) *s4wave_posetrack.Pose {
 		},
 		CapturedAt: timestamppb.New(time.Unix(0, s.WallTimeNs)),
 	}
-}
-
-// Drone simulates one quadrotor agent composed with its own device-local
-// SafetyInterlock.
-type Drone struct {
-	// ID uniquely identifies this drone in the swarm.
-	ID string
-	// FrameKey is the SpatialFrame World key published on track/pose.
-	FrameKey string
-	// TrackID is the bound spatial track ID on the Timeline.
-	TrackID string
-	// Interlock is the device-local SafetyInterlock guarding this drone.
-	Interlock *s4wave_timeline_safety.SafetyInterlock
-
-	// curveCache holds this drone's pre-compiled onboard Timeline curves.
-	curveCache  *OnboardCurveCache
-	mu          sync.Mutex
-	position    s4wave_timeline_safety.Vec3
-	orientation s4wave_timeline_safety.Quat
-	speedMps    float64
 }
 
 // Position returns the drone's current simulated 3D position.
@@ -308,47 +279,6 @@ func (d *Drone) stepActiveLocked(sp *s4wave_timeline_safety.Setpoint, dtSec floa
 		d.speedMps = dist / dtSec
 	}
 	d.orientation = sp.Orientation.Normalize()
-}
-
-// SwarmConfig configures a simulated multi-drone Swarm.
-type SwarmConfig struct {
-	// Timeline is the spatial Timeline supplying per-drone motion curves and
-	// SafetyBounds.
-	Timeline *s4wave_timeline.Timeline
-	// DroneCount is the number of simulated drones. Zero defaults to
-	// DefaultDroneCount (20).
-	DroneCount int
-	// TickInterval is the simulation control loop step period. Zero defaults
-	// to 20 ms.
-	TickInterval time.Duration
-	// WatchdogTimeout is the per-drone SafetyInterlock watchdog timeout (<=250 ms).
-	WatchdogTimeout time.Duration
-	// SafeLandSpeedMps overrides the safe-land descent speed in m/s.
-	SafeLandSpeedMps float64
-	// PoseSource optionally supplies the posetrack.Source receiving live poses.
-	PoseSource *s4wave_posetrack.Source
-	// BoundsPersistDir optionally persists each drone's local SafetyBounds to
-	// disk in this directory.
-	BoundsPersistDir string
-	// NowFunc optionally overrides the wall clock (nanoseconds) for testing.
-	NowFunc func() int64
-}
-
-// Swarm manages a fleet of simulated drones (default 20), each composed with
-// its own device-local SafetyInterlock, subscribed to track/clock, publishing
-// live poses on track/pose, and recording trajectories.
-type Swarm struct {
-	timeline     *s4wave_timeline.Timeline
-	tracksByID   map[string]*s4wave_timeline.Track
-	drones       []*Drone
-	poseSource   *s4wave_posetrack.Source
-	recorder     *TrajectoryRecorder
-	estimator    *s4wave_timeline_runner.ClockSyncEstimator
-	tickInterval time.Duration
-	nowFunc      func() int64
-
-	lastTimelineNs atomic.Uint64
-	clockConnected atomic.Bool
 }
 
 // NewSwarm constructs a simulated swarm of DroneCount (default 20) drones,

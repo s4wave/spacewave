@@ -2,7 +2,6 @@ package s4wave_alarm
 
 import (
 	"context"
-	"slices"
 
 	"github.com/s4wave/spacewave/db/world"
 )
@@ -29,8 +28,12 @@ func SetReads(ctx context.Context, ws world.WorldState, key string, keys []strin
 	}
 
 	// Remove the edges to objects no longer read.
+	want := make(map[string]struct{}, len(keys))
+	for _, obj := range keys {
+		want[obj] = struct{}{}
+	}
 	for obj := range have {
-		if slices.Contains(keys, obj) {
+		if _, keep := want[obj]; keep {
 			continue
 		}
 		if err := ws.DeleteGraphQuad(ctx, world.NewGraphQuadWithKeys(key, ReadsPredicate, obj, "")); err != nil {

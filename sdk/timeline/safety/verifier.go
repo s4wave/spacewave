@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/pkg/errors"
-	s4wave_scene "github.com/s4wave/spacewave/sdk/scene"
 	s4wave_timeline "github.com/s4wave/spacewave/sdk/timeline"
 )
 
@@ -68,18 +67,6 @@ type Violation struct {
 	Message string
 }
 
-// VerificationReport summarizes the outcome of static SafetyBounds verification.
-type VerificationReport struct {
-	// Passed is true when zero violations were found.
-	Passed bool
-	// SamplesChecked is the number of timeline timestamps evaluated.
-	SamplesChecked int
-	// TracksChecked is the number of active spatial tracks inspected.
-	TracksChecked int
-	// Violations lists the worst-case violations recorded per offending entity.
-	Violations []Violation
-}
-
 // HasKind reports whether the report contains at least one violation of kind.
 func (r *VerificationReport) HasKind(kind ViolationKind) bool {
 	if r == nil {
@@ -121,13 +108,6 @@ func (r *VerificationReport) Err() error {
 	return &VerificationError{Report: r}
 }
 
-// VerificationError is returned when static SafetyBounds verification rejects
-// a Timeline or arming transition.
-type VerificationError struct {
-	// Report holds the structured list of safety violations.
-	Report *VerificationReport
-}
-
 // Error returns the formatted summary of safety violations.
 func (e *VerificationError) Error() string {
 	return e.Report.Summary()
@@ -136,26 +116,6 @@ func (e *VerificationError) Error() string {
 // Unwrap allows errors.Is(err, ErrSafetyVerificationFailed) to match.
 func (e *VerificationError) Unwrap() error {
 	return ErrSafetyVerificationFailed
-}
-
-// HumanKeepOut defines a static or dynamic human keep-out sphere that agents
-// must stay outside of during timeline execution.
-type HumanKeepOut struct {
-	// ID uniquely identifies this human or keep-out zone in violation reports.
-	ID string
-	// RadiusM is the minimum clearance radius in meters. Zero falls back to
-	// VerifyOptions.HumanKeepOutRadiusM.
-	RadiusM float64
-	// Position is the static 3D position when Trajectory and PositionAt are nil.
-	Position *s4wave_scene.Vec3
-	// Trajectory optionally describes a moving human along a 3D motion curve.
-	Trajectory *s4wave_timeline.MotionCurve3D
-	// StartNs is the start timestamp for Trajectory.
-	StartNs uint64
-	// DurationNs is the active duration for Trajectory. Zero means always active.
-	DurationNs uint64
-	// PositionAt optionally computes a dynamic human position at timeNs.
-	PositionAt func(timeNs uint64) (Vec3, bool)
 }
 
 // positionAt evaluates the human keep-out center at timeNs.
@@ -183,24 +143,6 @@ func (h HumanKeepOut) positionAt(timeNs uint64) (Vec3, bool) {
 		return Vec3FromProto(h.Position), true
 	}
 	return Vec3{}, false
-}
-
-// VerifyOptions configures additional static safety checks beyond the
-// Timeline's embedded SafetyBounds proto.
-type VerifyOptions struct {
-	// BoundsOverride optionally replaces tl.GetSafetyBounds() during verification.
-	BoundsOverride *s4wave_timeline.SafetyBounds
-	// MinSeparationM enforces a minimum Euclidean distance in meters between any
-	// two active spatial tracks. Zero disables inter-agent separation checks.
-	MinSeparationM float64
-	// HumanKeepOutRadiusM is the default keep-out radius in meters for entries
-	// in HumanKeepOuts whose own RadiusM is zero.
-	HumanKeepOutRadiusM float64
-	// HumanKeepOuts lists static or dynamic human keep-out zones to enforce.
-	HumanKeepOuts []HumanKeepOut
-	// SampleStepNs sets the curve sampling interval in nanoseconds. Zero uses
-	// DefaultSampleStepNs (50 ms).
-	SampleStepNs uint64
 }
 
 // violationKey deduplicates repeated samples of the same violation category

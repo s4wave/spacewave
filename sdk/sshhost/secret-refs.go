@@ -11,9 +11,12 @@ import (
 
 // SshHostCredentialSecretExpectation describes one expected Secret reference.
 type SshHostCredentialSecretExpectation struct {
-	Field     string
+	// Field names the credential reference field on SshHostCredentialRefs.
+	Field string
+	// ObjectKey identifies the referenced Secret World object.
 	ObjectKey string
-	Kind      string
+	// Kind names the expected Secret kind.
+	Kind string
 }
 
 // SshHostCredentialSecretExpectations returns the expected Secret kind for each set credential ref.

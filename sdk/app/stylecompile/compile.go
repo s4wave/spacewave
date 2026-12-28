@@ -39,8 +39,10 @@ var compilerFS embed.FS
 
 // compilerMeta describes the embedded Tailwind compiler version and theme digest.
 type compilerMeta struct {
+	// CompilerVersion records the embedded Tailwind compiler version.
 	CompilerVersion string
-	ThemeDigest     string
+	// ThemeDigest holds the digest of the embedded theme definition.
+	ThemeDigest string
 }
 
 var (

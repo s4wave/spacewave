@@ -5,8 +5,6 @@ import (
 	"encoding/binary"
 	"io"
 	"math"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/pkg/errors"
@@ -226,20 +224,6 @@ func DecodeSetPositionTargetLocalNED(raw []byte) (MAVLinkV2Frame, PositionYawSet
 	return frame, sp, nil
 }
 
-// MAVLinkCommandLong holds the decoded fields of a MAVLink COMMAND_LONG message.
-type MAVLinkCommandLong struct {
-	// Command is the MAV_CMD identifier.
-	Command uint16
-	// TargetSystem is the destination MAVLink system ID.
-	TargetSystem uint8
-	// TargetComponent is the destination MAVLink component ID.
-	TargetComponent uint8
-	// Confirmation is the transmission confirmation counter.
-	Confirmation uint8
-	// Params holds the seven float32 command parameters (param1..param7).
-	Params [7]float32
-}
-
 // EncodeCommandLong encodes cmd into a MAVLink v2 COMMAND_LONG (msg 76) frame.
 func EncodeCommandLong(seq uint8, sysID uint8, compID uint8, cmd MAVLinkCommandLong) ([]byte, error) {
 	// Pack params 1..7, command ID, target system/component, and confirmation.
@@ -292,12 +276,6 @@ type MAVLinkTransport interface {
 	SendFrame(ctx context.Context, frame []byte) error
 }
 
-// StreamMAVLinkTransport writes MAVLink v2 wire frames to an io.Writer.
-type StreamMAVLinkTransport struct {
-	mu sync.Mutex
-	w  io.Writer
-}
-
 // NewStreamMAVLinkTransport constructs a StreamMAVLinkTransport targeting w.
 func NewStreamMAVLinkTransport(w io.Writer) *StreamMAVLinkTransport {
 	return &StreamMAVLinkTransport{w: w}
@@ -313,38 +291,6 @@ func (t *StreamMAVLinkTransport) SendFrame(ctx context.Context, frame []byte) er
 	defer t.mu.Unlock()
 	_, err := t.w.Write(frame)
 	return err
-}
-
-// PX4Config configures a PX4Controller's MAVLink system/component addressing.
-type PX4Config struct {
-	// Transport delivers encoded MAVLink v2 frames to PX4.
-	Transport MAVLinkTransport
-	// SystemID is the ground-station/companion MAVLink system ID (default 255).
-	SystemID uint8
-	// ComponentID is the companion MAVLink component ID (default 190).
-	ComponentID uint8
-	// TargetSystem is the PX4 vehicle MAVLink system ID (default 1).
-	TargetSystem uint8
-	// TargetComponent is the PX4 autopilot MAVLink component ID (default 1).
-	TargetComponent uint8
-	// NowFunc optionally overrides the local clock (nanoseconds).
-	NowFunc func() int64
-}
-
-// PX4Controller implements FlightController using PX4 MAVLink v2 offboard
-// messages (SET_POSITION_TARGET_LOCAL_NED and COMMAND_LONG).
-type PX4Controller struct {
-	transport  MAVLinkTransport
-	sysID      uint8
-	compID     uint8
-	targetSys  uint8
-	targetComp uint8
-	bootNs     int64
-	nowFunc    func() int64
-	seq        atomic.Uint32
-
-	mu    sync.Mutex
-	state TelemetryState
 }
 
 // NewPX4Controller constructs a PX4Controller from cfg.

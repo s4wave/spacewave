@@ -1,7 +1,6 @@
 package resource_git
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/go-git/go-git/v6"
@@ -116,9 +115,13 @@ var readmeNames = []string{
 // findReadme searches the root tree for a README file.
 // Follows GitHub's heuristic: case-insensitive matching with .md, .rst, .txt, or no extension.
 func findReadme(tree *object.Tree) string {
+	allowed := make(map[string]struct{}, len(readmeNames))
+	for _, name := range readmeNames {
+		allowed[name] = struct{}{}
+	}
 	for _, entry := range tree.Entries {
 		lower := strings.ToLower(entry.Name)
-		if slices.Contains(readmeNames, lower) {
+		if _, ok := allowed[lower]; ok {
 			return entry.Name
 		}
 	}

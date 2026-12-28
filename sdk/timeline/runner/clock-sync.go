@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/binary"
 	"io"
-	"sync"
 	"time"
 
 	"github.com/pkg/errors"
@@ -87,16 +86,6 @@ func ComputeClockSyncSample(req *ClockSyncRequest, resp *ClockSyncResponse, t4 i
 		TimelineNs:       resp.GetTimelineNs(),
 		HoldingSegmentID: resp.GetHoldingSegmentId(),
 	}, nil
-}
-
-// ClockSyncEstimator maintains a sliding window of RTT samples and selects the
-// offset from the minimum-RTT sample to reject asymmetric queueing jitter.
-type ClockSyncEstimator struct {
-	mu      sync.Mutex
-	maxSize int
-	samples []ClockSyncSample
-	best    ClockSyncSample
-	hasBest bool
 }
 
 // NewClockSyncEstimator creates a ClockSyncEstimator retaining up to
@@ -183,9 +172,6 @@ func (e *ClockSyncEstimator) Source() ClockOffsetSource {
 	}
 	return ClockOffsetSourceRTT
 }
-
-// _ is a type assertion.
-var _ ClockOffsetProvider = (*ClockSyncEstimator)(nil)
 
 // ServeClockSyncStream answers ClockSyncRequest probes on rw until EOF or
 // context cancellation, stamping T2/T3 with clock and embedding the current
@@ -285,11 +271,13 @@ func NewBifrostStreamHandler(run *TimelineRun, clock ClockFunc) func(ctx context
 
 // protoMarshaler is the VT marshal subset used for length-prefixed framing.
 type protoMarshaler interface {
+	// MarshalVT encodes the message in protobuf wire format.
 	MarshalVT() ([]byte, error)
 }
 
 // protoUnmarshaler is the VT unmarshal subset used for length-prefixed framing.
 type protoUnmarshaler interface {
+	// UnmarshalVT decodes the message from protobuf wire format.
 	UnmarshalVT([]byte) error
 }
 
@@ -339,3 +327,6 @@ func readFramedProto(r io.Reader, msg protoUnmarshaler) error {
 	}
 	return msg.UnmarshalVT(buf)
 }
+
+// _ is a type assertion.
+var _ ClockOffsetProvider = (*ClockSyncEstimator)(nil)

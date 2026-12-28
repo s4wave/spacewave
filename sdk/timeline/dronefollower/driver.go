@@ -39,19 +39,6 @@ type TelemetryState struct {
 	UpdatedAtNs int64
 }
 
-// PositionYawSetpoint is a position and yaw target sent to a FlightController.
-// Position uses Spacewave's canonical +Y-up coordinate frame; backend drivers
-// (such as MAVLink Local NED or future ROS 2 adapters) convert into their
-// native wire frame at the driver boundary.
-type PositionYawSetpoint struct {
-	// Position is the target 3D position in meters (+Y up).
-	Position s4wave_timeline_safety.Vec3
-	// YawRad is the target yaw angle in radians about +Y.
-	YawRad float64
-	// TimestampNs is the local command timestamp in nanoseconds.
-	TimestampNs int64
-}
-
 // FlightController abstracts a drone flight controller backend (MAVLink v2,
 // in-process SITL, or future middleware adapters such as ROS 2).
 type FlightController interface {
@@ -68,26 +55,10 @@ type FlightController interface {
 	Telemetry() TelemetryState
 }
 
-// DriverBuildOptions carries backend-agnostic inputs passed to a DriverFactory
-// when constructing a FlightController for a drone-follower node.
-type DriverBuildOptions struct {
-	// FloorAltitudeM is the local safe-land floor altitude (+Y) in meters.
-	FloorAltitudeM float64
-	// NowFunc optionally overrides the local clock (nanoseconds).
-	NowFunc func() int64
-	// MAVLinkTransport optionally supplies the wire transport for DRIVER_KIND_MAVLINK.
-	MAVLinkTransport MAVLinkTransport
-}
-
 // DriverFactory constructs a FlightController for a specific DriverKind.
 // Future backends (such as ROS 2) register their own DriverFactory without
 // modifying Follower or SafetyInterlock.
 type DriverFactory func(opts DriverBuildOptions) (FlightController, error)
-
-// DriverRegistry maps DriverKind values to FlightController factories.
-type DriverRegistry struct {
-	factories map[DriverKind]DriverFactory
-}
 
 // NewDefaultDriverRegistry returns a DriverRegistry pre-populated with the
 // built-in SITL and MAVLink (PX4) flight controller drivers.
