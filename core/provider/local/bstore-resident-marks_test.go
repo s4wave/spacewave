@@ -69,7 +69,10 @@ func TestResidentMarksApplyLive(t *testing.T) {
 	// evictShortWait or for as many new bytes as the root: a smaller block
 	// written and uploaded now stays local. WakeEviction, which a change of the pacing
 	// sends, runs the pass that evicts it within a second.
-	extra := []byte("written after the short pass")
+	extra := []byte("after")
+	if int64(len(extra)) >= rootSize {
+		t.Fatalf("extra block (%d bytes) must be smaller than root (%d bytes)", len(extra), rootSize)
+	}
 	if _, _, err := bs.PutBlock(ctx, extra, &block.PutOpts{RefsKnown: true}); err != nil {
 		t.Fatalf("put = %v", err)
 	}

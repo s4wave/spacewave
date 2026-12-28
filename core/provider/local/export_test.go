@@ -58,6 +58,30 @@ func (a *ProviderAccount) P2PSourceNotNeeded() bool {
 	return a.p2pSourceStatus() == p2pSourceNotNeeded
 }
 
+// WaitP2PSourceNotNeeded waits until a's peer block source reads as not
+// needed, which completes the session mount's initial auto-start check on an
+// account with no paired Devices, other Sessions, or shared Spaces.
+func (a *ProviderAccount) WaitP2PSourceNotNeeded(ctx context.Context) error {
+	for {
+		// Check the flag and capture the next wake under one lock hold.
+		var wait <-chan struct{}
+		var notNeeded bool
+		a.p2pSyncBcast.HoldLock(func(_ func(), getWait func() <-chan struct{}) {
+			wait, notNeeded = getWait(), a.p2pNotNeeded.Load()
+		})
+		if notNeeded {
+			return nil
+		}
+
+		// Wait for the next broadcast or context cancellation.
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-wait:
+		}
+	}
+}
+
 // ReplaceSessionTransport starts a second transport for the session in place
 // of the running one, through the replace on mismatch path pairing uses. The
 // signing prefix differs from the mount's, so the configurations mismatch; with

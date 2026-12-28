@@ -259,6 +259,9 @@ func TestHostingDropsCheckpointingSession(t *testing.T) {
 	defer cancel()
 	_, _, owner, ownerSess, releaseOwner := setupProviderAndSession(ctx, t)
 	defer releaseOwner()
+	if err := owner.WaitP2PSourceNotNeeded(ctx); err != nil {
+		t.Fatalf("initial auto-start did not finish: %v", err)
+	}
 	_, _, _, otherSess, releaseOther := setupProviderAndSession(ctx, t)
 	defer releaseOther()
 
