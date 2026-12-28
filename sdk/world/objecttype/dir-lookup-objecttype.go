@@ -73,7 +73,7 @@ func NewLookupObjectTypeForEngine(objectTypeID, engineID string) LookupObjectTyp
 }
 
 // Validate validates the directive.
-// This validation is cursory to see if the values "look correct."
+// This validation is cursory to see if the values "look correct".
 func (d *lookupObjectType) Validate() error {
 	return nil
 }
