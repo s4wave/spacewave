@@ -17,15 +17,14 @@ func (s *queryService) WatchTargets(_ *s4wave_prom.WatchTargetsRequest, strm s4w
 	sent := make(map[string]*s4wave_prom.TargetInfo)
 	first := true
 	return watchWorld(strm.Context(), s.eng, watchTargetsGap, func(ctx context.Context, ws world.WorldState) error {
-		// Read every target.
+		// Read every target into a fresh map so a replayed callback cannot corrupt sent.
 		resp := &s4wave_prom.WatchTargetsResponse{}
-		seen := make(map[string]struct{}, len(sent))
+		next := make(map[string]*s4wave_prom.TargetInfo, len(sent))
 		err := s4wave_prom.WalkTargets(ctx, ws, func(key string, meta *s4wave_prom.TargetMeta, status *s4wave_prom.TargetStatus) error {
 			info := &s4wave_prom.TargetInfo{ObjectKey: key, Meta: meta, Status: status}
-			seen[key] = struct{}{}
+			next[key] = info
 			if !sent[key].EqualVT(info) {
 				resp.Changed = append(resp.Changed, info)
-				sent[key] = info
 			}
 			return nil
 		})
@@ -35,17 +34,21 @@ func (s *queryService) WatchTargets(_ *s4wave_prom.WatchTargetsRequest, strm s4w
 
 		// Collect the removed targets.
 		for key := range sent {
-			if _, ok := seen[key]; !ok {
+			if _, ok := next[key]; !ok {
 				resp.Removed = append(resp.Removed, key)
-				delete(sent, key)
 			}
 		}
 
 		// Send the first response even when empty, then only changes.
 		if !first && len(resp.GetChanged()) == 0 && len(resp.GetRemoved()) == 0 {
+			sent = next
 			return nil
 		}
+		if err := strm.Send(resp); err != nil {
+			return err
+		}
+		sent = next
 		first = false
-		return strm.Send(resp)
+		return nil
 	})
 }

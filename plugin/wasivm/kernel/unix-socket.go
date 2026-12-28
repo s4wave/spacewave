@@ -791,14 +791,25 @@ type msghdr struct {
 // readMsghdr reads the msghdr at ptr and its iovec array.
 func readMsghdr(mem engine.Memory, ptr uint32) (msghdr, uint64) {
 	// Read the header.
-	iovsPtr, ok1 := mem.ReadUint32Le(ptr + msghdrIov)
-	iovsLen, ok2 := mem.ReadUint32Le(ptr + msghdrIovlen)
-	control, ok3 := mem.ReadUint32Le(ptr + msghdrControl)
-	controlLen, ok4 := mem.ReadUint32Le(ptr + msghdrControllen)
-	switch {
-	case !ok1 || !ok2 || !ok3 || !ok4:
+	iovsPtr, ok := mem.ReadUint32Le(ptr + msghdrIov)
+	if !ok {
 		return msghdr{}, negErrno(EFAULT)
-	case iovsLen > uioMaxIov:
+	}
+	iovsLen, ok := mem.ReadUint32Le(ptr + msghdrIovlen)
+	if !ok {
+		return msghdr{}, negErrno(EFAULT)
+	}
+
+	// Read the ancillary control buffer descriptor.
+	control, ok := mem.ReadUint32Le(ptr + msghdrControl)
+	if !ok {
+		return msghdr{}, negErrno(EFAULT)
+	}
+	controlLen, ok := mem.ReadUint32Le(ptr + msghdrControllen)
+	if !ok {
+		return msghdr{}, negErrno(EFAULT)
+	}
+	if iovsLen > uioMaxIov {
 		return msghdr{}, negErrno(EMSGSIZE)
 	}
 

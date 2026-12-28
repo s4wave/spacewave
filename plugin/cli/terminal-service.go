@@ -533,6 +533,7 @@ func (s *promptSession) writeExit(code int32) error {
 	})
 }
 
+// Write forwards data to the terminal session in chunks of at most maxCommandOutput.
 func (w *terminalOutputWriter) Write(data []byte) (int, error) {
 	total := 0
 	for len(data) != 0 {

@@ -57,7 +57,7 @@ func (t *texture) add(r image.Rectangle) {
 	// both areas, such as a line redrawn a few pixels over, then drop the areas
 	// r covers.
 	for {
-		i := slices.IndexFunc(t.damage, func(d image.Rectangle) bool { return waste(d, r) <= areaOf(d.Intersect(r)) })
+		i := findMergeableDamage(t.damage, r)
 		if i < 0 {
 			break
 		}
@@ -99,4 +99,15 @@ func waste(a, b image.Rectangle) int {
 // areaOf returns the area of r.
 func areaOf(r image.Rectangle) int {
 	return r.Dx() * r.Dy()
+}
+
+// findMergeableDamage returns the index of the first rectangle whose bounding
+// box with r sends no more pixels than both rectangles separately, or -1.
+func findMergeableDamage(damage []image.Rectangle, r image.Rectangle) int {
+	for i, d := range damage {
+		if waste(d, r) <= areaOf(d.Intersect(r)) {
+			return i
+		}
+	}
+	return -1
 }
