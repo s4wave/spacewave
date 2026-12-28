@@ -20,9 +20,11 @@ const maxRunListLimit = 500
 type RunControl interface {
 	// CancelRun ends a running or paused run.
 	CancelRun(ctx context.Context, ws world.WorldState, runKey string) error
+	// PreviewResume compares a run's pinned graph with the current graph.
+	PreviewResume(ctx context.Context, ws world.WorldState, request *PreviewFlowgraphRunResumeRequest) (*PreviewFlowgraphRunResumeResponse, error)
 	// ResumeRun continues a paused run on the graph's current revision, and
 	// moves a standing run onto it.
-	ResumeRun(ctx context.Context, ws world.WorldState, runKey string) error
+	ResumeRun(ctx context.Context, ws world.WorldState, request *ResumeFlowgraphRunRequest) error
 	// ReadValue reads the newest value a run carries on one connection.
 	ReadValue(ctx context.Context, ws world.WorldState, runKey, connectionID string) (*WatchFlowgraphValueResponse, error)
 }
@@ -295,9 +297,31 @@ func (r *FlowgraphResource) readValueWatched(ctx context.Context, request *Watch
 	return value, reads, seqno, err
 }
 
+// PreviewFlowgraphRunResume compares a run's pinned revision with the graph's
+// current revision without changing the run.
+func (r *FlowgraphResource) PreviewFlowgraphRunResume(ctx context.Context, request *PreviewFlowgraphRunResumeRequest) (*PreviewFlowgraphRunResumeResponse, error) {
+	// Require run control and a read snapshot of this graph's World.
+	if r.runControl == nil {
+		return nil, errors.New("run control is not available")
+	}
+	ws, release, err := r.readState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	// Verify the run belongs to this graph before computing the preview.
+	if _, err := r.readOwnRun(ctx, ws, request.GetRunKey()); err != nil {
+		return nil, err
+	}
+	return r.runControl.PreviewResume(ctx, ws, request)
+}
+
 // CancelFlowgraphRun ends a running or paused run of this graph.
 func (r *FlowgraphResource) CancelFlowgraphRun(ctx context.Context, request *CancelFlowgraphRunRequest) (*CancelFlowgraphRunResponse, error) {
-	err := r.changeRun(ctx, request.GetRunKey(), RunControl.CancelRun)
+	err := r.changeRun(ctx, request.GetRunKey(), func(control RunControl, ctx context.Context, ws world.WorldState) error {
+		return control.CancelRun(ctx, ws, request.GetRunKey())
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -306,7 +330,9 @@ func (r *FlowgraphResource) CancelFlowgraphRun(ctx context.Context, request *Can
 
 // ResumeFlowgraphRun continues a paused run of this graph.
 func (r *FlowgraphResource) ResumeFlowgraphRun(ctx context.Context, request *ResumeFlowgraphRunRequest) (*ResumeFlowgraphRunResponse, error) {
-	err := r.changeRun(ctx, request.GetRunKey(), RunControl.ResumeRun)
+	err := r.changeRun(ctx, request.GetRunKey(), func(control RunControl, ctx context.Context, ws world.WorldState) error {
+		return control.ResumeRun(ctx, ws, request)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -315,7 +341,7 @@ func (r *FlowgraphResource) ResumeFlowgraphRun(ctx context.Context, request *Res
 
 // changeRun applies one lifecycle change to a run of this graph in a write
 // transaction and waits for the commit.
-func (r *FlowgraphResource) changeRun(ctx context.Context, runKey string, change func(RunControl, context.Context, world.WorldState, string) error) error {
+func (r *FlowgraphResource) changeRun(ctx context.Context, runKey string, change func(RunControl, context.Context, world.WorldState) error) error {
 	// Require write authority and a run lifecycle.
 	if r.ws.GetReadOnly() || r.engine == nil {
 		return tx.ErrNotWrite
@@ -333,7 +359,7 @@ func (r *FlowgraphResource) changeRun(ctx context.Context, runKey string, change
 	if _, err := r.readOwnRun(ctx, write, runKey); err != nil {
 		return err
 	}
-	if err := change(r.runControl, ctx, write, runKey); err != nil {
+	if err := change(r.runControl, ctx, write); err != nil {
 		return err
 	}
 	return write.Commit(ctx)

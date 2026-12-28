@@ -5,12 +5,14 @@ import { Client, openRpcStream } from 'starpc'
 import type { IWorldState } from '../world/world-state.js'
 import {
   CreateFlowgraphOp,
+  type FlowgraphEffectDecision,
   type FlowgraphRun,
   type FlowgraphRunList,
   type FlowgraphSnapshot,
   type GetFlowgraphCatalogResponse,
   type ListFlowgraphChangesResponse,
   type NodeTrackEvent,
+  type PreviewFlowgraphRunResumeResponse,
   type UpdateFlowgraphRequest,
   type WatchFlowgraphValueResponse,
 } from './flowgraph.pb.js'
@@ -175,11 +177,48 @@ export class FlowgraphHandle extends Resource {
   }
 
   /**
+   * previewResumeRun compares a run's pinned revision with the graph's current
+   * revision and lists the Steps that would rerun, be reused, be dropped, or
+   * stay held without changing the run.
+   */
+  async previewResumeRun(
+    runKey: string,
+    options?: {
+      effectDecisions?: Record<string, FlowgraphEffectDecision>
+      extraVisits?: Record<string, number>
+    },
+    abortSignal?: AbortSignal,
+  ): Promise<PreviewFlowgraphRunResumeResponse> {
+    return this.service.PreviewFlowgraphRunResume(
+      {
+        runKey,
+        effectDecisions: options?.effectDecisions,
+        extraVisits: options?.extraVisits,
+      },
+      abortSignal,
+    )
+  }
+
+  /**
    * resumeRun continues a paused run, or a running one's paused branches, on
    * the graph's current revision. It also moves a standing run onto that
    * revision.
    */
-  async resumeRun(runKey: string, abortSignal?: AbortSignal): Promise<void> {
-    await this.service.ResumeFlowgraphRun({ runKey }, abortSignal)
+  async resumeRun(
+    runKey: string,
+    abortSignal?: AbortSignal,
+    options?: {
+      effectDecisions?: Record<string, FlowgraphEffectDecision>
+      extraVisits?: Record<string, number>
+    },
+  ): Promise<void> {
+    await this.service.ResumeFlowgraphRun(
+      {
+        runKey,
+        effectDecisions: options?.effectDecisions,
+        extraVisits: options?.extraVisits,
+      },
+      abortSignal,
+    )
   }
 }

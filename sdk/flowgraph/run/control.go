@@ -7,7 +7,8 @@ import (
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 )
 
-// Control applies CancelRun and ResumeRun for a Flowgraph Resource.
+// Control applies CancelRun, PreviewResume, ResumeRun, and ReadValue for a
+// Flowgraph Resource.
 type Control struct{}
 
 // CancelRun ends a running or paused run.
@@ -15,9 +16,22 @@ func (Control) CancelRun(ctx context.Context, ws world.WorldState, runKey string
 	return CancelRun(ctx, ws, runKey)
 }
 
-// ResumeRun continues a paused run.
-func (Control) ResumeRun(ctx context.Context, ws world.WorldState, runKey string) error {
-	return ResumeRun(ctx, ws, runKey)
+// PreviewResume compares a run's pinned graph with the current graph.
+func (Control) PreviewResume(
+	ctx context.Context,
+	ws world.WorldState,
+	request *s4wave_flowgraph.PreviewFlowgraphRunResumeRequest,
+) (*s4wave_flowgraph.PreviewFlowgraphRunResumeResponse, error) {
+	return PreviewResume(ctx, ws, request)
+}
+
+// ResumeRun continues a paused run under explicit effect and visit choices.
+func (Control) ResumeRun(
+	ctx context.Context,
+	ws world.WorldState,
+	request *s4wave_flowgraph.ResumeFlowgraphRunRequest,
+) error {
+	return ResumeRunWithOptions(ctx, ws, request.GetRunKey(), request)
 }
 
 // ReadValue implements s4wave_flowgraph.RunControl.

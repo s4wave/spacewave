@@ -1,0 +1,32 @@
+[
+  {
+    "name": "resume without checking effect approval",
+    "replace": [
+      [
+        "/\\ ~RequiresApproval(effectDecision, grantedExtra)",
+        "/\\ TRUE"
+      ]
+    ],
+    "expect": "NoUnapprovedEffectRerun"
+  },
+  {
+    "name": "reset loop visit count on resume",
+    "replace": [
+      [
+        "/\\ UNCHANGED <<visits, receipt, waiting, effectCalls>>",
+        "/\\ visits' = [visits EXCEPT ![\"loop\"] = 0]\n        /\\ UNCHANGED <<receipt, waiting, effectCalls>>"
+      ]
+    ],
+    "expect": "VisitsMonotonic"
+  },
+  {
+    "name": "unpause held steps regardless of preview",
+    "replace": [
+      [
+        "/\\ paused' = held",
+        "/\\ paused' = {}"
+      ]
+    ],
+    "expect": "PreviewMatchesResume"
+  }
+]

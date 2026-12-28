@@ -11,6 +11,9 @@ func (n *FlowgraphNode) Validate() error {
 	if (n.GetTypeId() == StepNodeTypeID) != (n.GetStep() != nil) {
 		return errors.New("step instructions are required only for a step node")
 	}
+	if err := validateStepEffect(n.GetStep().GetEffect()); err != nil {
+		return err
+	}
 
 	// An object sink writes one typed object, and no Device places it.
 	if n.GetTypeId() == ObjectSinkNodeTypeID {
@@ -71,6 +74,20 @@ func (n *FlowgraphNode) FindPort(name string) *FlowgraphPort {
 	for _, port := range n.GetPorts() {
 		if port.GetName() == name {
 			return port
+		}
+	}
+	return nil
+}
+
+// validateStepEffect checks that every declared FlowgraphEffectKind is known.
+func validateStepEffect(effect *FlowgraphEffect) error {
+	for _, kind := range effect.GetKinds() {
+		switch kind {
+		case FlowgraphEffectKind_FLOWGRAPH_EFFECT_KIND_MODEL,
+			FlowgraphEffectKind_FLOWGRAPH_EFFECT_KIND_SPEND,
+			FlowgraphEffectKind_FLOWGRAPH_EFFECT_KIND_EXTERNAL:
+		default:
+			return errors.Errorf("unknown step effect kind %v", kind)
 		}
 	}
 	return nil

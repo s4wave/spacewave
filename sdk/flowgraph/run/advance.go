@@ -201,6 +201,9 @@ func (r *runner) route(ctx context.Context) error {
 			return err
 		}
 		if failure != "" {
+			if r.graph.GetNodes()[activation.GetNodeId()].GetStep().IsEffectful() {
+				activation.Receipt = s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNKNOWN
+			}
 			routed, err := r.routeFailure(ctx, activation, failure)
 			if err != nil {
 				return err
@@ -211,12 +214,13 @@ func (r *runner) route(ctx context.Context) error {
 			}
 			r.run.Arrivals = append(r.run.Arrivals, activation.GetInputs()...)
 			r.returnInbox(activation)
-			r.pauseBranch(activation.GetNodeId(), activation.GetKey(), failure)
+			r.pauseBranchWithReceipt(activation.GetNodeId(), activation.GetKey(), "", failure, activation.GetReceipt())
 			continue
 		}
 		r.returnInbox(activation)
 
-		// Record the spend and deliver the chosen output.
+		// Record the confirmed receipt, spend, and chosen output.
+		activation.Receipt = s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_CONFIRMED
 		activation.Output = port
 		r.visits(activation.GetNodeId()).Spend += spend
 		r.deliver(activation.GetNodeId(), port, activation.GetTaskKey(), key)
@@ -591,25 +595,8 @@ func (r *runner) consume(taken []int) []*s4wave_flowgraph.FlowgraphArrival {
 // blocked returns why a Step may not activate again, or an empty string when
 // the Step may activate again.
 func (r *runner) blocked(nodeID string, step *s4wave_flowgraph.FlowgraphStep) string {
-	// Require an executable Target unless this Step runs a composite Flowgraph.
-	if step.GetCompositeFlowgraphKey() == "" {
-		if step.GetTarget().SizeVT() == 0 {
-			return "step has no target"
-		}
-		if err := step.GetTarget().Validate(); err != nil {
-			return "step target: " + err.Error()
-		}
-	}
-
-	// Pause at the Step's bound.
-	bound, visits := step.GetBound(), r.run.GetVisits()[nodeID]
-	if limit := bound.GetMaxVisits(); limit != 0 && visits.GetCount() >= limit {
-		return "step reached its bound of " + strconv.FormatUint(uint64(limit), 10) + " visits"
-	}
-	if limit := bound.GetMaxSpend(); limit != 0 && visits.GetSpend() >= limit {
-		return "step reached its bound of " + strconv.FormatUint(limit, 10) + " spend"
-	}
-	return ""
+	reason, _ := stepBlockReason(step, r.run.GetVisits()[nodeID], 0)
+	return reason
 }
 
 // activate adds a Task running the Step to the run's Job, with each input
@@ -847,12 +834,21 @@ func (r *runner) notTaken(nodeID, port string) bool {
 // pauseBranch records a paused Step and key without stopping independent
 // branches of the same run. The first reason for a (nodeID, key) is kept.
 func (r *runner) pauseBranch(nodeID, key, reason string) {
-	r.pauseBranchForGate(nodeID, key, "", reason)
+	r.pauseBranchWithReceipt(nodeID, key, "", reason, s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNSPECIFIED)
 }
 
 // pauseBranchForGate records a paused Step and key, tagging gateKey when a
 // closed FlowgraphGate caused the pause so releaseOpenGates can auto-clear it.
 func (r *runner) pauseBranchForGate(nodeID, key, gateKey, reason string) {
+	r.pauseBranchWithReceipt(nodeID, key, gateKey, reason, s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNSPECIFIED)
+}
+
+// pauseBranchWithReceipt records a paused Step and key with its optional gate
+// key and receipt state.
+func (r *runner) pauseBranchWithReceipt(
+	nodeID, key, gateKey, reason string,
+	receipt s4wave_flowgraph.FlowgraphReceiptState,
+) {
 	if r.isBranchPaused(nodeID, key) {
 		return
 	}
@@ -861,6 +857,7 @@ func (r *runner) pauseBranchForGate(nodeID, key, gateKey, reason string) {
 		Key:           key,
 		Reason:        reason,
 		GateObjectKey: gateKey,
+		Receipt:       receipt,
 	})
 	if r.pausedSet != nil {
 		r.pausedSet[pausedBranchKey{nodeID: nodeID, key: key}] = true
@@ -962,11 +959,21 @@ func (r *runner) checkGate(ctx context.Context, gateKey string) (gateSnapshot, e
 	}
 
 	// Read the FlowgraphGate World object once and cache its open/closed decision.
-	gate, err := s4wave_flowgraph.LookupFlowgraphGateBody(ctx, r.ws, gateKey)
-	var snap gateSnapshot
+	snap, err := lookupGateSnapshot(ctx, r.ws, gateKey)
+	if err != nil {
+		return gateSnapshot{}, err
+	}
+	r.gates[gateKey] = snap
+	return snap, nil
+}
+
+// lookupGateSnapshot reads gateKey from ws, failing closed when the gate
+// object is absent or open is false.
+func lookupGateSnapshot(ctx context.Context, ws world.WorldState, gateKey string) (gateSnapshot, error) {
+	gate, err := s4wave_flowgraph.LookupFlowgraphGateBody(ctx, ws, gateKey)
 	switch {
 	case errors.Is(err, world.ErrObjectNotFound):
-		snap = gateSnapshot{open: false, reason: "flowgraph gate " + gateKey + " is closed"}
+		return gateSnapshot{open: false, reason: "flowgraph gate " + gateKey + " is closed"}, nil
 	case err != nil:
 		return gateSnapshot{}, err
 	case !gate.GetOpen():
@@ -974,12 +981,10 @@ func (r *runner) checkGate(ctx context.Context, gateKey string) (gateSnapshot, e
 		if reason == "" {
 			reason = "flowgraph gate " + gateKey + " is closed"
 		}
-		snap = gateSnapshot{open: false, reason: reason}
+		return gateSnapshot{open: false, reason: reason}, nil
 	default:
-		snap = gateSnapshot{open: true}
+		return gateSnapshot{open: true}, nil
 	}
-	r.gates[gateKey] = snap
-	return snap, nil
 }
 
 // releaseOpenGates removes gate-paused branches whose FlowgraphGate is now open

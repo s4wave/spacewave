@@ -174,3 +174,42 @@ func TestFlowgraphPruneHistoryFlags(t *testing.T) {
 		t.Fatalf("parsed flags = retain:%d dry:%v, want retain:32 dry:true", args.pruneRetain, args.pruneDryRun)
 	}
 }
+
+// TestFlowgraphResumeFlags verifies --approve-effect, --keep-paused, and
+// --extra-visits parsing and conflict rejection.
+func TestFlowgraphResumeFlags(t *testing.T) {
+	// Parse valid per-Step effect decisions and extra-visit counts.
+	args := &flowgraphRunArgs{action: "resume"}
+	app := cli.NewApp()
+	app.Flags = args.BuildFlags()
+	app.Action = func(c *cli.Context) error { return nil }
+	if err := app.RunContext(t.Context(), []string{
+		"spacewave",
+		"--approve-effect", "charge",
+		"--keep-paused", "notify",
+		"--extra-visits", "loop=2",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	decisions, extras, err := args.parseResumeChoices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decisions["charge"] != flowgraph.FlowgraphEffectDecision_FLOWGRAPH_EFFECT_DECISION_APPROVE_RERUN ||
+		decisions["notify"] != flowgraph.FlowgraphEffectDecision_FLOWGRAPH_EFFECT_DECISION_KEEP_PAUSED ||
+		extras["loop"] != 2 {
+		t.Fatalf("parsed choices = decisions:%v extras:%v", decisions, extras)
+	}
+
+	// Reject conflicting --approve-effect and --keep-paused on the same Step.
+	conflict := &flowgraphRunArgs{action: "resume"}
+	if err := conflict.approveEffects.Set("charge"); err != nil {
+		t.Fatal(err)
+	}
+	if err := conflict.keepPaused.Set("charge"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := conflict.parseResumeChoices(); err == nil {
+		t.Fatal("conflicting effect flags succeeded")
+	}
+}

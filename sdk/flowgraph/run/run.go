@@ -185,55 +185,175 @@ func StartRun(
 	return ws.SetGraphQuad(ctx, s4wave_flowgraph.RunIndexQuad(runKey, flowgraphKey, startedAt))
 }
 
-// ResumeRun continues a paused run on the Flowgraph's current revision: the
-// pinned one when the owner has not edited the graph, or the newer one. The
-// Step the run paused at gets fresh bound counters, and arrivals the current
-// graph no longer accepts are dropped. A standing run never ends, so resuming
-// one first moves it onto the current graph as RepinStandingRun does, whether
-// or not it is paused. Call it in a write transaction.
+// ResumeRun continues a paused run on the Flowgraph's current revision without
+// extra visits or effect approvals. Visit counts are kept across resumes, and
+// any effectful Step that would rerun causes ResumeRun to return an
+// *EffectApprovalRequiredError without changing the run. Call it in a write
+// transaction.
 func ResumeRun(ctx context.Context, ws world.WorldState, runKey string) error {
-	// Move a standing run onto the edited graph.
-	if err := followGraph(ctx, ws, runKey); err != nil {
-		return err
-	}
+	return ResumeRunWithOptions(ctx, ws, runKey, nil)
+}
 
-	// Read the run. Only a paused run, or a paused branch, has more to resume.
-	obj, run, _, err := readRun(ctx, ws, runKey)
-	defer world.ReleaseObjectState(obj)
+// ResumeRunWithOptions continues a paused run (or moves a standing run) onto
+// the Flowgraph's current revision under explicit per-Step effect decisions
+// and additional visit grants. Visit counts are preserved across resumes: a
+// Step at its visit bound stays held unless extra visits are granted or the
+// target graph raises its bound. An effectful Step that would rerun without an
+// explicit APPROVE_RERUN or KEEP_PAUSED decision causes ResumeRunWithOptions to
+// return an *EffectApprovalRequiredError before mutating state. Call it in a
+// write transaction.
+func ResumeRunWithOptions(
+	ctx context.Context,
+	ws world.WorldState,
+	runKey string,
+	req *s4wave_flowgraph.ResumeFlowgraphRunRequest,
+) error {
+	// Read the run, its pinned graph, and the Flowgraph's current revision,
+	// then plan the resume before mutating any state.
+	obj, run, pinnedGraph, err := readRun(ctx, ws, runKey)
 	if err != nil {
+		world.ReleaseObjectState(obj)
 		return err
 	}
-	switch run.GetState() {
-	case s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED:
-	case s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING:
-		if len(run.GetPausedBranches()) == 0 {
-			return nil
-		}
-	default:
-		return errors.Errorf("cannot resume a run in state %s", run.GetState())
-	}
-
-	// Read the Flowgraph revision the run continues on.
 	snapshot, err := s4wave_flowgraph.ReadFlowgraph(ctx, ws, run.GetFlowgraphKey())
 	if err != nil {
+		world.ReleaseObjectState(obj)
 		return err
 	}
-	graph := snapshot.GetState()
+	plan, err := planResume(ctx, ws, run, pinnedGraph, snapshot, req.GetEffectDecisions(), req.GetExtraVisits())
+	if err != nil {
+		world.ReleaseObjectState(obj)
+		return err
+	}
+	if len(plan.unapproved) != 0 {
+		world.ReleaseObjectState(obj)
+		return &EffectApprovalRequiredError{Steps: plan.unapproved}
+	}
+	if plan.noop {
+		world.ReleaseObjectState(obj)
+		return nil
+	}
 
-	// Reset each paused Step's bound counters and keep accepted arrivals.
+	// Move a standing run onto the edited graph first, then reload it so
+	// paused-branch handling and extra visits layer cleanly on top.
+	if run.GetStanding() {
+		flowgraphKey := run.GetFlowgraphKey()
+		world.ReleaseObjectState(obj)
+		if _, err := RepinStandingRun(ctx, ws, flowgraphKey); err != nil {
+			return err
+		}
+		obj, run, _, err = readRun(ctx, ws, runKey)
+		if err != nil {
+			world.ReleaseObjectState(obj)
+			return err
+		}
+		if run.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING &&
+			len(run.GetPausedBranches()) == 0 &&
+			len(req.GetExtraVisits()) == 0 &&
+			len(plan.preview.HeldNodeIDs()) == 0 {
+			world.ReleaseObjectState(obj)
+			return nil
+		}
+	}
+	defer world.ReleaseObjectState(obj)
+
+	// Keep visit counts across the resume and apply explicit extra-visit grants.
+	graph := snapshot.GetState()
 	next := run.CloneVT()
-	if pausedNode := next.GetPausedNode(); pausedNode != "" {
-		delete(next.Visits, pausedNode)
+	for _, nodeID := range slices.Sorted(maps.Keys(req.GetExtraVisits())) {
+		extra := req.GetExtraVisits()[nodeID]
+		if extra == 0 || graph.GetNodes()[nodeID].GetTypeId() != s4wave_flowgraph.StepNodeTypeID {
+			continue
+		}
+		if next.Visits == nil {
+			next.Visits = make(map[string]*s4wave_flowgraph.FlowgraphVisits)
+		}
+		visits := next.Visits[nodeID]
+		if visits == nil {
+			visits = &s4wave_flowgraph.FlowgraphVisits{}
+			next.Visits[nodeID] = visits
+		}
+		addExtraVisits(visits, extra)
 	}
+
+	// Retain held branches, add every ready arrival key of newly held Steps
+	// (deduplicated by node and key), preserve closed gate keys only when held
+	// by a closed gate, and drop unaccepted arrivals.
+	keptBranches := make([]*s4wave_flowgraph.FlowgraphPausedBranch, 0, len(next.GetPausedBranches()))
+	heldSeen := make(map[pausedBranchKey]bool)
+	keptNode := make(map[string]bool)
 	for _, branch := range next.GetPausedBranches() {
-		delete(next.Visits, branch.GetNodeId())
+		nodeID := branch.GetNodeId()
+		stepPreview := plan.stepByID[nodeID]
+		if stepPreview.GetAction() != s4wave_flowgraph.FlowgraphResumeStepAction_FLOWGRAPH_RESUME_STEP_ACTION_HELD {
+			continue
+		}
+		updated := branch.CloneVT()
+		if stepPreview.GetReason() != "" {
+			updated.Reason = stepPreview.GetReason()
+		}
+		if stepPreview.GetReceipt() != s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNSPECIFIED {
+			updated.Receipt = stepPreview.GetReceipt()
+		}
+		updated.GateObjectKey = plan.heldGateKey[nodeID]
+		key := pausedBranchKey{nodeID: nodeID, key: updated.GetKey()}
+		if heldSeen[key] {
+			continue
+		}
+		keptBranches = append(keptBranches, updated)
+		heldSeen[key] = true
+		keptNode[nodeID] = true
 	}
-	next.State = s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING
-	next.PausedNode, next.PauseReason = "", ""
-	next.PausedBranches = nil
+	for _, stepPreview := range plan.preview.GetSteps() {
+		if stepPreview.GetAction() != s4wave_flowgraph.FlowgraphResumeStepAction_FLOWGRAPH_RESUME_STEP_ACTION_HELD {
+			continue
+		}
+		nodeID := stepPreview.GetNodeId()
+		keys := plan.heldKeys[nodeID]
+		if len(keys) == 0 && !keptNode[nodeID] {
+			keys = []string{""}
+		}
+		for _, arrivalKey := range keys {
+			pk := pausedBranchKey{nodeID: nodeID, key: arrivalKey}
+			if heldSeen[pk] {
+				continue
+			}
+			keptBranches = append(keptBranches, &s4wave_flowgraph.FlowgraphPausedBranch{
+				NodeId:        nodeID,
+				Key:           arrivalKey,
+				Reason:        stepPreview.GetReason(),
+				GateObjectKey: plan.heldGateKey[nodeID],
+				Receipt:       stepPreview.GetReceipt(),
+			})
+			heldSeen[pk] = true
+		}
+	}
+	next.PausedBranches = keptBranches
 	next.Arrivals = slices.DeleteFunc(next.Arrivals, func(arrival *s4wave_flowgraph.FlowgraphArrival) bool {
 		return !accepts(graph, arrival)
 	})
+
+	// Transition to RUNNING when work can proceed or no held branch remains;
+	// otherwise stay PAUSED on the remaining held branches without flickering.
+	hasRerun := len(plan.preview.RerunNodeIDs()) != 0
+	hasInFlight := false
+	for _, act := range next.GetActivations() {
+		if !act.GetDone() {
+			hasInFlight = true
+			break
+		}
+	}
+	if hasRerun || hasInFlight || len(keptBranches) == 0 || next.GetStanding() {
+		next.State = s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING
+		if len(keptBranches) != 0 {
+			next.PausedNode, next.PauseReason = keptBranches[0].GetNodeId(), keptBranches[0].GetReason()
+		} else {
+			next.PausedNode, next.PauseReason = "", ""
+		}
+	} else {
+		next.State = s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED
+		next.PausedNode, next.PauseReason = keptBranches[0].GetNodeId(), keptBranches[0].GetReason()
+	}
 
 	// Write the run with the graph pinned at the current revision.
 	_, _, err = world.AccessObjectState(ctx, obj, true, func(cursor *block.Cursor) error {
@@ -242,19 +362,6 @@ func ResumeRun(ctx context.Context, ws world.WorldState, runKey string) error {
 		next.SetGraph(cursor, graph, snapshot.GetRevision())
 		return nil
 	})
-	return err
-}
-
-// followGraph moves runKey onto its Flowgraph's current revision when it is a
-// standing run, and leaves any other run as it is.
-func followGraph(ctx context.Context, ws world.WorldState, runKey string) error {
-	// Leave a run that ends on the graph it started with.
-	obj, run, _, err := readRun(ctx, ws, runKey)
-	defer world.ReleaseObjectState(obj)
-	if err != nil || !run.GetStanding() {
-		return err
-	}
-	_, err = RepinStandingRun(ctx, ws, run.GetFlowgraphKey())
 	return err
 }
 

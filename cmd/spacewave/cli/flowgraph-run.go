@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/aperturerobotics/cli"
@@ -51,6 +52,12 @@ type flowgraphRunArgs struct {
 	pruneRetain int
 	// pruneDryRun makes prune-history report eligible Tasks without modifying state.
 	pruneDryRun bool
+	// approveEffects lists effectful Step node IDs explicitly approved to rerun.
+	approveEffects cli.StringSlice
+	// keepPaused lists effectful Step node IDs explicitly kept paused on resume.
+	keepPaused cli.StringSlice
+	// extraVisits grants additional visits as repeatable <node-id>=<count> flags.
+	extraVisits rawStringSlice
 }
 
 // BuildFlags returns the run command's daemon and placement flags.
@@ -63,8 +70,14 @@ func (a *flowgraphRunArgs) BuildFlags() []cli.Flag {
 		&cli.StringFlag{Name: "peer-id", Usage: "placed Worker peer (default: this session)", Destination: &a.workerPeer},
 	)
 
-	// Expose selective branch-clearing or history-pruning flags on their actions.
+	// Expose resume/preview choices, branch-clearing, or history-pruning flags on their actions.
 	switch a.action {
+	case "preview", "resume":
+		flags = append(flags,
+			&cli.StringSliceFlag{Name: "approve-effect", Usage: "approve rerunning this effectful Step node ID (repeatable)", Destination: &a.approveEffects},
+			&cli.StringSliceFlag{Name: "keep-paused", Usage: "keep this effectful Step node ID paused during resume (repeatable)", Destination: &a.keepPaused},
+			&cli.GenericFlag{Name: "extra-visits", Usage: "grant additional visits as <node-id>=<count> (repeatable)", Value: &a.extraVisits},
+		)
 	case "clear-paused":
 		flags = append(flags,
 			&cli.StringFlag{Name: "node", Usage: "clear paused branches only on this Step node ID", Destination: &a.nodeID},
@@ -109,7 +122,7 @@ func (a *flowgraphRunArgs) Run(c *cli.Context) error {
 	}
 
 	// Read-only commands and multi-transaction history pruning borrow the engine directly.
-	if a.action == "show" || a.action == "tasks" || a.action == "watch" {
+	if a.action == "show" || a.action == "tasks" || a.action == "watch" || a.action == "preview" {
 		return a.read(c, key)
 	}
 	if a.action == "prune-history" {
@@ -219,6 +232,9 @@ func (a *flowgraphRunArgs) read(c *cli.Context, key string) error {
 		}
 		if a.action == "tasks" {
 			return a.writeTasks(c.Context, ws, run)
+		}
+		if a.action == "preview" {
+			return a.writePreview(c.Context, ws, key)
 		}
 		data, err := run.MarshalJSON()
 		if err != nil {
@@ -341,6 +357,7 @@ func buildFlowgraphRunCommand() *cli.Command {
 		{"show", "show a run as protobuf JSON"},
 		{"tasks", "show the run's activation Tasks, and each Step's last one on a standing run, as protobuf JSON"},
 		{"watch", "watch run revisions until it pauses or completes"},
+		{"preview", "compare a run's pinned graph revision with the current revision before resuming"},
 		{"resume", "resume a paused run on the current graph revision, or move a standing run onto it"},
 		{"clear-paused", "clear matching paused branches and optionally drop their queued arrivals"},
 		{"prune-history", "prune settled retired Forge Tasks beyond the retention tail on a standing run"},
@@ -425,7 +442,15 @@ func (a *flowgraphRunArgs) apply(ctx context.Context, tx world.WorldState, sende
 	// Resume, clear paused branches, or cancel a run without changing placement.
 	switch a.action {
 	case "resume":
-		return flowgraph_run.ResumeRun(ctx, tx, key)
+		decisions, extras, err := a.parseResumeChoices()
+		if err != nil {
+			return err
+		}
+		return flowgraph_run.ResumeRunWithOptions(ctx, tx, key, &flowgraph.ResumeFlowgraphRunRequest{
+			RunKey:          key,
+			EffectDecisions: decisions,
+			ExtraVisits:     extras,
+		})
 	case "clear-paused":
 		res, err := flowgraph_run.ClearPausedBranches(ctx, tx, key, flowgraph_run.ClearPausedOptions{
 			NodeID:            a.nodeID,
@@ -449,4 +474,69 @@ func (a *flowgraphRunArgs) apply(ctx context.Context, tx world.WorldState, sende
 		return err
 	}
 	return flowgraph_run.StartRun(ctx, tx, sender, key, a.key, a.cluster, placement)
+}
+
+// writePreview prints the resume preview for key as protobuf JSON.
+func (a *flowgraphRunArgs) writePreview(ctx context.Context, ws world.WorldState, key string) error {
+	// Parse explicit simulation choices and compute the read-only preview.
+	decisions, extras, err := a.parseResumeChoices()
+	if err != nil {
+		return err
+	}
+	resp, err := flowgraph_run.PreviewResume(ctx, ws, &flowgraph.PreviewFlowgraphRunResumeRequest{
+		RunKey:          key,
+		EffectDecisions: decisions,
+		ExtraVisits:     extras,
+	})
+	if err != nil {
+		return err
+	}
+
+	// Emit protobuf JSON so scripts and humans inspect the exact step actions.
+	data, err := resp.MarshalJSON()
+	if err != nil {
+		return err
+	}
+	_, err = os.Stdout.Write(append(data, '\n'))
+	return err
+}
+
+// parseResumeChoices converts --approve-effect, --keep-paused, and
+// --extra-visits flags into typed resume maps.
+func (a *flowgraphRunArgs) parseResumeChoices() (map[string]flowgraph.FlowgraphEffectDecision, map[string]uint32, error) {
+	// Parse per-Step effect decisions and reject conflicting choices on one Step.
+	decisions := make(map[string]flowgraph.FlowgraphEffectDecision)
+	for _, id := range a.approveEffects.Value() {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return nil, nil, errors.New("--approve-effect requires a Step node ID")
+		}
+		decisions[id] = flowgraph.FlowgraphEffectDecision_FLOWGRAPH_EFFECT_DECISION_APPROVE_RERUN
+	}
+	for _, id := range a.keepPaused.Value() {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return nil, nil, errors.New("--keep-paused requires a Step node ID")
+		}
+		if decisions[id] == flowgraph.FlowgraphEffectDecision_FLOWGRAPH_EFFECT_DECISION_APPROVE_RERUN {
+			return nil, nil, errors.Errorf("step %q cannot have both --approve-effect and --keep-paused", id)
+		}
+		decisions[id] = flowgraph.FlowgraphEffectDecision_FLOWGRAPH_EFFECT_DECISION_KEEP_PAUSED
+	}
+
+	// Parse repeatable <node-id>=<count> extra-visit grants.
+	extras := make(map[string]uint32, len(a.extraVisits))
+	for _, raw := range a.extraVisits {
+		nodeID, rawCount, ok := strings.Cut(raw, "=")
+		nodeID = strings.TrimSpace(nodeID)
+		if !ok || nodeID == "" {
+			return nil, nil, errors.Errorf("invalid --extra-visits %q (want <node-id>=<count>)", raw)
+		}
+		count, err := strconv.ParseUint(strings.TrimSpace(rawCount), 10, 32)
+		if err != nil || count == 0 {
+			return nil, nil, errors.Errorf("invalid --extra-visits count in %q (want positive uint32)", raw)
+		}
+		extras[nodeID] = uint32(count)
+	}
+	return decisions, extras, nil
 }

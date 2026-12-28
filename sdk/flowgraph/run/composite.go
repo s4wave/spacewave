@@ -150,6 +150,9 @@ func (r *runner) routeComposite(ctx context.Context, activation *s4wave_flowgrap
 	// Route failure through failure_port or pause this branch; otherwise deliver output.
 	activation.Done = true
 	if failure != "" {
+		if r.graph.GetNodes()[activation.GetNodeId()].GetStep().IsEffectful() {
+			activation.Receipt = s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNKNOWN
+		}
 		routed, err := r.routeFailure(ctx, activation, failure)
 		if err != nil {
 			return err
@@ -160,16 +163,17 @@ func (r *runner) routeComposite(ctx context.Context, activation *s4wave_flowgrap
 		}
 		r.run.Arrivals = append(r.run.Arrivals, activation.GetInputs()...)
 		r.returnInbox(activation)
-		r.pauseBranch(activation.GetNodeId(), activation.GetKey(), failure)
+		r.pauseBranchWithReceipt(activation.GetNodeId(), activation.GetKey(), "", failure, activation.GetReceipt())
 		return nil
 	}
 	r.returnInbox(activation)
 
-	// Accumulate total child spend and forward the terminal Task output downstream.
+	// Record the confirmed receipt, accumulate child spend, and forward output.
 	var childSpend uint64
 	for _, v := range childRun.GetVisits() {
 		childSpend += v.GetSpend()
 	}
+	activation.Receipt = s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_CONFIRMED
 	activation.Output = outPort
 	r.visits(activation.GetNodeId()).Spend += childSpend
 	r.deliverOutput(activation.GetNodeId(), outPort, childTaskKey, childOutPort, activation.GetKey())

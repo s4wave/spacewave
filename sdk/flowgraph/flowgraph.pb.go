@@ -60,6 +60,51 @@ func (x FlowgraphPortDirection) String() string {
 	return strconv.Itoa(int(x))
 }
 
+// FlowgraphEffectKind classifies a side effect a Step produces outside pure
+// Space computation.
+type FlowgraphEffectKind int32
+
+const (
+	// FLOWGRAPH_EFFECT_KIND_UNKNOWN is unset.
+	FlowgraphEffectKind_FLOWGRAPH_EFFECT_KIND_UNKNOWN FlowgraphEffectKind = 0
+	// FLOWGRAPH_EFFECT_KIND_MODEL means the Step invokes a language or media model.
+	FlowgraphEffectKind_FLOWGRAPH_EFFECT_KIND_MODEL FlowgraphEffectKind = 1
+	// FLOWGRAPH_EFFECT_KIND_SPEND means the Step spends money or metered quota.
+	FlowgraphEffectKind_FLOWGRAPH_EFFECT_KIND_SPEND FlowgraphEffectKind = 2
+	// FLOWGRAPH_EFFECT_KIND_EXTERNAL means the Step acts outside the Space.
+	FlowgraphEffectKind_FLOWGRAPH_EFFECT_KIND_EXTERNAL FlowgraphEffectKind = 3
+)
+
+// Enum value maps for FlowgraphEffectKind.
+var (
+	FlowgraphEffectKind_name = map[int32]string{
+		0: "FLOWGRAPH_EFFECT_KIND_UNKNOWN",
+		1: "FLOWGRAPH_EFFECT_KIND_MODEL",
+		2: "FLOWGRAPH_EFFECT_KIND_SPEND",
+		3: "FLOWGRAPH_EFFECT_KIND_EXTERNAL",
+	}
+	FlowgraphEffectKind_value = map[string]int32{
+		"FLOWGRAPH_EFFECT_KIND_UNKNOWN":  0,
+		"FLOWGRAPH_EFFECT_KIND_MODEL":    1,
+		"FLOWGRAPH_EFFECT_KIND_SPEND":    2,
+		"FLOWGRAPH_EFFECT_KIND_EXTERNAL": 3,
+	}
+)
+
+func (x FlowgraphEffectKind) Enum() *FlowgraphEffectKind {
+	p := new(FlowgraphEffectKind)
+	*p = x
+	return p
+}
+
+func (x FlowgraphEffectKind) String() string {
+	name, valid := FlowgraphEffectKind_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
+
 // FlowgraphPlacementKind selects the component that runs a node.
 type FlowgraphPlacementKind int32
 
@@ -193,6 +238,154 @@ func (x FlowgraphValueState) Enum() *FlowgraphValueState {
 
 func (x FlowgraphValueState) String() string {
 	name, valid := FlowgraphValueState_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
+
+// FlowgraphReceiptState reports whether an activation's external effect is
+// known to have completed or may have completed without a confirmed reply.
+type FlowgraphReceiptState int32
+
+const (
+	// FLOWGRAPH_RECEIPT_STATE_UNSPECIFIED means no receipt state is recorded.
+	FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNSPECIFIED FlowgraphReceiptState = 0
+	// FLOWGRAPH_RECEIPT_STATE_CONFIRMED means the activation completed and
+	// delivered a confirmed outcome.
+	FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_CONFIRMED FlowgraphReceiptState = 1
+	// FLOWGRAPH_RECEIPT_STATE_UNKNOWN means an effectful activation started and
+	// ended without a confirmed outcome (such as a failed Task or lost reply),
+	// so the side effect must be treated as possibly already done.
+	FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNKNOWN FlowgraphReceiptState = 2
+)
+
+// Enum value maps for FlowgraphReceiptState.
+var (
+	FlowgraphReceiptState_name = map[int32]string{
+		0: "FLOWGRAPH_RECEIPT_STATE_UNSPECIFIED",
+		1: "FLOWGRAPH_RECEIPT_STATE_CONFIRMED",
+		2: "FLOWGRAPH_RECEIPT_STATE_UNKNOWN",
+	}
+	FlowgraphReceiptState_value = map[string]int32{
+		"FLOWGRAPH_RECEIPT_STATE_UNSPECIFIED": 0,
+		"FLOWGRAPH_RECEIPT_STATE_CONFIRMED":   1,
+		"FLOWGRAPH_RECEIPT_STATE_UNKNOWN":     2,
+	}
+)
+
+func (x FlowgraphReceiptState) Enum() *FlowgraphReceiptState {
+	p := new(FlowgraphReceiptState)
+	*p = x
+	return p
+}
+
+func (x FlowgraphReceiptState) String() string {
+	name, valid := FlowgraphReceiptState_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
+
+// FlowgraphEffectDecision selects how Resume handles an effectful Step that
+// would otherwise rerun.
+type FlowgraphEffectDecision int32
+
+const (
+	// FLOWGRAPH_EFFECT_DECISION_UNSPECIFIED leaves the Step unapproved, so
+	// Resume refuses when this effectful Step would rerun.
+	FlowgraphEffectDecision_FLOWGRAPH_EFFECT_DECISION_UNSPECIFIED FlowgraphEffectDecision = 0
+	// FLOWGRAPH_EFFECT_DECISION_APPROVE_RERUN explicitly approves rerunning this
+	// effectful Step, acknowledging any unknown receipt as possibly done.
+	FlowgraphEffectDecision_FLOWGRAPH_EFFECT_DECISION_APPROVE_RERUN FlowgraphEffectDecision = 1
+	// FLOWGRAPH_EFFECT_DECISION_KEEP_PAUSED explicitly keeps this effectful Step
+	// paused with its inputs retained while other branches resume.
+	FlowgraphEffectDecision_FLOWGRAPH_EFFECT_DECISION_KEEP_PAUSED FlowgraphEffectDecision = 2
+)
+
+// Enum value maps for FlowgraphEffectDecision.
+var (
+	FlowgraphEffectDecision_name = map[int32]string{
+		0: "FLOWGRAPH_EFFECT_DECISION_UNSPECIFIED",
+		1: "FLOWGRAPH_EFFECT_DECISION_APPROVE_RERUN",
+		2: "FLOWGRAPH_EFFECT_DECISION_KEEP_PAUSED",
+	}
+	FlowgraphEffectDecision_value = map[string]int32{
+		"FLOWGRAPH_EFFECT_DECISION_UNSPECIFIED":   0,
+		"FLOWGRAPH_EFFECT_DECISION_APPROVE_RERUN": 1,
+		"FLOWGRAPH_EFFECT_DECISION_KEEP_PAUSED":   2,
+	}
+)
+
+func (x FlowgraphEffectDecision) Enum() *FlowgraphEffectDecision {
+	p := new(FlowgraphEffectDecision)
+	*p = x
+	return p
+}
+
+func (x FlowgraphEffectDecision) String() string {
+	name, valid := FlowgraphEffectDecision_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
+
+// FlowgraphResumeStepAction classifies what resuming a run onto the target
+// graph revision would do to one Step.
+type FlowgraphResumeStepAction int32
+
+const (
+	// FLOWGRAPH_RESUME_STEP_ACTION_UNKNOWN is unset.
+	FlowgraphResumeStepAction_FLOWGRAPH_RESUME_STEP_ACTION_UNKNOWN FlowgraphResumeStepAction = 0
+	// FLOWGRAPH_RESUME_STEP_ACTION_RERUN means the Step would start a new
+	// activation on resume.
+	FlowgraphResumeStepAction_FLOWGRAPH_RESUME_STEP_ACTION_RERUN FlowgraphResumeStepAction = 1
+	// FLOWGRAPH_RESUME_STEP_ACTION_REUSED means the Step's prior completed
+	// outputs are kept and the Step will not rerun.
+	FlowgraphResumeStepAction_FLOWGRAPH_RESUME_STEP_ACTION_REUSED FlowgraphResumeStepAction = 2
+	// FLOWGRAPH_RESUME_STEP_ACTION_DROPPED means the Step was removed in the
+	// target graph, or all of its pending arrivals are dropped with no prior
+	// completed outputs to reuse.
+	FlowgraphResumeStepAction_FLOWGRAPH_RESUME_STEP_ACTION_DROPPED FlowgraphResumeStepAction = 3
+	// FLOWGRAPH_RESUME_STEP_ACTION_HELD means the Step has waiting inputs but
+	// will not run under these resume choices (for example, visit or spend bound
+	// reached without extra visits, closed gate, or KEEP_PAUSED decision).
+	FlowgraphResumeStepAction_FLOWGRAPH_RESUME_STEP_ACTION_HELD FlowgraphResumeStepAction = 4
+	// FLOWGRAPH_RESUME_STEP_ACTION_IN_FLIGHT means the Step has an unfinished
+	// activation that remains running on the target graph.
+	FlowgraphResumeStepAction_FLOWGRAPH_RESUME_STEP_ACTION_IN_FLIGHT FlowgraphResumeStepAction = 5
+)
+
+// Enum value maps for FlowgraphResumeStepAction.
+var (
+	FlowgraphResumeStepAction_name = map[int32]string{
+		0: "FLOWGRAPH_RESUME_STEP_ACTION_UNKNOWN",
+		1: "FLOWGRAPH_RESUME_STEP_ACTION_RERUN",
+		2: "FLOWGRAPH_RESUME_STEP_ACTION_REUSED",
+		3: "FLOWGRAPH_RESUME_STEP_ACTION_DROPPED",
+		4: "FLOWGRAPH_RESUME_STEP_ACTION_HELD",
+		5: "FLOWGRAPH_RESUME_STEP_ACTION_IN_FLIGHT",
+	}
+	FlowgraphResumeStepAction_value = map[string]int32{
+		"FLOWGRAPH_RESUME_STEP_ACTION_UNKNOWN":   0,
+		"FLOWGRAPH_RESUME_STEP_ACTION_RERUN":     1,
+		"FLOWGRAPH_RESUME_STEP_ACTION_REUSED":    2,
+		"FLOWGRAPH_RESUME_STEP_ACTION_DROPPED":   3,
+		"FLOWGRAPH_RESUME_STEP_ACTION_HELD":      4,
+		"FLOWGRAPH_RESUME_STEP_ACTION_IN_FLIGHT": 5,
+	}
+)
+
+func (x FlowgraphResumeStepAction) Enum() *FlowgraphResumeStepAction {
+	p := new(FlowgraphResumeStepAction)
+	*p = x
+	return p
+}
+
+func (x FlowgraphResumeStepAction) String() string {
+	name, valid := FlowgraphResumeStepAction_name[int32(x)]
 	if valid {
 		return name
 	}
@@ -625,6 +818,11 @@ type FlowgraphStep struct {
 	// RequireFillEligibleDevice restricts this Step's placement to a Spacewave
 	// Device whose Device.FillEligible() check passes, pausing when none is eligible.
 	RequireFillEligibleDevice bool `protobuf:"varint,9,opt,name=require_fill_eligible_device,json=requireFillEligibleDevice,proto3" json:"requireFillEligibleDevice,omitempty"`
+	// Effect marks a Step that calls a model, spends money, or acts outside the
+	// Space. When set (or implied by a model exec or spend bound), Resume
+	// requires explicit per-Step approval before rerunning this Step, and treats
+	// an activation with an unknown receipt as possibly already done.
+	Effect *FlowgraphEffect `protobuf:"bytes,10,opt,name=effect,proto3" json:"effect,omitempty"`
 }
 
 func (x *FlowgraphStep) Reset() {
@@ -694,6 +892,46 @@ func (x *FlowgraphStep) GetRequireFillEligibleDevice() bool {
 		return x.RequireFillEligibleDevice
 	}
 	return false
+}
+
+func (x *FlowgraphStep) GetEffect() *FlowgraphEffect {
+	if x != nil {
+		return x.Effect
+	}
+	return nil
+}
+
+// FlowgraphEffect declares that a Step calls a model, spends money, or acts
+// outside the Space. Resume requires explicit per-Step approval before
+// repeating an effectful Step, and treats an unknown receipt as possibly done.
+type FlowgraphEffect struct {
+	unknownFields []byte
+	// Kinds lists the categories of side effect this Step performs. When empty on
+	// a present FlowgraphEffect, the Step is still treated as effectful.
+	Kinds []FlowgraphEffectKind `protobuf:"varint,1,rep,packed,name=kinds,proto3" json:"kinds,omitempty"`
+	// Summary briefly describes the external effect shown before approving a
+	// rerun.
+	Summary string `protobuf:"bytes,2,opt,name=summary,proto3" json:"summary,omitempty"`
+}
+
+func (x *FlowgraphEffect) Reset() {
+	*x = FlowgraphEffect{}
+}
+
+func (*FlowgraphEffect) ProtoMessage() {}
+
+func (x *FlowgraphEffect) GetKinds() []FlowgraphEffectKind {
+	if x != nil {
+		return x.Kinds
+	}
+	return nil
+}
+
+func (x *FlowgraphEffect) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
 }
 
 // FlowgraphBound limits the visits and the reported spend of a Step in a run.
@@ -2108,11 +2346,220 @@ func (x *CancelFlowgraphRunResponse) Reset() {
 
 func (*CancelFlowgraphRunResponse) ProtoMessage() {}
 
+// FlowgraphResumeStepPreview reports what resuming onto the target graph would
+// do to one Step, including its effect, receipt, and visit-bound state.
+type FlowgraphResumeStepPreview struct {
+	unknownFields []byte
+	// NodeId is the Step's graph-local ID.
+	NodeId string `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"nodeId,omitempty"`
+	// Action classifies whether this Step would rerun, be reused, be dropped,
+	// stay held, or continue in flight.
+	Action FlowgraphResumeStepAction `protobuf:"varint,2,opt,name=action,proto3" json:"action,omitempty"`
+	// Reason summarizes why this action applies.
+	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	// Effect is set when the Step is effectful (calls a model, spends money, or
+	// acts outside the Space).
+	Effect *FlowgraphEffect `protobuf:"bytes,4,opt,name=effect,proto3" json:"effect,omitempty"`
+	// Receipt reports the receipt state of the Step's latest relevant
+	// activation. UNKNOWN means a prior effectful attempt may already have run.
+	Receipt FlowgraphReceiptState `protobuf:"varint,5,opt,name=receipt,proto3" json:"receipt,omitempty"`
+	// NeedsEffectApproval is true when Action is RERUN, the Step is effectful,
+	// and no APPROVE_RERUN decision was supplied for it.
+	NeedsEffectApproval bool `protobuf:"varint,6,opt,name=needs_effect_approval,json=needsEffectApproval,proto3" json:"needsEffectApproval,omitempty"`
+	// CurrentVisits is the Step's preserved activation count in this run.
+	CurrentVisits uint32 `protobuf:"varint,7,opt,name=current_visits,json=currentVisits,proto3" json:"currentVisits,omitempty"`
+	// EffectiveMaxVisits is the Step's visit limit under the target graph and
+	// requested extra_visits (zero means unlimited).
+	EffectiveMaxVisits uint32 `protobuf:"varint,8,opt,name=effective_max_visits,json=effectiveMaxVisits,proto3" json:"effectiveMaxVisits,omitempty"`
+	// NeedsExtraVisits is true when the Step has ready inputs held because
+	// CurrentVisits reached EffectiveMaxVisits.
+	NeedsExtraVisits bool `protobuf:"varint,9,opt,name=needs_extra_visits,json=needsExtraVisits,proto3" json:"needsExtraVisits,omitempty"`
+	// DroppedArrivals counts queued arrivals for this Step that the target graph
+	// no longer accepts.
+	DroppedArrivals uint32 `protobuf:"varint,10,opt,name=dropped_arrivals,json=droppedArrivals,proto3" json:"droppedArrivals,omitempty"`
+}
+
+func (x *FlowgraphResumeStepPreview) Reset() {
+	*x = FlowgraphResumeStepPreview{}
+}
+
+func (*FlowgraphResumeStepPreview) ProtoMessage() {}
+
+func (x *FlowgraphResumeStepPreview) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *FlowgraphResumeStepPreview) GetAction() FlowgraphResumeStepAction {
+	if x != nil {
+		return x.Action
+	}
+	return FlowgraphResumeStepAction_FLOWGRAPH_RESUME_STEP_ACTION_UNKNOWN
+}
+
+func (x *FlowgraphResumeStepPreview) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *FlowgraphResumeStepPreview) GetEffect() *FlowgraphEffect {
+	if x != nil {
+		return x.Effect
+	}
+	return nil
+}
+
+func (x *FlowgraphResumeStepPreview) GetReceipt() FlowgraphReceiptState {
+	if x != nil {
+		return x.Receipt
+	}
+	return FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNSPECIFIED
+}
+
+func (x *FlowgraphResumeStepPreview) GetNeedsEffectApproval() bool {
+	if x != nil {
+		return x.NeedsEffectApproval
+	}
+	return false
+}
+
+func (x *FlowgraphResumeStepPreview) GetCurrentVisits() uint32 {
+	if x != nil {
+		return x.CurrentVisits
+	}
+	return 0
+}
+
+func (x *FlowgraphResumeStepPreview) GetEffectiveMaxVisits() uint32 {
+	if x != nil {
+		return x.EffectiveMaxVisits
+	}
+	return 0
+}
+
+func (x *FlowgraphResumeStepPreview) GetNeedsExtraVisits() bool {
+	if x != nil {
+		return x.NeedsExtraVisits
+	}
+	return false
+}
+
+func (x *FlowgraphResumeStepPreview) GetDroppedArrivals() uint32 {
+	if x != nil {
+		return x.DroppedArrivals
+	}
+	return 0
+}
+
+// PreviewFlowgraphRunResumeRequest compares a run's pinned graph revision with
+// the Flowgraph's current revision under the given resume choices without
+// mutating the run.
+type PreviewFlowgraphRunResumeRequest struct {
+	unknownFields []byte
+	// RunKey is the run to preview. It must run the mounted graph.
+	RunKey string `protobuf:"bytes,1,opt,name=run_key,json=runKey,proto3" json:"runKey,omitempty"`
+	// EffectDecisions simulates explicit per-Step effect decisions, matching
+	// ResumeFlowgraphRunRequest.effect_decisions.
+	EffectDecisions map[string]FlowgraphEffectDecision `protobuf:"bytes,2,rep,name=effect_decisions,json=effectDecisions,proto3" json:"effectDecisions,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"varint,2,opt,name=value,proto3"`
+	// ExtraVisits simulates explicit additional visits per Step, matching
+	// ResumeFlowgraphRunRequest.extra_visits.
+	ExtraVisits map[string]uint32 `protobuf:"bytes,3,rep,name=extra_visits,json=extraVisits,proto3" json:"extraVisits,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"varint,2,opt,name=value,proto3"`
+}
+
+func (x *PreviewFlowgraphRunResumeRequest) Reset() {
+	*x = PreviewFlowgraphRunResumeRequest{}
+}
+
+func (*PreviewFlowgraphRunResumeRequest) ProtoMessage() {}
+
+func (x *PreviewFlowgraphRunResumeRequest) GetRunKey() string {
+	if x != nil {
+		return x.RunKey
+	}
+	return ""
+}
+
+func (x *PreviewFlowgraphRunResumeRequest) GetEffectDecisions() map[string]FlowgraphEffectDecision {
+	if x != nil {
+		return x.EffectDecisions
+	}
+	return nil
+}
+
+func (x *PreviewFlowgraphRunResumeRequest) GetExtraVisits() map[string]uint32 {
+	if x != nil {
+		return x.ExtraVisits
+	}
+	return nil
+}
+
+// PreviewFlowgraphRunResumeResponse lists every affected Step and whether
+// Resume with these options requires explicit effect approval.
+type PreviewFlowgraphRunResumeResponse struct {
+	unknownFields []byte
+	// PinnedRevision is the Flowgraph revision the run currently pins.
+	PinnedRevision uint64 `protobuf:"varint,1,opt,name=pinned_revision,json=pinnedRevision,proto3" json:"pinnedRevision,omitempty"`
+	// TargetRevision is the Flowgraph revision Resume would pin to.
+	TargetRevision uint64 `protobuf:"varint,2,opt,name=target_revision,json=targetRevision,proto3" json:"targetRevision,omitempty"`
+	// Steps lists every affected Step in deterministic node_id order. Untouched
+	// Steps that never ran and have no arrivals are omitted.
+	Steps []*FlowgraphResumeStepPreview `protobuf:"bytes,3,rep,name=steps,proto3" json:"steps,omitempty"`
+	// RequiresEffectApproval is true when at least one Step has
+	// needs_effect_approval set, so Resume refuses until each such Step receives
+	// an explicit decision.
+	RequiresEffectApproval bool `protobuf:"varint,4,opt,name=requires_effect_approval,json=requiresEffectApproval,proto3" json:"requiresEffectApproval,omitempty"`
+}
+
+func (x *PreviewFlowgraphRunResumeResponse) Reset() {
+	*x = PreviewFlowgraphRunResumeResponse{}
+}
+
+func (*PreviewFlowgraphRunResumeResponse) ProtoMessage() {}
+
+func (x *PreviewFlowgraphRunResumeResponse) GetPinnedRevision() uint64 {
+	if x != nil {
+		return x.PinnedRevision
+	}
+	return 0
+}
+
+func (x *PreviewFlowgraphRunResumeResponse) GetTargetRevision() uint64 {
+	if x != nil {
+		return x.TargetRevision
+	}
+	return 0
+}
+
+func (x *PreviewFlowgraphRunResumeResponse) GetSteps() []*FlowgraphResumeStepPreview {
+	if x != nil {
+		return x.Steps
+	}
+	return nil
+}
+
+func (x *PreviewFlowgraphRunResumeResponse) GetRequiresEffectApproval() bool {
+	if x != nil {
+		return x.RequiresEffectApproval
+	}
+	return false
+}
+
 // ResumeFlowgraphRunRequest resumes one paused run of the mounted graph.
 type ResumeFlowgraphRunRequest struct {
 	unknownFields []byte
 	// RunKey is the run to resume. It must run the mounted graph.
 	RunKey string `protobuf:"bytes,1,opt,name=run_key,json=runKey,proto3" json:"runKey,omitempty"`
+	// EffectDecisions records explicit per-Step decisions for effectful Steps
+	// that would rerun on this resume, keyed by Step node ID.
+	EffectDecisions map[string]FlowgraphEffectDecision `protobuf:"bytes,2,rep,name=effect_decisions,json=effectDecisions,proto3" json:"effectDecisions,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"varint,2,opt,name=value,proto3"`
+	// ExtraVisits grants explicit additional visits beyond FlowgraphBound.max_visits
+	// for named Steps, keyed by Step node ID. Visit counts are preserved across
+	// resumes.
+	ExtraVisits map[string]uint32 `protobuf:"bytes,3,rep,name=extra_visits,json=extraVisits,proto3" json:"extraVisits,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"varint,2,opt,name=value,proto3"`
 }
 
 func (x *ResumeFlowgraphRunRequest) Reset() {
@@ -2126,6 +2573,20 @@ func (x *ResumeFlowgraphRunRequest) GetRunKey() string {
 		return x.RunKey
 	}
 	return ""
+}
+
+func (x *ResumeFlowgraphRunRequest) GetEffectDecisions() map[string]FlowgraphEffectDecision {
+	if x != nil {
+		return x.EffectDecisions
+	}
+	return nil
+}
+
+func (x *ResumeFlowgraphRunRequest) GetExtraVisits() map[string]uint32 {
+	if x != nil {
+		return x.ExtraVisits
+	}
+	return nil
 }
 
 // ResumeFlowgraphRunResponse confirms the resume committed.
@@ -2429,6 +2890,10 @@ type FlowgraphPausedBranch struct {
 	// because run pause entries are ephemeral); advance clears the pause
 	// automatically once the watched gate opens.
 	GateObjectKey string `protobuf:"bytes,4,opt,name=gate_object_key,json=gateObjectKey,proto3" json:"gateObjectKey,omitempty"`
+	// Receipt records the receipt state of the activation that paused this
+	// branch. UNKNOWN means an effectful Step ended without a confirmed reply
+	// and must be treated as possibly done.
+	Receipt FlowgraphReceiptState `protobuf:"varint,5,opt,name=receipt,proto3" json:"receipt,omitempty"`
 }
 
 func (x *FlowgraphPausedBranch) Reset() {
@@ -2463,6 +2928,13 @@ func (x *FlowgraphPausedBranch) GetGateObjectKey() string {
 		return x.GateObjectKey
 	}
 	return ""
+}
+
+func (x *FlowgraphPausedBranch) GetReceipt() FlowgraphReceiptState {
+	if x != nil {
+		return x.Receipt
+	}
+	return FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNSPECIFIED
 }
 
 // FlowgraphGate is a generic World object gating FlowgraphStep admission.
@@ -2574,6 +3046,9 @@ type FlowgraphActivation struct {
 	// ChildRunKey is the nested FlowgraphRun started for a composite Step
 	// activation, empty for ordinary Forge Task Steps.
 	ChildRunKey string `protobuf:"bytes,10,opt,name=child_run_key,json=childRunKey,proto3" json:"childRunKey,omitempty"`
+	// Receipt records whether this activation's outcome was confirmed or ended
+	// with an unknown receipt (possibly already performed externally).
+	Receipt FlowgraphReceiptState `protobuf:"varint,11,opt,name=receipt,proto3" json:"receipt,omitempty"`
 }
 
 func (x *FlowgraphActivation) Reset() {
@@ -2650,6 +3125,13 @@ func (x *FlowgraphActivation) GetChildRunKey() string {
 		return x.ChildRunKey
 	}
 	return ""
+}
+
+func (x *FlowgraphActivation) GetReceipt() FlowgraphReceiptState {
+	if x != nil {
+		return x.Receipt
+	}
+	return FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNSPECIFIED
 }
 
 // FlowgraphActivationContext is supplied as the flowgraph/context Task input.
@@ -2908,6 +3390,10 @@ type FlowgraphVisits struct {
 	Count uint32 `protobuf:"varint,1,opt,name=count,proto3" json:"count,omitempty"`
 	// Spend is the total spend the completed activations reported.
 	Spend uint64 `protobuf:"varint,2,opt,name=spend,proto3" json:"spend,omitempty"`
+	// ExtraVisits is the cumulative number of additional visits explicitly
+	// approved across resumes beyond FlowgraphBound.max_visits. Count is never
+	// reset on resume.
+	ExtraVisits uint32 `protobuf:"varint,3,opt,name=extra_visits,json=extraVisits,proto3" json:"extraVisits,omitempty"`
 }
 
 func (x *FlowgraphVisits) Reset() {
@@ -2926,6 +3412,13 @@ func (x *FlowgraphVisits) GetCount() uint32 {
 func (x *FlowgraphVisits) GetSpend() uint64 {
 	if x != nil {
 		return x.Spend
+	}
+	return 0
+}
+
+func (x *FlowgraphVisits) GetExtraVisits() uint32 {
+	if x != nil {
+		return x.ExtraVisits
 	}
 	return 0
 }
@@ -3242,6 +3735,110 @@ func (x *UpdateFlowgraphRequest_SetPlacementsEntry) GetValue() *FlowgraphPlaceme
 	return nil
 }
 
+type PreviewFlowgraphRunResumeRequest_EffectDecisionsEntry struct {
+	unknownFields []byte
+	Key           string                  `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Value         FlowgraphEffectDecision `protobuf:"varint,2,opt,name=value,proto3" json:"value,omitempty"`
+}
+
+func (x *PreviewFlowgraphRunResumeRequest_EffectDecisionsEntry) Reset() {
+	*x = PreviewFlowgraphRunResumeRequest_EffectDecisionsEntry{}
+}
+
+func (*PreviewFlowgraphRunResumeRequest_EffectDecisionsEntry) ProtoMessage() {}
+
+func (x *PreviewFlowgraphRunResumeRequest_EffectDecisionsEntry) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *PreviewFlowgraphRunResumeRequest_EffectDecisionsEntry) GetValue() FlowgraphEffectDecision {
+	if x != nil {
+		return x.Value
+	}
+	return FlowgraphEffectDecision_FLOWGRAPH_EFFECT_DECISION_UNSPECIFIED
+}
+
+type PreviewFlowgraphRunResumeRequest_ExtraVisitsEntry struct {
+	unknownFields []byte
+	Key           string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Value         uint32 `protobuf:"varint,2,opt,name=value,proto3" json:"value,omitempty"`
+}
+
+func (x *PreviewFlowgraphRunResumeRequest_ExtraVisitsEntry) Reset() {
+	*x = PreviewFlowgraphRunResumeRequest_ExtraVisitsEntry{}
+}
+
+func (*PreviewFlowgraphRunResumeRequest_ExtraVisitsEntry) ProtoMessage() {}
+
+func (x *PreviewFlowgraphRunResumeRequest_ExtraVisitsEntry) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *PreviewFlowgraphRunResumeRequest_ExtraVisitsEntry) GetValue() uint32 {
+	if x != nil {
+		return x.Value
+	}
+	return 0
+}
+
+type ResumeFlowgraphRunRequest_EffectDecisionsEntry struct {
+	unknownFields []byte
+	Key           string                  `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Value         FlowgraphEffectDecision `protobuf:"varint,2,opt,name=value,proto3" json:"value,omitempty"`
+}
+
+func (x *ResumeFlowgraphRunRequest_EffectDecisionsEntry) Reset() {
+	*x = ResumeFlowgraphRunRequest_EffectDecisionsEntry{}
+}
+
+func (*ResumeFlowgraphRunRequest_EffectDecisionsEntry) ProtoMessage() {}
+
+func (x *ResumeFlowgraphRunRequest_EffectDecisionsEntry) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *ResumeFlowgraphRunRequest_EffectDecisionsEntry) GetValue() FlowgraphEffectDecision {
+	if x != nil {
+		return x.Value
+	}
+	return FlowgraphEffectDecision_FLOWGRAPH_EFFECT_DECISION_UNSPECIFIED
+}
+
+type ResumeFlowgraphRunRequest_ExtraVisitsEntry struct {
+	unknownFields []byte
+	Key           string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Value         uint32 `protobuf:"varint,2,opt,name=value,proto3" json:"value,omitempty"`
+}
+
+func (x *ResumeFlowgraphRunRequest_ExtraVisitsEntry) Reset() {
+	*x = ResumeFlowgraphRunRequest_ExtraVisitsEntry{}
+}
+
+func (*ResumeFlowgraphRunRequest_ExtraVisitsEntry) ProtoMessage() {}
+
+func (x *ResumeFlowgraphRunRequest_ExtraVisitsEntry) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *ResumeFlowgraphRunRequest_ExtraVisitsEntry) GetValue() uint32 {
+	if x != nil {
+		return x.Value
+	}
+	return 0
+}
+
 type FlowgraphRun_VisitsEntry struct {
 	unknownFields []byte
 	Key           string           `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
@@ -3494,6 +4091,7 @@ func (m *FlowgraphStep) CloneVT() *FlowgraphStep {
 	r.Skills = protobuf_go_lite.CloneVTSlice(m.Skills)
 	r.Target = protobuf_go_lite.CloneVTValue(m.Target)
 	r.Bound = protobuf_go_lite.CloneVTValue(m.Bound)
+	r.Effect = protobuf_go_lite.CloneVTValue(m.Effect)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -3501,6 +4099,23 @@ func (m *FlowgraphStep) CloneVT() *FlowgraphStep {
 }
 
 func (m *FlowgraphStep) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *FlowgraphEffect) CloneVT() *FlowgraphEffect {
+	if m == nil {
+		return (*FlowgraphEffect)(nil)
+	}
+	r := new(FlowgraphEffect)
+	r.Summary = m.Summary
+	r.Kinds = protobuf_go_lite.CloneSlice(m.Kinds)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *FlowgraphEffect) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -4265,12 +4880,76 @@ func (m *CancelFlowgraphRunResponse) CloneMessageVT() protobuf_go_lite.CloneMess
 	return m.CloneVT()
 }
 
+func (m *FlowgraphResumeStepPreview) CloneVT() *FlowgraphResumeStepPreview {
+	if m == nil {
+		return (*FlowgraphResumeStepPreview)(nil)
+	}
+	r := new(FlowgraphResumeStepPreview)
+	r.NodeId = m.NodeId
+	r.Action = m.Action
+	r.Reason = m.Reason
+	r.Receipt = m.Receipt
+	r.NeedsEffectApproval = m.NeedsEffectApproval
+	r.CurrentVisits = m.CurrentVisits
+	r.EffectiveMaxVisits = m.EffectiveMaxVisits
+	r.NeedsExtraVisits = m.NeedsExtraVisits
+	r.DroppedArrivals = m.DroppedArrivals
+	r.Effect = protobuf_go_lite.CloneVTValue(m.Effect)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *FlowgraphResumeStepPreview) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *PreviewFlowgraphRunResumeRequest) CloneVT() *PreviewFlowgraphRunResumeRequest {
+	if m == nil {
+		return (*PreviewFlowgraphRunResumeRequest)(nil)
+	}
+	r := new(PreviewFlowgraphRunResumeRequest)
+	r.RunKey = m.RunKey
+	r.EffectDecisions = protobuf_go_lite.CloneMap(m.EffectDecisions)
+	r.ExtraVisits = protobuf_go_lite.CloneMap(m.ExtraVisits)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *PreviewFlowgraphRunResumeRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *PreviewFlowgraphRunResumeResponse) CloneVT() *PreviewFlowgraphRunResumeResponse {
+	if m == nil {
+		return (*PreviewFlowgraphRunResumeResponse)(nil)
+	}
+	r := new(PreviewFlowgraphRunResumeResponse)
+	r.PinnedRevision = m.PinnedRevision
+	r.TargetRevision = m.TargetRevision
+	r.RequiresEffectApproval = m.RequiresEffectApproval
+	r.Steps = protobuf_go_lite.CloneVTSlice(m.Steps)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *PreviewFlowgraphRunResumeResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *ResumeFlowgraphRunRequest) CloneVT() *ResumeFlowgraphRunRequest {
 	if m == nil {
 		return (*ResumeFlowgraphRunRequest)(nil)
 	}
 	r := new(ResumeFlowgraphRunRequest)
 	r.RunKey = m.RunKey
+	r.EffectDecisions = protobuf_go_lite.CloneMap(m.EffectDecisions)
+	r.ExtraVisits = protobuf_go_lite.CloneMap(m.ExtraVisits)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -4361,6 +5040,7 @@ func (m *FlowgraphPausedBranch) CloneVT() *FlowgraphPausedBranch {
 	r.Key = m.Key
 	r.Reason = m.Reason
 	r.GateObjectKey = m.GateObjectKey
+	r.Receipt = m.Receipt
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -4420,6 +5100,7 @@ func (m *FlowgraphActivation) CloneVT() *FlowgraphActivation {
 	r.LastInputSeq = m.LastInputSeq
 	r.ActorKey = m.ActorKey
 	r.ChildRunKey = m.ChildRunKey
+	r.Receipt = m.Receipt
 	r.Inputs = protobuf_go_lite.CloneVTSlice(m.Inputs)
 	r.Inbox = protobuf_go_lite.CloneVTSlice(m.Inbox)
 	if len(m.unknownFields) > 0 {
@@ -4561,6 +5242,7 @@ func (m *FlowgraphVisits) CloneVT() *FlowgraphVisits {
 	r := new(FlowgraphVisits)
 	r.Count = m.Count
 	r.Spend = m.Spend
+	r.ExtraVisits = m.ExtraVisits
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -4816,11 +5498,37 @@ func (this *FlowgraphStep) EqualVT(that *FlowgraphStep) bool {
 	if this.RequireFillEligibleDevice != that.RequireFillEligibleDevice {
 		return false
 	}
+	if !protobuf_go_lite.IsEqualVT(this.Effect, that.Effect) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
 func (this *FlowgraphStep) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*FlowgraphStep)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *FlowgraphEffect) EqualVT(that *FlowgraphEffect) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.Kinds, that.Kinds) {
+		return false
+	}
+	if this.Summary != that.Summary {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *FlowgraphEffect) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*FlowgraphEffect)
 	if !ok {
 		return false
 	}
@@ -5892,6 +6600,108 @@ func (this *CancelFlowgraphRunResponse) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+func (this *FlowgraphResumeStepPreview) EqualVT(that *FlowgraphResumeStepPreview) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.NodeId != that.NodeId {
+		return false
+	}
+	if this.Action != that.Action {
+		return false
+	}
+	if this.Reason != that.Reason {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Effect, that.Effect) {
+		return false
+	}
+	if this.Receipt != that.Receipt {
+		return false
+	}
+	if this.NeedsEffectApproval != that.NeedsEffectApproval {
+		return false
+	}
+	if this.CurrentVisits != that.CurrentVisits {
+		return false
+	}
+	if this.EffectiveMaxVisits != that.EffectiveMaxVisits {
+		return false
+	}
+	if this.NeedsExtraVisits != that.NeedsExtraVisits {
+		return false
+	}
+	if this.DroppedArrivals != that.DroppedArrivals {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *FlowgraphResumeStepPreview) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*FlowgraphResumeStepPreview)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *PreviewFlowgraphRunResumeRequest) EqualVT(that *PreviewFlowgraphRunResumeRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.RunKey != that.RunKey {
+		return false
+	}
+	if !protobuf_go_lite.EqualMap(this.EffectDecisions, that.EffectDecisions) {
+		return false
+	}
+	if !protobuf_go_lite.EqualMap(this.ExtraVisits, that.ExtraVisits) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *PreviewFlowgraphRunResumeRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*PreviewFlowgraphRunResumeRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *PreviewFlowgraphRunResumeResponse) EqualVT(that *PreviewFlowgraphRunResumeResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.PinnedRevision != that.PinnedRevision {
+		return false
+	}
+	if this.TargetRevision != that.TargetRevision {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Steps, that.Steps, func() *FlowgraphResumeStepPreview { return &FlowgraphResumeStepPreview{} }) {
+		return false
+	}
+	if this.RequiresEffectApproval != that.RequiresEffectApproval {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *PreviewFlowgraphRunResumeResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*PreviewFlowgraphRunResumeResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
 func (this *ResumeFlowgraphRunRequest) EqualVT(that *ResumeFlowgraphRunRequest) bool {
 	if this == that {
 		return true
@@ -5899,6 +6709,12 @@ func (this *ResumeFlowgraphRunRequest) EqualVT(that *ResumeFlowgraphRunRequest) 
 		return false
 	}
 	if this.RunKey != that.RunKey {
+		return false
+	}
+	if !protobuf_go_lite.EqualMap(this.EffectDecisions, that.EffectDecisions) {
+		return false
+	}
+	if !protobuf_go_lite.EqualMap(this.ExtraVisits, that.ExtraVisits) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -6059,6 +6875,9 @@ func (this *FlowgraphPausedBranch) EqualVT(that *FlowgraphPausedBranch) bool {
 	if this.GateObjectKey != that.GateObjectKey {
 		return false
 	}
+	if this.Receipt != that.Receipt {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -6156,6 +6975,9 @@ func (this *FlowgraphActivation) EqualVT(that *FlowgraphActivation) bool {
 		return false
 	}
 	if this.ChildRunKey != that.ChildRunKey {
+		return false
+	}
+	if this.Receipt != that.Receipt {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -6360,6 +7182,9 @@ func (this *FlowgraphVisits) EqualVT(that *FlowgraphVisits) bool {
 	if this.Spend != that.Spend {
 		return false
 	}
+	if this.ExtraVisits != that.ExtraVisits {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -6408,6 +7233,46 @@ func (x *FlowgraphPortDirection) UnmarshalText(b []byte) error {
 
 // UnmarshalJSON unmarshals the FlowgraphPortDirection from JSON.
 func (x *FlowgraphPortDirection) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the FlowgraphEffectKind to JSON.
+func (x FlowgraphEffectKind) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), FlowgraphEffectKind_name)
+}
+
+// MarshalText marshals the FlowgraphEffectKind to text.
+func (x FlowgraphEffectKind) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), FlowgraphEffectKind_name)), nil
+}
+
+// MarshalJSON marshals the FlowgraphEffectKind to JSON.
+func (x FlowgraphEffectKind) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the FlowgraphEffectKind from JSON.
+func (x *FlowgraphEffectKind) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(FlowgraphEffectKind_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read FlowgraphEffectKind enum: %v", err)
+		return
+	}
+	*x = FlowgraphEffectKind(v)
+}
+
+// UnmarshalText unmarshals the FlowgraphEffectKind from text.
+func (x *FlowgraphEffectKind) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), FlowgraphEffectKind_value)
+	if err != nil {
+		return err
+	}
+	*x = FlowgraphEffectKind(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the FlowgraphEffectKind from JSON.
+func (x *FlowgraphEffectKind) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -6528,6 +7393,126 @@ func (x *FlowgraphValueState) UnmarshalText(b []byte) error {
 
 // UnmarshalJSON unmarshals the FlowgraphValueState from JSON.
 func (x *FlowgraphValueState) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the FlowgraphReceiptState to JSON.
+func (x FlowgraphReceiptState) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), FlowgraphReceiptState_name)
+}
+
+// MarshalText marshals the FlowgraphReceiptState to text.
+func (x FlowgraphReceiptState) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), FlowgraphReceiptState_name)), nil
+}
+
+// MarshalJSON marshals the FlowgraphReceiptState to JSON.
+func (x FlowgraphReceiptState) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the FlowgraphReceiptState from JSON.
+func (x *FlowgraphReceiptState) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(FlowgraphReceiptState_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read FlowgraphReceiptState enum: %v", err)
+		return
+	}
+	*x = FlowgraphReceiptState(v)
+}
+
+// UnmarshalText unmarshals the FlowgraphReceiptState from text.
+func (x *FlowgraphReceiptState) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), FlowgraphReceiptState_value)
+	if err != nil {
+		return err
+	}
+	*x = FlowgraphReceiptState(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the FlowgraphReceiptState from JSON.
+func (x *FlowgraphReceiptState) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the FlowgraphEffectDecision to JSON.
+func (x FlowgraphEffectDecision) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), FlowgraphEffectDecision_name)
+}
+
+// MarshalText marshals the FlowgraphEffectDecision to text.
+func (x FlowgraphEffectDecision) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), FlowgraphEffectDecision_name)), nil
+}
+
+// MarshalJSON marshals the FlowgraphEffectDecision to JSON.
+func (x FlowgraphEffectDecision) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the FlowgraphEffectDecision from JSON.
+func (x *FlowgraphEffectDecision) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(FlowgraphEffectDecision_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read FlowgraphEffectDecision enum: %v", err)
+		return
+	}
+	*x = FlowgraphEffectDecision(v)
+}
+
+// UnmarshalText unmarshals the FlowgraphEffectDecision from text.
+func (x *FlowgraphEffectDecision) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), FlowgraphEffectDecision_value)
+	if err != nil {
+		return err
+	}
+	*x = FlowgraphEffectDecision(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the FlowgraphEffectDecision from JSON.
+func (x *FlowgraphEffectDecision) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the FlowgraphResumeStepAction to JSON.
+func (x FlowgraphResumeStepAction) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), FlowgraphResumeStepAction_name)
+}
+
+// MarshalText marshals the FlowgraphResumeStepAction to text.
+func (x FlowgraphResumeStepAction) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), FlowgraphResumeStepAction_name)), nil
+}
+
+// MarshalJSON marshals the FlowgraphResumeStepAction to JSON.
+func (x FlowgraphResumeStepAction) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the FlowgraphResumeStepAction from JSON.
+func (x *FlowgraphResumeStepAction) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(FlowgraphResumeStepAction_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read FlowgraphResumeStepAction enum: %v", err)
+		return
+	}
+	*x = FlowgraphResumeStepAction(v)
+}
+
+// UnmarshalText unmarshals the FlowgraphResumeStepAction from text.
+func (x *FlowgraphResumeStepAction) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), FlowgraphResumeStepAction_value)
+	if err != nil {
+		return err
+	}
+	*x = FlowgraphResumeStepAction(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the FlowgraphResumeStepAction from JSON.
+func (x *FlowgraphResumeStepAction) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -7319,6 +8304,11 @@ func (x *FlowgraphStep) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("requireFillEligibleDevice")
 		s.WriteBool(x.RequireFillEligibleDevice)
 	}
+	if x.Effect != nil || s.HasField("effect") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("effect")
+		x.Effect.MarshalProtoJSON(s.WithField("effect"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -7386,12 +8376,83 @@ func (x *FlowgraphStep) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "require_fill_eligible_device", "requireFillEligibleDevice":
 			s.AddField("require_fill_eligible_device")
 			x.RequireFillEligibleDevice = s.ReadBool()
+		case "effect":
+			if s.ReadNil() {
+				x.Effect = nil
+				return
+			}
+			x.Effect = &FlowgraphEffect{}
+			x.Effect.UnmarshalProtoJSON(s.WithField("effect", true))
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the FlowgraphStep from JSON.
 func (x *FlowgraphStep) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the FlowgraphEffect message to JSON.
+func (x *FlowgraphEffect) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Kinds) > 0 || s.HasField("kinds") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("kinds")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Kinds {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
+	}
+	if x.Summary != "" || s.HasField("summary") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("summary")
+		s.WriteString(x.Summary)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the FlowgraphEffect to JSON.
+func (x *FlowgraphEffect) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the FlowgraphEffect message from JSON.
+func (x *FlowgraphEffect) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "kinds":
+			s.AddField("kinds")
+			if s.ReadNil() {
+				x.Kinds = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v FlowgraphEffectKind
+				v.UnmarshalProtoJSON(s)
+				x.Kinds = append(x.Kinds, v)
+			})
+		case "summary":
+			s.AddField("summary")
+			x.Summary = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the FlowgraphEffect from JSON.
+func (x *FlowgraphEffect) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -10270,6 +11331,501 @@ func (x *CancelFlowgraphRunResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the FlowgraphResumeStepPreview message to JSON.
+func (x *FlowgraphResumeStepPreview) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.NodeId != "" || s.HasField("nodeId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("nodeId")
+		s.WriteString(x.NodeId)
+	}
+	if x.Action != 0 || s.HasField("action") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("action")
+		x.Action.MarshalProtoJSON(s)
+	}
+	if x.Reason != "" || s.HasField("reason") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("reason")
+		s.WriteString(x.Reason)
+	}
+	if x.Effect != nil || s.HasField("effect") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("effect")
+		x.Effect.MarshalProtoJSON(s.WithField("effect"))
+	}
+	if x.Receipt != 0 || s.HasField("receipt") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("receipt")
+		x.Receipt.MarshalProtoJSON(s)
+	}
+	if x.NeedsEffectApproval || s.HasField("needsEffectApproval") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("needsEffectApproval")
+		s.WriteBool(x.NeedsEffectApproval)
+	}
+	if x.CurrentVisits != 0 || s.HasField("currentVisits") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("currentVisits")
+		s.WriteUint32(x.CurrentVisits)
+	}
+	if x.EffectiveMaxVisits != 0 || s.HasField("effectiveMaxVisits") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("effectiveMaxVisits")
+		s.WriteUint32(x.EffectiveMaxVisits)
+	}
+	if x.NeedsExtraVisits || s.HasField("needsExtraVisits") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("needsExtraVisits")
+		s.WriteBool(x.NeedsExtraVisits)
+	}
+	if x.DroppedArrivals != 0 || s.HasField("droppedArrivals") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("droppedArrivals")
+		s.WriteUint32(x.DroppedArrivals)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the FlowgraphResumeStepPreview to JSON.
+func (x *FlowgraphResumeStepPreview) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the FlowgraphResumeStepPreview message from JSON.
+func (x *FlowgraphResumeStepPreview) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "node_id", "nodeId":
+			s.AddField("node_id")
+			x.NodeId = s.ReadString()
+		case "action":
+			s.AddField("action")
+			x.Action.UnmarshalProtoJSON(s)
+		case "reason":
+			s.AddField("reason")
+			x.Reason = s.ReadString()
+		case "effect":
+			if s.ReadNil() {
+				x.Effect = nil
+				return
+			}
+			x.Effect = &FlowgraphEffect{}
+			x.Effect.UnmarshalProtoJSON(s.WithField("effect", true))
+		case "receipt":
+			s.AddField("receipt")
+			x.Receipt.UnmarshalProtoJSON(s)
+		case "needs_effect_approval", "needsEffectApproval":
+			s.AddField("needs_effect_approval")
+			x.NeedsEffectApproval = s.ReadBool()
+		case "current_visits", "currentVisits":
+			s.AddField("current_visits")
+			x.CurrentVisits = s.ReadUint32()
+		case "effective_max_visits", "effectiveMaxVisits":
+			s.AddField("effective_max_visits")
+			x.EffectiveMaxVisits = s.ReadUint32()
+		case "needs_extra_visits", "needsExtraVisits":
+			s.AddField("needs_extra_visits")
+			x.NeedsExtraVisits = s.ReadBool()
+		case "dropped_arrivals", "droppedArrivals":
+			s.AddField("dropped_arrivals")
+			x.DroppedArrivals = s.ReadUint32()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the FlowgraphResumeStepPreview from JSON.
+func (x *FlowgraphResumeStepPreview) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the PreviewFlowgraphRunResumeRequest_EffectDecisionsEntry message to JSON.
+func (x *PreviewFlowgraphRunResumeRequest_EffectDecisionsEntry) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Key != "" || s.HasField("key") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("key")
+		s.WriteString(x.Key)
+	}
+	if x.Value != 0 || s.HasField("value") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("value")
+		x.Value.MarshalProtoJSON(s)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the PreviewFlowgraphRunResumeRequest_EffectDecisionsEntry to JSON.
+func (x *PreviewFlowgraphRunResumeRequest_EffectDecisionsEntry) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the PreviewFlowgraphRunResumeRequest_EffectDecisionsEntry message from JSON.
+func (x *PreviewFlowgraphRunResumeRequest_EffectDecisionsEntry) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "key":
+			s.AddField("key")
+			x.Key = s.ReadString()
+		case "value":
+			s.AddField("value")
+			x.Value.UnmarshalProtoJSON(s)
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the PreviewFlowgraphRunResumeRequest_EffectDecisionsEntry from JSON.
+func (x *PreviewFlowgraphRunResumeRequest_EffectDecisionsEntry) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the PreviewFlowgraphRunResumeRequest_ExtraVisitsEntry message to JSON.
+func (x *PreviewFlowgraphRunResumeRequest_ExtraVisitsEntry) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Key != "" || s.HasField("key") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("key")
+		s.WriteString(x.Key)
+	}
+	if x.Value != 0 || s.HasField("value") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("value")
+		s.WriteUint32(x.Value)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the PreviewFlowgraphRunResumeRequest_ExtraVisitsEntry to JSON.
+func (x *PreviewFlowgraphRunResumeRequest_ExtraVisitsEntry) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the PreviewFlowgraphRunResumeRequest_ExtraVisitsEntry message from JSON.
+func (x *PreviewFlowgraphRunResumeRequest_ExtraVisitsEntry) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "key":
+			s.AddField("key")
+			x.Key = s.ReadString()
+		case "value":
+			s.AddField("value")
+			x.Value = s.ReadUint32()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the PreviewFlowgraphRunResumeRequest_ExtraVisitsEntry from JSON.
+func (x *PreviewFlowgraphRunResumeRequest_ExtraVisitsEntry) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the PreviewFlowgraphRunResumeRequest message to JSON.
+func (x *PreviewFlowgraphRunResumeRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.RunKey != "" || s.HasField("runKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("runKey")
+		s.WriteString(x.RunKey)
+	}
+	if x.EffectDecisions != nil || s.HasField("effectDecisions") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("effectDecisions")
+		s.WriteObjectStart()
+		var wroteElement bool
+		for _, k := range slices.Sorted(maps.Keys(x.EffectDecisions)) {
+			v := x.EffectDecisions[k]
+			s.WriteMoreIf(&wroteElement)
+			s.WriteObjectStringField(k)
+			v.MarshalProtoJSON(s)
+		}
+		s.WriteObjectEnd()
+	}
+	if x.ExtraVisits != nil || s.HasField("extraVisits") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("extraVisits")
+		s.WriteObjectStart()
+		var wroteElement bool
+		for _, k := range slices.Sorted(maps.Keys(x.ExtraVisits)) {
+			v := x.ExtraVisits[k]
+			s.WriteMoreIf(&wroteElement)
+			s.WriteObjectStringField(k)
+			s.WriteUint32(v)
+		}
+		s.WriteObjectEnd()
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the PreviewFlowgraphRunResumeRequest to JSON.
+func (x *PreviewFlowgraphRunResumeRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the PreviewFlowgraphRunResumeRequest message from JSON.
+func (x *PreviewFlowgraphRunResumeRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "run_key", "runKey":
+			s.AddField("run_key")
+			x.RunKey = s.ReadString()
+		case "effect_decisions", "effectDecisions":
+			s.AddField("effect_decisions")
+			if s.ReadNil() {
+				x.EffectDecisions = nil
+				return
+			}
+			x.EffectDecisions = make(map[string]FlowgraphEffectDecision)
+			s.ReadStringMap(func(key string) {
+				var v FlowgraphEffectDecision
+				v.UnmarshalProtoJSON(s)
+				x.EffectDecisions[key] = v
+			})
+		case "extra_visits", "extraVisits":
+			s.AddField("extra_visits")
+			if s.ReadNil() {
+				x.ExtraVisits = nil
+				return
+			}
+			x.ExtraVisits = make(map[string]uint32)
+			s.ReadStringMap(func(key string) {
+				x.ExtraVisits[key] = s.ReadUint32()
+			})
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the PreviewFlowgraphRunResumeRequest from JSON.
+func (x *PreviewFlowgraphRunResumeRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the PreviewFlowgraphRunResumeResponse message to JSON.
+func (x *PreviewFlowgraphRunResumeResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.PinnedRevision != 0 || s.HasField("pinnedRevision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("pinnedRevision")
+		s.WriteUint64(x.PinnedRevision)
+	}
+	if x.TargetRevision != 0 || s.HasField("targetRevision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("targetRevision")
+		s.WriteUint64(x.TargetRevision)
+	}
+	if len(x.Steps) > 0 || s.HasField("steps") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("steps")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Steps {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("steps"))
+		}
+		s.WriteArrayEnd()
+	}
+	if x.RequiresEffectApproval || s.HasField("requiresEffectApproval") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("requiresEffectApproval")
+		s.WriteBool(x.RequiresEffectApproval)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the PreviewFlowgraphRunResumeResponse to JSON.
+func (x *PreviewFlowgraphRunResumeResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the PreviewFlowgraphRunResumeResponse message from JSON.
+func (x *PreviewFlowgraphRunResumeResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "pinned_revision", "pinnedRevision":
+			s.AddField("pinned_revision")
+			x.PinnedRevision = s.ReadUint64()
+		case "target_revision", "targetRevision":
+			s.AddField("target_revision")
+			x.TargetRevision = s.ReadUint64()
+		case "steps":
+			s.AddField("steps")
+			if s.ReadNil() {
+				x.Steps = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Steps = append(x.Steps, nil)
+					return
+				}
+				v := &FlowgraphResumeStepPreview{}
+				v.UnmarshalProtoJSON(s.WithField("steps", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Steps = append(x.Steps, v)
+			})
+		case "requires_effect_approval", "requiresEffectApproval":
+			s.AddField("requires_effect_approval")
+			x.RequiresEffectApproval = s.ReadBool()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the PreviewFlowgraphRunResumeResponse from JSON.
+func (x *PreviewFlowgraphRunResumeResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ResumeFlowgraphRunRequest_EffectDecisionsEntry message to JSON.
+func (x *ResumeFlowgraphRunRequest_EffectDecisionsEntry) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Key != "" || s.HasField("key") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("key")
+		s.WriteString(x.Key)
+	}
+	if x.Value != 0 || s.HasField("value") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("value")
+		x.Value.MarshalProtoJSON(s)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ResumeFlowgraphRunRequest_EffectDecisionsEntry to JSON.
+func (x *ResumeFlowgraphRunRequest_EffectDecisionsEntry) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ResumeFlowgraphRunRequest_EffectDecisionsEntry message from JSON.
+func (x *ResumeFlowgraphRunRequest_EffectDecisionsEntry) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "key":
+			s.AddField("key")
+			x.Key = s.ReadString()
+		case "value":
+			s.AddField("value")
+			x.Value.UnmarshalProtoJSON(s)
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ResumeFlowgraphRunRequest_EffectDecisionsEntry from JSON.
+func (x *ResumeFlowgraphRunRequest_EffectDecisionsEntry) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ResumeFlowgraphRunRequest_ExtraVisitsEntry message to JSON.
+func (x *ResumeFlowgraphRunRequest_ExtraVisitsEntry) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Key != "" || s.HasField("key") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("key")
+		s.WriteString(x.Key)
+	}
+	if x.Value != 0 || s.HasField("value") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("value")
+		s.WriteUint32(x.Value)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ResumeFlowgraphRunRequest_ExtraVisitsEntry to JSON.
+func (x *ResumeFlowgraphRunRequest_ExtraVisitsEntry) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ResumeFlowgraphRunRequest_ExtraVisitsEntry message from JSON.
+func (x *ResumeFlowgraphRunRequest_ExtraVisitsEntry) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "key":
+			s.AddField("key")
+			x.Key = s.ReadString()
+		case "value":
+			s.AddField("value")
+			x.Value = s.ReadUint32()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ResumeFlowgraphRunRequest_ExtraVisitsEntry from JSON.
+func (x *ResumeFlowgraphRunRequest_ExtraVisitsEntry) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the ResumeFlowgraphRunRequest message to JSON.
 func (x *ResumeFlowgraphRunRequest) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -10282,6 +11838,32 @@ func (x *ResumeFlowgraphRunRequest) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("runKey")
 		s.WriteString(x.RunKey)
+	}
+	if x.EffectDecisions != nil || s.HasField("effectDecisions") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("effectDecisions")
+		s.WriteObjectStart()
+		var wroteElement bool
+		for _, k := range slices.Sorted(maps.Keys(x.EffectDecisions)) {
+			v := x.EffectDecisions[k]
+			s.WriteMoreIf(&wroteElement)
+			s.WriteObjectStringField(k)
+			v.MarshalProtoJSON(s)
+		}
+		s.WriteObjectEnd()
+	}
+	if x.ExtraVisits != nil || s.HasField("extraVisits") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("extraVisits")
+		s.WriteObjectStart()
+		var wroteElement bool
+		for _, k := range slices.Sorted(maps.Keys(x.ExtraVisits)) {
+			v := x.ExtraVisits[k]
+			s.WriteMoreIf(&wroteElement)
+			s.WriteObjectStringField(k)
+			s.WriteUint32(v)
+		}
+		s.WriteObjectEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -10303,6 +11885,28 @@ func (x *ResumeFlowgraphRunRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "run_key", "runKey":
 			s.AddField("run_key")
 			x.RunKey = s.ReadString()
+		case "effect_decisions", "effectDecisions":
+			s.AddField("effect_decisions")
+			if s.ReadNil() {
+				x.EffectDecisions = nil
+				return
+			}
+			x.EffectDecisions = make(map[string]FlowgraphEffectDecision)
+			s.ReadStringMap(func(key string) {
+				var v FlowgraphEffectDecision
+				v.UnmarshalProtoJSON(s)
+				x.EffectDecisions[key] = v
+			})
+		case "extra_visits", "extraVisits":
+			s.AddField("extra_visits")
+			if s.ReadNil() {
+				x.ExtraVisits = nil
+				return
+			}
+			x.ExtraVisits = make(map[string]uint32)
+			s.ReadStringMap(func(key string) {
+				x.ExtraVisits[key] = s.ReadUint32()
+			})
 		}
 	})
 }
@@ -11003,6 +12607,11 @@ func (x *FlowgraphPausedBranch) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("gateObjectKey")
 		s.WriteString(x.GateObjectKey)
 	}
+	if x.Receipt != 0 || s.HasField("receipt") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("receipt")
+		x.Receipt.MarshalProtoJSON(s)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -11032,6 +12641,9 @@ func (x *FlowgraphPausedBranch) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "gate_object_key", "gateObjectKey":
 			s.AddField("gate_object_key")
 			x.GateObjectKey = s.ReadString()
+		case "receipt":
+			s.AddField("receipt")
+			x.Receipt.UnmarshalProtoJSON(s)
 		}
 	})
 }
@@ -11231,6 +12843,11 @@ func (x *FlowgraphActivation) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("childRunKey")
 		s.WriteString(x.ChildRunKey)
 	}
+	if x.Receipt != 0 || s.HasField("receipt") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("receipt")
+		x.Receipt.MarshalProtoJSON(s)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -11308,6 +12925,9 @@ func (x *FlowgraphActivation) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "child_run_key", "childRunKey":
 			s.AddField("child_run_key")
 			x.ChildRunKey = s.ReadString()
+		case "receipt":
+			s.AddField("receipt")
+			x.Receipt.UnmarshalProtoJSON(s)
 		}
 	})
 }
@@ -11667,6 +13287,11 @@ func (x *FlowgraphVisits) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("spend")
 		s.WriteUint64(x.Spend)
 	}
+	if x.ExtraVisits != 0 || s.HasField("extraVisits") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("extraVisits")
+		s.WriteUint32(x.ExtraVisits)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -11690,6 +13315,9 @@ func (x *FlowgraphVisits) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "spend":
 			s.AddField("spend")
 			x.Spend = s.ReadUint64()
+		case "extra_visits", "extraVisits":
+			s.AddField("extra_visits")
+			x.ExtraVisits = s.ReadUint32()
 		}
 	})
 }
@@ -12136,6 +13764,16 @@ func (m *FlowgraphStep) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.Effect != nil {
+		size, err := m.Effect.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x52
+	}
 	if m.RequireFillEligibleDevice {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.RequireFillEligibleDevice)
 		i--
@@ -12195,6 +13833,48 @@ func (m *FlowgraphStep) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	}
 	if len(m.Prompt) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Prompt)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *FlowgraphEffect) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *FlowgraphEffect) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *FlowgraphEffect) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Summary) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Summary)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Kinds) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.Kinds)
 		i--
 		dAtA[i] = 0xa
 	}
@@ -14277,6 +15957,219 @@ func (m *CancelFlowgraphRunResponse) MarshalToSizedBufferVT(dAtA []byte) (int, e
 	return len(dAtA) - i, nil
 }
 
+func (m *FlowgraphResumeStepPreview) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *FlowgraphResumeStepPreview) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *FlowgraphResumeStepPreview) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.DroppedArrivals != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.DroppedArrivals))
+		i--
+		dAtA[i] = 0x50
+	}
+	if m.NeedsExtraVisits {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.NeedsExtraVisits)
+		i--
+		dAtA[i] = 0x48
+	}
+	if m.EffectiveMaxVisits != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.EffectiveMaxVisits))
+		i--
+		dAtA[i] = 0x40
+	}
+	if m.CurrentVisits != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.CurrentVisits))
+		i--
+		dAtA[i] = 0x38
+	}
+	if m.NeedsEffectApproval {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.NeedsEffectApproval)
+		i--
+		dAtA[i] = 0x30
+	}
+	if m.Receipt != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Receipt))
+		i--
+		dAtA[i] = 0x28
+	}
+	if m.Effect != nil {
+		size, err := m.Effect.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Reason) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Reason)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.Action != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Action))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.NodeId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.NodeId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *PreviewFlowgraphRunResumeRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *PreviewFlowgraphRunResumeRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *PreviewFlowgraphRunResumeRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.ExtraVisits) > 0 {
+		for k := range m.ExtraVisits {
+			v := m.ExtraVisits[k]
+			baseI := i
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(v))
+			i--
+			dAtA[i] = 0x10
+			i = protobuf_go_lite.EncodeString(dAtA, i, k)
+			i--
+			dAtA[i] = 0xa
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(baseI-i))
+			i--
+			dAtA[i] = 0x1a
+		}
+	}
+	if len(m.EffectDecisions) > 0 {
+		for k := range m.EffectDecisions {
+			v := m.EffectDecisions[k]
+			baseI := i
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(v))
+			i--
+			dAtA[i] = 0x10
+			i = protobuf_go_lite.EncodeString(dAtA, i, k)
+			i--
+			dAtA[i] = 0xa
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(baseI-i))
+			i--
+			dAtA[i] = 0x12
+		}
+	}
+	if len(m.RunKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.RunKey)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *PreviewFlowgraphRunResumeResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *PreviewFlowgraphRunResumeResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *PreviewFlowgraphRunResumeResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.RequiresEffectApproval {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.RequiresEffectApproval)
+		i--
+		dAtA[i] = 0x20
+	}
+	if len(m.Steps) > 0 {
+		for iNdEx := len(m.Steps) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Steps[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x1a
+		}
+	}
+	if m.TargetRevision != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.TargetRevision))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.PinnedRevision != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.PinnedRevision))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *ResumeFlowgraphRunRequest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -14305,6 +16198,36 @@ func (m *ResumeFlowgraphRunRequest) MarshalToSizedBufferVT(dAtA []byte) (int, er
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.ExtraVisits) > 0 {
+		for k := range m.ExtraVisits {
+			v := m.ExtraVisits[k]
+			baseI := i
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(v))
+			i--
+			dAtA[i] = 0x10
+			i = protobuf_go_lite.EncodeString(dAtA, i, k)
+			i--
+			dAtA[i] = 0xa
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(baseI-i))
+			i--
+			dAtA[i] = 0x1a
+		}
+	}
+	if len(m.EffectDecisions) > 0 {
+		for k := range m.EffectDecisions {
+			v := m.EffectDecisions[k]
+			baseI := i
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(v))
+			i--
+			dAtA[i] = 0x10
+			i = protobuf_go_lite.EncodeString(dAtA, i, k)
+			i--
+			dAtA[i] = 0xa
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(baseI-i))
+			i--
+			dAtA[i] = 0x12
+		}
 	}
 	if len(m.RunKey) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.RunKey)
@@ -14677,6 +16600,11 @@ func (m *FlowgraphPausedBranch) MarshalToSizedBufferVT(dAtA []byte) (int, error)
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.Receipt != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Receipt))
+		i--
+		dAtA[i] = 0x28
+	}
 	if len(m.GateObjectKey) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.GateObjectKey)
 		i--
@@ -14827,6 +16755,11 @@ func (m *FlowgraphActivation) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Receipt != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Receipt))
+		i--
+		dAtA[i] = 0x58
 	}
 	if len(m.ChildRunKey) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.ChildRunKey)
@@ -15226,6 +17159,11 @@ func (m *FlowgraphVisits) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.ExtraVisits != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ExtraVisits))
+		i--
+		dAtA[i] = 0x18
+	}
 	if m.Spend != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Spend))
 		i--
@@ -15409,6 +17347,22 @@ func (m *FlowgraphStep) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.CompositeFlowgraphKey)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.GateObjectKey)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.RequireFillEligibleDevice)
+	if m.Effect != nil {
+		l = m.Effect.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *FlowgraphEffect) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintPacked(1, m.Kinds)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Summary)
 	n += len(m.unknownFields)
 	return n
 }
@@ -16112,6 +18066,69 @@ func (m *CancelFlowgraphRunResponse) SizeVT() (n int) {
 	return n
 }
 
+func (m *FlowgraphResumeStepPreview) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.NodeId)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Action)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Reason)
+	if m.Effect != nil {
+		l = m.Effect.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Receipt)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.NeedsEffectApproval)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.CurrentVisits)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.EffectiveMaxVisits)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.NeedsExtraVisits)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.DroppedArrivals)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *PreviewFlowgraphRunResumeRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.RunKey)
+	for k, v := range m.EffectDecisions {
+		_ = k
+		_ = v
+		mapEntrySize := protobuf_go_lite.SizeStringValue(1, k) + protobuf_go_lite.SizeVarintValue(1, v)
+		n += protobuf_go_lite.SizeMessage(1, mapEntrySize)
+	}
+	for k, v := range m.ExtraVisits {
+		_ = k
+		_ = v
+		mapEntrySize := protobuf_go_lite.SizeStringValue(1, k) + protobuf_go_lite.SizeVarintValue(1, v)
+		n += protobuf_go_lite.SizeMessage(1, mapEntrySize)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *PreviewFlowgraphRunResumeResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.PinnedRevision)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.TargetRevision)
+	for _, e := range m.Steps {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.RequiresEffectApproval)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *ResumeFlowgraphRunRequest) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -16119,6 +18136,18 @@ func (m *ResumeFlowgraphRunRequest) SizeVT() (n int) {
 	var l int
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.RunKey)
+	for k, v := range m.EffectDecisions {
+		_ = k
+		_ = v
+		mapEntrySize := protobuf_go_lite.SizeStringValue(1, k) + protobuf_go_lite.SizeVarintValue(1, v)
+		n += protobuf_go_lite.SizeMessage(1, mapEntrySize)
+	}
+	for k, v := range m.ExtraVisits {
+		_ = k
+		_ = v
+		mapEntrySize := protobuf_go_lite.SizeStringValue(1, k) + protobuf_go_lite.SizeVarintValue(1, v)
+		n += protobuf_go_lite.SizeMessage(1, mapEntrySize)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -16242,6 +18271,7 @@ func (m *FlowgraphPausedBranch) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Key)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Reason)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.GateObjectKey)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Receipt)
 	n += len(m.unknownFields)
 	return n
 }
@@ -16297,6 +18327,7 @@ func (m *FlowgraphActivation) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.LastInputSeq)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ActorKey)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ChildRunKey)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Receipt)
 	n += len(m.unknownFields)
 	return n
 }
@@ -16411,11 +18442,16 @@ func (m *FlowgraphVisits) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Count)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Spend)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ExtraVisits)
 	n += len(m.unknownFields)
 	return n
 }
 
 func (x FlowgraphPortDirection) MarshalProtoText() string {
+	return x.String()
+}
+
+func (x FlowgraphEffectKind) MarshalProtoText() string {
 	return x.String()
 }
 
@@ -16428,6 +18464,18 @@ func (x FlowgraphBindingState) MarshalProtoText() string {
 }
 
 func (x FlowgraphValueState) MarshalProtoText() string {
+	return x.String()
+}
+
+func (x FlowgraphReceiptState) MarshalProtoText() string {
+	return x.String()
+}
+
+func (x FlowgraphEffectDecision) MarshalProtoText() string {
+	return x.String()
+}
+
+func (x FlowgraphResumeStepAction) MarshalProtoText() string {
 	return x.String()
 }
 
@@ -16788,10 +18836,39 @@ func (x *FlowgraphStep) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "require_fill_eligible_device")
 		protobuf_go_lite.TextWriteBool(&sb, x.RequireFillEligibleDevice)
 	}
+	if x.Effect != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "effect")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Effect)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *FlowgraphStep) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *FlowgraphEffect) MarshalProtoText() string {
+	if x == nil {
+		return "FlowgraphEffect {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "FlowgraphEffect")
+	if len(x.Kinds) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "kinds")
+		for i, v := range x.Kinds {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, FlowgraphEffectKind(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.Summary != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "summary")
+		protobuf_go_lite.TextWriteString(&sb, x.Summary)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *FlowgraphEffect) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -18022,6 +20099,219 @@ func (x *CancelFlowgraphRunResponse) String() string {
 	return x.MarshalProtoText()
 }
 
+func (x *FlowgraphResumeStepPreview) MarshalProtoText() string {
+	if x == nil {
+		return "FlowgraphResumeStepPreview {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "FlowgraphResumeStepPreview")
+	if x.NodeId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "node_id")
+		protobuf_go_lite.TextWriteString(&sb, x.NodeId)
+	}
+	if x.Action != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "action")
+		protobuf_go_lite.TextWriteStringer(&sb, FlowgraphResumeStepAction(x.Action))
+	}
+	if x.Reason != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "reason")
+		protobuf_go_lite.TextWriteString(&sb, x.Reason)
+	}
+	if x.Effect != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "effect")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Effect)
+	}
+	if x.Receipt != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "receipt")
+		protobuf_go_lite.TextWriteStringer(&sb, FlowgraphReceiptState(x.Receipt))
+	}
+	if x.NeedsEffectApproval != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "needs_effect_approval")
+		protobuf_go_lite.TextWriteBool(&sb, x.NeedsEffectApproval)
+	}
+	if x.CurrentVisits != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "current_visits")
+		protobuf_go_lite.TextWriteUint(&sb, x.CurrentVisits)
+	}
+	if x.EffectiveMaxVisits != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "effective_max_visits")
+		protobuf_go_lite.TextWriteUint(&sb, x.EffectiveMaxVisits)
+	}
+	if x.NeedsExtraVisits != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "needs_extra_visits")
+		protobuf_go_lite.TextWriteBool(&sb, x.NeedsExtraVisits)
+	}
+	if x.DroppedArrivals != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "dropped_arrivals")
+		protobuf_go_lite.TextWriteUint(&sb, x.DroppedArrivals)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *FlowgraphResumeStepPreview) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *PreviewFlowgraphRunResumeRequest_EffectDecisionsEntry) MarshalProtoText() string {
+	if x == nil {
+		return "EffectDecisionsEntry {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "EffectDecisionsEntry")
+	if x.Key != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key")
+		protobuf_go_lite.TextWriteString(&sb, x.Key)
+	}
+	if x.Value != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "value")
+		protobuf_go_lite.TextWriteStringer(&sb, FlowgraphEffectDecision(x.Value))
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *PreviewFlowgraphRunResumeRequest_EffectDecisionsEntry) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *PreviewFlowgraphRunResumeRequest_ExtraVisitsEntry) MarshalProtoText() string {
+	if x == nil {
+		return "ExtraVisitsEntry {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ExtraVisitsEntry")
+	if x.Key != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key")
+		protobuf_go_lite.TextWriteString(&sb, x.Key)
+	}
+	if x.Value != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "value")
+		protobuf_go_lite.TextWriteUint(&sb, x.Value)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *PreviewFlowgraphRunResumeRequest_ExtraVisitsEntry) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *PreviewFlowgraphRunResumeRequest) MarshalProtoText() string {
+	if x == nil {
+		return "PreviewFlowgraphRunResumeRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "PreviewFlowgraphRunResumeRequest")
+	if x.RunKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "run_key")
+		protobuf_go_lite.TextWriteString(&sb, x.RunKey)
+	}
+	if len(x.EffectDecisions) > 0 {
+		protobuf_go_lite.TextWriteMapStart(&sb, initialLen, "effect_decisions")
+		for _, k := range slices.Sorted(maps.Keys(x.EffectDecisions)) {
+			v := x.EffectDecisions[k]
+			protobuf_go_lite.TextWriteMapEntryPrefix(&sb)
+			protobuf_go_lite.TextWriteString(&sb, k)
+			protobuf_go_lite.TextWriteMapKeyValueSeparator(&sb)
+			protobuf_go_lite.TextWriteStringer(&sb, FlowgraphEffectDecision(v))
+		}
+		protobuf_go_lite.TextWriteMapEnd(&sb)
+	}
+	if len(x.ExtraVisits) > 0 {
+		protobuf_go_lite.TextWriteMapStart(&sb, initialLen, "extra_visits")
+		for _, k := range slices.Sorted(maps.Keys(x.ExtraVisits)) {
+			v := x.ExtraVisits[k]
+			protobuf_go_lite.TextWriteMapEntryPrefix(&sb)
+			protobuf_go_lite.TextWriteString(&sb, k)
+			protobuf_go_lite.TextWriteMapKeyValueSeparator(&sb)
+			protobuf_go_lite.TextWriteUint(&sb, v)
+		}
+		protobuf_go_lite.TextWriteMapEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *PreviewFlowgraphRunResumeRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *PreviewFlowgraphRunResumeResponse) MarshalProtoText() string {
+	if x == nil {
+		return "PreviewFlowgraphRunResumeResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "PreviewFlowgraphRunResumeResponse")
+	if x.PinnedRevision != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "pinned_revision")
+		protobuf_go_lite.TextWriteUint(&sb, x.PinnedRevision)
+	}
+	if x.TargetRevision != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "target_revision")
+		protobuf_go_lite.TextWriteUint(&sb, x.TargetRevision)
+	}
+	if len(x.Steps) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "steps")
+		for i, v := range x.Steps {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &FlowgraphResumeStepPreview{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.RequiresEffectApproval != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "requires_effect_approval")
+		protobuf_go_lite.TextWriteBool(&sb, x.RequiresEffectApproval)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *PreviewFlowgraphRunResumeResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ResumeFlowgraphRunRequest_EffectDecisionsEntry) MarshalProtoText() string {
+	if x == nil {
+		return "EffectDecisionsEntry {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "EffectDecisionsEntry")
+	if x.Key != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key")
+		protobuf_go_lite.TextWriteString(&sb, x.Key)
+	}
+	if x.Value != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "value")
+		protobuf_go_lite.TextWriteStringer(&sb, FlowgraphEffectDecision(x.Value))
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ResumeFlowgraphRunRequest_EffectDecisionsEntry) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ResumeFlowgraphRunRequest_ExtraVisitsEntry) MarshalProtoText() string {
+	if x == nil {
+		return "ExtraVisitsEntry {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ExtraVisitsEntry")
+	if x.Key != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key")
+		protobuf_go_lite.TextWriteString(&sb, x.Key)
+	}
+	if x.Value != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "value")
+		protobuf_go_lite.TextWriteUint(&sb, x.Value)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ResumeFlowgraphRunRequest_ExtraVisitsEntry) String() string {
+	return x.MarshalProtoText()
+}
+
 func (x *ResumeFlowgraphRunRequest) MarshalProtoText() string {
 	if x == nil {
 		return "ResumeFlowgraphRunRequest {}"
@@ -18031,6 +20321,28 @@ func (x *ResumeFlowgraphRunRequest) MarshalProtoText() string {
 	if x.RunKey != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "run_key")
 		protobuf_go_lite.TextWriteString(&sb, x.RunKey)
+	}
+	if len(x.EffectDecisions) > 0 {
+		protobuf_go_lite.TextWriteMapStart(&sb, initialLen, "effect_decisions")
+		for _, k := range slices.Sorted(maps.Keys(x.EffectDecisions)) {
+			v := x.EffectDecisions[k]
+			protobuf_go_lite.TextWriteMapEntryPrefix(&sb)
+			protobuf_go_lite.TextWriteString(&sb, k)
+			protobuf_go_lite.TextWriteMapKeyValueSeparator(&sb)
+			protobuf_go_lite.TextWriteStringer(&sb, FlowgraphEffectDecision(v))
+		}
+		protobuf_go_lite.TextWriteMapEnd(&sb)
+	}
+	if len(x.ExtraVisits) > 0 {
+		protobuf_go_lite.TextWriteMapStart(&sb, initialLen, "extra_visits")
+		for _, k := range slices.Sorted(maps.Keys(x.ExtraVisits)) {
+			v := x.ExtraVisits[k]
+			protobuf_go_lite.TextWriteMapEntryPrefix(&sb)
+			protobuf_go_lite.TextWriteString(&sb, k)
+			protobuf_go_lite.TextWriteMapKeyValueSeparator(&sb)
+			protobuf_go_lite.TextWriteUint(&sb, v)
+		}
+		protobuf_go_lite.TextWriteMapEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -18352,6 +20664,10 @@ func (x *FlowgraphPausedBranch) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "gate_object_key")
 		protobuf_go_lite.TextWriteString(&sb, x.GateObjectKey)
 	}
+	if x.Receipt != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "receipt")
+		protobuf_go_lite.TextWriteStringer(&sb, FlowgraphReceiptState(x.Receipt))
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -18470,6 +20786,10 @@ func (x *FlowgraphActivation) MarshalProtoText() string {
 	if x.ChildRunKey != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "child_run_key")
 		protobuf_go_lite.TextWriteString(&sb, x.ChildRunKey)
+	}
+	if x.Receipt != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "receipt")
+		protobuf_go_lite.TextWriteStringer(&sb, FlowgraphReceiptState(x.Receipt))
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -18636,6 +20956,10 @@ func (x *FlowgraphVisits) MarshalProtoText() string {
 	if x.Spend != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "spend")
 		protobuf_go_lite.TextWriteUint(&sb, x.Spend)
+	}
+	if x.ExtraVisits != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "extra_visits")
+		protobuf_go_lite.TextWriteUint(&sb, x.ExtraVisits)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -19399,6 +21723,108 @@ func (m *FlowgraphStep) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.RequireFillEligibleDevice = bool(v)
+		case 10:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Effect", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Effect == nil {
+				m.Effect = &FlowgraphEffect{}
+			}
+			if err := m.Effect.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *FlowgraphEffect) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: FlowgraphEffect: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: FlowgraphEffect: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType == 0 {
+				var v FlowgraphEffectKind
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = FlowgraphEffectKind(_v)
+				if err != nil {
+					return err
+				}
+				m.Kinds = append(m.Kinds, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.Kinds) == 0 {
+					m.Kinds = make([]FlowgraphEffectKind, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v FlowgraphEffectKind
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = FlowgraphEffectKind(_v)
+					if err != nil {
+						return err
+					}
+					m.Kinds = append(m.Kinds, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field Kinds", wireType)
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Summary", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Summary = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -22460,6 +24886,376 @@ func (m *CancelFlowgraphRunResponse) UnmarshalVT(dAtA []byte) error {
 	return nil
 }
 
+func (m *FlowgraphResumeStepPreview) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: FlowgraphResumeStepPreview: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: FlowgraphResumeStepPreview: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NodeId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.NodeId = v
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Action", wireType)
+			}
+			m.Action = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.Action = FlowgraphResumeStepAction(_v)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Reason = v
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Effect", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Effect == nil {
+				m.Effect = &FlowgraphEffect{}
+			}
+			if err := m.Effect.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Receipt", wireType)
+			}
+			m.Receipt = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.Receipt = FlowgraphReceiptState(_v)
+			if err != nil {
+				return err
+			}
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NeedsEffectApproval", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.NeedsEffectApproval = bool(v)
+		case 7:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CurrentVisits", wireType)
+			}
+			m.CurrentVisits = 0
+			m.CurrentVisits, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 8:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field EffectiveMaxVisits", wireType)
+			}
+			m.EffectiveMaxVisits = 0
+			m.EffectiveMaxVisits, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 9:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NeedsExtraVisits", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.NeedsExtraVisits = bool(v)
+		case 10:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DroppedArrivals", wireType)
+			}
+			m.DroppedArrivals = 0
+			m.DroppedArrivals, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *PreviewFlowgraphRunResumeRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: PreviewFlowgraphRunResumeRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: PreviewFlowgraphRunResumeRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RunKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.RunKey = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field EffectDecisions", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			iNdEx = msgStart
+			if m.EffectDecisions == nil {
+				m.EffectDecisions = make(map[string]FlowgraphEffectDecision)
+			}
+			var mapkey string
+			var mapvalue FlowgraphEffectDecision
+			for iNdEx < postIndex {
+				entryPreIndex := iNdEx
+				var wire uint64
+				wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				fieldNum := int32(wire >> 3)
+				if fieldNum == 1 {
+					mapkey, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+					if err != nil {
+						return err
+					}
+				} else if fieldNum == 2 {
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					mapvalue = FlowgraphEffectDecision(_v)
+					if err != nil {
+						return err
+					}
+				} else {
+					iNdEx = entryPreIndex
+					iNdEx, err = protobuf_go_lite.SkipWithin(dAtA, iNdEx, postIndex)
+					if err != nil {
+						return err
+					}
+				}
+			}
+			m.EffectDecisions[mapkey] = mapvalue
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ExtraVisits", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			iNdEx = msgStart
+			if m.ExtraVisits == nil {
+				m.ExtraVisits = make(map[string]uint32)
+			}
+			var mapkey string
+			var mapvalue uint32
+			for iNdEx < postIndex {
+				entryPreIndex := iNdEx
+				var wire uint64
+				wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				fieldNum := int32(wire >> 3)
+				if fieldNum == 1 {
+					mapkey, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+					if err != nil {
+						return err
+					}
+				} else if fieldNum == 2 {
+					mapvalue, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+					if err != nil {
+						return err
+					}
+				} else {
+					iNdEx = entryPreIndex
+					iNdEx, err = protobuf_go_lite.SkipWithin(dAtA, iNdEx, postIndex)
+					if err != nil {
+						return err
+					}
+				}
+			}
+			m.ExtraVisits[mapkey] = mapvalue
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *PreviewFlowgraphRunResumeResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: PreviewFlowgraphRunResumeResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: PreviewFlowgraphRunResumeResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PinnedRevision", wireType)
+			}
+			m.PinnedRevision = 0
+			m.PinnedRevision, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TargetRevision", wireType)
+			}
+			m.TargetRevision = 0
+			m.TargetRevision, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Steps", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Steps = append(m.Steps, &FlowgraphResumeStepPreview{})
+			if err := m.Steps[len(m.Steps)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RequiresEffectApproval", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.RequiresEffectApproval = bool(v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
 func (m *ResumeFlowgraphRunRequest) UnmarshalVT(dAtA []byte) error {
 	l := len(dAtA)
 	iNdEx := 0
@@ -22490,6 +25286,92 @@ func (m *ResumeFlowgraphRunRequest) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.RunKey = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field EffectDecisions", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			iNdEx = msgStart
+			if m.EffectDecisions == nil {
+				m.EffectDecisions = make(map[string]FlowgraphEffectDecision)
+			}
+			var mapkey string
+			var mapvalue FlowgraphEffectDecision
+			for iNdEx < postIndex {
+				entryPreIndex := iNdEx
+				var wire uint64
+				wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				fieldNum := int32(wire >> 3)
+				if fieldNum == 1 {
+					mapkey, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+					if err != nil {
+						return err
+					}
+				} else if fieldNum == 2 {
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					mapvalue = FlowgraphEffectDecision(_v)
+					if err != nil {
+						return err
+					}
+				} else {
+					iNdEx = entryPreIndex
+					iNdEx, err = protobuf_go_lite.SkipWithin(dAtA, iNdEx, postIndex)
+					if err != nil {
+						return err
+					}
+				}
+			}
+			m.EffectDecisions[mapkey] = mapvalue
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ExtraVisits", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			iNdEx = msgStart
+			if m.ExtraVisits == nil {
+				m.ExtraVisits = make(map[string]uint32)
+			}
+			var mapkey string
+			var mapvalue uint32
+			for iNdEx < postIndex {
+				entryPreIndex := iNdEx
+				var wire uint64
+				wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				fieldNum := int32(wire >> 3)
+				if fieldNum == 1 {
+					mapkey, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+					if err != nil {
+						return err
+					}
+				} else if fieldNum == 2 {
+					mapvalue, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+					if err != nil {
+						return err
+					}
+				} else {
+					iNdEx = entryPreIndex
+					iNdEx, err = protobuf_go_lite.SkipWithin(dAtA, iNdEx, postIndex)
+					if err != nil {
+						return err
+					}
+				}
+			}
+			m.ExtraVisits[mapkey] = mapvalue
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -23133,6 +26015,17 @@ func (m *FlowgraphPausedBranch) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.GateObjectKey = v
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Receipt", wireType)
+			}
+			m.Receipt = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.Receipt = FlowgraphReceiptState(_v)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -23432,6 +26325,17 @@ func (m *FlowgraphActivation) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.ChildRunKey = v
+		case 11:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Receipt", wireType)
+			}
+			m.Receipt = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.Receipt = FlowgraphReceiptState(_v)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -23909,6 +26813,15 @@ func (m *FlowgraphVisits) UnmarshalVT(dAtA []byte) error {
 			}
 			m.Spend = 0
 			m.Spend, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ExtraVisits", wireType)
+			}
+			m.ExtraVisits = 0
+			m.ExtraVisits, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
 			if err != nil {
 				return err
 			}

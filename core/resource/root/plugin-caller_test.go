@@ -481,7 +481,7 @@ var pluginCallerAllowed = map[string][]string{
 		// Run control is scoped to this graph and grants no more than
 		// UpdateFlowgraph already does.
 		"WatchFlowgraphRuns", "WatchFlowgraphRun", "CancelFlowgraphRun",
-		"ResumeFlowgraphRun",
+		"PreviewFlowgraphRunResume", "ResumeFlowgraphRun",
 		// The catalog holds templates and starts no plugin. A run's values are
 		// objects and blocks of the World this graph was opened from, which the
 		// caller can already read through its World handle.

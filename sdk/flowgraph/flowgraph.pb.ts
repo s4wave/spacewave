@@ -48,6 +48,44 @@ export const FlowgraphPortDirection_Enum = /* @__PURE__ */ createEnumType(
 )
 
 /**
+ * FlowgraphEffectKind classifies a side effect a Step produces outside pure
+ * Space computation.
+ *
+ * @generated from enum s4wave.flowgraph.FlowgraphEffectKind
+ */
+export enum FlowgraphEffectKind {
+  /**
+   * FLOWGRAPH_EFFECT_KIND_UNKNOWN is unset.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * FLOWGRAPH_EFFECT_KIND_MODEL means the Step invokes a language or media model.
+   */
+  MODEL = 1,
+
+  /**
+   * FLOWGRAPH_EFFECT_KIND_SPEND means the Step spends money or metered quota.
+   */
+  SPEND = 2,
+
+  /**
+   * FLOWGRAPH_EFFECT_KIND_EXTERNAL means the Step acts outside the Space.
+   */
+  EXTERNAL = 3,
+}
+
+export const FlowgraphEffectKind_Enum = /* @__PURE__ */ createEnumType(
+  's4wave.flowgraph.FlowgraphEffectKind',
+  [
+    [0, 'FLOWGRAPH_EFFECT_KIND_UNKNOWN'],
+    [1, 'FLOWGRAPH_EFFECT_KIND_MODEL'],
+    [2, 'FLOWGRAPH_EFFECT_KIND_SPEND'],
+    [3, 'FLOWGRAPH_EFFECT_KIND_EXTERNAL'],
+  ],
+)
+
+/**
  * FlowgraphPlacementKind selects the component that runs a node.
  *
  * @generated from enum s4wave.flowgraph.FlowgraphPlacementKind
@@ -164,6 +202,133 @@ export const FlowgraphValueState_Enum = /* @__PURE__ */ createEnumType(
     [1, 'FLOWGRAPH_VALUE_STATE_WAITING'],
     [2, 'FLOWGRAPH_VALUE_STATE_IN_USE'],
     [3, 'FLOWGRAPH_VALUE_STATE_CONSUMED'],
+  ],
+)
+
+/**
+ * FlowgraphReceiptState reports whether an activation's external effect is
+ * known to have completed or may have completed without a confirmed reply.
+ *
+ * @generated from enum s4wave.flowgraph.FlowgraphReceiptState
+ */
+export enum FlowgraphReceiptState {
+  /**
+   * FLOWGRAPH_RECEIPT_STATE_UNSPECIFIED means no receipt state is recorded.
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * FLOWGRAPH_RECEIPT_STATE_CONFIRMED means the activation completed and
+   * delivered a confirmed outcome.
+   */
+  CONFIRMED = 1,
+
+  /**
+   * FLOWGRAPH_RECEIPT_STATE_UNKNOWN means an effectful activation started and
+   * ended without a confirmed outcome (such as a failed Task or lost reply),
+   * so the side effect must be treated as possibly already done.
+   */
+  UNKNOWN = 2,
+}
+
+export const FlowgraphReceiptState_Enum = /* @__PURE__ */ createEnumType(
+  's4wave.flowgraph.FlowgraphReceiptState',
+  [
+    [0, 'FLOWGRAPH_RECEIPT_STATE_UNSPECIFIED'],
+    [1, 'FLOWGRAPH_RECEIPT_STATE_CONFIRMED'],
+    [2, 'FLOWGRAPH_RECEIPT_STATE_UNKNOWN'],
+  ],
+)
+
+/**
+ * FlowgraphEffectDecision selects how Resume handles an effectful Step that
+ * would otherwise rerun.
+ *
+ * @generated from enum s4wave.flowgraph.FlowgraphEffectDecision
+ */
+export enum FlowgraphEffectDecision {
+  /**
+   * FLOWGRAPH_EFFECT_DECISION_UNSPECIFIED leaves the Step unapproved, so
+   * Resume refuses when this effectful Step would rerun.
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * FLOWGRAPH_EFFECT_DECISION_APPROVE_RERUN explicitly approves rerunning this
+   * effectful Step, acknowledging any unknown receipt as possibly done.
+   */
+  APPROVE_RERUN = 1,
+
+  /**
+   * FLOWGRAPH_EFFECT_DECISION_KEEP_PAUSED explicitly keeps this effectful Step
+   * paused with its inputs retained while other branches resume.
+   */
+  KEEP_PAUSED = 2,
+}
+
+export const FlowgraphEffectDecision_Enum = /* @__PURE__ */ createEnumType(
+  's4wave.flowgraph.FlowgraphEffectDecision',
+  [
+    [0, 'FLOWGRAPH_EFFECT_DECISION_UNSPECIFIED'],
+    [1, 'FLOWGRAPH_EFFECT_DECISION_APPROVE_RERUN'],
+    [2, 'FLOWGRAPH_EFFECT_DECISION_KEEP_PAUSED'],
+  ],
+)
+
+/**
+ * FlowgraphResumeStepAction classifies what resuming a run onto the target
+ * graph revision would do to one Step.
+ *
+ * @generated from enum s4wave.flowgraph.FlowgraphResumeStepAction
+ */
+export enum FlowgraphResumeStepAction {
+  /**
+   * FLOWGRAPH_RESUME_STEP_ACTION_UNKNOWN is unset.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * FLOWGRAPH_RESUME_STEP_ACTION_RERUN means the Step would start a new
+   * activation on resume.
+   */
+  RERUN = 1,
+
+  /**
+   * FLOWGRAPH_RESUME_STEP_ACTION_REUSED means the Step's prior completed
+   * outputs are kept and the Step will not rerun.
+   */
+  REUSED = 2,
+
+  /**
+   * FLOWGRAPH_RESUME_STEP_ACTION_DROPPED means the Step was removed in the
+   * target graph, or all of its pending arrivals are dropped with no prior
+   * completed outputs to reuse.
+   */
+  DROPPED = 3,
+
+  /**
+   * FLOWGRAPH_RESUME_STEP_ACTION_HELD means the Step has waiting inputs but
+   * will not run under these resume choices (for example, visit or spend bound
+   * reached without extra visits, closed gate, or KEEP_PAUSED decision).
+   */
+  HELD = 4,
+
+  /**
+   * FLOWGRAPH_RESUME_STEP_ACTION_IN_FLIGHT means the Step has an unfinished
+   * activation that remains running on the target graph.
+   */
+  IN_FLIGHT = 5,
+}
+
+export const FlowgraphResumeStepAction_Enum = /* @__PURE__ */ createEnumType(
+  's4wave.flowgraph.FlowgraphResumeStepAction',
+  [
+    [0, 'FLOWGRAPH_RESUME_STEP_ACTION_UNKNOWN'],
+    [1, 'FLOWGRAPH_RESUME_STEP_ACTION_RERUN'],
+    [2, 'FLOWGRAPH_RESUME_STEP_ACTION_REUSED'],
+    [3, 'FLOWGRAPH_RESUME_STEP_ACTION_DROPPED'],
+    [4, 'FLOWGRAPH_RESUME_STEP_ACTION_HELD'],
+    [5, 'FLOWGRAPH_RESUME_STEP_ACTION_IN_FLIGHT'],
   ],
 )
 
@@ -502,6 +667,13 @@ export interface FlowgraphStep {
    * Device whose Device.FillEligible() check passes, pausing when none is eligible.
    */
   requireFillEligibleDevice?: boolean
+  /**
+   * Effect marks a Step that calls a model, spends money, or acts outside the
+   * Space. When set (or implied by a model exec or spend bound), Resume
+   * requires explicit per-Step approval before rerunning this Step, and treats
+   * an activation with an unknown receipt as possibly already done.
+   */
+  effect?: FlowgraphEffect
 }
 
 export const FlowgraphStep: MessageType<FlowgraphStep> =
@@ -517,6 +689,36 @@ export const FlowgraphStep: MessageType<FlowgraphStep> =
       [7, 'composite_flowgraph_key', 9],
       [8, 'gate_object_key', 9],
       [9, 'require_fill_eligible_device', 8],
+      [10, 'effect', 11, 0, FlowgraphEffect.codec],
+    ],
+  )
+
+/**
+ * FlowgraphEffect declares that a Step calls a model, spends money, or acts
+ * outside the Space. Resume requires explicit per-Step approval before
+ * repeating an effectful Step, and treats an unknown receipt as possibly done.
+ *
+ * @generated from message s4wave.flowgraph.FlowgraphEffect
+ */
+export interface FlowgraphEffect {
+  /**
+   * Kinds lists the categories of side effect this Step performs. When empty on
+   * a present FlowgraphEffect, the Step is still treated as effectful.
+   */
+  kinds?: FlowgraphEffectKind[]
+  /**
+   * Summary briefly describes the external effect shown before approving a
+   * rerun.
+   */
+  summary?: string
+}
+
+export const FlowgraphEffect: MessageType<FlowgraphEffect> =
+  /* @__PURE__ */ createMessageType<FlowgraphEffect>(
+    's4wave.flowgraph.FlowgraphEffect',
+    () => [
+      [1, 'kinds', 14, 3, FlowgraphEffectKind_Enum],
+      [2, 'summary', 9],
     ],
   )
 
@@ -1579,6 +1781,152 @@ export const CancelFlowgraphRunResponse: MessageType<CancelFlowgraphRunResponse>
   )
 
 /**
+ * FlowgraphResumeStepPreview reports what resuming onto the target graph would
+ * do to one Step, including its effect, receipt, and visit-bound state.
+ *
+ * @generated from message s4wave.flowgraph.FlowgraphResumeStepPreview
+ */
+export interface FlowgraphResumeStepPreview {
+  /**
+   * NodeId is the Step's graph-local ID.
+   */
+  nodeId?: string
+  /**
+   * Action classifies whether this Step would rerun, be reused, be dropped,
+   * stay held, or continue in flight.
+   */
+  action?: FlowgraphResumeStepAction
+  /**
+   * Reason summarizes why this action applies.
+   */
+  reason?: string
+  /**
+   * Effect is set when the Step is effectful (calls a model, spends money, or
+   * acts outside the Space).
+   */
+  effect?: FlowgraphEffect
+  /**
+   * Receipt reports the receipt state of the Step's latest relevant
+   * activation. UNKNOWN means a prior effectful attempt may already have run.
+   */
+  receipt?: FlowgraphReceiptState
+  /**
+   * NeedsEffectApproval is true when Action is RERUN, the Step is effectful,
+   * and no APPROVE_RERUN decision was supplied for it.
+   */
+  needsEffectApproval?: boolean
+  /**
+   * CurrentVisits is the Step's preserved activation count in this run.
+   */
+  currentVisits?: number
+  /**
+   * EffectiveMaxVisits is the Step's visit limit under the target graph and
+   * requested extra_visits (zero means unlimited).
+   */
+  effectiveMaxVisits?: number
+  /**
+   * NeedsExtraVisits is true when the Step has ready inputs held because
+   * CurrentVisits reached EffectiveMaxVisits.
+   */
+  needsExtraVisits?: boolean
+  /**
+   * DroppedArrivals counts queued arrivals for this Step that the target graph
+   * no longer accepts.
+   */
+  droppedArrivals?: number
+}
+
+export const FlowgraphResumeStepPreview: MessageType<FlowgraphResumeStepPreview> =
+  /* @__PURE__ */ createMessageType<FlowgraphResumeStepPreview>(
+    's4wave.flowgraph.FlowgraphResumeStepPreview',
+    () => [
+      [1, 'node_id', 9],
+      [2, 'action', 14, 0, FlowgraphResumeStepAction_Enum],
+      [3, 'reason', 9],
+      [4, 'effect', 11, 0, FlowgraphEffect.codec],
+      [5, 'receipt', 14, 0, FlowgraphReceiptState_Enum],
+      [6, 'needs_effect_approval', 8],
+      [7, 'current_visits', 13],
+      [8, 'effective_max_visits', 13],
+      [9, 'needs_extra_visits', 8],
+      [10, 'dropped_arrivals', 13],
+    ],
+  )
+
+/**
+ * PreviewFlowgraphRunResumeRequest compares a run's pinned graph revision with
+ * the Flowgraph's current revision under the given resume choices without
+ * mutating the run.
+ *
+ * @generated from message s4wave.flowgraph.PreviewFlowgraphRunResumeRequest
+ */
+export interface PreviewFlowgraphRunResumeRequest {
+  /**
+   * RunKey is the run to preview. It must run the mounted graph.
+   */
+  runKey?: string
+  /**
+   * EffectDecisions simulates explicit per-Step effect decisions, matching
+   * ResumeFlowgraphRunRequest.effect_decisions.
+   */
+  effectDecisions?: { [key: string]: FlowgraphEffectDecision }
+  /**
+   * ExtraVisits simulates explicit additional visits per Step, matching
+   * ResumeFlowgraphRunRequest.extra_visits.
+   */
+  extraVisits?: { [key: string]: number }
+}
+
+export const PreviewFlowgraphRunResumeRequest: MessageType<PreviewFlowgraphRunResumeRequest> =
+  /* @__PURE__ */ createMessageType<PreviewFlowgraphRunResumeRequest>(
+    's4wave.flowgraph.PreviewFlowgraphRunResumeRequest',
+    () => [
+      [1, 'run_key', 9],
+      [2, 'effect_decisions', 14, 584, FlowgraphEffectDecision_Enum],
+      [3, 'extra_visits', 13, 584],
+    ],
+  )
+
+/**
+ * PreviewFlowgraphRunResumeResponse lists every affected Step and whether
+ * Resume with these options requires explicit effect approval.
+ *
+ * @generated from message s4wave.flowgraph.PreviewFlowgraphRunResumeResponse
+ */
+export interface PreviewFlowgraphRunResumeResponse {
+  /**
+   * PinnedRevision is the Flowgraph revision the run currently pins.
+   */
+  pinnedRevision?: bigint
+  /**
+   * TargetRevision is the Flowgraph revision Resume would pin to.
+   */
+  targetRevision?: bigint
+  /**
+   * Steps lists every affected Step in deterministic node_id order. Untouched
+   * Steps that never ran and have no arrivals are omitted.
+   */
+  steps?: FlowgraphResumeStepPreview[]
+  /**
+   * RequiresEffectApproval is true when at least one Step has
+   * needs_effect_approval set, so Resume refuses until each such Step receives
+   * an explicit decision.
+   */
+  requiresEffectApproval?: boolean
+}
+
+export const PreviewFlowgraphRunResumeResponse: MessageType<PreviewFlowgraphRunResumeResponse> =
+  /* @__PURE__ */ createMessageType<PreviewFlowgraphRunResumeResponse>(
+    's4wave.flowgraph.PreviewFlowgraphRunResumeResponse',
+    () => [
+      [1, 'pinned_revision', 4],
+      [2, 'target_revision', 4],
+      [3, 'steps', 11, 1, FlowgraphResumeStepPreview.codec],
+      [4, 'requires_effect_approval', 8],
+    ],
+  )
+
+/**
  * ResumeFlowgraphRunRequest resumes one paused run of the mounted graph.
  *
  * @generated from message s4wave.flowgraph.ResumeFlowgraphRunRequest
@@ -1588,12 +1936,27 @@ export interface ResumeFlowgraphRunRequest {
    * RunKey is the run to resume. It must run the mounted graph.
    */
   runKey?: string
+  /**
+   * EffectDecisions records explicit per-Step decisions for effectful Steps
+   * that would rerun on this resume, keyed by Step node ID.
+   */
+  effectDecisions?: { [key: string]: FlowgraphEffectDecision }
+  /**
+   * ExtraVisits grants explicit additional visits beyond FlowgraphBound.max_visits
+   * for named Steps, keyed by Step node ID. Visit counts are preserved across
+   * resumes.
+   */
+  extraVisits?: { [key: string]: number }
 }
 
 export const ResumeFlowgraphRunRequest: MessageType<ResumeFlowgraphRunRequest> =
   /* @__PURE__ */ createMessageType<ResumeFlowgraphRunRequest>(
     's4wave.flowgraph.ResumeFlowgraphRunRequest',
-    () => [[1, 'run_key', 9]],
+    () => [
+      [1, 'run_key', 9],
+      [2, 'effect_decisions', 14, 584, FlowgraphEffectDecision_Enum],
+      [3, 'extra_visits', 13, 584],
+    ],
   )
 
 /**
@@ -1814,6 +2177,12 @@ export interface FlowgraphPausedBranch {
    * automatically once the watched gate opens.
    */
   gateObjectKey?: string
+  /**
+   * Receipt records the receipt state of the activation that paused this
+   * branch. UNKNOWN means an effectful Step ended without a confirmed reply
+   * and must be treated as possibly done.
+   */
+  receipt?: FlowgraphReceiptState
 }
 
 export const FlowgraphPausedBranch: MessageType<FlowgraphPausedBranch> =
@@ -1824,6 +2193,7 @@ export const FlowgraphPausedBranch: MessageType<FlowgraphPausedBranch> =
       [2, 'key', 9],
       [3, 'reason', 9],
       [4, 'gate_object_key', 9],
+      [5, 'receipt', 14, 0, FlowgraphReceiptState_Enum],
     ],
   )
 
@@ -1943,6 +2313,11 @@ export interface FlowgraphActivation {
    * activation, empty for ordinary Forge Task Steps.
    */
   childRunKey?: string
+  /**
+   * Receipt records whether this activation's outcome was confirmed or ended
+   * with an unknown receipt (possibly already performed externally).
+   */
+  receipt?: FlowgraphReceiptState
 }
 
 export const FlowgraphActivation: MessageType<FlowgraphActivation> =
@@ -1959,6 +2334,7 @@ export const FlowgraphActivation: MessageType<FlowgraphActivation> =
       [8, 'last_input_seq', 4],
       [9, 'actor_key', 9],
       [10, 'child_run_key', 9],
+      [11, 'receipt', 14, 0, FlowgraphReceiptState_Enum],
     ],
   )
 
@@ -2147,6 +2523,12 @@ export interface FlowgraphVisits {
    * Spend is the total spend the completed activations reported.
    */
   spend?: bigint
+  /**
+   * ExtraVisits is the cumulative number of additional visits explicitly
+   * approved across resumes beyond FlowgraphBound.max_visits. Count is never
+   * reset on resume.
+   */
+  extraVisits?: number
 }
 
 export const FlowgraphVisits: MessageType<FlowgraphVisits> =
@@ -2155,5 +2537,6 @@ export const FlowgraphVisits: MessageType<FlowgraphVisits> =
     () => [
       [1, 'count', 13],
       [2, 'spend', 4],
+      [3, 'extra_visits', 13],
     ],
   )

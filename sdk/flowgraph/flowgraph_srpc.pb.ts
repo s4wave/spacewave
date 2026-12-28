@@ -14,6 +14,8 @@ import {
   ListFlowgraphChangesRequest,
   ListFlowgraphChangesResponse,
   NodeTrackEvent,
+  PreviewFlowgraphRunResumeRequest,
+  PreviewFlowgraphRunResumeResponse,
   ResumeFlowgraphRunRequest,
   ResumeFlowgraphRunResponse,
   UpdateFlowgraphRequest,
@@ -172,6 +174,19 @@ export const FlowgraphResourceServiceDefinition = {
       kind: MethodKind.Unary,
     },
     /**
+     * PreviewFlowgraphRunResume compares a run's pinned revision with the
+     * graph's current revision and lists the Steps that would rerun, be reused,
+     * be dropped, or stay held without changing the run.
+     *
+     * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.PreviewFlowgraphRunResume
+     */
+    PreviewFlowgraphRunResume: {
+      name: 'PreviewFlowgraphRunResume',
+      I: PreviewFlowgraphRunResumeRequest,
+      O: PreviewFlowgraphRunResumeResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
      * ResumeFlowgraphRun continues a paused run of this graph on its current
      * revision. It also moves a standing run onto that revision when an edit
      * left the run behind.
@@ -308,6 +323,18 @@ export interface FlowgraphResourceService {
     request: CancelFlowgraphRunRequest,
     abortSignal?: AbortSignal,
   ): Promise<CancelFlowgraphRunResponse>
+
+  /**
+   * PreviewFlowgraphRunResume compares a run's pinned revision with the
+   * graph's current revision and lists the Steps that would rerun, be reused,
+   * be dropped, or stay held without changing the run.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.PreviewFlowgraphRunResume
+   */
+  PreviewFlowgraphRunResume(
+    request: PreviewFlowgraphRunResumeRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<PreviewFlowgraphRunResumeResponse>
 
   /**
    * ResumeFlowgraphRun continues a paused run of this graph on its current
@@ -456,6 +483,19 @@ export interface FlowgraphResourceServiceHandler {
   ): Promise<CancelFlowgraphRunResponse>
 
   /**
+   * PreviewFlowgraphRunResume compares a run's pinned revision with the
+   * graph's current revision and lists the Steps that would rerun, be reused,
+   * be dropped, or stay held without changing the run.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.PreviewFlowgraphRunResume
+   */
+  PreviewFlowgraphRunResume(
+    request: PreviewFlowgraphRunResumeRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<PreviewFlowgraphRunResumeResponse>
+
+  /**
    * ResumeFlowgraphRun continues a paused run of this graph on its current
    * revision. It also moves a standing run onto that revision when an edit
    * left the run behind.
@@ -489,6 +529,7 @@ export class FlowgraphResourceServiceClient implements FlowgraphResourceService 
     this.WatchFlowgraphRun = this.WatchFlowgraphRun.bind(this)
     this.WatchFlowgraphValue = this.WatchFlowgraphValue.bind(this)
     this.CancelFlowgraphRun = this.CancelFlowgraphRun.bind(this)
+    this.PreviewFlowgraphRunResume = this.PreviewFlowgraphRunResume.bind(this)
     this.ResumeFlowgraphRun = this.ResumeFlowgraphRun.bind(this)
   }
   /**
@@ -703,6 +744,27 @@ export class FlowgraphResourceServiceClient implements FlowgraphResourceService 
       abortSignal || undefined,
     )
     return CancelFlowgraphRunResponse.fromBinary(result)
+  }
+
+  /**
+   * PreviewFlowgraphRunResume compares a run's pinned revision with the
+   * graph's current revision and lists the Steps that would rerun, be reused,
+   * be dropped, or stay held without changing the run.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.PreviewFlowgraphRunResume
+   */
+  async PreviewFlowgraphRunResume(
+    request: PreviewFlowgraphRunResumeRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<PreviewFlowgraphRunResumeResponse> {
+    const requestMsg = PreviewFlowgraphRunResumeRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      FlowgraphResourceServiceDefinition.methods.PreviewFlowgraphRunResume.name,
+      PreviewFlowgraphRunResumeRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return PreviewFlowgraphRunResumeResponse.fromBinary(result)
   }
 
   /**

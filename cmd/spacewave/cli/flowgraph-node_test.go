@@ -169,3 +169,39 @@ func TestFlowgraphNodeTemplate(t *testing.T) {
 		t.Fatal("template and Device accepted together")
 	}
 }
+
+// TestFlowgraphNodeEffect parses Step side-effect flags and rejects them on
+// standing nodes.
+func TestFlowgraphNodeEffect(t *testing.T) {
+	// Parse explicit effect kinds and summary on a Step.
+	args := &flowgraphNodeSetArgs{
+		typeID:        flowgraph.StepNodeTypeID,
+		effectSummary: "post release notes",
+	}
+	if err := args.effects.Set("model"); err != nil {
+		t.Fatal(err)
+	}
+	if err := args.effects.Set("external"); err != nil {
+		t.Fatal(err)
+	}
+	node, err := args.buildNode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !node.GetStep().IsEffectful() || node.GetStep().GetEffect().GetSummary() != "post release notes" {
+		t.Fatalf("step effect = %v", node.GetStep().GetEffect())
+	}
+
+	// Reject unknown effect kinds and effect flags on non-Step nodes.
+	badKind := &flowgraphNodeSetArgs{typeID: flowgraph.StepNodeTypeID}
+	if err := badKind.effects.Set("bogus"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := badKind.buildNode(); err == nil {
+		t.Fatal("unknown --effect kind succeeded")
+	}
+	args.typeID = flowgraph.TCPPortNodeTypeID
+	if _, err := args.buildNode(); err == nil {
+		t.Fatal("Device node accepted --effect")
+	}
+}

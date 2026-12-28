@@ -43,6 +43,10 @@ type SRPCFlowgraphResourceServiceClient interface {
 	WatchFlowgraphValue(ctx context.Context, in *WatchFlowgraphValueRequest) (SRPCFlowgraphResourceService_WatchFlowgraphValueClient, error)
 	// CancelFlowgraphRun ends a running or paused run of this graph.
 	CancelFlowgraphRun(ctx context.Context, in *CancelFlowgraphRunRequest) (*CancelFlowgraphRunResponse, error)
+	// PreviewFlowgraphRunResume compares a run's pinned revision with the
+	// graph's current revision and lists the Steps that would rerun, be reused,
+	// be dropped, or stay held without changing the run.
+	PreviewFlowgraphRunResume(ctx context.Context, in *PreviewFlowgraphRunResumeRequest) (*PreviewFlowgraphRunResumeResponse, error)
 	// ResumeFlowgraphRun continues a paused run of this graph on its current
 	// revision. It also moves a standing run onto that revision when an edit
 	// left the run behind.
@@ -316,6 +320,15 @@ func (c *srpcFlowgraphResourceServiceClient) CancelFlowgraphRun(ctx context.Cont
 	return out, nil
 }
 
+func (c *srpcFlowgraphResourceServiceClient) PreviewFlowgraphRunResume(ctx context.Context, in *PreviewFlowgraphRunResumeRequest) (*PreviewFlowgraphRunResumeResponse, error) {
+	out := new(PreviewFlowgraphRunResumeResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "PreviewFlowgraphRunResume", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *srpcFlowgraphResourceServiceClient) ResumeFlowgraphRun(ctx context.Context, in *ResumeFlowgraphRunRequest) (*ResumeFlowgraphRunResponse, error) {
 	out := new(ResumeFlowgraphRunResponse)
 	err := c.cc.ExecCall(ctx, c.serviceID, "ResumeFlowgraphRun", in, out)
@@ -354,6 +367,10 @@ type SRPCFlowgraphResourceServiceServer interface {
 	WatchFlowgraphValue(*WatchFlowgraphValueRequest, SRPCFlowgraphResourceService_WatchFlowgraphValueStream) error
 	// CancelFlowgraphRun ends a running or paused run of this graph.
 	CancelFlowgraphRun(context.Context, *CancelFlowgraphRunRequest) (*CancelFlowgraphRunResponse, error)
+	// PreviewFlowgraphRunResume compares a run's pinned revision with the
+	// graph's current revision and lists the Steps that would rerun, be reused,
+	// be dropped, or stay held without changing the run.
+	PreviewFlowgraphRunResume(context.Context, *PreviewFlowgraphRunResumeRequest) (*PreviewFlowgraphRunResumeResponse, error)
 	// ResumeFlowgraphRun continues a paused run of this graph on its current
 	// revision. It also moves a standing run onto that revision when an edit
 	// left the run behind.
@@ -397,6 +414,7 @@ func (SRPCFlowgraphResourceServiceHandler) GetMethodIDs() []string {
 		"WatchFlowgraphRun",
 		"WatchFlowgraphValue",
 		"CancelFlowgraphRun",
+		"PreviewFlowgraphRunResume",
 		"ResumeFlowgraphRun",
 	}
 }
@@ -432,6 +450,8 @@ func (d *SRPCFlowgraphResourceServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_WatchFlowgraphValue(d.impl, strm)
 	case "CancelFlowgraphRun":
 		return true, d.InvokeMethod_CancelFlowgraphRun(d.impl, strm)
+	case "PreviewFlowgraphRunResume":
+		return true, d.InvokeMethod_PreviewFlowgraphRunResume(d.impl, strm)
 	case "ResumeFlowgraphRun":
 		return true, d.InvokeMethod_ResumeFlowgraphRun(d.impl, strm)
 	default:
@@ -543,6 +563,18 @@ func (SRPCFlowgraphResourceServiceHandler) InvokeMethod_CancelFlowgraphRun(impl 
 		return err
 	}
 	out, err := impl.CancelFlowgraphRun(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
+func (SRPCFlowgraphResourceServiceHandler) InvokeMethod_PreviewFlowgraphRunResume(impl SRPCFlowgraphResourceServiceServer, strm srpc.Stream) error {
+	req := new(PreviewFlowgraphRunResumeRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.PreviewFlowgraphRunResume(strm.Context(), req)
 	if err != nil {
 		return err
 	}
@@ -750,6 +782,14 @@ type SRPCFlowgraphResourceService_CancelFlowgraphRunStream interface {
 }
 
 type srpcFlowgraphResourceService_CancelFlowgraphRunStream struct {
+	srpc.Stream
+}
+
+type SRPCFlowgraphResourceService_PreviewFlowgraphRunResumeStream interface {
+	srpc.Stream
+}
+
+type srpcFlowgraphResourceService_PreviewFlowgraphRunResumeStream struct {
 	srpc.Stream
 }
 

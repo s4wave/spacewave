@@ -126,11 +126,11 @@ func TestSplatCaptureFromVideo(t *testing.T) {
 		return run.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_COMPLETE
 	})
 	t.Logf("capture took %s", time.Since(started).Round(time.Second))
-	// ResumeRun resets the paused Step's visits, so train counts its rerun
-	// alone.
+	// ResumeRun preserves visit counts across resumes, so train counts both
+	// its interrupted first attempt and its rerun.
 	want := map[string]uint32{
 		s4wave_scene_capture.NodeFrames: 1, s4wave_scene_capture.NodePoses: 1,
-		s4wave_scene_capture.NodeTrain: 1, s4wave_scene_capture.NodeTile: 1,
+		s4wave_scene_capture.NodeTrain: 2, s4wave_scene_capture.NodeTile: 1,
 	}
 	for node, count := range want {
 		if got := run.GetVisits()[node].GetCount(); got != count {

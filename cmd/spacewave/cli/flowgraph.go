@@ -506,6 +506,10 @@ type flowgraphNodeSetArgs struct {
 	maxVisits uint
 	// maxSpend bounds this Step's reported spend.
 	maxSpend uint64
+	// effects marks the Step's side-effect kinds (model, spend, external).
+	effects cli.StringSlice
+	// effectSummary briefly describes what an effectful Step does externally.
+	effectSummary string
 	// keyed makes the Step hold one running activation per arrival key.
 	keyed bool
 	// reads makes the node's binding a read that holds nothing.
@@ -549,6 +553,8 @@ func (a *flowgraphNodeSetArgs) BuildFlags() []cli.Flag {
 		&cli.StringFlag{Name: "target-file", Usage: "Step Target file in protobuf JSON format", Destination: &a.targetFile},
 		&cli.UintFlag{Name: "max-visits", Usage: "Step visit bound (zero is unlimited)", Destination: &a.maxVisits},
 		&cli.Uint64Flag{Name: "max-spend", Usage: "Step spend bound (zero is unlimited)", Destination: &a.maxSpend},
+		&cli.StringSliceFlag{Name: "effect", Usage: "mark Step side-effect kind: model, spend, external (repeatable)", Destination: &a.effects},
+		&cli.StringFlag{Name: "effect-summary", Usage: "describe what an effectful Step does externally", Destination: &a.effectSummary},
 		&cli.BoolFlag{Name: "keyed", Usage: "Step holds one running activation per arrival key", Destination: &a.keyed},
 		&cli.StringFlag{Name: "subgraph", Usage: "run this Flowgraph object key as the Step, matching ports by name", Destination: &a.subgraph},
 		&cli.GenericFlag{Name: "need-label", Usage: "let a Device with this label key=value take the node (repeatable)", Value: &a.needLabels},
@@ -639,12 +645,20 @@ func (a *flowgraphNodeSetArgs) buildNode() (*flowgraph.FlowgraphNode, error) {
 		for _, skill := range a.skills.Value() {
 			step.Skills = append(step.Skills, &flowgraph.FlowgraphSkill{Name: skill})
 		}
+		effect, err := parseStepEffect(a.effects.Value(), a.effectSummary)
+		if err != nil {
+			return nil, err
+		}
+		step.Effect = effect
 		node.StepPresence = &flowgraph.FlowgraphNode_Step{Step: step}
 	}
 
-	// Keyed delivery applies only to Steps.
+	// Keyed delivery and effect declarations apply only to Steps.
 	if a.keyed && a.typeID != flowgraph.StepNodeTypeID {
 		return nil, errors.New("--keyed requires --type step")
+	}
+	if (len(a.effects.Value()) != 0 || a.effectSummary != "") && a.typeID != flowgraph.StepNodeTypeID {
+		return nil, errors.New("--effect and --effect-summary require --type step")
 	}
 	if a.subgraph != "" && (a.typeID != flowgraph.StepNodeTypeID || a.targetFile != "") {
 		return nil, errors.New("--subgraph requires --type step without --target-file")
@@ -989,4 +1003,26 @@ func (s *rawStringSlice) Set(value string) error {
 // String formats the collected values for help output.
 func (s *rawStringSlice) String() string {
 	return strings.Join(*s, " ")
+}
+
+// parseStepEffect builds a FlowgraphEffect from --effect and --effect-summary
+// flags, returning nil when neither is set.
+func parseStepEffect(rawKinds []string, summary string) (*flowgraph.FlowgraphEffect, error) {
+	if len(rawKinds) == 0 && summary == "" {
+		return nil, nil
+	}
+	effect := &flowgraph.FlowgraphEffect{Summary: summary}
+	for _, raw := range rawKinds {
+		switch strings.ToLower(strings.TrimSpace(raw)) {
+		case "model":
+			effect.Kinds = append(effect.Kinds, flowgraph.FlowgraphEffectKind_FLOWGRAPH_EFFECT_KIND_MODEL)
+		case "spend":
+			effect.Kinds = append(effect.Kinds, flowgraph.FlowgraphEffectKind_FLOWGRAPH_EFFECT_KIND_SPEND)
+		case "external":
+			effect.Kinds = append(effect.Kinds, flowgraph.FlowgraphEffectKind_FLOWGRAPH_EFFECT_KIND_EXTERNAL)
+		default:
+			return nil, errors.Errorf("unknown --effect kind %q (want model, spend, or external)", raw)
+		}
+	}
+	return effect, nil
 }

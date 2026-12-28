@@ -186,10 +186,17 @@ func (e *env) startRun() {
 	})
 }
 
-// resume resumes the paused run.
+// resume resumes the paused run without extra visits or effect approvals.
 func (e *env) resume() {
 	e.exec(func(ctx context.Context, tx world.WorldState) error {
 		return flowgraph_run.ResumeRun(ctx, tx, runKey)
+	})
+}
+
+// resumeWith resumes the paused run with explicit effect decisions and extra visits.
+func (e *env) resumeWith(req *s4wave_flowgraph.ResumeFlowgraphRunRequest) {
+	e.exec(func(ctx context.Context, tx world.WorldState) error {
+		return flowgraph_run.ResumeRunWithOptions(ctx, tx, runKey, req)
 	})
 }
 
@@ -583,8 +590,9 @@ func (e *env) requirePausedAtLoop(run *s4wave_flowgraph.FlowgraphRun) {
 	e.waitJob(forge_job.State_JobState_COMPLETE)
 }
 
-// TestLoopPauseResume pauses a loop at its bound and resumes it on the
-// unedited revision for another bounded round.
+// TestLoopPauseResume pauses a loop at its bound, keeps the visit count across
+// an unadorned resume without rerunning the loop, and runs another bounded
+// round only when additional visits are explicitly approved.
 func TestLoopPauseResume(t *testing.T) {
 	// Start a run of the bounded loop.
 	e := newEnv(t)
@@ -599,18 +607,33 @@ func TestLoopPauseResume(t *testing.T) {
 	e.requirePausedAtLoop(run)
 	e.requireInput(run, 2, "in", 1)
 
-	// Resume continues the loop on the pinned revision until the bound again.
+	// Resuming without extra visits keeps the visit count and does not rerun loop.
 	e.resume()
-	run = e.waitRun(s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED)
-	requireTrace(t, run, "start.go", "loop.again", "loop.again", "loop.again", "loop.again")
+	run = e.readRun()
+	requireTrace(t, run, "start.go", "loop.again", "loop.again")
 	e.requirePausedAtLoop(run)
+
+	// Granting two extra visits runs two more iterations and keeps the cumulative count.
+	e.resumeWith(&s4wave_flowgraph.ResumeFlowgraphRunRequest{
+		ExtraVisits: map[string]uint32{"loop": 2},
+	})
+	e.waitFor("four loop visits", func() bool {
+		cur := e.readRun()
+		return cur.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED &&
+			cur.GetVisits()["loop"].GetCount() == 4
+	})
+	run = e.readRun()
+	requireTrace(t, run, "start.go", "loop.again", "loop.again", "loop.again", "loop.again")
+	if run.GetPauseReason() != "step reached its bound of 4 visits" {
+		t.Fatalf("pause reason = %q, want bound of 4 visits", run.GetPauseReason())
+	}
 	if run.GetFlowgraphRevision() != revision {
 		t.Fatalf("revision = %d, want %d", run.GetFlowgraphRevision(), revision)
 	}
 }
 
-// TestResumeEditedRevision resumes a paused loop on the owner's edit, which
-// makes the loop exit.
+// TestResumeEditedRevision resumes a paused loop on the owner's edit with an
+// explicit extra visit, which makes the loop exit.
 func TestResumeEditedRevision(t *testing.T) {
 	// Run the bounded loop until it pauses.
 	e := newEnv(t)
@@ -620,7 +643,7 @@ func TestResumeEditedRevision(t *testing.T) {
 	e.startController()
 	e.requirePausedAtLoop(e.waitRun(s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED))
 
-	// Edit the loop to take its exit, then resume on the newer revision.
+	// Edit the loop to take its exit, then resume on the newer revision with one extra visit.
 	edited := e.editGraph(&s4wave_flowgraph.UpdateFlowgraphRequest{
 		SetNodes: map[string]*s4wave_flowgraph.FlowgraphNode{
 			"loop": e.step([]string{"in"}, [2]string{"again", "exit"}, false, &s4wave_flowgraph.FlowgraphBound{MaxVisits: 2}),
@@ -629,11 +652,16 @@ func TestResumeEditedRevision(t *testing.T) {
 	if edited <= revision {
 		t.Fatalf("edited revision %d is not newer than %d", edited, revision)
 	}
-	e.resume()
+	e.resumeWith(&s4wave_flowgraph.ResumeFlowgraphRunRequest{
+		ExtraVisits: map[string]uint32{"loop": 1},
+	})
 
-	// The paused Step reruns on the edit and the loop exits.
+	// The paused Step reruns on the edit and the loop exits with cumulative visits kept.
 	run := e.waitRun(s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_COMPLETE)
 	requireTrace(t, run, "start.go", "loop.again", "loop.again", "loop.exit", "end.done")
+	if run.GetVisits()["loop"].GetCount() != 3 {
+		t.Fatalf("loop visits = %d, want 3", run.GetVisits()["loop"].GetCount())
+	}
 	if run.GetFlowgraphRevision() != edited {
 		t.Fatalf("revision = %d, want %d", run.GetFlowgraphRevision(), edited)
 	}
@@ -903,7 +931,7 @@ func TestFailedBranchDoesNotStopSibling(t *testing.T) {
 	if len(run.GetPausedBranches()) != 0 {
 		t.Fatalf("paused_branches after resume = %v, want empty", run.GetPausedBranches())
 	}
-	if run.GetVisits()["bad"].GetCount() != 1 || run.GetVisits()["good"].GetCount() != 1 || run.GetVisits()["goodNext"].GetCount() != 1 {
+	if run.GetVisits()["bad"].GetCount() != 2 || run.GetVisits()["good"].GetCount() != 1 || run.GetVisits()["goodNext"].GetCount() != 1 {
 		t.Fatalf("unexpected visits after resume: %v", run.GetVisits())
 	}
 }
