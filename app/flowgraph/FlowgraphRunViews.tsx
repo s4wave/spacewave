@@ -237,8 +237,8 @@ export function FlowgraphRunStrip({
 }: FlowgraphRunStripProps) {
   const status = summary ? runStatus(summary) : null
   const actions = summary
-    ? runActions(summary)
-    : { cancel: false, resume: false }
+    ? runActions(summary, revision)
+    : { cancel: false, resume: false, move: false }
   const detail = stripDetail(summary, error, revision)
   const reason = summary?.pauseReason
 
@@ -272,6 +272,11 @@ export function FlowgraphRunStrip({
           <StripPress disabled={busy} onClick={() => onResume(runKey)}>
             <LuPlay aria-hidden className="size-3" />
             Resume
+          </StripPress>
+        ) : null}
+        {actions.move ? (
+          <StripPress disabled={busy} onClick={() => onResume(runKey)}>
+            Move to rev {revision.toString()}
           </StripPress>
         ) : null}
         {actions.cancel ? (

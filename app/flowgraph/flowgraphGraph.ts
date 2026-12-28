@@ -4,6 +4,7 @@ import {
   type FlowgraphBinding,
   type FlowgraphNode,
   type FlowgraphPlacement,
+  type FlowgraphPlacementStatus,
   type FlowgraphPort,
   type FlowgraphRequirements,
   type FlowgraphSnapshot,
@@ -62,8 +63,13 @@ export type GraphRow =
       reads: boolean
       state: FlowgraphBindingState | null
     }
-  | { kind: 'placement'; copies: FlowgraphPlacement[] }
+  | {
+      kind: 'placement'
+      copies: FlowgraphPlacement[]
+      status: FlowgraphPlacementStatus | null
+    }
   | { kind: 'requires'; text: string }
+  | { kind: 'waiting'; reason: string }
 
 // GraphNode is a node with everything the canvas and inspector show.
 export interface GraphNode {
@@ -76,6 +82,8 @@ export interface GraphNode {
   rows: GraphRow[]
   binding: FlowgraphBinding | null
   copies: FlowgraphPlacement[]
+  // status is what the Devices report about a standing node, or null.
+  status: FlowgraphPlacementStatus | null
   // draft says why the node cannot run here, or is empty when it can.
   draft: string
 }
@@ -117,6 +125,7 @@ export function buildGraph(snapshot: FlowgraphSnapshot): FlowgraphGraph {
     const node = authored[id]!
     const binding = bindings[id] ?? null
     const copies = placements[id]?.copies ?? []
+    const status = snapshot.placementStatuses?.[id] ?? null
     const draft = drafts[id] ?? ''
     const ports = effectivePorts(node, binding)
     const kind = nodeKind(node)
@@ -131,9 +140,10 @@ export function buildGraph(snapshot: FlowgraphSnapshot): FlowgraphGraph {
       outputs: ports
         .filter((p) => p.direction === FlowgraphPortDirection.OUTPUT)
         .map(toGraphPort),
-      rows: nodeRows(node, binding, copies, draft),
+      rows: nodeRows(node, binding, copies, status, draft),
       binding,
       copies,
+      status,
       draft,
     }
     nodes.push(graphNode)
@@ -319,6 +329,7 @@ function nodeRows(
   node: FlowgraphNode,
   binding: FlowgraphBinding | null,
   copies: FlowgraphPlacement[],
+  status: FlowgraphPlacementStatus | null,
   draft: string,
 ): GraphRow[] {
   const rows: GraphRow[] = []
@@ -333,11 +344,12 @@ function nodeRows(
       state: binding?.state ?? null,
     })
   }
-  if (copies.length > 0) rows.push({ kind: 'placement', copies })
+  if (copies.length > 0) rows.push({ kind: 'placement', copies, status })
   const req = nodeRequirements(node)
   if (req && copies.length === 0) {
     rows.push({ kind: 'requires', text: requirementsText(req) })
   }
+  if (status?.waiting) rows.push({ kind: 'waiting', reason: status.waiting })
   return rows
 }
 

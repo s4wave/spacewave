@@ -39,6 +39,22 @@ describe('nodeRuns', () => {
     expect(nodes.has('e')).toBe(false)
   })
 
+  it('keeps the last finished activation of a standing run', () => {
+    const nodes = nodeRuns({
+      state: S.RUNNING,
+      standing: true,
+      settled: { a: act('a', 'out'), b: act('b', 'out') },
+      activations: [act('b', null)],
+      visits: { a: { count: 3 }, b: { count: 2 } },
+    })
+    expect(nodes.get('a')).toMatchObject({
+      phase: 'done',
+      settled: { taskKey: 't/a' },
+      activations: [],
+    })
+    expect(nodes.get('b')?.phase).toBe('running')
+  })
+
   it('shows unrouted work of a cancelled run as cancelled', () => {
     const nodes = nodeRuns({
       state: S.CANCELLED,
@@ -71,9 +87,17 @@ describe('runActions', () => {
   it.each(cases)(
     'offers the accepted controls for a %s run',
     (_, run, cancel, resume) => {
-      expect(runActions(run)).toEqual({ cancel, resume })
+      expect(runActions(run, 0n)).toEqual({ cancel, resume, move: false })
     },
   )
+
+  it('offers to move a standing run that an edit left behind', () => {
+    const run = { state: S.RUNNING, standing: true, flowgraphRevision: 3n }
+    expect(runActions(run, 8n).move).toBe(true)
+    expect(runActions(run, 3n).move).toBe(false)
+    // An ordinary run keeps the revision it started on.
+    expect(runActions({ ...run, standing: false }, 8n).move).toBe(false)
+  })
 })
 
 describe('run pick', () => {

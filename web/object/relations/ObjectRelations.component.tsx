@@ -28,6 +28,7 @@ import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
 import { Input } from '@s4wave/web/ui/input.js'
 import { SegmentedControl } from '@s4wave/web/ui/SegmentedControl.js'
 
+import { ObjectFlowgraphs } from './ObjectFlowgraphs.js'
 import { RelationGraph } from './RelationGraph.js'
 import { graphNodeCap } from './relation-graph.js'
 import {
@@ -232,16 +233,23 @@ export function ObjectRelationsSection({
   }, [canWrite, offline, state, objectKey, relations, expansions])
 
   return (
-    <ObjectRelationsPanel
-      relations={relations}
-      offline={offline}
-      nameType={nameType}
-      onOpenObject={onOpenObject}
-      expansions={expansions}
-      expanded={expanded}
-      onToggleExpand={state && !world.error ? handleToggleExpand : undefined}
-      editor={editor}
-    />
+    <>
+      <ObjectFlowgraphs
+        world={world}
+        objectKey={objectKey}
+        onOpenObject={onOpenObject}
+      />
+      <ObjectRelationsPanel
+        relations={relations}
+        offline={offline}
+        nameType={nameType}
+        onOpenObject={onOpenObject}
+        expansions={expansions}
+        expanded={expanded}
+        onToggleExpand={state && !world.error ? handleToggleExpand : undefined}
+        editor={editor}
+      />
+    </>
   )
 }
 

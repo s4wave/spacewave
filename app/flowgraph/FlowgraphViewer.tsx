@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react'
 import { LuCheck, LuGitBranch, LuTriangleAlert } from 'react-icons/lu'
 
+import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
@@ -21,7 +22,11 @@ import type {
 } from '@s4wave/sdk/flowgraph/flowgraph.pb.js'
 import { FlowgraphTypeID } from '@s4wave/sdk/flowgraph/flowgraph_typeid.pb.js'
 import { FlowgraphHandle } from '@s4wave/sdk/flowgraph/flowgraph.js'
+import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 
+import { usePath } from '@s4wave/web/router/router-context.js'
+
+import type { CableValues } from './FlowgraphCableValue.js'
 import { FlowgraphCanvas } from './FlowgraphCanvas.js'
 import {
   FlowgraphRunRows as RunList,
@@ -29,6 +34,11 @@ import {
   FlowgraphRunStrip,
 } from './FlowgraphRunViews.js'
 import { buildGraph, type FlowgraphGraph } from './flowgraphGraph.js'
+import {
+  parseFlowgraphPath,
+  targetNode,
+  type FlowgraphTarget,
+} from './flowgraphPath.js'
 import {
   nodeRuns,
   pickedRunKey,
@@ -46,12 +56,25 @@ import { useFlowgraphRuns } from './useFlowgraphRuns.js'
  * FlowgraphViewer is the Flowgraph workbench: the canvas fills the viewer,
  * the side column lists the graph's runs, the shown run heads the canvas and
  * marks each node's part in it, and a pending trial shows a banner with
- * Confirm trial.
+ * Confirm trial. A link may open it at a node or a run.
  */
-export function FlowgraphViewer({
+export function FlowgraphViewer(props: ObjectViewerComponentProps) {
+  const path = usePath()
+  return (
+    <FlowgraphViewerAt
+      key={path}
+      target={parseFlowgraphPath(path)}
+      {...props}
+    />
+  )
+}
+
+// FlowgraphViewerAt is the workbench opened at one target.
+function FlowgraphViewerAt({
+  target,
   objectInfo,
   worldState,
-}: ObjectViewerComponentProps) {
+}: ObjectViewerComponentProps & { target: FlowgraphTarget }) {
   const flowgraphKey = getObjectKey(objectInfo)
   const { navigateToObjects } = SpaceContainerContext.useContext()
   const handle = useAccessTypedHandle(
@@ -73,7 +96,12 @@ export function FlowgraphViewer({
     [snapshot],
   )
   const editor = useFlowgraphEditor(handle.value)
-  const runs = useFlowgraphRuns(handle)
+  const runs = useFlowgraphRuns(
+    handle,
+    target.kind === 'run'
+      ? { kind: 'run', runKey: target.runKey }
+      : { kind: 'latest' },
+  )
 
   const status = flowgraphStatus(snapshot, snapshotResource)
   return (
@@ -84,6 +112,8 @@ export function FlowgraphViewer({
       status={status}
       editor={editor}
       runs={runs}
+      world={worldState}
+      target={target}
       onNavigate={navigateToObjects}
     />
   )
@@ -91,6 +121,8 @@ export function FlowgraphViewer({
 
 // FlowgraphRunsView is the graph's run list and the run the canvas shows.
 export interface FlowgraphRunsView {
+  // values follows the graph's cables, or null before the graph opens.
+  values: CableValues | null
   // list is the newest runs, or null before the first read.
   list: FlowgraphRunList | null
   // error is the list watch's failure.
@@ -114,6 +146,9 @@ export interface FlowgraphViewerBodyProps {
   status: ViewerStatusProps | null
   editor: FlowgraphEditor
   runs: FlowgraphRunsView
+  world: Resource<IWorldState>
+  // target is what a link into the graph shows first.
+  target: FlowgraphTarget
   onNavigate: (keys: string[]) => void
 }
 
@@ -128,6 +163,8 @@ export function FlowgraphViewerBody({
   status,
   editor,
   runs,
+  world,
+  target,
   onNavigate,
 }: FlowgraphViewerBodyProps) {
   const pendingTrial = activePendingTrial(snapshot)
@@ -204,7 +241,12 @@ export function FlowgraphViewerBody({
           ) : null}
           <FlowgraphCanvas
             graph={graph}
+            revision={snapshot?.revision ?? 0n}
+            world={world}
             editor={editor}
+            runKey={shownKey}
+            values={runs.values}
+            focusNodeId={targetNode(target, shownRun)}
             nodeRuns={shownNodes}
             onNavigate={onNavigate}
           />

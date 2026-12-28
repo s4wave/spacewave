@@ -5,6 +5,7 @@ import {
   LuCircleCheck,
   LuCpu,
   LuEye,
+  LuHourglass,
   LuLayers,
   LuSlidersHorizontal,
   LuTriangleAlert,
@@ -38,6 +39,7 @@ import {
   bindingStatus,
   placementLabel,
   portColor,
+  worstCopy,
   shortKey,
 } from './flowgraphStyle.js'
 
@@ -327,6 +329,7 @@ function NodeRow({ row }: { row: GraphRow }) {
     case 'placement': {
       const first = row.copies[0]!
       const more = row.copies.length - 1
+      const status = worstCopy(row.status)
       const all = row.copies
         .map((c) => `${placementLabel(c.kind)} ${c.objectKey ?? ''}`)
         .join('\n')
@@ -345,9 +348,30 @@ function NodeRow({ row }: { row: GraphRow }) {
           {more > 0 ? (
             <span className="text-muted-foreground shrink-0">+{more}</span>
           ) : null}
+          {status ? (
+            <span
+              className={cn(
+                'ms-auto shrink-0 rounded px-1.5 py-px font-medium',
+                BINDING_TONE_CLASS[status.tone],
+              )}
+            >
+              {status.label}
+            </span>
+          ) : null}
         </div>
       )
     }
+    case 'waiting':
+      return (
+        <div
+          className="flowgraph-node-row text-warning flex min-w-0 items-center gap-1.5 text-xs"
+          title={row.reason}
+        >
+          <LuHourglass aria-hidden className="size-3.5 shrink-0" />
+          <span className="shrink-0 font-medium">Pending</span>
+          <span className="min-w-0 truncate">{row.reason}</span>
+        </div>
+      )
     case 'requires':
       return (
         <div className="flowgraph-node-row flex min-w-0 items-center gap-1.5 text-xs">

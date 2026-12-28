@@ -20,6 +20,9 @@ export interface NodeRun {
   phase: NodeRunPhase
   // activations are the node's activations in start order.
   activations: FlowgraphActivation[]
+  // settled is the node's newest finished activation in a standing run, which
+  // drops finished activations from its list.
+  settled: FlowgraphActivation | null
   // running counts the activations whose outcome is not routed yet.
   running: number
   // reason says why the node paused, when it did.
@@ -39,7 +42,14 @@ export function nodeRuns(run: FlowgraphRun): Map<string, NodeRun> {
   const entry = (nodeId: string): NodeRun => {
     let e = out.get(nodeId)
     if (!e) {
-      e = { phase: 'done', activations: [], running: 0, reason: '', spend: 0n }
+      e = {
+        phase: 'done',
+        activations: [],
+        settled: null,
+        running: 0,
+        reason: '',
+        spend: 0n,
+      }
       out.set(nodeId, e)
     }
     return e
@@ -51,6 +61,9 @@ export function nodeRuns(run: FlowgraphRun): Map<string, NodeRun> {
     const e = entry(a.nodeId)
     e.activations.push(a)
     if (!a.done) e.running++
+  }
+  for (const [nodeId, a] of Object.entries(run.settled ?? {})) {
+    entry(nodeId).settled = a
   }
   for (const [nodeId, v] of Object.entries(run.visits ?? {})) {
     entry(nodeId).spend = v.spend ?? 0n
@@ -154,19 +167,30 @@ export function runStatus(run: {
 export interface RunActions {
   cancel: boolean
   resume: boolean
+  // move is set when a standing run executes another revision than the graph's
+  // current one, so edits do not reach it until Resume moves it.
+  move: boolean
 }
 
-/** runActions returns the controls a run summary accepts. */
-export function runActions(run: FlowgraphRunSummary): RunActions {
+/**
+ * runActions returns the controls a run summary accepts, with revision the
+ * graph's current one.
+ */
+export function runActions(
+  run: FlowgraphRunSummary,
+  revision: bigint,
+): RunActions {
   const live =
     run.state === FlowgraphRunState.RUNNING ||
     run.state === FlowgraphRunState.PAUSED
+  const resume =
+    run.state === FlowgraphRunState.PAUSED ||
+    (run.state === FlowgraphRunState.RUNNING && (run.pausedBranches ?? 0) > 0)
+  const behind = (run.flowgraphRevision ?? 0n) !== revision
   return {
     cancel: live && !run.standing,
-    resume:
-      run.state === FlowgraphRunState.PAUSED ||
-      (run.state === FlowgraphRunState.RUNNING &&
-        (run.pausedBranches ?? 0) > 0),
+    resume,
+    move: live && !resume && !!run.standing && behind,
   }
 }
 

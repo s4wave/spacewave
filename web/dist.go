@@ -200,6 +200,7 @@ import "embed"
 //go:embed object/object-viewer-space-actions.ts
 //go:embed object/object.pb.ts
 //go:embed object/object.ts
+//go:embed object/relations/ObjectFlowgraphs.tsx
 //go:embed object/relations/ObjectRelations.component.tsx
 //go:embed object/relations/ObjectRelations.ts
 //go:embed object/relations/RelationGraph.tsx

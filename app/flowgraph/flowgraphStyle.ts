@@ -1,6 +1,8 @@
+import { DeviceCapabilityState } from '@s4wave/sdk/device/device.pb.js'
 import {
   FlowgraphBindingState,
   FlowgraphPlacementKind,
+  type FlowgraphPlacementStatus,
 } from '@s4wave/sdk/flowgraph/flowgraph.pb.js'
 
 import type { GraphNodeKind } from './flowgraphGraph.js'
@@ -71,7 +73,7 @@ export function placementLabel(
   }
 }
 
-// BindingTone is how loudly a binding state shows.
+// BindingTone is how loudly a binding or placement state shows.
 export type BindingTone = 'ok' | 'error' | 'warn' | 'quiet'
 
 // bindingStatus is the label and tone of a bound object's state.
@@ -91,7 +93,42 @@ export function bindingStatus(state: FlowgraphBindingState | null): {
   }
 }
 
-// BINDING_TONE_CLASS styles a binding status pill by tone.
+// copyStatus is the label and tone of a node's state on one Device.
+export function copyStatus(state: DeviceCapabilityState | undefined): {
+  label: string
+  tone: BindingTone
+} {
+  switch (state) {
+    case DeviceCapabilityState.ACTIVE:
+      return { label: 'Running', tone: 'ok' }
+    case DeviceCapabilityState.AVAILABLE:
+      return { label: 'Ready', tone: 'ok' }
+    case DeviceCapabilityState.REJECTED:
+      return { label: 'Refused', tone: 'error' }
+    case DeviceCapabilityState.DISABLED:
+    case DeviceCapabilityState.GRANT_BLOCKED:
+      return { label: 'Blocked', tone: 'warn' }
+    case DeviceCapabilityState.DECLARED:
+      return { label: 'Starting', tone: 'quiet' }
+    default:
+      return { label: 'Pending', tone: 'quiet' }
+  }
+}
+
+// TONE_ORDER ranks tones from the one a person must act on.
+const TONE_ORDER: BindingTone[] = ['error', 'warn', 'quiet', 'ok']
+
+// worstCopy is the status of a node's worst copy, or null when no Device
+// reports on the node.
+export function worstCopy(status: FlowgraphPlacementStatus | null) {
+  const statuses = (status?.copies ?? []).map((copy) => copyStatus(copy.state))
+  statuses.sort(
+    (a, b) => TONE_ORDER.indexOf(a.tone) - TONE_ORDER.indexOf(b.tone),
+  )
+  return statuses[0] ?? null
+}
+
+// BINDING_TONE_CLASS styles a status pill by tone.
 export const BINDING_TONE_CLASS: Record<BindingTone, string> = {
   ok: 'text-success',
   error: 'bg-error-bg text-error-text border-error-border border',

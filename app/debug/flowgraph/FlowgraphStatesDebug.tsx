@@ -14,6 +14,25 @@ import { FLOWGRAPH_STATES, noop } from './fixtures.js'
 // fixture page are safe.
 const fixtureEditor: FlowgraphEditor = {
   busy: false,
+  catalog: async () => ({
+    templates: [
+      {
+        name: 'Read changed file',
+        description: 'Reads the file an event names',
+        node: { typeId: 'step', step_presence: { case: 'step', value: {} } },
+      },
+      { name: 'TCP port', node: { typeId: 'tcp-port' } },
+    ],
+    presets: [
+      {
+        id: 'latest-file',
+        name: 'Keep the latest file',
+        description: 'Copies each changed file of a Drive to a second Drive',
+        edit: {},
+      },
+    ],
+  }),
+  apply: async () => true,
   connect: async () => {},
   disconnect: async () => {},
   removeNode: async () => {},
@@ -21,6 +40,9 @@ const fixtureEditor: FlowgraphEditor = {
   cancelRun: async () => {},
   resumeRun: async () => {},
 }
+
+// fixtureWorld is a World that never opens, so no Device is listed.
+const fixtureWorld = { value: null, loading: true, error: null, retry: noop }
 
 /**
  * FlowgraphStatesView renders the Flowgraph viewer in one named state with
@@ -40,6 +62,7 @@ export function FlowgraphStatesView({ state }: { state: string }) {
   const [pick, setPick] = useState(fixture.runs.pick)
   const runKey = pickedRunKey(pick, fixture.runs.list?.runs)
   const runs: FlowgraphRunsView = {
+    values: null,
     list: fixture.runs.list,
     error: fixture.runs.error,
     retry: noop,
@@ -57,6 +80,8 @@ export function FlowgraphStatesView({ state }: { state: string }) {
       status={fixture.status}
       editor={fixtureEditor}
       runs={runs}
+      world={fixtureWorld}
+      target={{ kind: 'graph' }}
       onNavigate={noop}
     />
   )

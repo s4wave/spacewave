@@ -6,8 +6,16 @@ import {
   LuX,
 } from 'react-icons/lu'
 
+import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
+import type {
+  FlowgraphCopyStatus,
+  FlowgraphPlacement,
+} from '@s4wave/sdk/flowgraph/flowgraph.pb.js'
+import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
+import { CableValue, type CableValues } from './FlowgraphCableValue.js'
+import { FlowgraphNodeSettings } from './FlowgraphNodeSettings.js'
 import type { FlowgraphEditor } from './useFlowgraphEditor.js'
 import { NodeRunSection } from './FlowgraphNodeRun.js'
 import { Section } from './FlowgraphSection.js'
@@ -26,6 +34,7 @@ import {
   BINDING_TONE_CLASS,
   KIND_COLOR,
   bindingStatus,
+  copyStatus,
   placementLabel,
   portColor,
 } from './flowgraphStyle.js'
@@ -33,8 +42,14 @@ import {
 // FlowgraphInspectorProps configures FlowgraphInspector.
 export interface FlowgraphInspectorProps {
   graph: FlowgraphGraph
+  // revision is the graph revision graph was built from.
+  revision: bigint
+  world: Resource<IWorldState>
   selection: Exclude<Selection, { kind: 'none' }>
   editor: FlowgraphEditor
+  // runKey is the shown run, or null without one.
+  runKey: string | null
+  values: CableValues | null
   // nodeRuns is each node's part in the shown run, or null without one.
   nodeRuns: ReadonlyMap<string, NodeRun> | null
   onNavigate: (keys: string[]) => void
@@ -48,8 +63,12 @@ export interface FlowgraphInspectorProps {
  */
 export function FlowgraphInspector({
   graph,
+  revision,
+  world,
   selection,
   editor,
+  runKey,
+  values,
   nodeRuns,
   onNavigate,
   onSelect,
@@ -101,7 +120,22 @@ export function FlowgraphInspector({
         </div>
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-3 py-3 text-xs">
           {node && nodeRuns ? (
-            <NodeRunSection run={nodeRuns.get(node.id) ?? null} />
+            <NodeRunSection
+              run={nodeRuns.get(node.id) ?? null}
+              compositeKey={nodeStep(node.node)?.compositeFlowgraphKey ?? ''}
+              onNavigate={onNavigate}
+            />
+          ) : null}
+          {node ? (
+            <Section title="Settings">
+              <FlowgraphNodeSettings
+                key={node.id}
+                node={node}
+                revision={revision}
+                world={world}
+                editor={editor}
+              />
+            </Section>
           ) : null}
           {node ? (
             <NodeDetails
@@ -110,6 +144,14 @@ export function FlowgraphInspector({
               editor={editor}
               onNavigate={onNavigate}
               onSelect={onSelect}
+            />
+          ) : null}
+          {cable ? (
+            <CableValue
+              cable={cable}
+              runKey={runKey}
+              values={values}
+              onNavigate={onNavigate}
             />
           ) : null}
           {cable ? (
@@ -187,6 +229,44 @@ function BindingDetails({
   )
 }
 
+// CopyItem is one place a node runs, with what its Device reports.
+function CopyItem({
+  placement,
+  status,
+  onNavigate,
+}: {
+  placement: FlowgraphPlacement
+  status: FlowgraphCopyStatus | null
+  onNavigate: (keys: string[]) => void
+}) {
+  const shown = status ? copyStatus(status.state) : null
+  return (
+    <li className="flex flex-col gap-0.5">
+      <span className="flex items-center gap-2">
+        <span className="text-muted-foreground">
+          {placementLabel(placement.kind)}
+        </span>
+        {shown ? (
+          <span
+            className={cn(
+              'rounded px-1.5 py-px font-medium',
+              BINDING_TONE_CLASS[shown.tone],
+            )}
+          >
+            {shown.label}
+          </span>
+        ) : null}
+      </span>
+      {placement.objectKey ? (
+        <KeyLink objectKey={placement.objectKey} onNavigate={onNavigate} />
+      ) : null}
+      {status?.detail ? (
+        <p className="text-foreground-alt">{status.detail}</p>
+      ) : null}
+    </li>
+  )
+}
+
 // NodeDetails lists a node's object, placement, Step settings, ports and
 // cables, with Remove node at the end.
 function NodeDetails({
@@ -222,21 +302,25 @@ function NodeDetails({
         </Section>
       ) : null}
       <BindingDetails node={node} onNavigate={onNavigate} />
+      {node.status?.waiting ? (
+        <Section title="Pending">
+          <p className="text-warning">{node.status.waiting}</p>
+        </Section>
+      ) : null}
       {node.copies.length > 0 ? (
         <Section title="Placed on">
           <ul className="flex flex-col gap-1.5">
             {node.copies.map((p) => (
-              <li
+              <CopyItem
                 key={`${p.kind ?? 0}-${p.objectKey ?? ''}`}
-                className="flex flex-col"
-              >
-                <span className="text-muted-foreground">
-                  {placementLabel(p.kind)}
-                </span>
-                {p.objectKey ? (
-                  <KeyLink objectKey={p.objectKey} onNavigate={onNavigate} />
-                ) : null}
-              </li>
+                placement={p}
+                status={
+                  node.status?.copies?.find(
+                    (copy) => copy.deviceKey === p.objectKey,
+                  ) ?? null
+                }
+                onNavigate={onNavigate}
+              />
             ))}
           </ul>
         </Section>

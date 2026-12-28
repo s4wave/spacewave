@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useMemo,
   useReducer,
   useRef,
@@ -9,6 +10,10 @@ import {
   type PointerEvent,
 } from 'react'
 
+import { LuCirclePlus } from 'react-icons/lu'
+
+import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
+import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import {
   computeGridStyle,
@@ -16,6 +21,8 @@ import {
 } from '@s4wave/app/canvas/useCanvasViewport.js'
 import { MAX_SCALE, MIN_SCALE, ZOOM_STEPS } from '@s4wave/app/canvas/types.js'
 
+import { FlowgraphAddNode, FlowgraphStart } from './FlowgraphAddNode.js'
+import type { CableValues } from './FlowgraphCableValue.js'
 import { FlowgraphCables } from './FlowgraphCables.js'
 import { FlowgraphInspector } from './FlowgraphInspector.js'
 import { FlowgraphNodeCard } from './FlowgraphNodeCard.js'
@@ -38,7 +45,15 @@ import { WIRE_SLOP, useFlowgraphWiring } from './useFlowgraphWiring.js'
 // FlowgraphCanvasProps configures FlowgraphCanvas.
 export interface FlowgraphCanvasProps {
   graph: FlowgraphGraph
+  // revision is the graph revision graph was built from.
+  revision: bigint
+  world: Resource<IWorldState>
   editor: FlowgraphEditor
+  // runKey is the shown run, or null when the canvas shows no run.
+  runKey: string | null
+  values: CableValues | null
+  // focusNodeId is the node a link into the graph selects, or null.
+  focusNodeId: string | null
   // nodeRuns is each node's part in the shown run, or null when the canvas
   // shows no run.
   nodeRuns: ReadonlyMap<string, NodeRun> | null
@@ -55,7 +70,12 @@ export interface FlowgraphCanvasProps {
  */
 export function FlowgraphCanvas({
   graph,
+  revision,
+  world,
   editor,
+  runKey,
+  values,
+  focusNodeId,
   nodeRuns,
   onNavigate,
 }: FlowgraphCanvasProps) {
@@ -147,6 +167,11 @@ export function FlowgraphCanvas({
     (nodeId: string) => select({ kind: 'node', nodeId }),
     [select],
   )
+
+  // Select the node a link names, once it is known.
+  useEffect(() => {
+    if (focusNodeId) selectNode(focusNodeId)
+  }, [focusNodeId, selectNode])
   const moveNode = useCallback(
     (nodeId: string, position: Point) =>
       dispatch({ kind: 'moveNode', nodeId, position }),
@@ -289,13 +314,22 @@ export function FlowgraphCanvas({
         ))}
       </div>
       {graph.nodes.length === 0 ? (
-        <p className="text-muted-foreground pointer-events-none absolute inset-0 flex items-center justify-center text-sm">
-          No nodes yet. Add nodes with the spacewave flowgraph command.
-        </p>
+        <FlowgraphStart graph={graph} editor={editor} onAdded={selectNode} />
       ) : null}
       {wiring.kind === 'wiring' ? <WiringHint wiring={wiring} /> : null}
       <FlowgraphToolbar
         scale={viewport.scale}
+        addNode={
+          <FlowgraphAddNode graph={graph} editor={editor} onAdded={selectNode}>
+            <button
+              type="button"
+              className="focus-ring text-foreground-alt hover:bg-foreground/8 hover:text-foreground flex h-7 items-center gap-1.5 rounded px-2 text-xs font-medium transition-colors"
+            >
+              <LuCirclePlus aria-hidden className="size-3.5" />
+              Add node
+            </button>
+          </FlowgraphAddNode>
+        }
         onZoomIn={zoomIn}
         onZoomOut={zoomOut}
         onZoomReset={() => zoomTo(1)}
@@ -308,8 +342,12 @@ export function FlowgraphCanvas({
       {selection.kind !== 'none' ? (
         <FlowgraphInspector
           graph={graph}
+          revision={revision}
+          world={world}
           selection={selection}
           editor={editor}
+          runKey={runKey}
+          values={values}
           nodeRuns={nodeRuns}
           onNavigate={onNavigate}
           onSelect={select}

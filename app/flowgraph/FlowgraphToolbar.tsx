@@ -1,8 +1,11 @@
+import type { ReactNode } from 'react'
 import { LuMaximize, LuMinus, LuNetwork, LuPlus } from 'react-icons/lu'
 
 // FlowgraphToolbarProps configures FlowgraphToolbar.
 export interface FlowgraphToolbarProps {
   scale: number
+  // addNode is the press that opens the list of nodes to add.
+  addNode: ReactNode
   onZoomIn: () => void
   onZoomOut: () => void
   onZoomReset: () => void
@@ -21,6 +24,7 @@ const pressClass =
  */
 export function FlowgraphToolbar({
   scale,
+  addNode,
   onZoomIn,
   onZoomOut,
   onZoomReset,
@@ -34,6 +38,8 @@ export function FlowgraphToolbar({
       className="bg-background-panel border-foreground/10 shadow-menu absolute bottom-3 left-3 flex items-center gap-0.5 rounded-md border p-0.5"
       onPointerDown={(e) => e.stopPropagation()}
     >
+      {addNode}
+      <span aria-hidden className="bg-foreground/10 mx-0.5 h-4 w-px" />
       <button
         type="button"
         aria-label="Zoom out"

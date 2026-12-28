@@ -134,6 +134,14 @@ vi.mock('@aptre/bldr-sdk/hooks/useStreamingResource.js', () => ({
   }),
 }))
 
+vi.mock('@s4wave/web/hooks/useWorldQuery.js', () => ({
+  useWorldQuery: () => ({ value: [] }),
+}))
+
+vi.mock('@s4wave/web/router/router-context.js', () => ({
+  usePath: () => '/',
+}))
+
 vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: { error: h.toastError },
 }))
@@ -287,8 +295,12 @@ describe('flowgraph inspector', () => {
     render(
       <FlowgraphInspector
         graph={graph}
+        revision={4n}
+        world={{} as never}
         selection={{ kind: 'node', nodeId: 'ops' }}
         editor={{} as never}
+        runKey={null}
+        values={null}
         nodeRuns={null}
         onNavigate={vi.fn()}
         onSelect={vi.fn()}
