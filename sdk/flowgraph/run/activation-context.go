@@ -13,7 +13,12 @@ import (
 )
 
 // contextInput builds the Task-owned context value through access and wires its Target alias.
-func (r *runner) contextInput(ctx context.Context, access world.AccessWorldStateFunc, target *forge_target.Target, taskKey, key, nodeID string) (*forge_value.Value, error) {
+func (r *runner) contextInput(
+	ctx context.Context,
+	access world.AccessWorldStateFunc,
+	target *forge_target.Target,
+	taskKey, key, nodeID string,
+) (*forge_value.Value, error) {
 	// Capture the template from the same revision as the run's authored graph.
 	placement := r.run.GetPlacements()[nodeID].First()
 	activation := &s4wave_flowgraph.FlowgraphActivationContext{RunKey: r.runKey, ActivationId: taskKey, Key: key}
@@ -51,7 +56,11 @@ func (r *runner) contextInput(ctx context.Context, access world.AccessWorldState
 
 // ReadActivationContext reads the reserved Task input during exec initialization.
 // The context remains stable across execution attempts of the same activation.
-func ReadActivationContext(ctx context.Context, inputs forge_target.InputMap, handle forge_target.ExecControllerHandle) (*s4wave_flowgraph.FlowgraphActivationContext, error) {
+func ReadActivationContext(
+	ctx context.Context,
+	inputs forge_target.InputMap,
+	handle forge_target.ExecControllerHandle,
+) (*s4wave_flowgraph.FlowgraphActivationContext, error) {
 	// Require the context supplied by the owning Flowgraph run.
 	value, err := forge_target.InputValueToValue(inputs[s4wave_flowgraph.ActivationContextInputName])
 	if err != nil {

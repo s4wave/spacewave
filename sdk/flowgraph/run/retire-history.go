@@ -30,7 +30,8 @@ func (c *Controller) retireCompletedHistory(ctx context.Context) {
 	var taskKeys []string
 	active := make(map[string]struct{})
 	err := world.ExecTransaction(ctx, c.engine, false, func(ctx context.Context, snap world.WorldState) error {
-		// Skip runs that do not exist yet.
+		// Reset active keys on each replay attempt before skipping missing runs.
+		clear(active)
 		obj, run, _, err := readRun(ctx, snap, runKey)
 		world.ReleaseObjectState(obj)
 		if errors.Is(err, world.ErrObjectNotFound) {
@@ -39,7 +40,6 @@ func (c *Controller) retireCompletedHistory(ctx context.Context) {
 		if err != nil {
 			return err
 		}
-		clear(active)
 		for _, act := range run.GetActivations() {
 			if !act.GetDone() && act.GetTaskKey() != "" {
 				active[act.GetTaskKey()] = struct{}{}

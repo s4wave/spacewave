@@ -104,3 +104,65 @@ func TestPlacementStatus(t *testing.T) {
 	snapshot.Placements["needs"] = snapshot.Placements["named"]
 	read(rejected, "not allowed", "")
 }
+
+// TestPlacementStatusPrefersActiveLeaseOverExpired verifies that an expired
+// WorkerCapacity listed after an active one does not hide the active lease.
+func TestPlacementStatusPrefersActiveLeaseOverExpired(t *testing.T) {
+	// Build a World with one labeled Device and two WorkerCapacity records.
+	ctx := t.Context()
+	tb := world_testbed.MustDefault(t, ctx)
+	ws := tb.WorldState
+	const graphKey, deviceKey = "flowgraph/leases", "devices/laptop"
+	put := func(key, typeID string, body block.Block) {
+		t.Helper()
+		_, _, err := world.AccessWorldObject(ctx, ws, key, true, func(cursor *block.Cursor) error {
+			cursor.ClearAllRefs()
+			cursor.SetBlock(body, true)
+			return nil
+		})
+		if err == nil && typeID != "" {
+			err = world_types.SetObjectType(ctx, ws, key, typeID)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(deviceKey, s4wave_device.DeviceTypeID, &s4wave_device.Device{
+		Label:  "laptop",
+		Labels: map[string]string{"gpu": "true"},
+	})
+	now := time.Now()
+	put(forge_runtime.BuildWorkerCapacityObjectKey("forge/worker/a-active"), "", &forge_runtime.WorkerCapacity{
+		WorkerObjectKey:      "forge/worker/a-active",
+		OwnerDeviceObjectKey: deviceKey,
+		OwnerState:           forge_runtime.CapacityOwnerState_CAPACITY_OWNER_STATE_ACTIVE,
+		OwnerLeaseExpiresAt:  timestamppb.New(now.Add(time.Hour)),
+		Backends:             []string{"docker"},
+		MilliCpuTotal:        4000,
+	})
+	put(forge_runtime.BuildWorkerCapacityObjectKey("forge/worker/z-expired"), "", &forge_runtime.WorkerCapacity{
+		WorkerObjectKey:      "forge/worker/z-expired",
+		OwnerDeviceObjectKey: deviceKey,
+		OwnerState:           forge_runtime.CapacityOwnerState_CAPACITY_OWNER_STATE_ACTIVE,
+		OwnerLeaseExpiresAt:  timestamppb.New(now.Add(-time.Hour)),
+		Backends:             []string{"docker"},
+		MilliCpuTotal:        4000,
+	})
+
+	// Verify the waiting reason uses the active lease rather than the expired one.
+	snapshot := &flowgraph.FlowgraphSnapshot{
+		State: &flowgraph.Flowgraph{Nodes: map[string]*flowgraph.FlowgraphNode{
+			"needs": {TypeId: flowgraph.CameraNodeTypeID, RequirementsPresence: &flowgraph.FlowgraphNode_Requirements{
+				Requirements: &flowgraph.FlowgraphRequirements{MilliCpu: 2000, MatchLabels: map[string]string{"gpu": "true"}},
+			}},
+		}},
+	}
+	statuses, err := flowgraph.ReadPlacementStatuses(ctx, ws, graphKey, snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `laptop fits but has not taken it. Its Device policy must allow node type "camera"`
+	if got := statuses["needs"].GetWaiting(); got != want {
+		t.Fatalf("waiting = %q, want %q", got, want)
+	}
+}

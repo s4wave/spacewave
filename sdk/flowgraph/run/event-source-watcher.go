@@ -100,7 +100,11 @@ func (w *eventSourceWatcher) execute(ctx context.Context) error {
 // serve streams the object's events until its binding changes, and returns the
 // new binding. It returns an error when the stream fails while the binding
 // stands.
-func (w *eventSourceWatcher) serve(ctx context.Context, watch *s4wave_flowgraph.BindingWatch, binding *s4wave_flowgraph.FlowgraphBinding) (*s4wave_flowgraph.FlowgraphBinding, error) {
+func (w *eventSourceWatcher) serve(
+	ctx context.Context,
+	watch *s4wave_flowgraph.BindingWatch,
+	binding *s4wave_flowgraph.FlowgraphBinding,
+) (*s4wave_flowgraph.FlowgraphBinding, error) {
 	// Cancel the stream when the binding changes.
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -194,7 +198,13 @@ func (w *eventSourceWatcher) openClient(ctx context.Context, typeID string) (flo
 // watchEvents delivers the batches of one WatchEvents stream opened after
 // cursor. It returns nil when a delivery reports a stale cursor, so the caller
 // resumes from the stored cursor, and an error when the stream ends or fails.
-func (w *eventSourceWatcher) watchEvents(ctx context.Context, client flowgraph_eventsource.SRPCEventSourceServiceClient, cursor []byte, params map[string]string, binding *s4wave_flowgraph.FlowgraphBinding) error {
+func (w *eventSourceWatcher) watchEvents(
+	ctx context.Context,
+	client flowgraph_eventsource.SRPCEventSourceServiceClient,
+	cursor []byte,
+	params map[string]string,
+	binding *s4wave_flowgraph.FlowgraphBinding,
+) error {
 	// Open the stream after the cursor with the node's authored parameters.
 	stream, err := client.WatchEvents(ctx, &flowgraph_eventsource.WatchEventsRequest{
 		Cursor:     cursor,
@@ -251,7 +261,12 @@ func (w *eventSourceWatcher) readCursorAndParams(ctx context.Context) ([]byte, m
 
 // deliver hands one batch to the run in one World transaction. A batch whose
 // events have no payload object references the source object.
-func (w *eventSourceWatcher) deliver(ctx context.Context, cursor []byte, batch *flowgraph_eventsource.WatchEventsResponse, binding *s4wave_flowgraph.FlowgraphBinding) (DeliverEventsResult, error) {
+func (w *eventSourceWatcher) deliver(
+	ctx context.Context,
+	cursor []byte,
+	batch *flowgraph_eventsource.WatchEventsResponse,
+	binding *s4wave_flowgraph.FlowgraphBinding,
+) (DeliverEventsResult, error) {
 	// Translate the source's events to the run's delivery.
 	req := &DeliverEventsRequest{
 		NodeId:     w.key.nodeID,

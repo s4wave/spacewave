@@ -84,11 +84,17 @@ func ReadPlacementStatuses(ctx context.Context, ws world.WorldState, graphKey st
 	if err != nil {
 		return nil, err
 	}
+	now := time.Now()
 	workers := make(map[string]*forge_runtime.WorkerCapacity, len(capacities))
 	for _, capacity := range capacities {
-		if owner := capacity.GetOwnerDeviceObjectKey(); owner != "" {
-			workers[owner] = capacity
+		owner := capacity.GetOwnerDeviceObjectKey()
+		if owner == "" {
+			continue
 		}
+		if prev := workers[owner]; prev != nil && prev.OwnerClaimActive(now) == nil && capacity.OwnerClaimActive(now) != nil {
+			continue
+		}
+		workers[owner] = capacity
 	}
 	for _, nodeID := range waiting {
 		if statuses[nodeID] == nil {

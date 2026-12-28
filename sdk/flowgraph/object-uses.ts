@@ -50,7 +50,14 @@ export async function readObjectUses(
   const placed = new Set<string>()
   for (const edge of edges.quads ?? []) {
     if (!edge.subject || !edge.label) continue
-    placed.add(`${iriToKey(edge.subject)}\n${JSON.parse(edge.label)}`)
+    let nodeId: unknown
+    try {
+      nodeId = JSON.parse(edge.label)
+    } catch {
+      continue
+    }
+    if (typeof nodeId !== 'string' || !nodeId) continue
+    placed.add(`${iriToKey(edge.subject)}\n${nodeId}`)
   }
 
   // Match each node's binding or placement.
