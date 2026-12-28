@@ -307,10 +307,8 @@ func (p *Pool[T]) preferredLocked(queue []*waiter[T]) int {
 			continue
 		}
 		// Take the waiter when any free lane is one it prefers.
-		for _, lane := range p.free {
-			if w.prefer(lane) {
-				return i
-			}
+		if slices.ContainsFunc(p.free, w.prefer) {
+			return i
 		}
 	}
 	return 0
