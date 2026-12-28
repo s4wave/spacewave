@@ -1,0 +1,12 @@
+[
+  {
+    "name": "an ended mount reads as settings without a placement",
+    "replace": [["ReadEnded == FALSE", "ReadEnded == ~Watching /\\ Apply(FALSE)"]],
+    "expect": "QueueKeepsBlock"
+  },
+  {
+    "name": "the watch stays on the mount that ended",
+    "replace": [["Follow == /\\ live /\\ seen < mount\n", "Follow == /\\ FALSE /\\ seen < mount\n"]],
+    "expect": "FollowsSettings"
+  }
+]

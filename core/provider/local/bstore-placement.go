@@ -22,13 +22,24 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// settingsWatch follows the account settings.
+// settingsWatch follows the account settings across the mounts of their
+// SharedObject. A mount ends while its watchers live, as on a restart, a retry
+// or the account's stop, and then shows an empty state. That state says nothing
+// about the settings, so the watch opens the next mount rather than return it:
+// a store that took it for settings without a placement would drop its upload
+// queue. SettingsHostEnd.tla models this.
 type settingsWatch struct {
-	// states is the account settings state.
+	// a is the account whose settings the watch follows.
+	a *ProviderAccount
+	// ref is the settings SharedObject.
+	ref *sobject.SharedObjectRef
+	// states is the settings state of the open mount.
 	states ccontainer.Watchable[sobject.SharedObjectStateSnapshot]
-	// snapshot is the last settings snapshot read.
+	// snapshot is the last settings snapshot read from the open mount, or nil.
 	snapshot sobject.SharedObjectStateSnapshot
-	// release releases the settings mount.
+	// ended is done once the open mount's host has ended.
+	ended context.Context
+	// release releases the open mount.
 	release func()
 }
 
@@ -49,35 +60,81 @@ func (a *ProviderAccount) lookupAccountSettingsRef(ctx context.Context) (*sobjec
 
 // watchAccountSettings mounts the account settings for watching.
 func (a *ProviderAccount) watchAccountSettings(ctx context.Context, ref *sobject.SharedObjectRef) (*settingsWatch, error) {
-	// Mount the settings object and open its state for watching.
-	so, releaseSo, err := a.MountSharedObject(ctx, ref, nil)
-	if err != nil {
+	w := &settingsWatch{a: a, ref: ref, release: func() {}}
+	if err := w.open(ctx); err != nil {
 		return nil, err
 	}
-	states, releaseStates, err := so.AccessSharedObjectState(ctx, nil)
-	if err != nil {
-		releaseSo()
-		return nil, err
-	}
-	return &settingsWatch{
-		states: states,
-		release: func() {
-			releaseStates()
-			releaseSo()
-		},
-	}, nil
+	return w, nil
 }
 
-// next waits for the next settings change and returns the settings.
-func (w *settingsWatch) next(ctx context.Context) (*account_settings.AccountSettings, error) {
-	// Wait for the next settings change and decode it.
-	snapshot, err := w.states.WaitValueChange(ctx, w.snapshot, nil)
+// open mounts the settings object, waiting for a mount that is starting, and
+// then releases the mount open before. It leaves that one open on an error.
+func (w *settingsWatch) open(ctx context.Context) error {
+	// Mount the settings object and open its state for watching.
+	so, releaseSo, err := w.a.MountSharedObject(ctx, w.ref, nil)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	w.snapshot = snapshot
-	settings, err := account_settings.ReadSnapshot(ctx, snapshot)
-	return settings, err
+	ended, end := context.WithCancel(context.Background())
+	states, releaseStates, err := so.AccessSharedObjectState(ctx, end)
+	if err != nil {
+		end()
+		releaseSo()
+		return err
+	}
+
+	// Watch the new mount from its first snapshot.
+	previous := w.release
+	w.states, w.snapshot, w.ended = states, nil, ended
+	w.release = func() {
+		releaseStates()
+		end()
+		releaseSo()
+	}
+	previous()
+	return nil
+}
+
+// next waits for the next settings change and returns the settings. The first
+// settings of a later mount count as a change.
+func (w *settingsWatch) next(ctx context.Context) (*account_settings.AccountSettings, error) {
+	for {
+		// Wait for the next snapshot of the open mount.
+		snapshot, err := w.waitSnapshot(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if snapshot != nil {
+			w.snapshot = snapshot
+			return account_settings.ReadSnapshot(ctx, snapshot)
+		}
+
+		// The mount ended, so follow the next one. A mount canceled while the
+		// store and the account live is a failure the store's mount retries.
+		if err := w.open(ctx); err != nil {
+			if errors.Is(err, context.Canceled) && ctx.Err() == nil && w.a.lifecycleCtx.Err() == nil {
+				return nil, errors.New("account settings mount ended, remounting")
+			}
+			return nil, err
+		}
+	}
+}
+
+// waitSnapshot waits for the open mount's next snapshot, or returns nil once
+// the mount has ended.
+func (w *settingsWatch) waitSnapshot(ctx context.Context) (sobject.SharedObjectStateSnapshot, error) {
+	// End the wait with the mount's host, whose state no longer changes then.
+	waitCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(w.ended, cancel)()
+	snapshot, err := w.states.WaitValueChange(waitCtx, w.snapshot, nil)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err != nil && w.ended.Err() != nil {
+		return nil, nil
+	}
+	return snapshot, err
 }
 
 // nextBackend waits for the next settings change and returns the store's
