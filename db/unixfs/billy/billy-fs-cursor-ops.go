@@ -622,7 +622,15 @@ func (o *BillyFSCursorOps) WriteAt(ctx context.Context, offset int64, data []byt
 }
 
 // MknodWithContent creates a file entry and writes content atomically.
-func (o *BillyFSCursorOps) MknodWithContent(ctx context.Context, name string, nodeType unixfs.FSCursorNodeType, dataLen int64, rdr io.Reader, permissions fs.FileMode, ts time.Time) error {
+func (o *BillyFSCursorOps) MknodWithContent(
+	ctx context.Context,
+	name string,
+	nodeType unixfs.FSCursorNodeType,
+	dataLen int64,
+	rdr io.Reader,
+	permissions fs.FileMode,
+	ts time.Time,
+) error {
 	// Require a live directory cursor before creating a file with content.
 	if o.CheckReleased() {
 		return unixfs_errors.ErrReleased

@@ -213,6 +213,7 @@ func (t *chunkTable) at(c uint64) *chunkEntry {
 // adjustPending updates the directory and page releasable-chunk counts for c
 // after t.at(c) ensured both are owned by t.
 func (t *chunkTable) adjustPending(c uint64, oldKind, newKind uint8) {
+	// Update directory and page counters only when releasability changes.
 	was, is := isReleasableKind(oldKind), isReleasableKind(newKind)
 	if was == is {
 		return

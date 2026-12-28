@@ -8,6 +8,7 @@ import (
 
 // AccessOrderPathResolver resolves a manifest file path to current block refs.
 type AccessOrderPathResolver interface {
+	// ResolveAccessOrderPath resolves path into ordered block references.
 	ResolveAccessOrderPath(ctx context.Context, filesystem AccessOrderFilesystem, path string) ([]*block.BlockRef, bool, error)
 }
 

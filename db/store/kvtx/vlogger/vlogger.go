@@ -14,6 +14,7 @@ type VLoggerStore struct {
 	store hydra_store_kvtx.Store
 }
 
+// NewVLogger wraps store with verbose logging.
 func NewVLogger(le *logrus.Entry, store hydra_store_kvtx.Store) *VLoggerStore {
 	vstore := kvtx_vlogger.NewVLogger(le, store)
 	return &VLoggerStore{VLoggerStore: vstore, store: store}

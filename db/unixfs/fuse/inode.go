@@ -510,6 +510,8 @@ func (i *Inode) handleInodeChanged(ch *unixfs.FSCursorChange) bool {
 	return true
 }
 
+var _ unixfs.FSCursorChangeCb = (*Inode)(nil).handleInodeChanged
+
 // _ is a type assertion
 var (
 	// _ fs.NodeGetattrer is unnecessary: the FUSE library will fill values from Attr().
@@ -535,6 +537,4 @@ var (
 	_ fs.NodeFsyncer         = (*Inode)(nil)
 
 	_ fs.HandleReadDirAller = (*Inode)(nil)
-
-	_ unixfs.FSCursorChangeCb = (*Inode)(nil).handleInodeChanged
 )

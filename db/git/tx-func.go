@@ -26,6 +26,7 @@ type funcTx struct {
 	discarded atomic.Bool
 }
 
+// Commit invokes the transaction commit callback.
 func (t *funcTx) Commit(ctx context.Context) error {
 	if t == nil || t.commitFn == nil {
 		return nil
@@ -33,6 +34,7 @@ func (t *funcTx) Commit(ctx context.Context) error {
 	return t.commitFn(ctx)
 }
 
+// Discard invokes the transaction discard callback if set.
 func (t *funcTx) Discard() {
 	if t == nil {
 		return

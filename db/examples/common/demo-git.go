@@ -18,6 +18,7 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+// RunDemoGit runs the Git example against the given store.
 func RunDemoGit(
 	ctx context.Context,
 	le *logrus.Entry,

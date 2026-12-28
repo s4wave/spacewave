@@ -16,6 +16,7 @@ func newSliceEncodedObjectIter(objects []plumbing.EncodedObject) *sliceEncodedOb
 	return &sliceEncodedObjectIter{objects: objects}
 }
 
+// Next returns the next object in the slice or io.EOF.
 func (i *sliceEncodedObjectIter) Next() (plumbing.EncodedObject, error) {
 	if i.idx >= len(i.objects) {
 		return nil, io.EOF
@@ -25,6 +26,7 @@ func (i *sliceEncodedObjectIter) Next() (plumbing.EncodedObject, error) {
 	return obj, nil
 }
 
+// ForEach calls cb for each remaining object until an error or EOF.
 func (i *sliceEncodedObjectIter) ForEach(cb func(plumbing.EncodedObject) error) error {
 	for {
 		obj, err := i.Next()
@@ -43,6 +45,7 @@ func (i *sliceEncodedObjectIter) ForEach(cb func(plumbing.EncodedObject) error) 
 	}
 }
 
+// Close implements plumbing.EncodedObjectIter as a no-op.
 func (i *sliceEncodedObjectIter) Close() {
 }
 

@@ -112,6 +112,7 @@ func (t *httpTransport) recordFullResponseFallback(bytes int64) {
 	t.mu.Unlock()
 }
 
+// SnapshotTransportStats returns a copy of transport fallback counters.
 func (t *httpTransport) SnapshotTransportStats() TransportStats {
 	t.mu.Lock()
 	defer t.mu.Unlock()

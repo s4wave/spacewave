@@ -24,7 +24,7 @@ var (
 // ValidateDirentName checks if the directory entry name is valid.
 // Names must be UTF-8 characters.
 // Not allowed: /, \, /, :, *, ", <, >, |
-// Reserved: "..", "."
+// Reserved: "..", ".".
 //
 // POSIX: a-z, A-Z, 0-9, ., _, -, or space.
 func ValidateDirentName(name string) error {

@@ -110,10 +110,12 @@ func (d *Dialector) ClauseBuilders() map[string]clause.ClauseBuilder {
 	}
 }
 
+// DefaultValueOf returns the SQL expression for a column default value.
 func (d *Dialector) DefaultValueOf(field *schema.Field) clause.Expression {
 	return clause.Expr{SQL: "DEFAULT"}
 }
 
+// Migrator returns the GORM schema migrator for this dialector.
 func (d *Dialector) Migrator(db *gorm.DB) gorm.Migrator {
 	return Migrator{migrator.Migrator{
 		DB:                          db,
@@ -122,10 +124,12 @@ func (d *Dialector) Migrator(db *gorm.DB) gorm.Migrator {
 	}, d}
 }
 
+// BindVarTo writes a positional SQL bind placeholder to writer.
 func (d *Dialector) BindVarTo(writer clause.Writer, stmt *gorm.Statement, v any) {
 	_ = writer.WriteByte('?')
 }
 
+// QuoteTo writes a backtick-quoted SQL identifier to writer.
 func (d *Dialector) QuoteTo(writer clause.Writer, str string) {
 	_ = writer.WriteByte('`')
 	if strings.Contains(str, ".") {
@@ -142,10 +146,12 @@ func (d *Dialector) QuoteTo(writer clause.Writer, str string) {
 	}
 }
 
+// Explain interpolates vars into sql for logging.
 func (d *Dialector) Explain(sql string, vars ...any) string {
 	return logger.ExplainSQL(sql, nil, `'`, vars...)
 }
 
+// DataTypeOf maps a schema field definition to its SQL column type.
 func (d *Dialector) DataTypeOf(field *schema.Field) string {
 	switch field.DataType {
 	case schema.Bool:
@@ -223,12 +229,14 @@ func (d *Dialector) DataTypeOf(field *schema.Field) string {
 	return string(field.DataType)
 }
 
+// SavePoint creates a named savepoint inside tx.
 func (d *Dialector) SavePoint(tx *gorm.DB, name string) error {
 	// tx.Exec("SAVEPOINT " + name)
 	// return nil
 	return gorm.ErrNotImplemented
 }
 
+// RollbackTo rolls tx back to the named savepoint.
 func (d *Dialector) RollbackTo(tx *gorm.DB, name string) error {
 	// tx.Exec("ROLLBACK TO SAVEPOINT " + name)
 	// return nil

@@ -20,6 +20,7 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+// RunDemoCayley runs the Cayley example against the given store.
 func RunDemoCayley(
 	ctx context.Context,
 	le *logrus.Entry,

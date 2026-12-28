@@ -15,12 +15,13 @@ import (
 // Migrator migrates the schema changes between code versions.
 // see information_schema.go:
 //   - numeric_precision: not supported
-//   - date_time_precision: not supported
+//   - date_time_precision: not supported.
 type Migrator struct {
 	migrator.Migrator
 	*Dialector
 }
 
+// FullDataTypeOf returns the column SQL type including any comment clause.
 func (m Migrator) FullDataTypeOf(field *schema.Field) clause.Expr {
 	expr := m.Migrator.FullDataTypeOf(field)
 
@@ -31,6 +32,7 @@ func (m Migrator) FullDataTypeOf(field *schema.Field) clause.Expr {
 	return expr
 }
 
+// AlterColumn alters the named column definition for value.
 func (m Migrator) AlterColumn(value any, field string) error {
 	return m.RunWithValue(value, func(stmt *gorm.Statement) error {
 		if field := stmt.Schema.LookUpField(field); field != nil {
@@ -43,6 +45,7 @@ func (m Migrator) AlterColumn(value any, field string) error {
 	})
 }
 
+// RenameColumn renames oldName to newName on value.
 func (m Migrator) RenameColumn(value any, oldName, newName string) error {
 	return m.RunWithValue(value, func(stmt *gorm.Statement) error {
 		/*
@@ -77,6 +80,7 @@ func (m Migrator) RenameColumn(value any, oldName, newName string) error {
 	})
 }
 
+// RenameIndex renames oldName to newName on value.
 func (m Migrator) RenameIndex(value any, oldName, newName string) error {
 	return m.RunWithValue(value, func(stmt *gorm.Statement) error {
 		return m.DB.Exec(
@@ -114,6 +118,7 @@ func (m Migrator) DropTable(values ...any) error {
 	})
 }
 
+// DropConstraint removes the named constraint from value.
 func (m Migrator) DropConstraint(value any, name string) error {
 	return m.RunWithValue(value, func(stmt *gorm.Statement) error {
 		// Resolve the constraint and distinguish a check from a foreign key.
@@ -139,6 +144,7 @@ func (m Migrator) DropConstraint(value any, name string) error {
 	})
 }
 
+// ColumnTypes returns column metadata for value.
 func (m Migrator) ColumnTypes(value any) (columnTypes []gorm.ColumnType, err error) {
 	// Collect column metadata from the driver and information schema.
 	columnTypes = make([]gorm.ColumnType, 0)
@@ -232,6 +238,7 @@ func (m Migrator) ColumnTypes(value any) (columnTypes []gorm.ColumnType, err err
 	return
 }
 
+// GetTables lists table names in the current database.
 func (m Migrator) GetTables() (tableList []string, err error) {
 	err = m.DB.Raw("SELECT TABLE_NAME FROM information_schema.tables where TABLE_SCHEMA=?", m.CurrentDatabase()).
 		Scan(&tableList).Error

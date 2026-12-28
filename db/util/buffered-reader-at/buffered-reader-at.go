@@ -108,63 +108,7 @@ func (br *BufferedReaderAt) ReadAt(p []byte, off int64) (n int, err error) {
 			}
 			br.cache = slices.Insert(br.cache, insertIndex, matchedRange)
 
-			go func(nr *cacheRange) {
-				// If the reader is a DynamicReaderAt, request
-				// the data and keep the entire result.
-				// For HTTP fetchers, the full result handles
-				// status 200 when 206 is expected.
-				var data []byte
-				dataOffset := nr.offset
-				var readErr error
-				sliceReader, sliceReaderOk := br.reader.(SliceReaderAt)
-				if sliceReaderOk {
-					readDataOffset, readData, err := sliceReader.SliceReadAt(nr.offset, nr.size)
-					if err != nil {
-						readErr = err
-					}
-					dataOffset = readDataOffset
-					data = readData
-				}
-
-				// if !sliceReaderOk or if the slice reader returned len(0) try ReadAt
-				if !sliceReaderOk || (len(data) == 0 && readErr == nil) {
-					dataOffset = nr.offset
-					data = make([]byte, nr.size)
-					var readN int
-					readN, readErr = br.reader.ReadAt(data, nr.offset)
-					data = data[:min(readN, len(data))]
-				}
-
-				// Publish range metadata under the same lock used by cache lookup.
-				br.mtx.Lock()
-				offsetChanged := nr.offset != dataOffset
-				nr.offset = dataOffset
-				nr.size = int64(len(data))
-				nr.data = data
-				if readErr != nil && (readErr != io.EOF || len(data) == 0) {
-					nr.err = readErr
-				}
-
-				// Remove failed cache ranges or restore ordering after an offset shift.
-				if nr.err != nil || nr.size == 0 {
-					// Existing waiters receive this
-					// attempt's error. Later reads retry
-					// the source instead of retaining a
-					// poisoned cache page.
-					idx := slices.Index(br.cache, nr)
-					if idx >= 0 {
-						br.cache = slices.Delete(br.cache, idx, idx+1)
-					}
-				} else if offsetChanged {
-					slices.SortFunc(br.cache, func(a, b *cacheRange) int {
-						return int(a.offset - b.offset)
-					})
-				}
-
-				// Wake cache range readers after publishing the loaded data.
-				close(nr.done)
-				br.mtx.Unlock()
-			}(matchedRange)
+			go br.loadCacheRange(matchedRange)
 		}
 		br.mtx.Unlock()
 
@@ -191,6 +135,62 @@ func (br *BufferedReaderAt) ReadAt(p []byte, off int64) (n int, err error) {
 	}
 
 	return n, err
+}
+
+// loadCacheRange fetches nr from the underlying reader and publishes the result.
+func (br *BufferedReaderAt) loadCacheRange(nr *cacheRange) {
+	// If the reader is a DynamicReaderAt, request the data and keep the entire
+	// result. For HTTP fetchers, the full result handles status 200 when 206 is
+	// expected.
+	var data []byte
+	dataOffset := nr.offset
+	var readErr error
+	sliceReader, sliceReaderOk := br.reader.(SliceReaderAt)
+	if sliceReaderOk {
+		readDataOffset, readData, err := sliceReader.SliceReadAt(nr.offset, nr.size)
+		if err != nil {
+			readErr = err
+		}
+		dataOffset = readDataOffset
+		data = readData
+	}
+
+	// if !sliceReaderOk or if the slice reader returned len(0) try ReadAt
+	if !sliceReaderOk || (len(data) == 0 && readErr == nil) {
+		dataOffset = nr.offset
+		data = make([]byte, nr.size)
+		var readN int
+		readN, readErr = br.reader.ReadAt(data, nr.offset)
+		data = data[:min(readN, len(data))]
+	}
+
+	// Publish range metadata under the same lock used by cache lookup.
+	br.mtx.Lock()
+	offsetChanged := nr.offset != dataOffset
+	nr.offset = dataOffset
+	nr.size = int64(len(data))
+	nr.data = data
+	if readErr != nil && (readErr != io.EOF || len(data) == 0) {
+		nr.err = readErr
+	}
+
+	// Remove failed cache ranges or restore ordering after an offset shift.
+	if nr.err != nil || nr.size == 0 {
+		// Existing waiters receive this attempt's error. Later reads retry the
+		// source instead of retaining a poisoned cache page.
+		idx := slices.Index(br.cache, nr)
+		if idx >= 0 {
+			br.cache = slices.Delete(br.cache, idx, idx+1)
+		}
+	} else if offsetChanged {
+		slices.SortFunc(br.cache, func(a, b *cacheRange) int {
+			return int(a.offset - b.offset)
+		})
+	}
+
+	// Wake cache range readers after publishing the loaded data.
+	close(nr.done)
+	br.mtx.Unlock()
 }
 
 // _ is a type assertion

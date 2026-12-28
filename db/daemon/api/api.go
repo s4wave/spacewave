@@ -26,9 +26,6 @@ func (a *API) RegisterAsSRPCServer(mux srpc.Mux) {
 	_ = SRPCRegisterHydraDaemonService(mux, a)
 }
 
-// _ is a type assertion
-var _ SRPCHydraDaemonServiceServer = (*API)(nil)
-
 // Validate validates the operation code.
 // Unknown is considered valid.
 func (op BucketOp) Validate() error {
@@ -148,3 +145,6 @@ func (r *ObjectStoreOpRequest) Validate() error {
 	}
 	return nil
 }
+
+// _ is a type assertion
+var _ SRPCHydraDaemonServiceServer = (*API)(nil)

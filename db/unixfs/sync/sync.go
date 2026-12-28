@@ -27,6 +27,7 @@ func Sync(
 	deleteMode DeleteMode,
 	filterCb FilterCb,
 ) error {
+	// Reject released handles before creating the output directory.
 	if fsHandle.CheckReleased() {
 		return unixfs_errors.ErrReleased
 	}

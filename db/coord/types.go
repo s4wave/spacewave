@@ -1,7 +1,5 @@
 package coord
 
-import "github.com/s4wave/spacewave/db/bucket"
-
 // BackendKind identifies the storage backend behind a coordination capability.
 type BackendKind string
 
@@ -48,60 +46,4 @@ type Scope struct {
 	ParticipantID string
 	// Key identifies a caller-chosen exclusion subject inside the Volume.
 	Key string
-}
-
-// Capability describes direct coordination support for a scoped ObjectStore.
-type Capability struct {
-	// Supported is true when direct coordination is available.
-	Supported bool
-	// Backend identifies the backend that would coordinate the scope.
-	Backend BackendKind
-	// VolumeID is the owning Volume id.
-	VolumeID string
-	// ObjectStoreID is the ObjectStore id inside the Volume.
-	ObjectStoreID string
-	// Generation is the latest durable generation observed by the coordinator.
-	Generation uint64
-	// Generations is true when the scope carries durable generation fencing,
-	// Snapshot, Publish, and Watch.
-	Generations bool
-	// DetectsLoss is true when the backend closes WriteLease.Done and reports
-	// WriteLease.Err on involuntary loss.
-	DetectsLoss bool
-	// FallbackReason explains why Supported is false.
-	FallbackReason FallbackReason
-}
-
-// Snapshot captures the latest durable generation and root metadata.
-type Snapshot struct {
-	// VolumeID is the owning Volume id.
-	VolumeID string
-	// ObjectStoreID is the ObjectStore id inside the Volume.
-	ObjectStoreID string
-	// Generation is the latest durable generation.
-	Generation uint64
-	// Root is the latest durable ObjectStore root.
-	Root *bucket.ObjectRef
-}
-
-// Event reports a coordination state change for a scoped ObjectStore.
-type Event struct {
-	// ProcessID identifies the process that produced or requested the event.
-	ProcessID string
-	// VolumeID is the owning Volume id.
-	VolumeID string
-	// ObjectStoreID is the ObjectStore id inside the Volume.
-	ObjectStoreID string
-	// Generation is the durable generation associated with this event.
-	Generation uint64
-	// WantLock is true when another participant is waiting for the write lease.
-	WantLock bool
-	// Unlocked is true when a participant released the write lease.
-	Unlocked bool
-	// RootChanged carries the accepted root after a commit.
-	RootChanged *bucket.ObjectRef
-	// KeyPrefixChanged carries a key prefix invalidated by a commit.
-	KeyPrefixChanged []byte
-	// FallbackReason carries a visible fallback reason when direct coordination fails.
-	FallbackReason FallbackReason
 }

@@ -286,6 +286,7 @@ func (m *manifest) pickFold() mergePick {
 // than the runs it leaves, then older runs within pickFold's doubling bound.
 // It may take top alone.
 func (m *manifest) pickFoldFor(top runMeta) mergePick {
+	// Take newest runs through top, then older runs within the doubling bound.
 	runs := m.level(0)
 	idx := slices.IndexFunc(runs, func(r runMeta) bool { return r.id == top.id })
 	n, newer := 1, len(runs[0].chunks)

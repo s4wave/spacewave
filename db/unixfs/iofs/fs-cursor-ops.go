@@ -357,7 +357,15 @@ func (f *FSCursorOps) release() {
 }
 
 // MknodWithContent returns ErrReadOnly.
-func (f *FSCursorOps) MknodWithContent(ctx context.Context, name string, nodeType unixfs.FSCursorNodeType, dataLen int64, rdr io.Reader, permissions fs.FileMode, ts time.Time) error {
+func (f *FSCursorOps) MknodWithContent(
+	ctx context.Context,
+	name string,
+	nodeType unixfs.FSCursorNodeType,
+	dataLen int64,
+	rdr io.Reader,
+	permissions fs.FileMode,
+	ts time.Time,
+) error {
 	if f.CheckReleased() {
 		return unixfs_errors.ErrReleased
 	}

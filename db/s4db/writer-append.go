@@ -67,6 +67,7 @@ func (w *writer) reserve(ctx context.Context, n uint64) ([]uint64, error) {
 func (w *writer) reserveRunAndManifest(ctx context.Context, runNeed, mneed uint64) ([]uint64, error) {
 	var chunks []uint64
 	err := w.locked(ctx, func() error {
+		// Plan and reserve the run and manifest chunks under the writer lock.
 		planned, ok := w.db.cur.Load().m.table.planRunAndManifest(runNeed, mneed, 0, 0)
 		if !ok {
 			return nil
@@ -90,6 +91,7 @@ func (w *writer) reserveRunAndManifestBelow(ctx context.Context, runNeed, mneed,
 	var chunks []uint64
 	var ok bool
 	err := w.locked(ctx, func() error {
+		// Confirm the tail chunk, plan below it, and record the reservation.
 		cur := w.db.cur.Load()
 		if cur.tableEnd() != top+1 || cur.chunk(top).kind != wantKind {
 			return nil

@@ -4,11 +4,16 @@ import "github.com/s4wave/spacewave/db/block"
 
 // AccessOrderManifestIdentity identifies the manifest a profile was recorded against.
 type AccessOrderManifestIdentity struct {
-	ManifestID      string
-	PlatformID      string
-	BuildType       string
+	// ManifestID identifies the manifest.
+	ManifestID string
+	// PlatformID identifies the target platform.
+	PlatformID string
+	// BuildType identifies the build configuration.
+	BuildType string
+	// ManifestRootRef references the root block of the manifest.
 	ManifestRootRef *block.BlockRef
-	ManifestRev     uint64
+	// ManifestRev records the manifest revision number.
+	ManifestRev uint64
 }
 
 // AccessOrderManifestIdentityFromRecord returns the manifest identity stored in record.

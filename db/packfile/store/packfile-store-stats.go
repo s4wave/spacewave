@@ -10,59 +10,110 @@ import (
 
 // PackfileStoreStats describes aggregate store state across all open engines.
 type PackfileStoreStats struct {
-	EngineCount               int
-	ResidentBytes             int64
-	SpanCount                 int
-	InFlightFetches           int
-	FetchCount                uint64
-	FetchedBytes              int64
-	RangeRequestCount         uint64
-	RangeResponseBytes        int64
-	IndexTailFetchCount       uint64
-	IndexTailFetchBytes       int64
-	IndexTailResponseBytes    int64
+	// EngineCount is the number of open pack reader engines.
+	EngineCount int
+	// ResidentBytes is the number of resident bytes cached by this reader.
+	ResidentBytes int64
+	// SpanCount is the number of resident byte spans.
+	SpanCount int
+	// InFlightFetches is the number of active range fetches.
+	InFlightFetches int
+	// FetchCount counts completed fetch requests.
+	FetchCount uint64
+	// FetchedBytes counts total payload bytes fetched.
+	FetchedBytes int64
+	// RangeRequestCount counts range requests issued by this reader.
+	RangeRequestCount uint64
+	// RangeResponseBytes counts bytes received in range responses.
+	RangeResponseBytes int64
+	// IndexTailFetchCount counts index-tail fetch requests.
+	IndexTailFetchCount uint64
+	// IndexTailFetchBytes counts index-tail bytes requested.
+	IndexTailFetchBytes int64
+	// IndexTailResponseBytes counts index-tail bytes returned by the transport.
+	IndexTailResponseBytes int64
+	// FullResponseFallbackCount counts responses that fell back to a full read.
 	FullResponseFallbackCount uint64
+	// FullResponseFallbackBytes counts bytes received in full-response fallbacks.
 	FullResponseFallbackBytes int64
-	LastFullResponseFallback  int64
-	LastFetchAt               time.Time
-	LastFetchBytes            int
-	PublishedBlocks           int
-	WritebackRunning          int
-	VerifyFailures            uint64
-	WritebackCount            uint64
-	WritebackErrors           uint64
-	ManifestEntries           int
-	PackBlockCountTotal       uint64
-	PackBlockCountMin         uint64
-	PackBlockCountMax         uint64
-	PackSizeBytesTotal        uint64
-	PackSizeBytesMin          uint64
-	PackSizeBytesMax          uint64
-	BloomFilterCount          int
-	BloomMissingCount         int
-	BloomInvalidCount         int
+	// LastFullResponseFallback is the size in bytes of the latest full-response fallback.
+	LastFullResponseFallback int64
+	// LastFetchAt is the timestamp of the latest completed fetch.
+	LastFetchAt time.Time
+	// LastFetchBytes is the byte length of the latest completed fetch.
+	LastFetchBytes int
+	// PublishedBlocks is the number of blocks published to the local store.
+	PublishedBlocks int
+	// WritebackRunning is the number of active writeback tasks.
+	WritebackRunning int
+	// VerifyFailures counts block verification failures.
+	VerifyFailures uint64
+	// WritebackCount counts completed writeback operations.
+	WritebackCount uint64
+	// WritebackErrors counts failed writeback operations.
+	WritebackErrors uint64
+	// ManifestEntries is the number of entries in the active manifest.
+	ManifestEntries int
+	// PackBlockCountTotal is the sum of block counts across manifest packs.
+	PackBlockCountTotal uint64
+	// PackBlockCountMin is the smallest block count among manifest packs.
+	PackBlockCountMin uint64
+	// PackBlockCountMax is the largest block count among manifest packs.
+	PackBlockCountMax uint64
+	// PackSizeBytesTotal is the sum of byte sizes across manifest packs.
+	PackSizeBytesTotal uint64
+	// PackSizeBytesMin is the smallest byte size among manifest packs.
+	PackSizeBytesMin uint64
+	// PackSizeBytesMax is the largest byte size among manifest packs.
+	PackSizeBytesMax uint64
+	// BloomFilterCount is the number of manifest packs with valid bloom filters.
+	BloomFilterCount int
+	// BloomMissingCount is the number of manifest packs without a bloom filter.
+	BloomMissingCount int
+	// BloomInvalidCount is the number of manifest packs with an invalid bloom filter.
+	BloomInvalidCount int
+	// BloomMaxFalsePositiveRate is the highest estimated bloom false-positive rate.
 	BloomMaxFalsePositiveRate float64
-	BloomRiskPackCount        int
-	WritebackWindow           int64
-	ResidentByteBudget        int64
-	LookupCount               uint64
-	CandidatePacks            uint64
-	OpenedPacks               uint64
-	NegativePacks             uint64
-	TargetHits                uint64
-	LastCandidatePacks        int
-	LastOpenedPacks           int
-	LastNegativePacks         int
-	LastTargetHit             bool
+	// BloomRiskPackCount counts packs exceeding the bloom false-positive threshold.
+	BloomRiskPackCount int
+	// WritebackWindow is the configured writeback window in bytes.
+	WritebackWindow int64
+	// ResidentByteBudget is the resident cache byte budget.
+	ResidentByteBudget int64
+	// LookupCount counts block lookups performed on the store.
+	LookupCount uint64
+	// CandidatePacks counts candidate packs matched by bloom filters.
+	CandidatePacks uint64
+	// OpenedPacks counts candidate packs opened during lookups.
+	OpenedPacks uint64
+	// NegativePacks counts opened packs that did not contain the key.
+	NegativePacks uint64
+	// TargetHits counts lookups satisfied by a pack engine.
+	TargetHits uint64
+	// LastCandidatePacks is the candidate pack count for the latest lookup.
+	LastCandidatePacks int
+	// LastOpenedPacks is the opened pack count for the latest lookup.
+	LastOpenedPacks int
+	// LastNegativePacks is the negative pack count for the latest lookup.
+	LastNegativePacks int
+	// LastTargetHit reports whether the latest lookup found the key.
+	LastTargetHit bool
 	// IndexDrops counts indexes dropped above the index byte limit.
-	IndexDrops            uint64
-	IndexCacheHits        uint64
-	IndexCacheMisses      uint64
-	IndexCacheReadErrors  uint64
+	IndexDrops uint64
+	// IndexCacheHits counts pack index cache hits.
+	IndexCacheHits uint64
+	// IndexCacheMisses counts pack index cache misses.
+	IndexCacheMisses uint64
+	// IndexCacheReadErrors counts errors reading from the index cache.
+	IndexCacheReadErrors uint64
+	// IndexCacheWriteErrors counts errors writing to the index cache.
 	IndexCacheWriteErrors uint64
-	RemoteIndexLoads      uint64
-	RemoteIndexBytes      int64
-	LastRemoteIndexBytes  int64
+	// RemoteIndexLoads counts remote pack index loads.
+	RemoteIndexLoads uint64
+	// RemoteIndexBytes counts remote pack index bytes loaded.
+	RemoteIndexBytes int64
+	// LastRemoteIndexBytes is the byte length of the latest remote index load.
+	LastRemoteIndexBytes int64
 }
 
 // packLookup counts the packs one lookup consulted.
@@ -78,15 +129,24 @@ type packLookup struct {
 }
 
 type packLookupStats struct {
-	LookupCount        uint64
-	CandidatePacks     uint64
-	OpenedPacks        uint64
-	NegativePacks      uint64
-	TargetHits         uint64
+	// LookupCount counts block lookups performed on the store.
+	LookupCount uint64
+	// CandidatePacks counts candidate packs matched by bloom filters.
+	CandidatePacks uint64
+	// OpenedPacks counts candidate packs opened during lookups.
+	OpenedPacks uint64
+	// NegativePacks counts opened packs that did not contain the key.
+	NegativePacks uint64
+	// TargetHits counts lookups satisfied by a pack engine.
+	TargetHits uint64
+	// LastCandidatePacks is the candidate pack count for the latest lookup.
 	LastCandidatePacks int
-	LastOpenedPacks    int
-	LastNegativePacks  int
-	LastTargetHit      bool
+	// LastOpenedPacks is the opened pack count for the latest lookup.
+	LastOpenedPacks int
+	// LastNegativePacks is the negative pack count for the latest lookup.
+	LastNegativePacks int
+	// LastTargetHit reports whether the latest lookup found the key.
+	LastTargetHit bool
 }
 
 const bloomFalsePositiveRiskThreshold = 0.01

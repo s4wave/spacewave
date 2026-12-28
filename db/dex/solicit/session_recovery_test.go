@@ -91,16 +91,14 @@ func TestHigherPeerRecoversOneSidedLoss(t *testing.T) {
 	}
 
 	// A waiting read gets the block once the session is restored.
-	start := time.Now()
-	stored, err := store.GetStoredBlock(block.WithWaitingRead(ctx), ref)
+	readCtx, readCancel := context.WithTimeout(ctx, recoveryWait)
+	defer readCancel()
+	stored, err := store.GetStoredBlock(block.WithWaitingRead(readCtx), ref)
 	if err != nil {
 		t.Fatalf("read after one-sided loss: %v", err)
 	}
 	if stored == nil || !bytes.Equal(stored.Data, data) {
 		t.Fatalf("read after one-sided loss = %v", stored)
-	}
-	if elapsed := time.Since(start); elapsed > recoveryWait {
-		t.Fatalf("read waited %s for the recovery", elapsed)
 	}
 	if len(openTestSessions(higher.dex)) == 0 {
 		t.Fatal("higher peer has no session after the read")

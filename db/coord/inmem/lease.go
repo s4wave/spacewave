@@ -25,6 +25,7 @@ func (*lease) Err() error {
 	return nil
 }
 
+// Refresh returns the latest snapshot while holding the lease.
 func (l *lease) Refresh(ctx context.Context) (*coord.Snapshot, error) {
 	// Require a live request for a scope that supports generation snapshots.
 	if err := ctx.Err(); err != nil {
@@ -45,6 +46,7 @@ func (l *lease) Refresh(ctx context.Context) (*coord.Snapshot, error) {
 	return l.state.snapshot(l.scope), nil
 }
 
+// Publish appends event and broadcasts it to scope watchers.
 func (l *lease) Publish(ctx context.Context, event coord.Event) (*coord.Snapshot, error) {
 	// Require a live request for a scope that supports generation snapshots.
 	if err := ctx.Err(); err != nil {

@@ -1083,7 +1083,15 @@ func (h *FSHandle) Rename(ctx context.Context, dest *FSHandle, destName string, 
 // MknodWithContent creates a file entry with content written atomically.
 // The inode at h must be a directory.
 // The new file appears fully formed with all content written.
-func (h *FSHandle) MknodWithContent(ctx context.Context, name string, nodeType FSCursorNodeType, dataLen int64, rdr io.Reader, permissions fs.FileMode, ts time.Time) error {
+func (h *FSHandle) MknodWithContent(
+	ctx context.Context,
+	name string,
+	nodeType FSCursorNodeType,
+	dataLen int64,
+	rdr io.Reader,
+	permissions fs.FileMode,
+	ts time.Time,
+) error {
 	return h.i().accessInode(ctx, func(cursor FSCursor, ops FSCursorOps) error {
 		// A backend must opt in before it can enforce a publication precondition.
 		if IsExclusiveFileCreate(ctx) || len(ExpectedFileVersion(ctx)) != 0 {

@@ -23,23 +23,20 @@ const (
 
 // ExtentMapping mirrors struct s4fs_extent_arg in s4fs_proto.h.
 type ExtentMapping struct {
-	Inode        uint64
-	FileOffset   uint64
-	DiskOffset   uint64
-	Length       uint32
-	Flags        uint32
-	PinGen       uint64
+	// Inode identifies the target inode number.
+	Inode uint64
+	// FileOffset is the byte offset inside the file.
+	FileOffset uint64
+	// DiskOffset is the byte offset on the backing store.
+	DiskOffset uint64
+	// Length is the extent length in bytes.
+	Length uint32
+	// Flags holds extent behavior flags such as verification mode.
+	Flags uint32
+	// PinGen records the pin generation guarding the extent.
+	PinGen uint64
+	// ExpectedHash holds the expected SHA-256 digest when verification is enabled.
 	ExpectedHash [32]byte
-}
-
-// KernelStats mirrors struct s4fs_stats in s4fs_proto.h.
-type KernelStats struct {
-	RingRequests        uint64
-	RingReadPages       uint64
-	DirectBioHits       uint64
-	DirectBioBytes      uint64
-	DirectBioHashErrors uint64
-	ActiveExtents       uint64
 }
 
 // SetBackingFD binds backingFile (raw block device or local store file) to dev
@@ -63,14 +60,4 @@ func RegisterExtent(dev *os.File, ext ExtentMapping) error {
 func InvalidateExtents(dev *os.File, targetIno uint64) error {
 	// Issue S4FS_IOC_INVALIDATE_EXTENTS to fence compaction.
 	return deviceIoctl(dev, s4fsIocInvalidateExtents, unsafe.Pointer(&targetIno)) //nolint:gosec // fixed ioctl pointer
-}
-
-// ReadKernelStats queries s4fs.ko counters for ring vs direct-bio reads.
-func ReadKernelStats(dev *os.File) (KernelStats, error) {
-	// Issue S4FS_IOC_STATS into a zeroed KernelStats struct.
-	var st KernelStats
-	if err := deviceIoctl(dev, s4fsIocStats, unsafe.Pointer(&st)); err != nil { //nolint:gosec // fixed ioctl pointer
-		return KernelStats{}, err
-	}
-	return st, nil
 }

@@ -7,6 +7,7 @@ import "errors"
 // device's local disk rather than the operation itself, replay treats it as a
 // transient gap and retries instead of recording a deterministic refusal.
 type StorageError struct {
+	// Err holds the underlying storage failure.
 	Err error
 }
 

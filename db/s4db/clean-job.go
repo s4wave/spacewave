@@ -90,6 +90,7 @@ func (s *scheduler) cleanStep(ctx context.Context) (bool, error) {
 // remain provably unchanged between snapSeq and base, avoiding redundant disk
 // lookups inside the writer lock.
 func cleanKnownAt(base *state, snapSeq uint64, batch []tentry, known map[string]knownValue) map[string]knownValue {
+	// Keep only snapshot values still unchanged at base.
 	if len(known) == 0 || base.keptFrom > snapSeq {
 		return nil
 	}

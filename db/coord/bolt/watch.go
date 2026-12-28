@@ -21,10 +21,12 @@ type watch struct {
 	once       atomic.Bool
 }
 
+// Events returns the channel receiving coordination events.
 func (w *watch) Events() <-chan coord.Event {
 	return w.events
 }
 
+// Close stops the watcher and closes its event channel.
 func (w *watch) Close() error {
 	var err error
 	if w.once.CompareAndSwap(false, true) {

@@ -212,8 +212,15 @@ func parseRecord(rec []byte, start, total int64) ([]entry, int, int, uint32, int
 		if err != nil || size > end-uint64(off) { //nolint:gosec // offsets are non-negative.
 			return nil, 0, 0, 0, int64(end), errBadRecord //nolint:gosec // end is bounded by the pack.
 		}
-		entries = append(entries, entry{key: key, batch: start, off: off, size: int64(size), stripe: block.BlockRemovalStripeForDigest(key)}) //nolint:gosec // bounded by end.
-		off += int64(size)                                                                                                                    //nolint:gosec // bounded by end.
+		entrySize := int64(size) //nolint:gosec // bounded by end.
+		entries = append(entries, entry{
+			key:    key,
+			batch:  start,
+			off:    off,
+			size:   entrySize,
+			stripe: block.BlockRemovalStripeForDigest(key),
+		})
+		off += entrySize
 	}
 	if len(body) != 0 || off != int64(end) { //nolint:gosec // end is bounded by the pack.
 		return nil, 0, 0, 0, int64(end), errBadRecord //nolint:gosec // end is bounded by the pack.

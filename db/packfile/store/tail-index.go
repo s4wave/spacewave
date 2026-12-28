@@ -140,6 +140,7 @@ func cmpUint64(a, b uint64) int {
 // window returns the n tail bytes at pack offset pos, or an error when they
 // are not all inside the tail, as reading the tail as a file does.
 func (t *tailIndex) window(pos uint64, n int) ([]byte, error) {
+	// Reject positions before the tail and lengths that run past its end.
 	if pos < t.base {
 		return nil, io.EOF
 	}
@@ -158,7 +159,7 @@ func (t *tailIndex) rawEntry(i int) ([]byte, uint64, error) {
 	at := t.table + 8*i
 	sizePos := binary.LittleEndian.Uint64(t.tail[at : at+8])
 
-	// Read the size varint through a ten byte window, as go-kvfile does.
+	// Read and decode the size varint through a ten byte window, as go-kvfile does.
 	buf, err := t.window(sizePos, 10)
 	if err != nil {
 		return nil, 0, errors.Wrapf(err, "read index entry %d size", i)
@@ -167,12 +168,16 @@ func (t *tailIndex) rawEntry(i int) ([]byte, uint64, error) {
 	if n < 0 {
 		return nil, 0, errors.Errorf("invalid index entry size varint at %v", sizePos)
 	}
+
+	// Reject oversized entry lengths before slicing backward into the tail.
 	if size > maxTailEntryBytes {
 		return nil, 0, errors.Errorf("invalid index entry size at %v: %v > %v", sizePos, size, maxTailEntryBytes)
 	}
 	if sizePos < size {
 		return nil, 0, errors.Errorf("invalid index entry size %v at %v: larger than its position", size, sizePos)
 	}
+
+	// Read the entry bytes immediately preceding the size varint.
 	entryPos := sizePos - size
 	raw, err := t.window(entryPos, int(size))
 	if err != nil {
@@ -185,6 +190,7 @@ func (t *tailIndex) rawEntry(i int) ([]byte, uint64, error) {
 // validated, so a read cannot fail. An entry that cannot be read reads as
 // empty and is never matched.
 func (t *tailIndex) entry(i int) ([]byte, uint64, uint64) {
+	// Read and decode entry i, treating any unreadable entry as empty.
 	raw, _, err := t.rawEntry(i)
 	if err != nil {
 		return nil, 0, 0

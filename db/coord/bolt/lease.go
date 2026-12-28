@@ -33,6 +33,7 @@ func (l *lease) Err() error {
 	return l.inner.Err()
 }
 
+// Refresh returns the latest snapshot while holding the lease.
 func (l *lease) Refresh(ctx context.Context) (*coord.Snapshot, error) {
 	// The held coordination lock excludes external writers for this lease.
 	// Remap only on entry, before its snapshots open. Remapping again would
@@ -54,6 +55,7 @@ func (l *lease) Refresh(ctx context.Context) (*coord.Snapshot, error) {
 	return snapshot, nil
 }
 
+// Publish records event under the held bbolt coordination lock.
 func (l *lease) Publish(ctx context.Context, event coord.Event) (*coord.Snapshot, error) {
 	// Validate the inner lease before publishing a bbolt event.
 	if _, err := l.inner.Refresh(ctx); err != nil {
@@ -80,6 +82,7 @@ func (l *lease) Publish(ctx context.Context, event coord.Event) (*coord.Snapshot
 	return snapshot, nil
 }
 
+// Release releases the underlying lease and coordination lock.
 func (l *lease) Release(ctx context.Context) error {
 	// Serialize lease release and preserve the first release result.
 	l.mtx.Lock()

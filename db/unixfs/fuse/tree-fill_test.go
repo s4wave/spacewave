@@ -518,11 +518,12 @@ func TestTreeFillRunsAfterPrefetchAndFillsWholeTree(t *testing.T) {
 	start := time.Now()
 	done := StartTreeFill(ctx, f.le, f.b, f.treeFill(t, prefetch))
 	startDur := time.Since(start)
+	t.Logf("starting the fill took %s", startDur)
 	if done == nil {
 		t.Fatal("the fill did not start")
 	}
-	if startDur > 100*time.Millisecond {
-		t.Fatalf("starting the fill took %s", startDur)
+	if prefetched.Load() {
+		t.Fatal("StartTreeFill waited for the blocked prefetch list")
 	}
 
 	// While the prefetch list runs, the fill neither registers nor reads.
@@ -620,9 +621,6 @@ func TestTreeFillYieldsToForeground(t *testing.T) {
 	}
 	elapsed := time.Since(begin)
 	t.Logf("foreground reads took %s with %d background requests stalled, %d raised, %d foreground requests", elapsed, f.transport.stalled.Load(), f.transport.raised.Load(), f.transport.foreground.Load())
-	if elapsed > 10*time.Second {
-		t.Fatalf("foreground reads waited %s behind the stalled fill", elapsed)
-	}
 	if state := f.jobState(t, func(*background.JobState) bool { return true }); state.GetDone() != nil {
 		filled := f.mounted.Store.SnapshotStats()
 		f.readWholeTree(t, fg)

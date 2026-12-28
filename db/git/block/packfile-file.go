@@ -154,11 +154,22 @@ type packfileInfo struct {
 	size int64
 }
 
-func (i packfileInfo) Name() string       { return i.name }
-func (i packfileInfo) Size() int64        { return i.size }
-func (i packfileInfo) Mode() fs.FileMode  { return 0o444 }
+// Name returns the packfile name.
+func (i packfileInfo) Name() string { return i.name }
+
+// Size returns the packfile size in bytes.
+func (i packfileInfo) Size() int64 { return i.size }
+
+// Mode returns the read-only packfile mode bits.
+func (i packfileInfo) Mode() fs.FileMode { return 0o444 }
+
+// ModTime returns the zero modification time.
 func (i packfileInfo) ModTime() time.Time { return time.Time{} }
-func (i packfileInfo) IsDir() bool        { return false }
-func (i packfileInfo) Sys() any           { return nil }
+
+// IsDir always reports false for a packfile.
+func (i packfileInfo) IsDir() bool { return false }
+
+// Sys returns nil because packfiles expose no underlying OS stat value.
+func (i packfileInfo) Sys() any { return nil }
 
 var _ billy.File = (*PackfileFile)(nil)

@@ -10,10 +10,12 @@ type watch struct {
 	done  chan struct{}
 }
 
+// Events returns the channel receiving coordination events.
 func (w *watch) Events() <-chan coord.Event {
 	return w.ch
 }
 
+// Close detaches the watcher and closes its event channel.
 func (w *watch) Close() error {
 	// Hold the coordinator lock while detaching the scope watcher.
 	w.c.mu.Lock()

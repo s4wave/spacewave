@@ -2,10 +2,27 @@ package inmem
 
 import "sync"
 
-var (
-	volumeCoordinatorsMu sync.Mutex
-	volumeCoordinators   = map[string]*Coordinator{}
-)
+type coordinatorRegistry struct {
+	mu       sync.Mutex
+	byVolume map[string]*Coordinator
+}
+
+var defaultVolumeCoordinators = &coordinatorRegistry{
+	byVolume: make(map[string]*Coordinator),
+}
+
+// forVolume returns or creates the coordinator stored for volumeID.
+func (r *coordinatorRegistry) forVolume(volumeID string) *Coordinator {
+	// Serialize lookup and lazy creation for the requested Volume id.
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	coordinator := r.byVolume[volumeID]
+	if coordinator == nil {
+		coordinator = NewCoordinator()
+		r.byVolume[volumeID] = coordinator
+	}
+	return coordinator
+}
 
 // ForVolume returns the process-local coordinator for a Volume id.
 func ForVolume(volumeID string) *Coordinator {
@@ -15,12 +32,5 @@ func ForVolume(volumeID string) *Coordinator {
 	}
 
 	// Reuse or register the process-local coordinator for this Volume.
-	volumeCoordinatorsMu.Lock()
-	defer volumeCoordinatorsMu.Unlock()
-	coordinator := volumeCoordinators[volumeID]
-	if coordinator == nil {
-		coordinator = NewCoordinator()
-		volumeCoordinators[volumeID] = coordinator
-	}
-	return coordinator
+	return defaultVolumeCoordinators.forVolume(volumeID)
 }

@@ -704,7 +704,15 @@ func (o *OverlayFSCursorOps) Remove(ctx context.Context, names []string, ts time
 }
 
 // MknodWithContent implements FSCursorOps.
-func (o *OverlayFSCursorOps) MknodWithContent(ctx context.Context, name string, nodeType unixfs.FSCursorNodeType, dataLen int64, rdr io.Reader, permissions fs.FileMode, ts time.Time) error {
+func (o *OverlayFSCursorOps) MknodWithContent(
+	ctx context.Context,
+	name string,
+	nodeType unixfs.FSCursorNodeType,
+	dataLen int64,
+	rdr io.Reader,
+	permissions fs.FileMode,
+	ts time.Time,
+) error {
 	// Require a live overlay directory before creating a file with content.
 	if o.CheckReleased() {
 		return unixfs_errors.ErrReleased

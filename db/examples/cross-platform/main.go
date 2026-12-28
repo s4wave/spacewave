@@ -14,6 +14,7 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+// Run executes the cross-platform example.
 func Run(ctx context.Context, le *logrus.Entry) error {
 	// Construct the core bus.
 	b, sr, err := core.NewCoreBus(ctx, le)

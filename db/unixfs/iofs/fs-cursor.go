@@ -89,7 +89,7 @@ func (f *FSCursor) CheckReleased() bool {
 }
 
 // GetPath resolves and returns the path to this cursor.
-// Note: do not edit the returned slice!
+// Note: do not edit the returned slice.
 func (f *FSCursor) GetPath() []string {
 	if f.parent == nil {
 		return nil

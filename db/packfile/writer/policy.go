@@ -13,12 +13,18 @@ const (
 
 // Policy describes pack construction limits and required metadata.
 type Policy struct {
-	MaxPackBytes       int64
-	MaxBlocksPerPack   uint64
+	// MaxPackBytes bounds the size of a single packfile in bytes.
+	MaxPackBytes int64
+	// MaxBlocksPerPack bounds the number of blocks stored in one packfile.
+	MaxBlocksPerPack uint64
+	// BloomFalsePositive sets the target bloom filter false-positive rate.
 	BloomFalsePositive float64
+	// RequireBloomFilter requires every packfile entry to carry a bloom filter.
 	RequireBloomFilter bool
-	RequireBlockCount  bool
-	RequireCreatedAt   bool
+	// RequireBlockCount requires every packfile entry to record its block count.
+	RequireBlockCount bool
+	// RequireCreatedAt requires every packfile entry to record its creation time.
+	RequireCreatedAt bool
 }
 
 // DefaultPolicy returns the shared Spacewave pack construction policy.

@@ -240,6 +240,7 @@ func (st *state) shrinkEnd(n uint64) (uint64, bool) {
 // together with the suffix length. Only pending value chunks become releasable
 // when markStep advances the logged durable mark.
 func (st *state) tailPendingValue() (maxSeq uint64, count int) {
+	// Walk trailing pending chunks above the truncation floor.
 	t := st.m.table
 	end := t.end()
 	floor := uint64(firstChunk + 3)

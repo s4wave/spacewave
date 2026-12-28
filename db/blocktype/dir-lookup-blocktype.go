@@ -55,7 +55,7 @@ func NewLookupBlockType(blockTypeID string) LookupBlockType {
 }
 
 // Validate validates the directive.
-// This is a cursory validation to see if the values "look correct."
+// This is a cursory validation to see if the values look correct.
 func (d *lookupBlockType) Validate() error {
 	return nil
 }

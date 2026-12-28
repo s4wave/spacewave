@@ -15,6 +15,7 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+// Run executes the block-store-volume prototype.
 func Run(ctx context.Context, le *logrus.Entry) error {
 	// Start the storage bus used by the prototype volume.
 	b, sr, err := core.NewCoreBus(ctx, le)

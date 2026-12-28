@@ -14,6 +14,7 @@ import (
 
 // HttpClient can perform http requests.
 type HttpClient interface {
+	// Do executes req and returns the HTTP response.
 	Do(req *http.Request) (*http.Response, error)
 }
 
@@ -93,7 +94,7 @@ func (r *HTTPRangeReader) ReadAt(buf []byte, off int64) (int, error) {
 // SliceReadAt reads a slice of data from the requested location.
 // NOTE: the returned slice may start before or after the requested location
 // and length.
-// NOTE: SliceReadAt may return a completely different range than requested!
+// NOTE: SliceReadAt may return a completely different range than requested.
 func (r *HTTPRangeReader) SliceReadAt(offset, length int64) (dataOffset int64, data []byte, err error) {
 	// Reject a range with a negative offset or no buffer space.
 	if offset < 0 {

@@ -307,11 +307,16 @@ func (p *Pool[T]) preferredLocked(queue []*waiter[T]) int {
 			continue
 		}
 		// Take the waiter when any free lane is one it prefers.
-		if slices.ContainsFunc(p.free, w.prefer) {
+		if p.prefersFreeLocked(w.prefer) {
 			return i
 		}
 	}
 	return 0
+}
+
+// prefersFreeLocked reports whether any free lane satisfies prefer.
+func (p *Pool[T]) prefersFreeLocked(prefer func(T) bool) bool {
+	return slices.ContainsFunc(p.free, prefer)
 }
 
 // raise moves a waiting call whose class rose to the queue of its new class,

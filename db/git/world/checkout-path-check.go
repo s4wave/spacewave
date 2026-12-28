@@ -164,6 +164,7 @@ func unsafeSymlinkPathReason(p string) string {
 // unsafeCheckoutPathReason returns a non-empty reason if p is unsafe or
 // platform-dependent for deterministic Git checkout across all OSes.
 func unsafeCheckoutPathReason(p string) string {
+	// Reject empty paths, backslashes, control bytes, and leading drive prefixes.
 	if p == "" {
 		return "empty path"
 	}
@@ -179,6 +180,7 @@ func unsafeCheckoutPathReason(p string) string {
 		return "contains windows drive prefix"
 	}
 
+	// Reject unsafe or OS-reserved path components.
 	parts := strings.SplitSeq(p, "/")
 	for part := range parts {
 		if part == "" || part == "." || part == ".." {

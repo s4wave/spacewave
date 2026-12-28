@@ -45,31 +45,6 @@ type ReadStats struct {
 	ValueBytes uint64
 }
 
-// BGReadStats counts process-wide background point-read and bgBlockCache
-// outcomes since the process started.
-type BGReadStats struct {
-	// ConsecHits counts consecutive worker block reuses within a batch.
-	ConsecHits uint64
-	// FGCacheHits counts background lookups answered by foreground blockCache.
-	FGCacheHits uint64
-	// BGCacheHits counts bgBlockCache hits.
-	BGCacheHits uint64
-	// BGCacheMisses counts bgBlockCache misses.
-	BGCacheMisses uint64
-	// BGCacheAdmits counts second-touch admissions into bgBlockCache.
-	BGCacheAdmits uint64
-	// BGCacheEvictions counts entries evicted from bgBlockCache.
-	BGCacheEvictions uint64
-	// BlockReads counts verified run blocks read from storage by background point reads.
-	BlockReads uint64
-	// BlockBytes counts verified run bytes read from storage by background point reads.
-	BlockBytes uint64
-	// ValueReads counts verified external values read from storage by background lookups.
-	ValueReads uint64
-	// ValueBytes counts verified external value bytes read from storage by background lookups.
-	ValueBytes uint64
-}
-
 // ProcessReadStats returns the read counters of every DB in the process.
 func ProcessReadStats() ReadStats {
 	return ReadStats{
@@ -95,25 +70,4 @@ func ProcessBGReadStats() BGReadStats {
 		ValueReads:       bgReadCounters.valueReads.Load(),
 		ValueBytes:       bgReadCounters.valueBytes.Load(),
 	}
-}
-
-// HandleReadStats reports checked storage reads and cache outcomes for one DB
-// handle.
-type HandleReadStats struct {
-	// CheckedBlockReads counts verified run/metadata reads in readChecked.
-	CheckedBlockReads uint64
-	// CheckedBlockBytes counts verified run/metadata bytes read from storage.
-	CheckedBlockBytes uint64
-	// DataCacheHits counts run data block cache hits.
-	DataCacheHits uint64
-	// DataCacheMisses counts run data block cache misses.
-	DataCacheMisses uint64
-	// CheckedValueReads counts verified external value reads from storage.
-	CheckedValueReads uint64
-	// CheckedValueBytes counts verified external value bytes read from storage.
-	CheckedValueBytes uint64
-	// ValueCacheHits counts external value reads answered from blockCache.
-	ValueCacheHits uint64
-	// ValueCacheMisses counts external value reads that missed blockCache.
-	ValueCacheMisses uint64
 }

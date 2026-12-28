@@ -17,6 +17,7 @@ type funcEngine struct {
 	buildTx func(ctx context.Context, write bool) (Tx, error)
 }
 
+// NewTransaction calls the configured transaction builder.
 func (e *funcEngine) NewTransaction(ctx context.Context, write bool) (Tx, error) {
 	if e == nil || e.buildTx == nil {
 		return nil, errors.New("nil git transaction factory")
