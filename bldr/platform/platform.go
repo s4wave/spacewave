@@ -75,3 +75,15 @@ func IsWebPlatform(p Platform) bool {
 	}
 	return false
 }
+
+// PreferenceRank orders runnable platforms: native desktop first, then
+// JavaScript, then legacy browser platforms. Lower ranks are preferred.
+func PreferenceRank(platformID string) int {
+	if strings.HasPrefix(platformID, PlatformID_WEB+"/") {
+		return 2
+	}
+	if platformID == PlatformID_JS {
+		return 1
+	}
+	return 0
+}

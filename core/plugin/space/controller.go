@@ -633,7 +633,7 @@ func (c *Controller) reconcilePlugins(ctx context.Context, ws world.WorldState, 
 	// Publish the plugins that wait for approval when this pass ends. An
 	// approval belongs to a peer, so publish an empty list if the Space has no
 	// peer.
-	refused := make(map[string][]*manifest.ManifestRef)
+	refused := make(map[string]UnadmittedInstall)
 	defer func() {
 		if loads.gate.peerID == "" {
 			clear(refused)
@@ -666,6 +666,9 @@ func (c *Controller) reconcilePlugins(ctx context.Context, ws world.WorldState, 
 			candidates = loads.hosted.byPlugin[pid]
 		}
 		admitted, open := loads.gate.admitted(ctx, pid, candidates)
+		if refusedRefs, openPlatforms := preferredRefused(candidates, open); len(refusedRefs) != 0 {
+			refused[pid] = UnadmittedInstall{Manifests: refusedRefs, OpenPlatforms: openPlatforms, hasAdmitted: len(admitted) != 0}
+		}
 
 		// Stop a build as soon as its approval is withdrawn, without waiting
 		// for a replacement to run. Its load is released, so ignore what its
@@ -699,15 +702,13 @@ func (c *Controller) reconcilePlugins(ctx context.Context, ws world.WorldState, 
 		// Keep the approved build running while every newer build waits for
 		// approval.
 		if len(admitted) == 0 && len(candidates) != 0 && existed && len(previous.manifests) != 0 {
-			refused[pid] = candidates
 			continue
 		}
 
-		// Unload a pinned plugin that has no approved build. Record its builds
-		// here, because the scheduler reports only the builds it was asked to
-		// load.
+		// Unload a pinned plugin that has no approved build. Its refused
+		// preferred builds were recorded above, because the scheduler reports
+		// only the builds it was asked to load.
 		if len(installKeys) != 0 && len(admitted) == 0 {
-			refused[pid] = candidates
 			if existed {
 				previous.release()
 				delete(refs, pid)

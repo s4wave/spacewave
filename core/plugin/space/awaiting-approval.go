@@ -69,7 +69,7 @@ func (c *Controller) WatchAwaitingApproval(ctx context.Context, pluginIDs []stri
 		}
 		installs, installsCh := c.GetUnadmittedInstallsAndWaitCh()
 		for _, id := range pluginIDs {
-			if installs[id] != nil {
+			if install := installs[id]; install != nil && !install.hasAdmitted {
 				ids = append(ids, id)
 			}
 		}

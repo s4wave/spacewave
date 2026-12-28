@@ -15,6 +15,7 @@ import (
 	"github.com/aperturerobotics/util/keyed"
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
 	bldr_manifest_world "github.com/s4wave/spacewave/bldr/manifest/world"
+	bldr_platform "github.com/s4wave/spacewave/bldr/platform"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	plugin_approval "github.com/s4wave/spacewave/core/plugin/approval"
 	plugin_objecttype "github.com/s4wave/spacewave/core/plugin/objecttype"
@@ -772,5 +773,52 @@ func TestPendingRootLoadNamesPeer(t *testing.T) {
 	case peerID := <-sent:
 		t.Fatalf("Space sent a load naming a root, peer %q", peerID)
 	default:
+	}
+}
+
+// TestPreferredRefusedSelection checks preferred-per-platform selection from
+// candidates vs open, stale predecessor omission, pending preservation, and
+// platform-preference suppression in AwaitingApproval.
+func TestPreferredRefusedSelection(t *testing.T) {
+	// Build test refs for native linux and js platforms.
+	const linux, js = "desktop/linux/amd64", bldr_platform.PlatformID_JS
+	makeRef := func(name, platform string, rev uint64) *bldr_manifest.ManifestRef {
+		ref := testRootRef(t, name)
+		ref.Meta = &bldr_manifest.ManifestMeta{PlatformId: platform, Rev: rev}
+		return ref
+	}
+	linuxNew := makeRef("linux-new", linux, 2)
+	linuxOld := makeRef("linux-old", linux, 1)
+	jsNew := makeRef("js-new", js, 10)
+	dual := map[string]struct{}{linux: {}, js: {}}
+	jsOnly := map[string]struct{}{js: {}}
+
+	// Verify each candidate/open mix and resulting AwaitingApproval projection.
+	cases := []struct {
+		name       string
+		candidates []*bldr_manifest.ManifestRef
+		open       []*bldr_manifest.ManifestRef
+		platforms  map[string]struct{}
+		wantRefuse int
+		wantRev    uint64
+	}{
+		{name: "all open", candidates: []*bldr_manifest.ManifestRef{linuxNew, linuxOld}, open: []*bldr_manifest.ManifestRef{linuxNew, linuxOld}, platforms: dual},
+		{name: "mixed preferred refused", candidates: []*bldr_manifest.ManifestRef{linuxNew, linuxOld}, open: []*bldr_manifest.ManifestRef{linuxOld}, platforms: dual, wantRefuse: 1, wantRev: 2},
+		{name: "admitted or pending preferred hides stale", candidates: []*bldr_manifest.ManifestRef{linuxNew, linuxOld}, open: []*bldr_manifest.ManifestRef{linuxNew}, platforms: dual},
+		{name: "js refused linux open suppressed on dual", candidates: []*bldr_manifest.ManifestRef{jsNew, linuxNew, linuxOld}, open: []*bldr_manifest.ManifestRef{linuxNew}, platforms: dual, wantRefuse: 1},
+		{name: "js refused linux open shown on js-only", candidates: []*bldr_manifest.ManifestRef{jsNew, linuxNew, linuxOld}, open: []*bldr_manifest.ManifestRef{linuxNew}, platforms: jsOnly, wantRefuse: 1, wantRev: 10},
+		{name: "both refused prefers native", candidates: []*bldr_manifest.ManifestRef{jsNew, linuxNew, linuxOld}, open: nil, platforms: dual, wantRefuse: 2, wantRev: 2},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			refused, openPlatforms := preferredRefused(tc.candidates, tc.open)
+			if len(refused) != tc.wantRefuse {
+				t.Fatalf("refused = %d, want %d", len(refused), tc.wantRefuse)
+			}
+			install := &UnadmittedInstall{Manifests: refused, OpenPlatforms: openPlatforms}
+			if got := install.AwaitingApproval(tc.platforms).GetAwaitingApproval().GetCandidateManifestRev(); got != tc.wantRev {
+				t.Fatalf("awaiting rev = %d, want %d", got, tc.wantRev)
+			}
+		})
 	}
 }

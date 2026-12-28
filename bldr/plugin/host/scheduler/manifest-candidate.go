@@ -1,8 +1,6 @@
 package plugin_host_scheduler
 
 import (
-	"strings"
-
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
 	manifest_world "github.com/s4wave/spacewave/bldr/manifest/world"
 	bldr_platform "github.com/s4wave/spacewave/bldr/platform"
@@ -100,17 +98,5 @@ func candidateRank(platformID string, host plugin_host.PluginHost) int {
 	if host == nil {
 		return 3
 	}
-	return platformPreferenceRank(platformID)
-}
-
-// platformPreferenceRank prefers native desktop hosts, then JavaScript, then
-// legacy browser platforms. Lower ranks are preferred.
-func platformPreferenceRank(platformID string) int {
-	if strings.HasPrefix(platformID, bldr_platform.PlatformID_WEB+"/") {
-		return 2
-	}
-	if platformID == bldr_platform.PlatformID_JS {
-		return 1
-	}
-	return 0
+	return bldr_platform.PreferenceRank(platformID)
 }
