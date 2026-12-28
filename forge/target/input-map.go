@@ -39,6 +39,19 @@ func (m InputMap) ObjectRef(name string) (*bucket.ObjectRef, error) {
 	return ref, nil
 }
 
+// PinWorldObject replaces the value of the named World object input with
+// snapshot, the value recorded when its execution was created, so the execution
+// reads that version of an object that has changed since. It reports whether it
+// did: a value that is no snapshot, or an input of another kind, is left alone.
+func (m InputMap) PinWorldObject(name string, snapshot *forge_value.Value) bool {
+	current, ok := m[name].(*ivWorldObject)
+	if !ok || snapshot.GetWorldObjectSnapshot().GetRootRef().GetEmpty() {
+		return false
+	}
+	m[name] = newInputValueWorldObject(NewInputValueInline(snapshot), current.InputValueWorld, current.objs, current.err)
+	return true
+}
+
 // BuildValueSet builds a ValueSet from all InlineValue inputs.
 func (m InputMap) BuildValueSet() *ValueSet {
 	values := make([]*forge_value.Value, 0, len(m))

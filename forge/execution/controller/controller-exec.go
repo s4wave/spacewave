@@ -2,6 +2,7 @@ package execution_controller
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
@@ -368,6 +369,18 @@ func (c *Controller) processExec(
 	inputSet := withoutLocalBuckets(inputValueSet.GetInputs(), bucketID)
 	exInputSet := withoutLocalBuckets(exState.GetValueSet().GetInputs(), bucketID)
 	addedInputs, removedInputs, changedInputs := exInputSet.Compare(inputSet)
+
+	// Read a World object that changed since the Execution was created at the
+	// snapshot the Execution recorded. The Task ignores such a change too, unless
+	// it watches the input, and then it cancels this Execution for a new one. The
+	// recorded value holds the snapshot's blocks.
+	changedInputs = slices.DeleteFunc(changedInputs, func(changed *forge_value.Value) bool {
+		recorded := inputsValMap[changed.GetName()].Clone()
+		if ref := recorded.GetWorldObjectSnapshot().GetRootRef(); ref.SizeVT() != 0 && ref.GetBucketId() == "" {
+			ref.BucketId = bucketID
+		}
+		return inputsMap.PinWorldObject(changed.GetName(), recorded)
+	})
 	inputsDirty := len(addedInputs)+len(removedInputs)+len(changedInputs) != 0
 	if inputsDirty {
 		dirtyNames := forge_value.GetValuesNames(addedInputs, removedInputs, changedInputs)
