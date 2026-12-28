@@ -623,40 +623,9 @@ func scanConfigSubtree(
 	defer delete(ancestors, realDir)
 
 	// Inspect child entries to separate layer content markers from nested layers.
-	entries, err := os.ReadDir(dir)
+	hasMarker, subDirs, err := classifyConfigEntries(realRoot, dir)
 	if err != nil {
-		return errors.Wrapf(err, "read config category %q", dir)
-	}
-	hasMarker := false
-	var subDirs []os.DirEntry
-	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), ".") {
-			continue
-		}
-		entryPath := filepath.Join(dir, entry.Name())
-		if entry.Type()&os.ModeSymlink != 0 {
-			if _, err := ensurePathWithinRoot(realRoot, entryPath); err != nil {
-				return err
-			}
-			info, statErr := os.Stat(entryPath)
-			if statErr != nil || !info.IsDir() {
-				continue
-			}
-			if _, isContent := layerContentDirs[entry.Name()]; isContent {
-				hasMarker = true
-				continue
-			}
-			subDirs = append(subDirs, entry)
-			continue
-		}
-		if !entry.IsDir() {
-			continue
-		}
-		if _, isContent := layerContentDirs[entry.Name()]; isContent {
-			hasMarker = true
-			continue
-		}
-		subDirs = append(subDirs, entry)
+		return err
 	}
 
 	// Record this directory as a layer when it is at depth >= 2 and either carries
@@ -1093,4 +1062,48 @@ func writeFragmentDigests(b *strings.Builder, tag string, files []FragmentFile) 
 		b.WriteString(DigestString(f.Content))
 		b.WriteByte('\n')
 	}
+}
+
+// classifyConfigEntries reads dir and separates layer content markers from
+// nested subdirectories while enforcing that symlinks remain under realRoot.
+func classifyConfigEntries(realRoot, dir string) (bool, []os.DirEntry, error) {
+	// Read directory entries before classifying them.
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false, nil, errors.Wrapf(err, "read config category %q", dir)
+	}
+
+	// Separate layer marker directories from nested layer candidates.
+	hasMarker := false
+	var subDirs []os.DirEntry
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		entryPath := filepath.Join(dir, entry.Name())
+		if entry.Type()&os.ModeSymlink != 0 {
+			if _, err := ensurePathWithinRoot(realRoot, entryPath); err != nil {
+				return false, nil, err
+			}
+			info, statErr := os.Stat(entryPath)
+			if statErr != nil || !info.IsDir() {
+				continue
+			}
+			if _, isContent := layerContentDirs[entry.Name()]; isContent {
+				hasMarker = true
+				continue
+			}
+			subDirs = append(subDirs, entry)
+			continue
+		}
+		if !entry.IsDir() {
+			continue
+		}
+		if _, isContent := layerContentDirs[entry.Name()]; isContent {
+			hasMarker = true
+			continue
+		}
+		subDirs = append(subDirs, entry)
+	}
+	return hasMarker, subDirs, nil
 }

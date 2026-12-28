@@ -163,6 +163,7 @@ func (p *Publication) graph() (*s4wave_flowgraph.UpdateFlowgraphRequest, error) 
 // stepConfig is the configuration of a Step's controller.
 type stepConfig interface {
 	config.Config
+	// MarshalJSON encodes the controller configuration as JSON.
 	MarshalJSON() ([]byte, error)
 }
 

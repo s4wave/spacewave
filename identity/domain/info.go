@@ -9,7 +9,7 @@ import (
 )
 
 // UnmarshalDomainInfo unmarshals a DomainInfo from a cursor.
-// If empty, returns nil, nil
+// If empty, returns nil, nil.
 func UnmarshalDomainInfo(ctx context.Context, bcs *block.Cursor) (*DomainInfo, error) {
 	return block.UnmarshalBlock[DomainInfo](ctx, bcs)
 }

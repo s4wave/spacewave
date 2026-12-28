@@ -14,7 +14,7 @@ type SelectIdentityDomain interface {
 	directive.Directive
 
 	// SelectIdentityDomainPurpose is the purpose of the SelectIdentityDomain.
-	// Current: "auth"
+	// Current: "auth".
 	SelectIdentityDomainPurpose() string
 }
 
@@ -52,7 +52,7 @@ func NewSelectIdentityDomain(purpose string) SelectIdentityDomain {
 }
 
 // SelectIdentityDomainPurpose is the purpose of the SelectIdentityDomain.
-// Current: "auth"
+// Current: "auth".
 func (s *selectIdentityDomain) SelectIdentityDomainPurpose() string {
 	return s.purpose
 }

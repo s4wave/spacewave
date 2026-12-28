@@ -719,7 +719,10 @@ func readHashFilesFromWorld(
 	if ws == nil || len(roots) == 0 {
 		return
 	}
+	var parsed map[string]string
 	_ = ws.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
+		// Reset callback-local digests on each replay attempt.
+		parsed = make(map[string]string)
 		trees := make([]*unixfs_block.FSTree, 0, len(roots)*2)
 		for _, ref := range roots {
 			_, bcs := cs.BuildTransactionAtRef(nil, ref)
@@ -738,13 +741,18 @@ func readHashFilesFromWorld(
 				continue
 			}
 			for fname, digest := range ParseBuildrootHashContent(raw) {
-				if out[fname] == "" {
-					out[fname] = digest
+				if out[fname] == "" && parsed[fname] == "" {
+					parsed[fname] = digest
 				}
 			}
 		}
 		return nil
 	})
+	for fname, digest := range parsed {
+		if out[fname] == "" {
+			out[fname] = digest
+		}
+	}
 }
 
 // readFileBytesFromTrees reads a bounded regular file (up to 1 MiB) from trees.

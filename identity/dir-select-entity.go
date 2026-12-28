@@ -14,7 +14,7 @@ type SelectIdentityEntity interface {
 	directive.Directive
 
 	// SelectIdentityEntityPurpose is the purpose of the SelectIdentityEntity.
-	// Current: "auth"
+	// Current: "auth".
 	SelectIdentityEntityPurpose() string
 	// SelectIdentityEntityDomainID is the domain id to select an entity.
 	SelectIdentityEntityDomainID() string
@@ -69,7 +69,7 @@ func NewSelectIdentityEntity(purpose, domainID string, prevErr error) SelectIden
 }
 
 // SelectIdentityEntityPurpose is the purpose of the SelectIdentityEntity.
-// Current: "auth"
+// Current: "auth".
 func (s *selectIdentityEntity) SelectIdentityEntityPurpose() string {
 	return s.purpose
 }

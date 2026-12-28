@@ -38,24 +38,39 @@ const (
 // uinputUserDev matches Linux struct uinput_user_dev (1116 bytes) for legacy
 // write-based device setup that works across all 5.x/6.x kernels without CGo.
 type uinputUserDev struct {
-	Name      [80]byte
+	// Name is the null-terminated virtual device name.
+	Name [80]byte
+	// IDBusType is the input device bus type.
 	IDBusType uint16
-	IDVendor  uint16
+	// IDVendor is the input device vendor ID.
+	IDVendor uint16
+	// IDProduct is the input device product ID.
 	IDProduct uint16
+	// IDVersion is the input device version.
 	IDVersion uint16
+	// FFEffects is the maximum number of force-feedback effects.
 	FFEffects uint32
-	AbsMax    [64]int32
-	AbsMin    [64]int32
-	AbsFuzz   [64]int32
-	AbsFlat   [64]int32
+	// AbsMax holds maximum values per absolute axis.
+	AbsMax [64]int32
+	// AbsMin holds minimum values per absolute axis.
+	AbsMin [64]int32
+	// AbsFuzz holds fuzz values per absolute axis.
+	AbsFuzz [64]int32
+	// AbsFlat holds flat values per absolute axis.
+	AbsFlat [64]int32
 }
 
 // inputEvent matches Linux struct input_event on 64-bit architectures (24 bytes).
 type inputEvent struct {
-	Sec   int64
-	Usec  int64
-	Type  uint16
-	Code  uint16
+	// Sec is the event timestamp seconds.
+	Sec int64
+	// Usec is the event timestamp microseconds.
+	Usec int64
+	// Type is the Linux input event type code.
+	Type uint16
+	// Code is the axis, key, or button code.
+	Code uint16
+	// Value is the event payload value.
 	Value int32
 }
 

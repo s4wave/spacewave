@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"slices"
 	"strconv"
 
 	"golang.org/x/sys/unix"
@@ -75,8 +74,12 @@ func dropCapabilities() error {
 
 	// Shrink the bounding set. The kernel refuses the first number past its last
 	// capability.
+	kept := make(map[uintptr]struct{}, len(keptCapabilities))
+	for _, capability := range keptCapabilities {
+		kept[capability] = struct{}{}
+	}
 	for capability := uintptr(0); ; capability++ {
-		if slices.Contains(keptCapabilities, capability) {
+		if _, keep := kept[capability]; keep {
 			continue
 		}
 		err := unix.Prctl(unix.PR_CAPBSET_DROP, capability, 0, 0, 0)

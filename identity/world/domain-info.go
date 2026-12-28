@@ -107,7 +107,7 @@ func LookupDomainInfos(ctx context.Context, w world.WorldState, objKeys []string
 }
 
 // CollectAllDomainInfos collects all DomainInfo states located in the store.
-// returns list of entities and object keys
+// returns list of entities and object keys.
 func CollectAllDomainInfos(ctx context.Context, w world.WorldState) ([]*identity_domain.DomainInfo, []string, error) {
 	// Collect and sort the object keys for stored domain information.
 	var objKeys []string
@@ -129,7 +129,7 @@ func CollectAllDomainInfos(ctx context.Context, w world.WorldState) ([]*identity
 }
 
 // ListDomainInfoEntities lists all Entity that link to the given domain object keys.
-// returns list of object keys
+// returns list of object keys.
 func ListDomainInfoEntities(ctx context.Context, w world.WorldState, domainKeys ...string) ([]string, error) {
 	return world.CollectGraphPathStepWithKeys(
 		ctx,
@@ -142,7 +142,7 @@ func ListDomainInfoEntities(ctx context.Context, w world.WorldState, domainKeys 
 }
 
 // CollectDomainInfoEntities collects all Entity linking to the domain.
-// returns list of Entities and object keys
+// returns list of Entities and object keys.
 func CollectDomainInfoEntities(ctx context.Context, w world.WorldState, domainKeys ...string) ([]*identity.Entity, error) {
 	objKeys, err := ListDomainInfoEntities(ctx, w, domainKeys...)
 	if err != nil {

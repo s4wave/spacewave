@@ -316,7 +316,10 @@ func (s *Service) loadVerifiedEntriesFromChildSpace(
 				continue
 			}
 			taskBody, terr := forge_task.LookupTaskBody(ctx, child.WorldState, sr.GetTaskKey())
-			if terr != nil || taskBody.GetTargetRef().GetEmpty() || taskBody.GetTaskState() != forge_task.State_TaskState_COMPLETE || !taskBody.GetResult().GetSuccess() || taskBody.GetResult().GetCanceled() || taskBody.GetResult().GetFailError() != "" {
+			res := taskBody.GetResult()
+			if terr != nil || taskBody.GetTargetRef().GetEmpty() ||
+				taskBody.GetTaskState() != forge_task.State_TaskState_COMPLETE ||
+				!res.GetSuccess() || res.GetCanceled() || res.GetFailError() != "" {
 				continue
 			}
 			pkgRef := findTaskOutputValueRef(taskBody, "pkg")
@@ -764,14 +767,9 @@ func verifySourceTaskProvenance(
 	for _, name := range dstTarget.GetExec().GetReuseIgnoreInputs() {
 		ignore[name] = struct{}{}
 	}
-	srcByName := make(map[string]*forge_value.Value, len(srcTask.GetValueSet().GetInputs()))
-	for _, in := range srcTask.GetValueSet().GetInputs() {
-		if _, skip := ignore[in.GetName()]; !skip {
-			if _, dup := srcByName[in.GetName()]; dup {
-				return errors.Errorf("duplicate source input %q", in.GetName())
-			}
-			srcByName[in.GetName()] = in
-		}
+	srcByName, err := indexNonIgnoredInputs(srcTask.GetValueSet().GetInputs(), ignore, "source")
+	if err != nil {
+		return err
 	}
 	dstByName := make(map[string]*forge_value.Value, len(dstInputs))
 	for _, in := range dstInputs {
@@ -809,4 +807,23 @@ func verifySourceTaskProvenance(
 		}
 	}
 	return nil
+}
+
+// indexNonIgnoredInputs indexes inputs not in ignore by name, rejecting duplicates.
+func indexNonIgnoredInputs(
+	inputs []*forge_value.Value,
+	ignore map[string]struct{},
+	side string,
+) (map[string]*forge_value.Value, error) {
+	byName := make(map[string]*forge_value.Value, len(inputs))
+	for _, in := range inputs {
+		if _, skip := ignore[in.GetName()]; skip {
+			continue
+		}
+		if _, dup := byName[in.GetName()]; dup {
+			return nil, errors.Errorf("duplicate %s input %q", side, in.GetName())
+		}
+		byName[in.GetName()] = in
+	}
+	return byName, nil
 }

@@ -123,7 +123,7 @@ func LookupEntities(ctx context.Context, w world.WorldState, objKeys []string) (
 }
 
 // CollectAllEntities collects all Entity states located in the store.
-// returns list of entities and object keys
+// returns list of entities and object keys.
 func CollectAllEntities(ctx context.Context, w world.WorldState) ([]*identity.Entity, []string, error) {
 	// Collect and sort the object keys for stored entities.
 	var objKeys []string
@@ -145,13 +145,13 @@ func CollectAllEntities(ctx context.Context, w world.WorldState) ([]*identity.En
 }
 
 // ListEntityKeypairs lists all Keypair linked to by the given entities.
-// returns list of object keys
+// returns list of object keys.
 func ListEntityKeypairs(ctx context.Context, w world.WorldState, entityKeys ...string) ([]string, error) {
 	return ListObjectKeypairs(ctx, w, entityKeys...)
 }
 
 // CollectEntityKeypairs collects all Keypair linked to by the given entities.
-// returns list of Keypair for each object key
+// returns list of Keypair for each object key.
 func CollectEntityKeypairs(ctx context.Context, w world.WorldState, entityKeys ...string) ([]*identity.Keypair, []string, error) {
 	return CollectObjectKeypairs(ctx, w, entityKeys...)
 }

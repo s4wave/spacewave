@@ -238,7 +238,12 @@ func (b *liveUIBackend) MovePointer(ctx context.Context, x, y float64) error {
 	// Fall back to origin-synced relative pointer motion via wlrctl under Wayland.
 	if b.wlrctlPath != "" && strings.TrimSpace(os.Getenv("WAYLAND_DISPLAY")) != "" {
 		if !synced {
-			_ = exec.CommandContext(ctx, b.wlrctlPath, "pointer", "move", strconv.Itoa(-int(b.width)), strconv.Itoa(-int(b.height))).Run() //nolint:gosec // resolved executable
+			// Move to the origin using the resolved wlrctl executable.
+			//nolint:gosec // b.wlrctlPath is a resolved local binary path.
+			_ = exec.CommandContext(
+				ctx, b.wlrctlPath, "pointer", "move",
+				strconv.Itoa(-int(b.width)), strconv.Itoa(-int(b.height)),
+			).Run()
 			dx, dy = px, py
 		}
 		if dx != 0 || dy != 0 {

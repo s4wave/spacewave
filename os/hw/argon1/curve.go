@@ -4,7 +4,9 @@ package argon1
 
 // FanStep maps a minimum CPU temperature in Celsius to a fan duty cycle (0..100).
 type FanStep struct {
+	// MinTempC is the minimum CPU temperature in Celsius for this step.
 	MinTempC int
+	// SpeedPct is the fan duty cycle from 0 to 100.
 	SpeedPct byte
 }
 

@@ -9,7 +9,9 @@ var (
 	// ErrUnattendedBootstrapUnsupported is returned when unattended signed
 	// bootstrap is requested before Spacewave OS's signed pre-enrollment
 	// contract exists.
-	ErrUnattendedBootstrapUnsupported = errors.New("skiff wifiaware bootstrap: unattended signed bootstrap is out of scope until Spacewave OS signed pre-enrollment exists")
+	ErrUnattendedBootstrapUnsupported = errors.New(
+		"skiff wifiaware bootstrap: unattended signed bootstrap is out of scope until Spacewave OS signed pre-enrollment exists",
+	)
 	// ErrInvalidBootstrapMode is returned when an unrecognized bootstrap mode is configured.
 	ErrInvalidBootstrapMode = errors.New("skiff wifiaware bootstrap: unsupported bootstrap mode")
 	// ErrBootstrapTimeoutOutOfRange is returned when the beacon timeout is not

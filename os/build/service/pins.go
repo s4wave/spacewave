@@ -1529,7 +1529,14 @@ func recordTreeDigestsFromWorld(
 	out *graphScopedInputs,
 	hashContent bool,
 ) error {
-	return ws.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
+	// Collect matched patch and hash file digests in callback-local maps.
+	var patchDigests map[string]string
+	var hashDigests map[string]string
+	err := ws.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
+		// Reset callback-local maps on each replay attempt.
+		patchDigests = make(map[string]string)
+		hashDigests = make(map[string]string)
+
 		// Open each root FSTree once before scanning package metadata.
 		trees := make([]*unixfs_block.FSTree, 0, len(roots)+1)
 		for _, ref := range roots {
@@ -1544,39 +1551,53 @@ func recordTreeDigestsFromWorld(
 			}
 		}
 
-		// Record matched patch and hash file digests into basePins.
+		// Record matched patch and hash file digests into callback-local maps.
 		for _, pkgName := range graph.Order {
 			node := graph.Nodes[pkgName]
 			if node == nil {
 				continue
 			}
 			for _, p := range node.Patches {
-				if out.basePins.PatchDigests[p] != "" {
+				if out.basePins.PatchDigests[p] != "" || patchDigests[p] != "" {
 					continue
 				}
 				if dig := findDigestInTrees(ctx, trees, p, hashContent); dig != "" {
-					if out.basePins.PatchDigests == nil {
-						out.basePins.PatchDigests = make(map[string]string)
-					}
-					out.basePins.PatchDigests[p] = dig
-					out.hasExtraPins = true
+					patchDigests[p] = dig
 				}
 			}
 			for _, h := range node.Hashes {
-				if out.basePins.HashFileDigests[h] != "" {
+				if out.basePins.HashFileDigests[h] != "" || hashDigests[h] != "" {
 					continue
 				}
 				if dig := findDigestInTrees(ctx, trees, h, hashContent); dig != "" {
-					if out.basePins.HashFileDigests == nil {
-						out.basePins.HashFileDigests = make(map[string]string)
-					}
-					out.basePins.HashFileDigests[h] = dig
-					out.hasExtraPins = true
+					hashDigests[h] = dig
 				}
 			}
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	if len(patchDigests) > 0 {
+		if out.basePins.PatchDigests == nil {
+			out.basePins.PatchDigests = make(map[string]string, len(patchDigests))
+		}
+		for p, dig := range patchDigests {
+			out.basePins.PatchDigests[p] = dig
+		}
+		out.hasExtraPins = true
+	}
+	if len(hashDigests) > 0 {
+		if out.basePins.HashFileDigests == nil {
+			out.basePins.HashFileDigests = make(map[string]string, len(hashDigests))
+		}
+		for h, dig := range hashDigests {
+			out.basePins.HashFileDigests[h] = dig
+		}
+		out.hasExtraPins = true
+	}
+	return nil
 }
 
 // sliceGraphPackageDownloads builds per-package UnixFS "dl" trees inside one
@@ -1611,7 +1632,15 @@ func sliceGraphPackageDownloads(
 
 	// Slice every package's declared downloads by reference in one child transaction.
 	pbTS := timestamp.New(ts)
-	return world.ExecTransaction(ctx, childEngine, true, func(ctx context.Context, ws world.WorldState) error {
+	var sourceDigests map[string]string
+	var pkgInputs map[string][]os_build.PinnedInput
+	var pkgMat map[string]map[string]*block.BlockRef
+	err = world.ExecTransaction(ctx, childEngine, true, func(ctx context.Context, ws world.WorldState) error {
+		// Reset callback-local maps on each replay attempt.
+		sourceDigests = make(map[string]string)
+		pkgInputs = make(map[string][]os_build.PinnedInput)
+		pkgMat = make(map[string]map[string]*block.BlockRef)
+
 		// Open the materialized read-only "dl" root tree in child WorldState.
 		var dlTree *unixfs_block.FSTree
 		if err := ws.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
@@ -1651,11 +1680,7 @@ func sliceGraphPackageDownloads(
 				if stableDig == "" {
 					stableDig = dirent.GetNodeRef().MarshalString()
 				}
-				if out.basePins.SourceDigests == nil {
-					out.basePins.SourceDigests = make(map[string]string)
-				}
-				out.basePins.SourceDigests[dl.Source] = stableDig
-				out.hasExtraPins = true
+				sourceDigests[dl.Source] = stableDig
 				matched = append(matched, matchedDownload{
 					relPath:      relPath,
 					stableDigest: stableDig,
@@ -1699,26 +1724,56 @@ func sliceGraphPackageDownloads(
 				sliceRefs[sliceDigest] = sliceRef
 			}
 
-			// Wire the per-package sliced "dl" input into GraphPlanOptions maps.
-			if out.pkgInputs == nil {
-				out.pkgInputs = make(map[string][]os_build.PinnedInput)
+			// Wire the per-package sliced "dl" input into callback-local maps.
+			if pkgMat[pkgName] == nil {
+				pkgMat[pkgName] = make(map[string]*block.BlockRef)
 			}
-			if out.pkgMat == nil {
-				out.pkgMat = make(map[string]map[string]*block.BlockRef)
-			}
-			if out.pkgMat[pkgName] == nil {
-				out.pkgMat[pkgName] = make(map[string]*block.BlockRef)
-			}
-			out.pkgInputs[pkgName] = append(out.pkgInputs[pkgName], os_build.PinnedInput{
+			pkgInputs[pkgName] = append(pkgInputs[pkgName], os_build.PinnedInput{
 				Name:      "dl",
 				SourceKey: objKey,
 				RootRef:   sliceRef,
 				Digest:    sliceDigest,
 			})
-			out.pkgMat[pkgName]["dl"] = sliceRef
+			pkgMat[pkgName]["dl"] = sliceRef
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+
+	// Merge collected digests and sliced download inputs into out.
+	if len(sourceDigests) > 0 {
+		if out.basePins.SourceDigests == nil {
+			out.basePins.SourceDigests = make(map[string]string, len(sourceDigests))
+		}
+		for src, dig := range sourceDigests {
+			out.basePins.SourceDigests[src] = dig
+		}
+		out.hasExtraPins = true
+	}
+	if len(pkgInputs) > 0 {
+		if out.pkgInputs == nil {
+			out.pkgInputs = make(map[string][]os_build.PinnedInput, len(pkgInputs))
+		}
+		for pkgName, inputs := range pkgInputs {
+			out.pkgInputs[pkgName] = append(out.pkgInputs[pkgName], inputs...)
+		}
+	}
+	if len(pkgMat) > 0 {
+		if out.pkgMat == nil {
+			out.pkgMat = make(map[string]map[string]*block.BlockRef, len(pkgMat))
+		}
+		for pkgName, mats := range pkgMat {
+			if out.pkgMat[pkgName] == nil {
+				out.pkgMat[pkgName] = make(map[string]*block.BlockRef, len(mats))
+			}
+			for name, ref := range mats {
+				out.pkgMat[pkgName][name] = ref
+			}
+		}
+	}
+	return nil
 }
 
 // collectParentDownloadDigests reads each declared download's immutable BlockRef
@@ -1736,6 +1791,9 @@ func collectParentDownloadDigests(
 		return digests, nil
 	}
 	err := parentWS.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
+		// Reset digests on each replay attempt.
+		digests = make(map[string]string)
+
 		// Open the immutable parent "dl" FSTree once and look up each declared archive.
 		_, bcs := cs.BuildTransactionAtRef(nil, parentDLRef)
 		dlTree, terr := unixfs_block.NewFSTree(ctx, bcs, unixfs_block.NodeType_NodeType_DIRECTORY)

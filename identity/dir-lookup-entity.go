@@ -75,9 +75,6 @@ func (v *lookupEntityValue) GetEntity() *Entity {
 	return v.ent
 }
 
-// _ is a type assertion
-var _ IdentityLookupEntityValue = (*lookupEntityValue)(nil)
-
 // lookupEntity implements IdentityLookupEntity with a global id constraint.
 type lookupEntity struct {
 	entityID string
@@ -126,7 +123,7 @@ func (d *lookupEntity) IdentityLookupEntityID() string {
 }
 
 // Validate validates the directive.
-// This is a cursory validation to see if the values "look correct."
+// This is a cursory validation to see if the values "look correct".
 func (d *lookupEntity) Validate() error {
 	if d.domainID == "" {
 		return errors.New("domain id must be set")
@@ -182,3 +179,6 @@ func (d *lookupEntity) GetDebugVals() directive.DebugValues {
 
 // _ is a type constraint.
 var _ IdentityLookupEntity = (*lookupEntity)(nil)
+
+// _ is a type assertion
+var _ IdentityLookupEntityValue = (*lookupEntityValue)(nil)

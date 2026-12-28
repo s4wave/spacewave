@@ -69,7 +69,7 @@ func KeypairsToEntityKeypairs(kps []*Keypair, domainID, entityID string) []*Enti
 }
 
 // UnmarshalEntityKeypair unmarshals a EntityKeypair from a cursor.
-// If empty, returns nil, nil
+// If empty, returns nil, nil.
 func UnmarshalEntityKeypair(ctx context.Context, bcs *block.Cursor) (*EntityKeypair, error) {
 	return block.UnmarshalBlock[EntityKeypair](ctx, bcs)
 }
