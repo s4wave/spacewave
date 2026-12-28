@@ -17,6 +17,49 @@ import (
 	timestamppb "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 )
 
+// GeodeticAnchorSource records how a GeodeticAnchor's coordinates were
+// obtained.
+type GeodeticAnchorSource int32
+
+const (
+	// GEODETIC_ANCHOR_SOURCE_UNKNOWN is unset or from an older anchor that did
+	// not record its source.
+	GeodeticAnchorSource_GEODETIC_ANCHOR_SOURCE_UNKNOWN GeodeticAnchorSource = 0
+	// GEODETIC_ANCHOR_SOURCE_MEASURED records coordinates measured by a survey,
+	// GNSS receiver, or other instrument.
+	GeodeticAnchorSource_GEODETIC_ANCHOR_SOURCE_MEASURED GeodeticAnchorSource = 1
+	// GEODETIC_ANCHOR_SOURCE_TYPED records coordinates entered by hand.
+	GeodeticAnchorSource_GEODETIC_ANCHOR_SOURCE_TYPED GeodeticAnchorSource = 2
+)
+
+// Enum value maps for GeodeticAnchorSource.
+var (
+	GeodeticAnchorSource_name = map[int32]string{
+		0: "GEODETIC_ANCHOR_SOURCE_UNKNOWN",
+		1: "GEODETIC_ANCHOR_SOURCE_MEASURED",
+		2: "GEODETIC_ANCHOR_SOURCE_TYPED",
+	}
+	GeodeticAnchorSource_value = map[string]int32{
+		"GEODETIC_ANCHOR_SOURCE_UNKNOWN":  0,
+		"GEODETIC_ANCHOR_SOURCE_MEASURED": 1,
+		"GEODETIC_ANCHOR_SOURCE_TYPED":    2,
+	}
+)
+
+func (x GeodeticAnchorSource) Enum() *GeodeticAnchorSource {
+	p := new(GeodeticAnchorSource)
+	*p = x
+	return p
+}
+
+func (x GeodeticAnchorSource) String() string {
+	name, valid := GeodeticAnchorSource_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
+
 // SpatialTagFamily is the printed marker family a SpatialTag is from, as the
 // AprilTag 3 library names them.
 type SpatialTagFamily int32
@@ -195,6 +238,14 @@ type GeodeticAnchor struct {
 	// Heading is the bearing of the frame's -Z axis in degrees clockwise from
 	// north, from 0 up to 360.
 	Heading float64 `protobuf:"fixed64,4,opt,name=heading,proto3" json:"heading,omitempty"`
+	// AccuracyMeters is the anchor's horizontal uncertainty radius in meters,
+	// above zero when known. Unset means the accuracy is unknown, including
+	// anchors written before this field existed.
+	AccuracyMeters *float64 `protobuf:"fixed64,5,opt,name=accuracy_meters,json=accuracyMeters,proto3,oneof" json:"accuracyMeters,omitempty"`
+	// Source records whether the anchor coordinates were measured or typed in.
+	// Unset or GEODETIC_ANCHOR_SOURCE_UNKNOWN reads as unknown, including
+	// anchors written before this field existed.
+	Source GeodeticAnchorSource `protobuf:"varint,6,opt,name=source,proto3" json:"source,omitempty"`
 }
 
 func (x *GeodeticAnchor) Reset() {
@@ -229,6 +280,20 @@ func (x *GeodeticAnchor) GetHeading() float64 {
 		return x.Heading
 	}
 	return 0
+}
+
+func (x *GeodeticAnchor) GetAccuracyMeters() float64 {
+	if x != nil && x.AccuracyMeters != nil {
+		return *x.AccuracyMeters
+	}
+	return 0
+}
+
+func (x *GeodeticAnchor) GetSource() GeodeticAnchorSource {
+	if x != nil {
+		return x.Source
+	}
+	return GeodeticAnchorSource_GEODETIC_ANCHOR_SOURCE_UNKNOWN
 }
 
 // LivePose names the output port of a Flowgraph node that serves a pose track,
@@ -461,6 +526,7 @@ type SceneLayer struct {
 	// Types that are assignable to Body:
 	//	*SceneLayer_Splat
 	//	*SceneLayer_Graph
+	//	*SceneLayer_Flowgraph
 	Body isSceneLayer_Body `protobuf_oneof:"body"`
 }
 
@@ -498,6 +564,13 @@ func (x *SceneLayer) GetGraph() *GraphLayer {
 	return nil
 }
 
+func (x *SceneLayer) GetFlowgraph() *FlowgraphLayer {
+	if x, ok := x.GetBody().(*SceneLayer_Flowgraph); ok {
+		return x.Flowgraph
+	}
+	return nil
+}
+
 type isSceneLayer_Body interface {
 	isSceneLayer_Body()
 }
@@ -512,9 +585,41 @@ type SceneLayer_Graph struct {
 	Graph *GraphLayer `protobuf:"bytes,3,opt,name=graph,proto3,oneof"`
 }
 
+type SceneLayer_Flowgraph struct {
+	// Flowgraph draws a Flowgraph's nodes and cables over the Scene at each
+	// node's host position.
+	Flowgraph *FlowgraphLayer `protobuf:"bytes,4,opt,name=flowgraph,proto3,oneof"`
+}
+
 func (*SceneLayer_Splat) isSceneLayer_Body() {}
 
 func (*SceneLayer_Graph) isSceneLayer_Body() {}
+
+func (*SceneLayer_Flowgraph) isSceneLayer_Body() {}
+
+// FlowgraphLayer draws one Flowgraph's nodes and cables over the Scene,
+// placing each node at its host object's position in the Scene's frame tree.
+// Nodes whose host has no known position are listed instead of placed.
+type FlowgraphLayer struct {
+	unknownFields []byte
+	// FlowgraphKey is the World object key of the Flowgraph to draw.
+	// No-graph consumer: the Scene block names the target Flowgraph directly so
+	// readers decode the layer configuration with one block read.
+	FlowgraphKey string `protobuf:"bytes,1,opt,name=flowgraph_key,json=flowgraphKey,proto3" json:"flowgraphKey,omitempty"`
+}
+
+func (x *FlowgraphLayer) Reset() {
+	*x = FlowgraphLayer{}
+}
+
+func (*FlowgraphLayer) ProtoMessage() {}
+
+func (x *FlowgraphLayer) GetFlowgraphKey() string {
+	if x != nil {
+		return x.FlowgraphKey
+	}
+	return ""
+}
 
 // GraphLayer draws the members of its sources and the quads between them as
 // a force-laid graph in the Scene's root frame. A pinned node stays where it
@@ -974,6 +1079,8 @@ func (m *GeodeticAnchor) CloneVT() *GeodeticAnchor {
 	r.Longitude = m.Longitude
 	r.Height = m.Height
 	r.Heading = m.Heading
+	r.Source = m.Source
+	r.AccuracyMeters = protobuf_go_lite.ClonePtr(m.AccuracyMeters)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1118,6 +1225,35 @@ func (m *SceneLayer_Graph) CloneVT() *SceneLayer_Graph {
 }
 
 func (m *SceneLayer_Graph) CloneOneofVT() isSceneLayer_Body {
+	return m.CloneVT()
+}
+
+func (m *SceneLayer_Flowgraph) CloneVT() *SceneLayer_Flowgraph {
+	if m == nil {
+		return (*SceneLayer_Flowgraph)(nil)
+	}
+	r := new(SceneLayer_Flowgraph)
+	r.Flowgraph = protobuf_go_lite.CloneVTValue(m.Flowgraph)
+	return r
+}
+
+func (m *SceneLayer_Flowgraph) CloneOneofVT() isSceneLayer_Body {
+	return m.CloneVT()
+}
+
+func (m *FlowgraphLayer) CloneVT() *FlowgraphLayer {
+	if m == nil {
+		return (*FlowgraphLayer)(nil)
+	}
+	r := new(FlowgraphLayer)
+	r.FlowgraphKey = m.FlowgraphKey
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *FlowgraphLayer) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -1378,6 +1514,12 @@ func (this *GeodeticAnchor) EqualVT(that *GeodeticAnchor) bool {
 	if this.Heading != that.Heading {
 		return false
 	}
+	if !protobuf_go_lite.EqualPtr(this.AccuracyMeters, that.AccuracyMeters) {
+		return false
+	}
+	if this.Source != that.Source {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -1587,6 +1729,43 @@ func (this *SceneLayer_Graph) EqualVT(thatIface isSceneLayer_Body) bool {
 		return false
 	}
 	return true
+}
+
+func (this *SceneLayer_Flowgraph) EqualVT(thatIface isSceneLayer_Body) bool {
+	that, ok := thatIface.(*SceneLayer_Flowgraph)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Flowgraph, that.Flowgraph, func() *FlowgraphLayer { return &FlowgraphLayer{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *FlowgraphLayer) EqualVT(that *FlowgraphLayer) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.FlowgraphKey != that.FlowgraphKey {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *FlowgraphLayer) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*FlowgraphLayer)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
 }
 
 func (this *GraphLayer) EqualVT(that *GraphLayer) bool {
@@ -1850,6 +2029,46 @@ func (this *PinGraphNodeOp) EqualMessageVT(thatMsg any) bool {
 		return false
 	}
 	return this.EqualVT(that)
+}
+
+// MarshalProtoJSON marshals the GeodeticAnchorSource to JSON.
+func (x GeodeticAnchorSource) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), GeodeticAnchorSource_name)
+}
+
+// MarshalText marshals the GeodeticAnchorSource to text.
+func (x GeodeticAnchorSource) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), GeodeticAnchorSource_name)), nil
+}
+
+// MarshalJSON marshals the GeodeticAnchorSource to JSON.
+func (x GeodeticAnchorSource) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the GeodeticAnchorSource from JSON.
+func (x *GeodeticAnchorSource) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(GeodeticAnchorSource_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read GeodeticAnchorSource enum: %v", err)
+		return
+	}
+	*x = GeodeticAnchorSource(v)
+}
+
+// UnmarshalText unmarshals the GeodeticAnchorSource from text.
+func (x *GeodeticAnchorSource) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), GeodeticAnchorSource_value)
+	if err != nil {
+		return err
+	}
+	*x = GeodeticAnchorSource(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the GeodeticAnchorSource from JSON.
+func (x *GeodeticAnchorSource) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
 // MarshalProtoJSON marshals the SpatialTagFamily to JSON.
@@ -2122,6 +2341,16 @@ func (x *GeodeticAnchor) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("heading")
 		s.WriteFloat64(x.Heading)
 	}
+	if x.AccuracyMeters != nil {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("accuracyMeters")
+		s.WriteFloat64(*x.AccuracyMeters)
+	}
+	if x.Source != 0 || s.HasField("source") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("source")
+		x.Source.MarshalProtoJSON(s)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -2151,6 +2380,17 @@ func (x *GeodeticAnchor) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "heading":
 			s.AddField("heading")
 			x.Heading = s.ReadFloat64()
+		case "accuracy_meters", "accuracyMeters":
+			s.AddField("accuracy_meters")
+			if s.ReadNil() {
+				x.AccuracyMeters = nil
+				return
+			}
+			t := s.ReadFloat64()
+			x.AccuracyMeters = &t
+		case "source":
+			s.AddField("source")
+			x.Source.UnmarshalProtoJSON(s)
 		}
 	})
 }
@@ -2501,6 +2741,10 @@ func (x *SceneLayer) MarshalProtoJSON(s *json.MarshalState) {
 			s.WriteMoreIf(&wroteField)
 			s.WriteObjectField("graph")
 			ov.Graph.MarshalProtoJSON(s.WithField("graph"))
+		case *SceneLayer_Flowgraph:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("flowgraph")
+			ov.Flowgraph.MarshalProtoJSON(s.WithField("flowgraph"))
 		}
 	}
 	s.WriteObjectEnd()
@@ -2541,12 +2785,63 @@ func (x *SceneLayer) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			ov.Graph = &GraphLayer{}
 			ov.Graph.UnmarshalProtoJSON(s.WithField("graph", true))
+		case "flowgraph":
+			ov := &SceneLayer_Flowgraph{}
+			x.Body = ov
+			if s.ReadNil() {
+				ov.Flowgraph = nil
+				return
+			}
+			ov.Flowgraph = &FlowgraphLayer{}
+			ov.Flowgraph.UnmarshalProtoJSON(s.WithField("flowgraph", true))
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the SceneLayer from JSON.
 func (x *SceneLayer) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the FlowgraphLayer message to JSON.
+func (x *FlowgraphLayer) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.FlowgraphKey != "" || s.HasField("flowgraphKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("flowgraphKey")
+		s.WriteString(x.FlowgraphKey)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the FlowgraphLayer to JSON.
+func (x *FlowgraphLayer) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the FlowgraphLayer message from JSON.
+func (x *FlowgraphLayer) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "flowgraph_key", "flowgraphKey":
+			s.AddField("flowgraph_key")
+			x.FlowgraphKey = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the FlowgraphLayer from JSON.
+func (x *FlowgraphLayer) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -3407,6 +3702,16 @@ func (m *GeodeticAnchor) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.Source != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Source))
+		i--
+		dAtA[i] = 0x30
+	}
+	if m.AccuracyMeters != nil {
+		i = protobuf_go_lite.EncodeFixed64(dAtA, i, uint64(math.Float64bits(float64(*m.AccuracyMeters))))
+		i--
+		dAtA[i] = 0x29
+	}
 	if m.Heading != 0 {
 		i = protobuf_go_lite.EncodeFixed64(dAtA, i, uint64(math.Float64bits(float64(m.Heading))))
 		i--
@@ -3780,6 +4085,67 @@ func (m *SceneLayer_Graph) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
 		i--
 		dAtA[i] = 0x1a
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SceneLayer_Flowgraph) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SceneLayer_Flowgraph) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Flowgraph != nil {
+		size, err := m.Flowgraph.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x22
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *FlowgraphLayer) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *FlowgraphLayer) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *FlowgraphLayer) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.FlowgraphKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.FlowgraphKey)
+		i--
+		dAtA[i] = 0xa
 	}
 	return len(dAtA) - i, nil
 }
@@ -4358,6 +4724,8 @@ func (m *GeodeticAnchor) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeFixed64NonZero(1, m.Longitude)
 	n += protobuf_go_lite.SizeFixed64NonZero(1, m.Height)
 	n += protobuf_go_lite.SizeFixed64NonZero(1, m.Heading)
+	n += protobuf_go_lite.SizeFixed64Ptr(1, m.AccuracyMeters)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Source)
 	n += len(m.unknownFields)
 	return n
 }
@@ -4479,6 +4847,32 @@ func (m *SceneLayer_Graph) SizeVT() (n int) {
 	} else {
 		n += 2
 	}
+	return n
+}
+
+func (m *SceneLayer_Flowgraph) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Flowgraph != nil {
+		l = m.Flowgraph.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *FlowgraphLayer) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.FlowgraphKey)
+	n += len(m.unknownFields)
 	return n
 }
 
@@ -4651,6 +5045,10 @@ func (m *PinGraphNodeOp) SizeVT() (n int) {
 	return n
 }
 
+func (x GeodeticAnchorSource) MarshalProtoText() string {
+	return x.String()
+}
+
 func (x SpatialTagFamily) MarshalProtoText() string {
 	return x.String()
 }
@@ -4754,6 +5152,14 @@ func (x *GeodeticAnchor) MarshalProtoText() string {
 	if x.Heading != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "heading")
 		protobuf_go_lite.TextWriteFloat64(&sb, x.Heading)
+	}
+	if x.AccuracyMeters != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "accuracy_meters")
+		protobuf_go_lite.TextWriteFloat64(&sb, *x.AccuracyMeters)
+	}
+	if x.Source != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "source")
+		protobuf_go_lite.TextWriteStringer(&sb, GeodeticAnchorSource(x.Source))
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -4920,11 +5326,35 @@ func (x *SceneLayer) MarshalProtoText() string {
 		} else {
 			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Graph)
 		}
+	case *SceneLayer_Flowgraph:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "flowgraph")
+		if body.Flowgraph == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &FlowgraphLayer{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Flowgraph)
+		}
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *SceneLayer) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *FlowgraphLayer) MarshalProtoText() string {
+	if x == nil {
+		return "FlowgraphLayer {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "FlowgraphLayer")
+	if x.FlowgraphKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "flowgraph_key")
+		protobuf_go_lite.TextWriteString(&sb, x.FlowgraphKey)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *FlowgraphLayer) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -5481,6 +5911,30 @@ func (m *GeodeticAnchor) UnmarshalVT(dAtA []byte) error {
 			}
 			v = uint64(_v64)
 			m.Heading = float64(math.Float64frombits(v))
+		case 5:
+			if wireType != 1 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AccuracyMeters", wireType)
+			}
+			var v uint64
+			var _v64 uint64
+			_v64, iNdEx, err = protobuf_go_lite.DecodeFixed64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint64(_v64)
+			v2 := float64(math.Float64frombits(v))
+			m.AccuracyMeters = &v2
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Source", wireType)
+			}
+			m.Source = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.Source = GeodeticAnchorSource(_v)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -5992,6 +6446,79 @@ func (m *SceneLayer) UnmarshalVT(dAtA []byte) error {
 				m.Body = &SceneLayer_Graph{Graph: v}
 			}
 			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Flowgraph", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.Body.(*SceneLayer_Flowgraph); ok {
+				if err := oneof.Flowgraph.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &FlowgraphLayer{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.Body = &SceneLayer_Flowgraph{Flowgraph: v}
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *FlowgraphLayer) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: FlowgraphLayer: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: FlowgraphLayer: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FlowgraphKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.FlowgraphKey = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

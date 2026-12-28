@@ -33,6 +33,11 @@ import {
 import { sceneProbe } from './scene-probe.js'
 
 import { GlobeAttributionOverlay } from './GlobeAttribution.js'
+import type { ResolvedFlowgraphOverlay } from './flowgraph-layer.js'
+import {
+  useFlowgraphOverlay,
+  type FlowgraphOverlayLayer,
+} from './flowgraph-view.js'
 import { GLOBE_ROOT, GlobeTilesPlugin } from './globe-tiles.js'
 import { useGraph, type GraphLayer, type GraphProps } from './graph-view.js'
 import {
@@ -82,6 +87,9 @@ export interface SceneCanvasProps {
   splat: SplatProps | null
   // graph is the graph layer being read or drawn, or null.
   graph: GraphProps | null
+  // flowgraph is the Flowgraph overlay drawn over the Scene at host positions,
+  // or null.
+  flowgraph: ResolvedFlowgraphOverlay | null
   // pose is the saved camera, or null to frame the splat once it loads.
   pose: CameraPose | null
   // onPose saves the camera after each orbit.
@@ -89,6 +97,9 @@ export interface SceneCanvasProps {
   // anchor is the root frame's place on the Earth, or null. An anchored
   // Scene draws the globe around the room and zooms out to it.
   anchor: GeodeticAnchor | null
+  // onZoomedOut reports when an anchored camera moves past ROOM_FAR or back
+  // near the room.
+  onZoomedOut?: (zoomedOut: boolean) => void
   // ground is the open globe session whose provider tiles draw the ground
   // around an anchored Scene, or null for the bare ellipsoid.
   ground: GlobeSession | null
@@ -158,9 +169,11 @@ function SceneContent({
   world,
   splat,
   graph,
+  flowgraph,
   pose,
   onPose,
   anchor,
+  onZoomedOut,
   ground,
   onAttribution,
   markers,
@@ -181,8 +194,10 @@ function SceneContent({
     pose,
     onPose,
     anchor,
+    onZoomedOut,
   )
   const markerLayer = useMarkers(scene, invalidate, markers, live, pending)
+  const flowgraphLayer = useFlowgraphOverlay(scene, invalidate, flowgraph, live)
   useSceneProbe(camera, markerLayer, live)
   const graphLayer = useGraph(
     scene,
@@ -200,6 +215,7 @@ function SceneContent({
     gizmo === null,
     markerLayer,
     graphLayer,
+    flowgraphLayer,
     onOpen,
   )
 
@@ -419,6 +435,7 @@ function useClickPick(
   pickable: boolean,
   markers: MarkerLayer,
   graph: GraphLayer | null,
+  flowgraph: FlowgraphOverlayLayer,
   onOpen: (object: PickedObject) => void,
 ) {
   const open = useEffectEvent(onOpen)
@@ -443,10 +460,15 @@ function useClickPick(
         ),
         camera,
       )
-      const marker = markers.pick(ray)
-      const node = graph?.pick(camera, dom, at) ?? null
-      const picked =
-        marker && (!node || marker.distance <= node.distance) ? marker : node
+      const candidates = [
+        markers.pick(ray),
+        graph?.pick(camera, dom, at) ?? null,
+        flowgraph.pick(camera, dom, at),
+      ].filter(
+        (hit): hit is PickedObject & { distance: number } => hit !== null,
+      )
+      candidates.sort((a, b) => a.distance - b.distance)
+      const picked = candidates[0]
       if (picked) {
         open({ objectKey: picked.objectKey, objectType: picked.objectType })
       }
@@ -457,7 +479,7 @@ function useClickPick(
       dom.removeEventListener('pointerdown', press)
       dom.removeEventListener('pointerup', release)
     }
-  }, [pickable, camera, dom, markers, graph])
+  }, [pickable, camera, dom, markers, graph, flowgraph])
 }
 
 // Gizmo attaches a move gizmo to handle, starting at the point the camera
@@ -515,8 +537,10 @@ function useControls(
   pose: CameraPose | null,
   onPose: (pose: CameraPose) => void,
   anchor: GeodeticAnchor | null,
+  onZoomedOut?: (zoomedOut: boolean) => void,
 ): [SceneControls, Group | null] {
   const anchored = anchor !== null
+  const reportZoomedOut = useEffectEvent((far: boolean) => onZoomedOut?.(far))
   const globe = useMemo(() => (anchored ? globeGroup() : null), [anchored])
   const controls = useMemo(
     () =>
@@ -525,11 +549,18 @@ function useControls(
         : orbitControls(camera, dom),
     [camera, dom, scene, globe],
   )
+  useEffect(() => {
+    controls.setOnZoomedOut?.((far) => reportZoomedOut(far))
+    return () => controls.setOnZoomedOut?.(null)
+  }, [controls])
 
   // The Earth joins the scene while the root is anchored, and moves with
   // each anchor the watch delivers.
   useEffect(() => {
-    if (!globe) return
+    if (!globe) {
+      reportZoomedOut(false)
+      return
+    }
     scene.add(globe)
     return () => {
       scene.remove(globe)
@@ -539,8 +570,9 @@ function useControls(
   useEffect(() => {
     if (!globe || !anchor) return
     placeGlobe(globe, anchor)
+    controls.setAnchor?.(anchor)
     invalidate()
-  }, [globe, anchor, invalidate])
+  }, [globe, anchor, controls, invalidate])
 
   const initial = useRef(pose)
   const save = useEffectEvent(onPose)

@@ -8,6 +8,40 @@ import { createMessageType } from '@aptre/protobuf-es-lite/message'
 import { Timestamp } from '@aptre/protobuf-es-lite/google/protobuf/timestamp'
 
 /**
+ * GeodeticAnchorSource records how a GeodeticAnchor's coordinates were
+ * obtained.
+ *
+ * @generated from enum s4wave.scene.GeodeticAnchorSource
+ */
+export enum GeodeticAnchorSource {
+  /**
+   * GEODETIC_ANCHOR_SOURCE_UNKNOWN is unset or from an older anchor that did
+   * not record its source.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * GEODETIC_ANCHOR_SOURCE_MEASURED records coordinates measured by a survey,
+   * GNSS receiver, or other instrument.
+   */
+  MEASURED = 1,
+
+  /**
+   * GEODETIC_ANCHOR_SOURCE_TYPED records coordinates entered by hand.
+   */
+  TYPED = 2,
+}
+
+export const GeodeticAnchorSource_Enum = /* @__PURE__ */ createEnumType(
+  's4wave.scene.GeodeticAnchorSource',
+  [
+    [0, 'GEODETIC_ANCHOR_SOURCE_UNKNOWN'],
+    [1, 'GEODETIC_ANCHOR_SOURCE_MEASURED'],
+    [2, 'GEODETIC_ANCHOR_SOURCE_TYPED'],
+  ],
+)
+
+/**
  * SpatialTagFamily is the printed marker family a SpatialTag is from, as the
  * AprilTag 3 library names them.
  *
@@ -160,6 +194,18 @@ export interface GeodeticAnchor {
    * north, from 0 up to 360.
    */
   heading?: number
+  /**
+   * AccuracyMeters is the anchor's horizontal uncertainty radius in meters,
+   * above zero when known. Unset means the accuracy is unknown, including
+   * anchors written before this field existed.
+   */
+  accuracyMeters?: number
+  /**
+   * Source records whether the anchor coordinates were measured or typed in.
+   * Unset or GEODETIC_ANCHOR_SOURCE_UNKNOWN reads as unknown, including
+   * anchors written before this field existed.
+   */
+  source?: GeodeticAnchorSource
 }
 
 export const GeodeticAnchor: MessageType<GeodeticAnchor> =
@@ -170,6 +216,8 @@ export const GeodeticAnchor: MessageType<GeodeticAnchor> =
       [2, 'longitude', 1],
       [3, 'height', 1],
       [4, 'heading', 1],
+      [5, 'accuracy_meters', 1, 4],
+      [6, 'source', 14, 0, GeodeticAnchorSource_Enum],
     ],
   )
 
@@ -356,6 +404,7 @@ export interface SceneLayer {
     | { value?: undefined; case: undefined }
     | { value: SplatLayer; case: 'splat' }
     | { value: GraphLayer; case: 'graph' }
+    | { value: FlowgraphLayer; case: 'flowgraph' }
 }
 
 export const SceneLayer: MessageType<SceneLayer> =
@@ -365,7 +414,30 @@ export const SceneLayer: MessageType<SceneLayer> =
       [1, 'id', 9],
       [2, 'splat', 11, 0, SplatLayer.codec, 'body'],
       [3, 'graph', 11, 0, GraphLayer.codec, 'body'],
+      [4, 'flowgraph', 11, 0, FlowgraphLayer.codec, 'body'],
     ],
+  )
+
+/**
+ * FlowgraphLayer draws one Flowgraph's nodes and cables over the Scene,
+ * placing each node at its host object's position in the Scene's frame tree.
+ * Nodes whose host has no known position are listed instead of placed.
+ *
+ * @generated from message s4wave.scene.FlowgraphLayer
+ */
+export interface FlowgraphLayer {
+  /**
+   * FlowgraphKey is the World object key of the Flowgraph to draw.
+   * No-graph consumer: the Scene block names the target Flowgraph directly so
+   * readers decode the layer configuration with one block read.
+   */
+  flowgraphKey?: string
+}
+
+export const FlowgraphLayer: MessageType<FlowgraphLayer> =
+  /* @__PURE__ */ createMessageType<FlowgraphLayer>(
+    's4wave.scene.FlowgraphLayer',
+    () => [[1, 'flowgraph_key', 9]],
   )
 
 /**

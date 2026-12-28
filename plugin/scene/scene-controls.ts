@@ -1,7 +1,11 @@
 import { GlobeControls, WGS84_ELLIPSOID } from '3d-tiles-renderer/three'
 import {
+  BufferAttribute,
+  BufferGeometry,
   DataTexture,
   Group,
+  LineBasicMaterial,
+  LineLoop,
   MathUtils,
   Mesh,
   MeshBasicMaterial,
@@ -16,8 +20,12 @@ import {
 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 
-import type { GeodeticAnchor } from '@s4wave/sdk/scene/scene.pb.js'
+import {
+  GeodeticAnchorSource,
+  type GeodeticAnchor,
+} from '@s4wave/sdk/scene/scene.pb.js'
 
+import { anchorAccuracyMeters } from './anchor-info.js'
 import { anchorMatrix } from './geodetic.js'
 
 // SceneControls move the camera. A Scene with no place on the Earth orbits
@@ -36,10 +44,21 @@ export interface SceneControls {
   // update applies the input since the last frame; the canvas calls it
   // once per drawn frame.
   update(): void
+  // setAnchor updates the displayed anchor metadata (accuracy ring and source
+  // styling) when the root frame's anchor changes.
+  setAnchor?(anchor: GeodeticAnchor | null): void
+  // setOnZoomedOut binds the callback notified when the camera crosses ROOM_FAR.
+  setOnZoomedOut?(handler: ((zoomedOut: boolean) => void) | null): void
   // subscribe calls onChange as the camera moves and onEnd when a gesture
   // ends, and returns the unsubscribe.
   subscribe(onChange: () => void, onEnd: () => void): () => void
   dispose(): void
+}
+
+// GlobeControlsOptions configures zoomed-out anchor visuals and notifications.
+export interface GlobeControlsOptions {
+  anchor?: GeodeticAnchor | null
+  onZoomedOut?: (zoomedOut: boolean) => void
 }
 
 // orbitControls orbits camera about a target, with the pointer on dom.
@@ -89,7 +108,7 @@ const ROOM_PICK = 24
 // ROOM_FAR is the camera's distance from the room, in meters, beyond which
 // a zoom aimed at the room heads for it and the room's pin shows. Nearer,
 // the room is in plain view and a zoom goes where the pointer is.
-const ROOM_FAR = 1000
+export const ROOM_FAR = 1000
 
 // GlobeZoom is the zoom state of GlobeControls that RoomGlobeControls
 // steers. 3d-tiles-renderer 0.5.4 keeps it untyped: EnvironmentControls
@@ -193,7 +212,7 @@ class RoomGlobeControls extends GlobeControls {
 // room's side of the Earth: the root frame is Y-up, and +Y is the
 // ellipsoid's normal at the anchor, so the room is above the camera's
 // horizon while the camera is above the room's.
-function roomFar(camera: Camera): boolean {
+export function roomFar(camera: Camera): boolean {
   return camera.position.y > 0 && camera.position.length() > ROOM_FAR
 }
 
@@ -261,29 +280,97 @@ function disposeRoomPin(pin: Sprite) {
   pin.material.dispose()
 }
 
+// RING_SEGMENTS is the vertex count of the horizontal anchor accuracy ring.
+const RING_SEGMENTS = 64
+
+// accuracyRing draws a unit horizontal circle in the root frame's XZ plane,
+// scaled to an anchor's accuracy radius in meters when zoomed out.
+function accuracyRing(): LineLoop {
+  const positions = new Float32Array(RING_SEGMENTS * 3)
+  for (let i = 0; i < RING_SEGMENTS; i++) {
+    const angle = (i / RING_SEGMENTS) * Math.PI * 2
+    positions[i * 3] = Math.cos(angle)
+    positions[i * 3 + 1] = 0
+    positions[i * 3 + 2] = Math.sin(angle)
+  }
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new BufferAttribute(positions, 3))
+  const material = new LineBasicMaterial({
+    color: ROOM_PIN_COLOR,
+    transparent: true,
+    opacity: 0.75,
+    depthTest: false,
+  })
+  const ring = new LineLoop(geometry, material)
+  ring.name = 'anchor-accuracy-ring'
+  ring.renderOrder = 1
+  ring.visible = false
+  ring.raycast = () => {}
+  return ring
+}
+
+// showAccuracyRing displays the anchor's accuracy circle when zoomed out and
+// the anchor records a finite positive accuracy; old anchors keep it hidden.
+function showAccuracyRing(
+  ring: LineLoop,
+  camera: Camera,
+  anchor: GeodeticAnchor | null,
+) {
+  const accuracy = anchorAccuracyMeters(anchor)
+  const visible =
+    camera instanceof PerspectiveCamera && roomFar(camera) && accuracy !== null
+  ring.visible = visible
+  if (!visible || accuracy === null) return
+  ring.scale.set(accuracy, 1, accuracy)
+  const material = ring.material as LineBasicMaterial
+  const measured = anchor?.source === GeodeticAnchorSource.MEASURED
+  material.color.setHex(measured ? ROOM_PIN_COLOR : 0x94a3b8)
+  material.opacity = measured ? 0.85 : 0.65
+}
+
+// disposeAccuracyRing frees the accuracy ring's geometry and material.
+function disposeAccuracyRing(ring: LineLoop) {
+  ring.geometry.dispose()
+  ;(ring.material as LineBasicMaterial).dispose()
+}
+
 // globeControls drives camera over the Earth around an anchored root frame,
 // raycasting scene for the surface the pointer grabs, with the pointer on
 // dom. globe is the group that holds the Earth in the root frame's
 // coordinates; placeGlobe moves it to an anchor. From afar a pin marks the
-// room, and a zoom aimed at the pin returns to the room.
+// room, an accuracy ring scales to the anchor's recorded uncertainty, and a
+// zoom aimed at the pin returns to the room.
 export function globeControls(
   camera: Camera,
   dom: HTMLElement,
   scene: Object3D,
   globe: Group,
+  options?: GlobeControlsOptions,
 ): SceneControls {
   const controls = new RoomGlobeControls(scene, camera, dom)
   controls.setEllipsoid(WGS84_ELLIPSOID, globe)
   controls.minDistance = ROOM_REACH
   controls.cameraRadius = ROOM_REACH
   const pin = roomPin()
-  scene.add(pin)
+  const ring = accuracyRing()
+  let currentAnchor: GeodeticAnchor | null = options?.anchor ?? null
+  let onZoomedOut = options?.onZoomedOut ?? null
+  let lastZoomedOut: boolean | undefined
+  scene.add(pin, ring)
   return {
     get enabled() {
       return controls.enabled
     },
     set enabled(on: boolean) {
       controls.enabled = on
+    },
+    setAnchor(anchor) {
+      currentAnchor = anchor
+      showAccuracyRing(ring, camera, currentAnchor)
+    },
+    setOnZoomedOut(handler) {
+      onZoomedOut = handler
+      lastZoomedOut = undefined
     },
     look(position, target) {
       camera.position.copy(position)
@@ -298,6 +385,12 @@ export function globeControls(
     update() {
       controls.update()
       showRoomPin(pin, camera, dom)
+      showAccuracyRing(ring, camera, currentAnchor)
+      const far = camera instanceof PerspectiveCamera && roomFar(camera)
+      if (far !== lastZoomedOut) {
+        lastZoomedOut = far
+        onZoomedOut?.(far)
+      }
     },
     subscribe(onChange, onEnd) {
       controls.addEventListener('change', onChange)
@@ -311,8 +404,9 @@ export function globeControls(
     },
     dispose() {
       controls.dispose()
-      scene.remove(pin)
+      scene.remove(pin, ring)
       disposeRoomPin(pin)
+      disposeAccuracyRing(ring)
     },
   }
 }

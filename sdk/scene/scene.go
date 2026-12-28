@@ -101,6 +101,8 @@ func (l *SceneLayer) Validate() error {
 		return body.Splat.Validate()
 	case *SceneLayer_Graph:
 		return body.Graph.Validate()
+	case *SceneLayer_Flowgraph:
+		return body.Flowgraph.Validate()
 	default:
 		return errors.Errorf("scene layer %q: no body", l.GetId())
 	}
@@ -113,6 +115,14 @@ func (l *SplatLayer) Validate() error {
 	}
 	if len(l.GetPath()) == 0 {
 		return errors.New("splat layer path is empty")
+	}
+	return nil
+}
+
+// Validate requires the Flowgraph object key.
+func (l *FlowgraphLayer) Validate() error {
+	if len(l.GetFlowgraphKey()) == 0 {
+		return errors.Wrap(world.ErrEmptyObjectKey, "flowgraph layer")
 	}
 	return nil
 }
@@ -198,8 +208,10 @@ func (t *Transform) Validate() error {
 }
 
 // Validate requires a point on the Earth: a latitude and longitude in range,
-// a finite height and a heading from 0 up to 360 degrees.
+// a finite height, a heading from 0 up to 360 degrees, a finite accuracy
+// above zero when set, and a known anchor source.
 func (a *GeodeticAnchor) Validate() error {
+	// Require finite coordinates and valid geographic bounds.
 	if a == nil {
 		return errors.New("geodetic anchor is empty")
 	}
@@ -214,7 +226,41 @@ func (a *GeodeticAnchor) Validate() error {
 	case !(a.GetHeading() >= 0 && a.GetHeading() < 360):
 		return errors.Errorf("heading %v is outside 0 up to 360", a.GetHeading())
 	}
+
+	// Validate optional accuracy and source provenance when set.
+	if a.AccuracyMeters != nil {
+		acc := *a.AccuracyMeters
+		if !(acc > 0) || math.IsInf(acc, 0) {
+			return errors.Errorf("geodetic anchor accuracy %v is not a finite distance above zero", acc)
+		}
+	}
+	if _, ok := GeodeticAnchorSource_name[int32(a.GetSource())]; !ok {
+		return errors.Errorf("geodetic anchor source %v is not known", a.GetSource())
+	}
 	return nil
+}
+
+// AccuracyKnown reports whether the anchor records a finite accuracy above
+// zero. An older anchor with no accuracy field returns false.
+func (a *GeodeticAnchor) AccuracyKnown() bool {
+	if a == nil || a.AccuracyMeters == nil {
+		return false
+	}
+	acc := *a.AccuracyMeters
+	return acc > 0 && !math.IsInf(acc, 0)
+}
+
+// Label returns the anchor source as a concise name, reading unset or older
+// anchors as unknown.
+func (s GeodeticAnchorSource) Label() string {
+	switch s {
+	case GeodeticAnchorSource_GEODETIC_ANCHOR_SOURCE_MEASURED:
+		return "measured"
+	case GeodeticAnchorSource_GEODETIC_ANCHOR_SOURCE_TYPED:
+		return "typed"
+	default:
+		return "unknown"
+	}
 }
 
 // IdentityTransform returns the transform that places a frame on its

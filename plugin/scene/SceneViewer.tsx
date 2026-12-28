@@ -72,6 +72,14 @@ import {
   type SceneView,
   type SplatRef,
 } from './scene-viewer-state.js'
+import { AnchorReadout } from './AnchorReadout.js'
+import { FlowgraphPanel } from './FlowgraphPanel.js'
+import { FlowgraphPicker } from './FlowgraphPicker.js'
+import {
+  hostPositionsFromMarkers,
+  resolveFlowgraphOverlay,
+  type ResolvedFlowgraphOverlay,
+} from './flowgraph-layer.js'
 import { GraphPicker } from './GraphPicker.js'
 import {
   SceneCanvas,
@@ -85,6 +93,7 @@ import {
 import { SplatPicker } from './SplatPicker.js'
 import { TimeBar } from './TimeBar.js'
 import type { GraphProps } from './graph-view.js'
+import { useFlowgraphLayer } from './use-flowgraph-layer.js'
 import { useGlobeGround } from './use-globe-ground.js'
 import { useGraphLayer, type GraphLayerView } from './use-graph-layer.js'
 import { useLivePoses } from './use-live-poses.js'
@@ -472,12 +481,16 @@ export default function SceneViewer({
     writer,
   )
   const graph = useGraphLayer(worldState, sceneKey, scene.value)
+  const flowgraph = useFlowgraphLayer(worldState, sceneKey, scene.value)
   const openObject = useOpenObject()
   const live = useLivePoses(worldState, frames.value)
 
   // attribution is the height of the globe's attribution at the canvas's
   // bottom right, which the overlay stays above.
   const [attribution, setAttribution] = useState(0)
+  // zoomedOut tracks whether an anchored camera is far enough from the room
+  // to display the zoomed-out anchor readout.
+  const [zoomedOut, setZoomedOut] = useState(false)
 
   // The stored history of the recorded tracks, read once the person reaches
   // for the time bar, and the clock that shows it.
@@ -571,6 +584,17 @@ export default function SceneViewer({
     [frames.value, root, live, past, clock, time, comparison],
   )
 
+  const flowgraphOverlay = useMemo(
+    () =>
+      flowgraph.data
+        ? resolveFlowgraphOverlay(
+            flowgraph.data,
+            hostPositionsFromMarkers(placed.markers),
+          )
+        : null,
+    [flowgraph.data, placed.markers],
+  )
+
   // The camera is per tab, so a reload keeps the view. The canvas reads it
   // once, as it mounts, so the Scene opens only once the camera is read.
   const ns = useStateNamespace(['scene'])
@@ -590,6 +614,7 @@ export default function SceneViewer({
     graph.status,
     graph.pin,
     globe.ground,
+    flowgraph.status,
   )
   const stopped = stoppedScreen(gl, sceneKey, scene, status, view)
   if (stopped) return stopped
@@ -602,6 +627,7 @@ export default function SceneViewer({
     retrysave: () => press({ type: 'retrySave' }),
     discard: () => press({ type: 'discard' }),
     retrygraph: graph.retry,
+    retryflowgraph: flowgraph.retry,
     retrypin: graph.retryPin,
     discardpin: graph.discardPin,
     reopen: globe.reopen,
@@ -614,17 +640,20 @@ export default function SceneViewer({
       data-placed={placed.markers.length}
       data-graph={graph.status.kind}
       data-graph-nodes={graph.members?.keys.length}
+      data-flowgraph={flowgraph.status.kind}
       data-pin={graph.pin.kind}
       data-ground={globe.ground.kind}
     >
-      {(splat || graphLayer || anchor) && world ? (
+      {(splat || graphLayer || flowgraphOverlay || anchor) && world ? (
         <SceneCanvas
           world={world}
           splat={splat}
           graph={graphLayer}
+          flowgraph={flowgraphOverlay}
           pose={pose}
           onPose={setPose}
           anchor={anchor}
+          onZoomedOut={setZoomedOut}
           ground={groundSession(globe.ground)}
           onAttribution={setAttribution}
           markers={placed.canvasMarkers}
@@ -633,12 +662,14 @@ export default function SceneViewer({
           onOpen={openObject}
         />
       ) : null}
+      {anchor && zoomedOut ? <AnchorReadout anchor={anchor} /> : null}
       <SceneOverlay
         bottom={attribution}
         view={view}
         worldState={worldState}
         sceneKey={sceneKey}
         placed={placed}
+        flowgraphOverlay={flowgraphOverlay}
         notes={placedNotes(placed.unplaced, frames.error?.message)}
         timeBar={
           recorders.length !== 0 ? (
@@ -653,6 +684,7 @@ export default function SceneViewer({
         onPress={(button) => presses[button]()}
         onPick={pick}
         onGraph={graph.add}
+        onFlowgraph={flowgraph.add}
         comparison={comparison}
         onCompare={openCompare}
         onRepinCompare={repinCompare}
@@ -744,13 +776,19 @@ const buttonLabels: Record<SceneButton, string> = {
   discard: 'Discard',
   addgraph: 'Add graph',
   retrygraph: 'Retry graph',
+  addflowgraph: 'Add Flowgraph',
+  retryflowgraph: 'Retry Flowgraph',
+  flowgraph: 'Flowgraph nodes',
   retrypin: 'Retry pin',
   discardpin: 'Discard pin',
   reopen: 'Reopen globe',
 }
 
 // SceneMenu is a press that opens a list instead of acting.
-type SceneMenu = Extract<SceneButton, 'open' | 'add' | 'place' | 'addgraph'>
+type SceneMenu = Extract<
+  SceneButton,
+  'open' | 'add' | 'place' | 'addgraph' | 'addflowgraph' | 'flowgraph'
+>
 
 // ScenePress is a press that acts.
 type ScenePress = Exclude<SceneButton, SceneMenu>
@@ -761,7 +799,9 @@ function isMenu(button: SceneButton): button is SceneMenu {
     button === 'open' ||
     button === 'add' ||
     button === 'place' ||
-    button === 'addgraph'
+    button === 'addgraph' ||
+    button === 'addflowgraph' ||
+    button === 'flowgraph'
   )
 }
 
@@ -786,11 +826,13 @@ function SceneOverlay({
   worldState,
   sceneKey,
   placed,
+  flowgraphOverlay,
   notes,
   timeBar,
   onPress,
   onPick,
   onGraph,
+  onFlowgraph,
   comparison,
   onCompare,
   onRepinCompare,
@@ -803,6 +845,7 @@ function SceneOverlay({
   worldState: Resource<IWorldState>
   sceneKey: string
   placed: PlacedView
+  flowgraphOverlay: ResolvedFlowgraphOverlay | null
   notes: readonly string[]
   timeBar: ReactNode
   comparison: PoseComparison | null
@@ -812,13 +855,24 @@ function SceneOverlay({
   onPress: (button: ScenePress) => void
   onPick: (splat: SplatRef) => void
   onGraph: (typeIds: readonly string[]) => void
+  onFlowgraph: (flowgraphKey: string) => void
   onPlace: (objectKey: string) => void
   onOpen: (object: PickedObject) => void
 }) {
   const [menu, setMenu] = useState<SceneMenu | null>(null)
+  const [dismissedFlowgraphKey, setDismissedFlowgraphKey] = useState<
+    string | null
+  >(null)
   const open = menu && view.buttons.includes(menu) ? menu : null
-  const line = view.hint || view.buttons.length !== 0 || notes.length !== 0
-  if (!line && !timeBar) return null
+  const unplacedOverlay = visibleUnplacedFlowgraph(
+    flowgraphOverlay,
+    open,
+    comparison,
+    dismissedFlowgraphKey,
+  )
+  const hasStatus =
+    Boolean(view.hint) || view.buttons.length > 0 || notes.length > 0
+  if (!hasStatus && !timeBar && !unplacedOverlay) return null
   const press = (button: SceneButton) => {
     if (!isMenu(button)) onPress(button)
     else setMenu((was) => (was === button ? null : button))
@@ -829,41 +883,23 @@ function SceneOverlay({
       style={{ '--attribution': `${bottom}px` }}
     >
       {timeBar}
-      <div role="status" className="flex flex-wrap items-center gap-2 text-sm">
-        {view.hint ? (
-          <span className="text-foreground-alt">{view.hint}</span>
-        ) : null}
-        {notes.map((note) => (
-          <span key={note} className="text-foreground-alt">
-            {note}
-          </span>
-        ))}
-        {view.buttons.map((button) => (
-          <button
-            key={button}
-            type="button"
-            className="underline"
-            aria-expanded={isMenu(button) ? open === button : undefined}
-            onClick={() => press(button)}
-          >
-            {buttonLabels[button]}
-          </button>
-        ))}
-      </div>
-      {comparison && !open ? (
-        <ComparePanel
-          comparison={comparison}
-          onRepin={onRepinCompare}
-          onClose={onCloseCompare}
-          onOpen={onOpen}
-        />
-      ) : null}
+      <OverlayStatusBar view={view} notes={notes} open={open} onPress={press} />
+      <OverlayInlinePanels
+        open={open}
+        comparison={comparison}
+        unplacedOverlay={unplacedOverlay}
+        onRepinCompare={onRepinCompare}
+        onCloseCompare={onCloseCompare}
+        onDismissFlowgraph={setDismissedFlowgraphKey}
+        onOpen={onOpen}
+      />
       {open ? (
         <OverlayMenu
           menu={open}
           worldState={worldState}
           sceneKey={sceneKey}
           placed={placed}
+          flowgraphOverlay={flowgraphOverlay}
           onClose={() => setMenu(null)}
           onCompare={(frameKey) => {
             setMenu(null)
@@ -871,12 +907,100 @@ function SceneOverlay({
           }}
           onPick={onPick}
           onGraph={onGraph}
+          onFlowgraph={onFlowgraph}
           onPlace={onPlace}
           onOpen={onOpen}
         />
       ) : null}
     </div>
   )
+}
+
+function visibleUnplacedFlowgraph(
+  overlay: ResolvedFlowgraphOverlay | null,
+  open: SceneMenu | null,
+  comparison: PoseComparison | null,
+  dismissedKey: string | null,
+): ResolvedFlowgraphOverlay | null {
+  if (open || comparison || !overlay || overlay.unplaced.length === 0) {
+    return null
+  }
+  return dismissedKey === overlay.flowgraphKey ? null : overlay
+}
+
+function OverlayStatusBar({
+  view,
+  notes,
+  open,
+  onPress,
+}: {
+  view: SceneView
+  notes: readonly string[]
+  open: SceneMenu | null
+  onPress: (button: SceneButton) => void
+}) {
+  return (
+    <div role="status" className="flex flex-wrap items-center gap-2 text-sm">
+      {view.hint ? (
+        <span className="text-foreground-alt">{view.hint}</span>
+      ) : null}
+      {notes.map((note) => (
+        <span key={note} className="text-foreground-alt">
+          {note}
+        </span>
+      ))}
+      {view.buttons.map((button) => (
+        <button
+          key={button}
+          type="button"
+          className="underline"
+          aria-expanded={isMenu(button) ? open === button : undefined}
+          onClick={() => onPress(button)}
+        >
+          {buttonLabels[button]}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function OverlayInlinePanels({
+  open,
+  comparison,
+  unplacedOverlay,
+  onRepinCompare,
+  onCloseCompare,
+  onDismissFlowgraph,
+  onOpen,
+}: {
+  open: SceneMenu | null
+  comparison: PoseComparison | null
+  unplacedOverlay: ResolvedFlowgraphOverlay | null
+  onRepinCompare: () => void
+  onCloseCompare: () => void
+  onDismissFlowgraph: (flowgraphKey: string) => void
+  onOpen: (object: PickedObject) => void
+}) {
+  if (comparison && !open) {
+    return (
+      <ComparePanel
+        comparison={comparison}
+        onRepin={onRepinCompare}
+        onClose={onCloseCompare}
+        onOpen={onOpen}
+      />
+    )
+  }
+  if (unplacedOverlay) {
+    return (
+      <FlowgraphPanel
+        overlay={unplacedOverlay}
+        onOpen={onOpen}
+        onClose={() => onDismissFlowgraph(unplacedOverlay.flowgraphKey)}
+      />
+    )
+  }
+  return null
 }
 
 // OverlayMenu is the open menu over the overlay line: the placed things'
@@ -886,10 +1010,12 @@ function OverlayMenu({
   worldState,
   sceneKey,
   placed,
+  flowgraphOverlay,
   onClose,
   onCompare,
   onPick,
   onGraph,
+  onFlowgraph,
   onPlace,
   onOpen,
 }: {
@@ -897,32 +1023,58 @@ function OverlayMenu({
   worldState: Resource<IWorldState>
   sceneKey: string
   placed: PlacedView
+  flowgraphOverlay: ResolvedFlowgraphOverlay | null
   onClose: () => void
   onCompare: (frameKey: string) => void
   onPick: (splat: SplatRef) => void
   onGraph: (typeIds: readonly string[]) => void
+  onFlowgraph: (flowgraphKey: string) => void
   onPlace: (objectKey: string) => void
   onOpen: (object: PickedObject) => void
 }) {
-  return (
-    <div className="bg-background absolute inset-x-3 bottom-full max-h-72 overflow-auto rounded border p-2">
-      {menu === 'open' ? (
+  const closeAndOpen = (object: PickedObject) => {
+    onClose()
+    onOpen(object)
+  }
+  let body: ReactNode
+  switch (menu) {
+    case 'open':
+      body = (
         <PlacedList
           markers={placed.markers}
           onCompare={onCompare}
-          onOpen={(object) => {
-            onClose()
-            onOpen(object)
-          }}
+          onOpen={closeAndOpen}
         />
-      ) : menu === 'addgraph' ? (
+      )
+      break
+    case 'addgraph':
+      body = (
         <GraphPicker
           onPick={(typeIds) => {
             onClose()
             onGraph(typeIds)
           }}
         />
-      ) : menu === 'add' ? (
+      )
+      break
+    case 'addflowgraph':
+      body = (
+        <FlowgraphPicker
+          worldState={worldState}
+          onPick={(flowgraphKey) => {
+            onClose()
+            onFlowgraph(flowgraphKey)
+          }}
+        />
+      )
+      break
+    case 'flowgraph':
+      body = flowgraphOverlay ? (
+        <FlowgraphPanel overlay={flowgraphOverlay} onOpen={closeAndOpen} />
+      ) : null
+      break
+    case 'add':
+      body = (
         <SplatPicker
           worldState={worldState}
           onPick={(splat) => {
@@ -930,7 +1082,10 @@ function OverlayMenu({
             onPick(splat)
           }}
         />
-      ) : (
+      )
+      break
+    case 'place':
+      body = (
         <PlacePicker
           worldState={worldState}
           sceneKey={sceneKey}
@@ -940,7 +1095,12 @@ function OverlayMenu({
             onPlace(objectKey)
           }}
         />
-      )}
+      )
+      break
+  }
+  return (
+    <div className="bg-background absolute inset-x-3 bottom-full max-h-72 overflow-auto rounded border p-2">
+      {body}
     </div>
   )
 }

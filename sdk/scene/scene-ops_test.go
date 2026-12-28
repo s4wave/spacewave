@@ -343,3 +343,167 @@ func TestPlaceSpatialFrameMultipleLivePoses(t *testing.T) {
 		t.Fatalf("AllLivePoses len = %d, want 2", got)
 	}
 }
+
+// TestPutFlowgraphLayer checks that a Scene stores and replaces a Flowgraph
+// layer by id, refuses an empty Flowgraph key, and refuses graph node pins on
+// a Flowgraph layer.
+func TestPutFlowgraphLayer(t *testing.T) {
+	// Start a World with the Scene operations and create a Scene.
+	ctx := t.Context()
+	tb, err := world_testbed.Default(ctx, world_testbed.WithWorldVerbose(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tb.Release)
+	opc := world.NewLookupOpController("test-flowgraph-layer", tb.EngineID, world.NewSchema(SceneTypes).LookupOp)
+	if _, err := tb.Bus.AddController(ctx, opc, nil); err != nil {
+		t.Fatal(err)
+	}
+	ws := world.NewEngineWorldState(tb.Engine, true)
+	if _, _, err := ws.ApplyWorldOp(ctx, &CreateSceneOp{ObjectKey: "scene/fg", Name: "Lab", Timestamp: timestamppb.Now()}, ""); err != nil {
+		t.Fatalf("create scene: %v", err)
+	}
+
+	// Put a Flowgraph layer, then replace it in place with another Flowgraph key.
+	put := func(key string) error {
+		_, _, err := ws.ApplyWorldOp(ctx, &PutSceneLayerOp{
+			ObjectKey: "scene/fg",
+			Layer: &SceneLayer{
+				Id:   "flowgraph",
+				Body: &SceneLayer_Flowgraph{Flowgraph: &FlowgraphLayer{FlowgraphKey: key}},
+			},
+		}, "")
+		return err
+	}
+	if err := put("flowgraph/lab"); err != nil {
+		t.Fatalf("put flowgraph layer: %v", err)
+	}
+	if err := put("flowgraph/rover"); err != nil {
+		t.Fatalf("replace flowgraph layer: %v", err)
+	}
+
+	// Read the Scene back and verify only the updated Flowgraph layer is stored.
+	obj, _, err := ws.GetObject(ctx, "scene/fg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scene *Scene
+	_, _, err = world.AccessObjectState(ctx, obj, false, func(bcs *block.Cursor) error {
+		scene, err = UnmarshalScene(ctx, bcs)
+		return err
+	})
+	world.ReleaseObjectState(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(scene.GetLayers()) != 1 || scene.GetLayers()[0].GetFlowgraph().GetFlowgraphKey() != "flowgraph/rover" {
+		t.Fatalf("layers = %v, want single flowgraph/rover", scene.GetLayers())
+	}
+
+	// Refuse an empty Flowgraph key and refuse pinning a Flowgraph layer.
+	if err := put(""); err == nil {
+		t.Fatal("empty flowgraph key accepted")
+	}
+	pinOp := &PinGraphNodeOp{ObjectKey: "scene/fg", LayerId: "flowgraph", NodeKey: "n1", Position: &Vec3{}}
+	if _, _, err := ws.ApplyWorldOp(ctx, pinOp, ""); err == nil {
+		t.Fatal("pin on flowgraph layer accepted")
+	}
+}
+
+// TestAnchorAccuracyAndSource checks recording anchor accuracy and source,
+// validation of invalid values, and that an older anchor encoded without
+// accuracy or source decodes as unknown.
+func TestAnchorAccuracyAndSource(t *testing.T) {
+	// Start a World with the Scene operations and create a Scene.
+	ctx := t.Context()
+	tb, err := world_testbed.Default(ctx, world_testbed.WithWorldVerbose(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tb.Release)
+	opc := world.NewLookupOpController("test-anchor-meta", tb.EngineID, world.NewSchema(SceneTypes).LookupOp)
+	if _, err := tb.Bus.AddController(ctx, opc, nil); err != nil {
+		t.Fatal(err)
+	}
+	ws := world.NewEngineWorldState(tb.Engine, true)
+	if _, _, err := ws.ApplyWorldOp(ctx, &CreateSceneOp{ObjectKey: "scene/geo", Name: "Site", Timestamp: timestamppb.Now()}, ""); err != nil {
+		t.Fatalf("create scene: %v", err)
+	}
+	root := RootFrameKey("scene/geo")
+
+	// Store a measured anchor with explicit accuracy and verify readback.
+	acc := 0.25
+	measured := &GeodeticAnchor{
+		Latitude:       37.7749,
+		Longitude:      -122.4194,
+		Height:         12.5,
+		Heading:        90,
+		AccuracyMeters: &acc,
+		Source:         GeodeticAnchorSource_GEODETIC_ANCHOR_SOURCE_MEASURED,
+	}
+	if _, _, err := ws.ApplyWorldOp(ctx, &AnchorSpatialFrameOp{FrameKey: root, Anchor: measured}, ""); err != nil {
+		t.Fatalf("anchor measured: %v", err)
+	}
+	frame, err := ReadSpatialFrame(ctx, ws, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := frame.GetAnchor(); !got.AccuracyKnown() || got.GetAccuracyMeters() != 0.25 || got.GetSource() != GeodeticAnchorSource_GEODETIC_ANCHOR_SOURCE_MEASURED || got.GetSource().Label() != "measured" {
+		t.Fatalf("measured anchor = %v", got)
+	}
+
+	// Store a typed anchor and verify readback.
+	typedAcc := 15.0
+	typed := &GeodeticAnchor{
+		Latitude:       37.7749,
+		Longitude:      -122.4194,
+		Height:         12.5,
+		Heading:        90,
+		AccuracyMeters: &typedAcc,
+		Source:         GeodeticAnchorSource_GEODETIC_ANCHOR_SOURCE_TYPED,
+	}
+	if _, _, err := ws.ApplyWorldOp(ctx, &AnchorSpatialFrameOp{FrameKey: root, Anchor: typed}, ""); err != nil {
+		t.Fatalf("anchor typed: %v", err)
+	}
+	frame, err = ReadSpatialFrame(ctx, ws, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := frame.GetAnchor(); !got.AccuracyKnown() || got.GetAccuracyMeters() != 15 || got.GetSource().Label() != "typed" {
+		t.Fatalf("typed anchor = %v", got)
+	}
+
+	// Decode an old anchor carrying only fields 1..4; both accuracy and source read as unknown.
+	old := &GeodeticAnchor{Latitude: 37.7749, Longitude: -122.4194, Height: 12.5, Heading: 90}
+	raw, err := old.MarshalVT()
+	if err != nil {
+		t.Fatalf("marshal old anchor: %v", err)
+	}
+	decoded := &GeodeticAnchor{}
+	if err := decoded.UnmarshalVT(raw); err != nil {
+		t.Fatalf("unmarshal old anchor: %v", err)
+	}
+	if decoded.AccuracyKnown() || decoded.AccuracyMeters != nil {
+		t.Fatalf("old anchor accuracy = %v, want unknown", decoded.AccuracyMeters)
+	}
+	if decoded.GetSource() != GeodeticAnchorSource_GEODETIC_ANCHOR_SOURCE_UNKNOWN || decoded.GetSource().Label() != "unknown" {
+		t.Fatalf("old anchor source = %v (%q), want unknown", decoded.GetSource(), decoded.GetSource().Label())
+	}
+	if err := decoded.Validate(); err != nil {
+		t.Fatalf("old anchor validate: %v", err)
+	}
+
+	// Refuse invalid accuracy values and invalid source enum values.
+	zero, neg, nan, inf := 0.0, -1.5, math.NaN(), math.Inf(1)
+	for name, bad := range map[string]*GeodeticAnchor{
+		"zero accuracy":     {Latitude: 1, Longitude: 2, AccuracyMeters: &zero},
+		"negative accuracy": {Latitude: 1, Longitude: 2, AccuracyMeters: &neg},
+		"nan accuracy":      {Latitude: 1, Longitude: 2, AccuracyMeters: &nan},
+		"inf accuracy":      {Latitude: 1, Longitude: 2, AccuracyMeters: &inf},
+		"unknown enum":      {Latitude: 1, Longitude: 2, Source: GeodeticAnchorSource(99)},
+	} {
+		if _, _, err := ws.ApplyWorldOp(ctx, &AnchorSpatialFrameOp{FrameKey: root, Anchor: bad}, ""); err == nil {
+			t.Fatalf("%s: accepted", name)
+		}
+	}
+}

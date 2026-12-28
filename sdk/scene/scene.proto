@@ -48,6 +48,19 @@ message SpatialFrame {
   repeated LivePose live_poses = 5;
 }
 
+// GeodeticAnchorSource records how a GeodeticAnchor's coordinates were
+// obtained.
+enum GeodeticAnchorSource {
+  // GEODETIC_ANCHOR_SOURCE_UNKNOWN is unset or from an older anchor that did
+  // not record its source.
+  GEODETIC_ANCHOR_SOURCE_UNKNOWN = 0;
+  // GEODETIC_ANCHOR_SOURCE_MEASURED records coordinates measured by a survey,
+  // GNSS receiver, or other instrument.
+  GEODETIC_ANCHOR_SOURCE_MEASURED = 1;
+  // GEODETIC_ANCHOR_SOURCE_TYPED records coordinates entered by hand.
+  GEODETIC_ANCHOR_SOURCE_TYPED = 2;
+}
+
 // GeodeticAnchor places a root SpatialFrame on the WGS84 ellipsoid. The
 // frame's origin sits at the point, its +Y points up along the ellipsoid's
 // normal, and its -Z points along the heading.
@@ -61,6 +74,14 @@ message GeodeticAnchor {
   // Heading is the bearing of the frame's -Z axis in degrees clockwise from
   // north, from 0 up to 360.
   double heading = 4;
+  // AccuracyMeters is the anchor's horizontal uncertainty radius in meters,
+  // above zero when known. Unset means the accuracy is unknown, including
+  // anchors written before this field existed.
+  optional double accuracy_meters = 5;
+  // Source records whether the anchor coordinates were measured or typed in.
+  // Unset or GEODETIC_ANCHOR_SOURCE_UNKNOWN reads as unknown, including
+  // anchors written before this field existed.
+  GeodeticAnchorSource source = 6;
 }
 
 // LivePose names the output port of a Flowgraph node that serves a pose track,
@@ -157,7 +178,20 @@ message SceneLayer {
     SplatLayer splat = 2;
     // Graph draws World objects and the quads between them.
     GraphLayer graph = 3;
+    // Flowgraph draws a Flowgraph's nodes and cables over the Scene at each
+    // node's host position.
+    FlowgraphLayer flowgraph = 4;
   }
+}
+
+// FlowgraphLayer draws one Flowgraph's nodes and cables over the Scene,
+// placing each node at its host object's position in the Scene's frame tree.
+// Nodes whose host has no known position are listed instead of placed.
+message FlowgraphLayer {
+  // FlowgraphKey is the World object key of the Flowgraph to draw.
+  // No-graph consumer: the Scene block names the target Flowgraph directly so
+  // readers decode the layer configuration with one block read.
+  string flowgraph_key = 1;
 }
 
 // GraphLayer draws the members of its sources and the quads between them as

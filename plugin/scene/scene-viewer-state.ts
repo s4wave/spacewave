@@ -245,6 +245,68 @@ export function graphStatus(
   return members.value ? { kind: 'shown' } : { kind: 'loading' }
 }
 
+// FlowgraphStatus is the Flowgraph overlay layer lifecycle: none, writing the
+// chosen Flowgraph key, loading its body and placements, shown, or failed.
+export type FlowgraphStatus =
+  | { kind: 'none' }
+  | { kind: 'writing' }
+  | { kind: 'loading' }
+  | { kind: 'shown' }
+  | { kind: 'failed'; step: 'write' | 'read'; message: string }
+
+// FlowgraphWrite is the write of an added Flowgraph layer.
+export type FlowgraphWrite =
+  | { kind: 'idle' }
+  | { kind: 'writing'; flowgraphKey: string }
+  | { kind: 'failed'; flowgraphKey: string; message: string }
+
+// FlowgraphWriteEvent moves the Flowgraph layer write state.
+export type FlowgraphWriteEvent =
+  | { type: 'write'; flowgraphKey: string }
+  | { type: 'failed'; message: string }
+  | { type: 'shown'; flowgraphKey: string }
+
+// reduceFlowgraphWrite applies one event to the Flowgraph layer write.
+export function reduceFlowgraphWrite(
+  state: FlowgraphWrite,
+  event: FlowgraphWriteEvent,
+): FlowgraphWrite {
+  switch (event.type) {
+    case 'write':
+      return { kind: 'writing', flowgraphKey: event.flowgraphKey }
+    case 'failed':
+      return state.kind === 'writing'
+        ? {
+            kind: 'failed',
+            flowgraphKey: state.flowgraphKey,
+            message: event.message,
+          }
+        : state
+    case 'shown':
+      return state.kind === 'writing' &&
+        state.flowgraphKey === event.flowgraphKey
+        ? { kind: 'idle' }
+        : state
+  }
+}
+
+// flowgraphStatus derives the Flowgraph overlay layer status from the watched
+// Scene, the write, and the Flowgraph data stream.
+export function flowgraphStatus(
+  hasLayer: boolean,
+  write: FlowgraphWrite,
+  watched: { error: Error | null; value: unknown },
+): FlowgraphStatus {
+  if (write.kind === 'failed') {
+    return { kind: 'failed', step: 'write', message: write.message }
+  }
+  if (!hasLayer) return write.kind === 'writing' ? write : { kind: 'none' }
+  if (watched.error) {
+    return { kind: 'failed', step: 'read', message: watched.error.message }
+  }
+  return watched.value ? { kind: 'shown' } : { kind: 'loading' }
+}
+
 // PinState is the pin write of a dragged node, as SceneViewer.tla's pin:
 // idle, written and held where it was dropped until the watched Scene shows
 // it, or failed and still held until Retry or Discard.
@@ -322,6 +384,9 @@ export type SceneButton =
   | 'discard'
   | 'addgraph'
   | 'retrygraph'
+  | 'addflowgraph'
+  | 'retryflowgraph'
+  | 'flowgraph'
   | 'retrypin'
   | 'discardpin'
   | 'reopen'
@@ -347,6 +412,7 @@ export function sceneView(
   graph: GraphStatus,
   pin: PinState,
   ground: GroundState,
+  flowgraph: FlowgraphStatus = { kind: 'none' },
 ): SceneView {
   const stopped = (hint: string): SceneView => ({
     drawing: false,
@@ -382,6 +448,9 @@ export function sceneView(
   }
   if (writer && graph.kind === 'none') buttons.push('addgraph')
   if (graph.kind === 'failed') buttons.push('retrygraph')
+  if (writer && flowgraph.kind === 'none') buttons.push('addflowgraph')
+  if (flowgraph.kind === 'failed') buttons.push('retryflowgraph')
+  if (flowgraph.kind === 'shown') buttons.push('flowgraph')
   if (pin.kind === 'failed') {
     if (writer) buttons.push('retrypin')
     buttons.push('discardpin')
@@ -401,6 +470,7 @@ export function sceneView(
       layerHint(layer) ||
       placeHint(place) ||
       graphHint(graph) ||
+      flowgraphHint(flowgraph) ||
       pinHint(pin) ||
       groundHint(ground),
   }
@@ -550,6 +620,21 @@ function graphHint(graph: GraphStatus): string {
       return graph.step === 'write'
         ? `Could not save the graph: ${graph.message}`
         : `Could not read the graph: ${graph.message}`
+    default:
+      return ''
+  }
+}
+
+function flowgraphHint(flowgraph: FlowgraphStatus): string {
+  switch (flowgraph.kind) {
+    case 'writing':
+      return 'Saving the Flowgraph layer'
+    case 'loading':
+      return 'Reading the Flowgraph'
+    case 'failed':
+      return flowgraph.step === 'write'
+        ? `Could not save the Flowgraph layer: ${flowgraph.message}`
+        : `Could not read the Flowgraph: ${flowgraph.message}`
     default:
       return ''
   }
