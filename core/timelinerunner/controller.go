@@ -1,7 +1,7 @@
 // Package core_timelinerunner runs standing timeline-runner Flowgraph nodes:
 // each owns one TimelineRun state machine, serves TimelineRunService SRPC on
-// its "run" stream port, and serves track/clock synchronization probes on its
-// "clock" port.
+// its "run" stream port, persists durable hold/run checkpoints in the World,
+// and serves track/clock synchronization probes on its "clock" port.
 package core_timelinerunner
 
 import (
@@ -29,8 +29,9 @@ const ControllerID = "spacewave/timeline/runner"
 
 // Controller runs one standing timeline-runner Flowgraph node. It owns the
 // TimelineRun outside any browser tab, watches the controlled Timeline object
-// for edits while stopped or simulating, serves TimelineRunService on the run
-// stream port, and serves track/clock RTT probes on the clock port.
+// for edits while stopped or simulating, persists durable hold/run checkpoints
+// in the World, serves TimelineRunService on the run stream port, and serves
+// track/clock RTT probes on the clock port.
 type Controller struct {
 	// le is the logger.
 	le *logrus.Entry
@@ -44,21 +45,32 @@ type Controller struct {
 	service *s4wave_timeline_runner.RunService
 }
 
-// NewController constructs a standing timeline-runner controller.
+// NewController constructs a standing timeline-runner controller backed by a
+// WorldCheckpointStore for restart recovery.
 func NewController(
 	le *logrus.Entry,
 	b bus.Bus,
 	conf *s4wave_timeline_runner.Config,
 	opts ...s4wave_timeline_runner.RunServiceOption,
 ) *Controller {
-	serviceOpts := make([]s4wave_timeline_runner.RunServiceOption, 0, len(opts)+1)
-	serviceOpts = append(serviceOpts, s4wave_timeline_runner.WithLeaseTTL(conf.LeaseTTL()))
+	// Wire the World engine, durable checkpoint store, and default lease TTL.
+	engine := world.NewBusEngine(nil, b, conf.GetEngineId())
+	checkpointKey := s4wave_timeline_runner.CheckpointObjectKey(
+		conf.GetFlowgraphKey(),
+		conf.GetNodeId(),
+	)
+	serviceOpts := make([]s4wave_timeline_runner.RunServiceOption, 0, len(opts)+2)
+	serviceOpts = append(
+		serviceOpts,
+		s4wave_timeline_runner.WithLeaseTTL(conf.LeaseTTL()),
+		s4wave_timeline_runner.WithCheckpointStore(NewWorldCheckpointStore(engine, checkpointKey)),
+	)
 	serviceOpts = append(serviceOpts, opts...)
 	return &Controller{
 		le:      le,
 		b:       b,
 		conf:    conf,
-		engine:  world.NewBusEngine(nil, b, conf.GetEngineId()),
+		engine:  engine,
 		service: s4wave_timeline_runner.NewRunService(nil, serviceOpts...),
 	}
 }
@@ -73,15 +85,20 @@ func (c *Controller) GetControllerInfo() *controller.Info {
 	return controller.NewInfo(ControllerID, Version, "standing timeline-runner controller")
 }
 
-// Execute loads the controlled Timeline, serves TimelineRunService on the
-// configured run stream protocol, watches Timeline edits, and enforces lease
-// and playhead deadlines until ctx ends.
+// Execute loads the controlled Timeline, recovers any persisted hold or
+// disarmed checkpoint, serves TimelineRunService on the configured run stream
+// protocol, watches Timeline edits, and enforces lease and playhead deadlines.
 func (c *Controller) Execute(ctx context.Context) error {
-	// Bind the World engine to the controller lifetime and load initial state.
+	// Bind the World engine to the controller lifetime and load the Timeline.
 	c.engine.SetContext(ctx)
 	ws := world.NewEngineWorldState(c.engine, true)
 	set, seqno, err := c.readTimeline(ctx)
 	if err != nil {
+		return err
+	}
+
+	// Recover persisted hold or disarmed run state before serving requests.
+	if err := c.service.Recover(ctx); err != nil {
 		return err
 	}
 

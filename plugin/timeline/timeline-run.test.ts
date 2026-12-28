@@ -232,3 +232,70 @@ describe('control lease display and press mapping', () => {
     })
   })
 })
+
+describe('stop/rearm readiness, replay, and restart-hold projections', () => {
+  it('shows stopped and unknown outputs together and blocks arm until readiness is checked', () => {
+    const partialStop = runStateFromSnapshot(
+      snap({
+        state: TimelineRunState.STOPPED,
+        outputsKnown: false,
+        readinessRequired: true,
+        outputs: [
+          {
+            outputId: 'track/drone-a',
+            name: 'Drone A',
+            status: OutputReportStatus.STOPPED,
+          },
+          {
+            outputId: 'track/lights',
+            name: 'Lights',
+            status: OutputReportStatus.UNKNOWN,
+          },
+        ],
+      }),
+    )
+    expect(checkRunInvariants(partialStop)).toEqual([])
+    expect(outputsSummary(partialStop)).toBe(
+      'Outputs unknown: Lights (stopped: Drone A)',
+    )
+    expect(runLabel(partialStop)).toBe('Stopped: outputs unknown')
+    expect(controlBlockedReasons(partialStop, 'op/ana', true).arm).toBe(
+      'Outputs unknown: Lights (stopped: Drone A)',
+    )
+  })
+
+  it('permits a recovered hold without an active lease while zero motion occurs', () => {
+    const recoveredHold = runStateFromSnapshot(
+      snap({
+        state: TimelineRunState.HOLDING,
+        boundsLoaded: true,
+        safetyVerified: true,
+        actuatorsMoving: false,
+        holdingSegmentId: 'seg/dancers',
+        holdingGateLabel: 'Cue dancers',
+        hasGateHold: true,
+        lease: { status: ControlLeaseStatus.AVAILABLE },
+      }),
+    )
+    expect(checkRunInvariants(recoveredHold)).toEqual([])
+    expect(runLabel(recoveredHold)).toBe('Holding: Cue dancers')
+  })
+
+  it('projects non-live replay mode as disarmed preview', () => {
+    const replaying = runStateFromSnapshot(
+      snap({
+        state: TimelineRunState.SIMULATING,
+        safetyVerified: true,
+        actuatorsMoving: false,
+        replayMode: true,
+      }),
+    )
+    expect(checkRunInvariants(replaying)).toEqual([])
+    expect(runLabel(replaying)).toBe('Replaying')
+    expect(operatorBanner(replaying)).toEqual({
+      cue: 'SIMULATE',
+      title: 'REPLAY',
+      detail: 'Recording replay, hardware disarmed',
+    })
+  })
+})

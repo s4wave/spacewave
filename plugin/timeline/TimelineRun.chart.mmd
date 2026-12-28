@@ -1,5 +1,5 @@
 ---
-title: "Timeline lifecycle: lease control, simulate, arm, live execution, gates, and E-stop recovery"
+title: "Timeline lifecycle: lease control, simulate, arm named outputs, stop/rearm readiness, restart recovery, and E-stop"
 ---
 stateDiagram-v2
   state "Legend" as legend {
@@ -17,37 +17,45 @@ stateDiagram-v2
   class lg4 orange
   class lg5 pink
   s0: Stopped (editing allowed)
-  s1: Simulating in 3D Scene (hardware disarmed)
-  s2: Stopped (lease lost, outputs unknown)
-  s3: Armed (safety bounds locked on Devices)
-  s4: E-stop latched (local safe-land / halt)
-  s5: Playing live (clock locked, actuators active)
-  s6: Holding at operator or sensor gate
+  s1: Armed (safety bounds locked on named outputs)
+  s2: Simulating or replaying (hardware disarmed)
+  s3: Stopped (lease lost, outputs unknown)
+  s4: Playing live (clock locked, armed outputs active)
+  s5: Stopped (output unknown, readiness check required)
+  s6: E-stop latched (local safe-land / halt)
+  s7: Holding at operator or sensor gate
   [*] --> s0
-  s0 --> s1: press Simulate
-  s0 --> s2: control lease lost (commands stop, outputs unknown)
-  s0 --> s3: load safety bounds and Arm
-  s1 --> s0: stop simulation
-  s1 --> s2: control lease lost (commands stop, outputs unknown) or stop simulation
-  s2 --> s0: outputs report safe
-  s3 --> s0: Disarm
-  s3 --> s2: control lease lost (commands stop, outputs unknown)
-  s3 --> s4: E-stop pressed or watchdog expires
-  s3 --> s5: operator calls GO
-  s2 --> s1: press Simulate
-  s4 --> s0: all actuators safe#59; operator clears E-stop
-  s5 --> s0: run finishes and disarms
-  s5 --> s2: control lease lost (commands stop, outputs unknown)
-  s5 --> s4: E-stop pressed or watchdog expires
-  s5 --> s6: reach operator or sensor gate
-  s6 --> s0: run finishes and disarms
-  s6 --> s2: control lease lost (commands stop, outputs unknown)
-  s6 --> s4: E-stop pressed or watchdog expires
-  s6 --> s5: operator confirms GO or condition met
+  s0 --> s1: load safety bounds and Arm named outputs
+  s0 --> s2: press Simulate
+  s0 --> s3: control lease lost (commands stop, outputs unknown)
+  s1 --> s4: operator calls GO
+  s1 --> s0: Disarm
+  s1 --> s5: stop with silent output (one stopped, one unknown) or daemon restart disarms live run
+  s1 --> s3: control lease lost (commands stop, outputs unknown)
+  s1 --> s6: E-stop pressed or watchdog expires
+  s2 --> s0: stop simulation
+  s2 --> s3: control lease lost (commands stop, outputs unknown) or stop simulation
+  s3 --> s0: outputs report safe or check readiness (all outputs ready)
+  s4 --> s0: run finishes and disarms
+  s4 --> s5: stop with silent output (one stopped, one unknown) or daemon restart disarms live run
+  s4 --> s3: control lease lost (commands stop, outputs unknown)
+  s4 --> s6: E-stop pressed or watchdog expires
+  s4 --> s7: reach operator or sensor gate
+  s5 --> s0: check readiness (all outputs ready)
+  s5 --> s2: press Simulate
+  s3 --> s2: press Simulate
+  s6 --> s0: all actuators safe#59; operator clears E-stop
+  s7 --> s4: operator confirms GO or condition met
+  s7 --> s0: run finishes and disarms
+  s7 --> s5: stop with silent output (one stopped, one unknown)
+  s7 --> s3: control lease lost (commands stop, outputs unknown)
+  s7 --> s6: E-stop pressed or watchdog expires
+  s2 --> s5: stop simulation or control lease lost (commands stop, outputs unknown)
   class s0 tan
-  class s1 purple
-  class s2 pink
-  class s3 yellow
-  class s4 pink
-  class s5 teal
-  class s6 orange
+  class s1 yellow
+  class s2 purple
+  class s3 pink
+  class s4 teal
+  class s5 pink
+  class s6 pink
+  class s7 orange

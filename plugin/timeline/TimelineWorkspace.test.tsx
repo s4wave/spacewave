@@ -226,3 +226,45 @@ describe('TimelineWorkspace', () => {
     expect(commits.count).toBe(settled)
   })
 })
+
+describe('TimelineWorkspace stop/rearm readiness flow', () => {
+  it('shows stopped and unknown outputs and offers Check readiness before rearming', async () => {
+    const timeline = sampleTimeline()
+    let lightsReady = false
+    const service = new FakeTimelineRunService(timeline, {
+      outputSinks: {
+        'trk/drone': {
+          onStop: () => ({ confirmed: true }),
+          onCheckReadiness: () => ({ confirmed: true }),
+        },
+        'trk/lights': {
+          onStop: () => ({ confirmed: false }),
+          onCheckReadiness: () => ({ confirmed: lightsReady }),
+        },
+      },
+    })
+    mount(timeline, { service })
+    await flush()
+
+    await press('Request control')
+    await press('Arm')
+    await press('Play')
+    await press('Stop')
+
+    expect(screen.getByLabelText('Output status').textContent).toBe(
+      'Outputs unknown: Lights (stopped: Drone A)',
+    )
+    expect(
+      (screen.getByRole('button', { name: 'Arm' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true)
+
+    lightsReady = true
+    await press('Check readiness')
+    expect(screen.getByRole('status').textContent).toBe('Stopped')
+    expect(
+      (screen.getByRole('button', { name: 'Arm' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false)
+  })
+})

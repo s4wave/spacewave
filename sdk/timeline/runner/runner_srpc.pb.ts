@@ -5,6 +5,8 @@
 import {
   AcquireControlRequest,
   AcquireControlResponse,
+  CheckReadinessRequest,
+  CheckReadinessResponse,
   GetRunStateRequest,
   GetRunStateResponse,
   ReleaseControlRequest,
@@ -100,6 +102,17 @@ export const TimelineRunServiceDefinition = {
       O: ReportOutputResponse,
       kind: MethodKind.Unary,
     },
+    /**
+     * CheckReadiness probes output readiness and clears unknown/readiness blocks.
+     *
+     * @generated from rpc s4wave.timeline.runner.TimelineRunService.CheckReadiness
+     */
+    CheckReadiness: {
+      name: 'CheckReadiness',
+      I: CheckReadinessRequest,
+      O: CheckReadinessResponse,
+      kind: MethodKind.Unary,
+    },
   },
 } as const
 
@@ -170,6 +183,16 @@ export interface TimelineRunService {
     request: ReportOutputRequest,
     abortSignal?: AbortSignal,
   ): Promise<ReportOutputResponse>
+
+  /**
+   * CheckReadiness probes output readiness and clears unknown/readiness blocks.
+   *
+   * @generated from rpc s4wave.timeline.runner.TimelineRunService.CheckReadiness
+   */
+  CheckReadiness(
+    request: CheckReadinessRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<CheckReadinessResponse>
 }
 
 /**
@@ -245,6 +268,17 @@ export interface TimelineRunServiceHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): Promise<ReportOutputResponse>
+
+  /**
+   * CheckReadiness probes output readiness and clears unknown/readiness blocks.
+   *
+   * @generated from rpc s4wave.timeline.runner.TimelineRunService.CheckReadiness
+   */
+  CheckReadiness(
+    request: CheckReadinessRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<CheckReadinessResponse>
 }
 
 export const TimelineRunServiceServiceName =
@@ -262,6 +296,7 @@ export class TimelineRunServiceClient implements TimelineRunService {
     this.ReleaseControl = this.ReleaseControl.bind(this)
     this.SendCommand = this.SendCommand.bind(this)
     this.ReportOutput = this.ReportOutput.bind(this)
+    this.CheckReadiness = this.CheckReadiness.bind(this)
   }
   /**
    * GetRunState returns the current run state snapshot.
@@ -375,5 +410,24 @@ export class TimelineRunServiceClient implements TimelineRunService {
       abortSignal || undefined,
     )
     return ReportOutputResponse.fromBinary(result)
+  }
+
+  /**
+   * CheckReadiness probes output readiness and clears unknown/readiness blocks.
+   *
+   * @generated from rpc s4wave.timeline.runner.TimelineRunService.CheckReadiness
+   */
+  async CheckReadiness(
+    request: CheckReadinessRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<CheckReadinessResponse> {
+    const requestMsg = CheckReadinessRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      TimelineRunServiceDefinition.methods.CheckReadiness.name,
+      CheckReadinessRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return CheckReadinessResponse.fromBinary(result)
   }
 }

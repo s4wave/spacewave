@@ -5756,7 +5756,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/timeline/runner": {
-          "hash": "6a3845e6283333b416ab0128bd9f8e6dd0b4c3deb4d202a566da2ce33f589fdf",
+          "hash": "65f5c79f70558b58aa3a71331d2c52413c66651d9cfe4e5ac7a812b178cd0f7d",
           "generatedFiles": [
             "sdk/timeline/runner/runner.pb.go",
             "sdk/timeline/runner/runner.pb.ts",

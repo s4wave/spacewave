@@ -72,6 +72,12 @@ export interface RunState {
   lease: ControlLeaseView
   outputsKnown: boolean
   outputs: readonly OutputStatusView[]
+  armedOutputIds: readonly string[]
+  readinessRequired: boolean
+  replayMode: boolean
+  loopEnabled: boolean
+  loopStartNs: number
+  loopEndNs: number
   revision: bigint
   updatedAtUnixMs: number
 }
@@ -102,6 +108,12 @@ export const initialRun: RunState = {
   lease: initialLease,
   outputsKnown: true,
   outputs: [],
+  armedOutputIds: [],
+  readinessRequired: false,
+  replayMode: false,
+  loopEnabled: false,
+  loopStartNs: 0,
+  loopEndNs: 0,
   revision: 0n,
   updatedAtUnixMs: 0,
 }
@@ -180,8 +192,10 @@ export function runStateFromSnapshot(snapshot: RunSnapshot): RunState {
   // Project lease, tracked outputs, and playhead timing.
   const lease = leaseFromProto(snapshot.lease)
   const outputs = (snapshot.outputs ?? []).map(outputFromProto)
+  const readinessRequired = !!snapshot.readinessRequired
   const outputsKnown =
-    snapshot.outputsKnown ?? outputs.every((o) => o.status !== 'unknown')
+    snapshot.outputsKnown ??
+    (!readinessRequired && outputs.every((o) => o.status !== 'unknown'))
   return {
     phase,
     boundsLoaded: !!snapshot.boundsLoaded,
@@ -196,6 +210,12 @@ export function runStateFromSnapshot(snapshot: RunSnapshot): RunState {
     lease,
     outputsKnown,
     outputs,
+    armedOutputIds: [...(snapshot.armedOutputIds ?? [])],
+    readinessRequired,
+    replayMode: !!snapshot.replayMode,
+    loopEnabled: !!snapshot.loopEnabled,
+    loopStartNs: Number(snapshot.loopStartNs ?? 0n),
+    loopEndNs: Number(snapshot.loopEndNs ?? 0n),
     revision: snapshot.revision ?? 0n,
     updatedAtUnixMs: Number(snapshot.updatedAtUnixMs ?? 0n),
   }
@@ -250,9 +270,11 @@ export function checkRunInvariants(run: RunState): string[] {
     broken.push('EstopHaltsAndLatches')
   }
 
-  // Check the lease ownership and unknown-output invariants.
+  // Check lease ownership, unknown outputs, readiness, and named-output invariants.
   if (
-    (run.phase === 'simulate' || isLive(run.phase)) &&
+    (run.phase === 'simulate' ||
+      run.phase === 'armed' ||
+      run.phase === 'playing') &&
     (run.lease.status !== 'held' || run.lease.holderId === '')
   ) {
     broken.push('NoRunWithoutLease')
@@ -267,6 +289,18 @@ export function checkRunInvariants(run: RunState): string[] {
   }
   if (!run.outputsKnown && (isLive(run.phase) || run.actuatorsMoving)) {
     broken.push('UnknownOutputsUntilReported')
+  }
+  if (
+    run.readinessRequired &&
+    (isLive(run.phase) || run.actuatorsMoving || run.outputsKnown)
+  ) {
+    broken.push('ReadinessBeforeRearm')
+  }
+  if (
+    (run.phase === 'stopped' || run.phase === 'simulate') &&
+    run.armedOutputIds.length > 0
+  ) {
+    broken.push('OnlyArmedNamedOutputsActuate')
   }
   return broken
 }
@@ -366,15 +400,39 @@ export function leaseSummary(run: RunState, viewerId: string): string {
   return 'No controller'
 }
 
-// outputsSummary returns a concise warning naming outputs whose state is
-// unknown after a lost lease, or null when all outputs have reported.
+// canCheckReadiness reports whether viewerId can trigger a readiness check to
+// clear unknown or readiness-required outputs in the current phase.
+export function canCheckReadiness(
+  run: RunState,
+  viewerId: string,
+  connected: boolean,
+): boolean {
+  return (
+    connected &&
+    isControlHolder(run, viewerId) &&
+    (run.readinessRequired || !run.outputsKnown) &&
+    (run.phase === 'stopped' || run.phase === 'estop')
+  )
+}
+
+// outputsSummary returns a concise warning naming unknown and stopped outputs
+// after a lost lease, silent stop, or live-run restart, or null when ready.
 export function outputsSummary(run: RunState): string | null {
-  if (run.outputsKnown) return null
+  if (run.outputsKnown && !run.readinessRequired) return null
   const unknown = run.outputs
     .filter((o) => o.status === 'unknown')
     .map((o) => o.name)
+  const stopped = run.outputs
+    .filter((o) => o.status === 'stopped')
+    .map((o) => o.name)
+  if (unknown.length > 0 && stopped.length > 0) {
+    return `Outputs unknown: ${unknown.join(', ')} (stopped: ${stopped.join(', ')})`
+  }
   if (unknown.length > 0) {
     return `Outputs unknown: ${unknown.join(', ')}`
+  }
+  if (run.readinessRequired) {
+    return 'Readiness check required before rearming'
   }
   return 'Outputs unknown until they report'
 }
@@ -412,8 +470,8 @@ export function controlBlockedReasons(
     }
   }
 
-  // Block live commands while outputs remain unknown after a lost lease.
-  if (!run.outputsKnown) {
+  // Block live commands while outputs remain unknown or readiness is required.
+  if (!run.outputsKnown || run.readinessRequired) {
     const unknownReason =
       outputsSummary(run) ?? 'Outputs unknown until they report'
     for (const press of ['arm', 'play', 'clear'] as const) {
@@ -434,7 +492,9 @@ export type RunTone = 'idle' | 'preview' | 'ready' | 'live' | 'wait' | 'fault'
 // runTone returns the chart group TimelineRun.view.ts gives a run, with a
 // simulation waiting at a gate shown as waiting and unknown outputs as fault.
 export function runTone(run: RunState): RunTone {
-  if (!run.outputsKnown && run.phase === 'stopped') return 'fault'
+  if ((!run.outputsKnown || run.readinessRequired) && run.phase === 'stopped') {
+    return 'fault'
+  }
   if (run.phase === 'simulate' && run.gate) return 'wait'
   return phaseTones[run.phase]
 }
@@ -453,8 +513,11 @@ const phaseTones: Record<RunPhase, RunTone> = {
 export function runLabel(run: RunState): string {
   switch (run.phase) {
     case 'stopped':
-      return !run.outputsKnown ? 'Stopped: outputs unknown' : 'Stopped'
+      return !run.outputsKnown || run.readinessRequired
+        ? 'Stopped: outputs unknown'
+        : 'Stopped'
     case 'simulate':
+      if (run.replayMode) return 'Replaying'
       return run.gate ? `Simulating: ${run.gate.label}` : 'Simulating'
     case 'armed':
       return 'Armed'
@@ -491,11 +554,19 @@ export function operatorBanner(run: RunState): OperatorBanner {
       return {
         cue: 'STANDBY',
         title: 'STANDBY',
-        detail: !run.outputsKnown
-          ? (outputsSummary(run) ?? 'Outputs unknown until they report')
-          : 'Hardware disarmed',
+        detail:
+          !run.outputsKnown || run.readinessRequired
+            ? (outputsSummary(run) ?? 'Outputs unknown until they report')
+            : 'Hardware disarmed',
       }
     case 'simulate':
+      if (run.replayMode) {
+        return {
+          cue: 'SIMULATE',
+          title: 'REPLAY',
+          detail: 'Recording replay, hardware disarmed',
+        }
+      }
       return {
         cue: 'SIMULATE',
         title: 'SIMULATE',

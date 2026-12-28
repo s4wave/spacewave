@@ -22,6 +22,7 @@ import type { PlayheadClock } from './playhead-clock.js'
 import { formatTimebase, formatTimecode } from './smpte.js'
 import { nextStop, segmentAt, type TimelineModel } from './timeline-model.js'
 import {
+  canCheckReadiness,
   operatorBanner,
   operatorPrimary,
   outputsSummary,
@@ -128,12 +129,16 @@ function ClearEstopControls({
   )
 }
 
-// ConsoleAlerts renders unknown-output and refusal banners in the console.
+// ConsoleAlerts renders unknown-output, readiness check, and refusal banners.
 function ConsoleAlerts({
   unknownOutputs,
+  canCheckReadiness,
+  onCheckReadiness,
   notice,
 }: {
   unknownOutputs: string | null
+  canCheckReadiness: boolean
+  onCheckReadiness?: () => void
   notice?: string | null
 }) {
   return (
@@ -141,9 +146,14 @@ function ConsoleAlerts({
       {unknownOutputs && (
         <div
           aria-label="Output status"
-          className="border-error bg-error/10 text-error rounded-lg border px-3 py-2 text-xs"
+          className="border-error bg-error/10 text-error flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
         >
-          {unknownOutputs}
+          <span>{unknownOutputs}</span>
+          {canCheckReadiness && onCheckReadiness && (
+            <Button size="sm" variant="outline" onClick={onCheckReadiness}>
+              Check readiness
+            </Button>
+          )}
         </div>
       )}
       {notice && (
@@ -175,6 +185,7 @@ export function OperatorConsole({
   onPress,
   onRequestControl,
   onReleaseControl,
+  onCheckReadiness,
   onEditor,
   now = defaultNow,
 }: {
@@ -190,6 +201,7 @@ export function OperatorConsole({
   onPress: (press: TransportPress) => void
   onRequestControl?: () => void
   onReleaseControl?: () => void
+  onCheckReadiness?: () => void
   onEditor?: () => void
   now?: () => number
 }) {
@@ -225,6 +237,7 @@ export function OperatorConsole({
     (press) => press !== primary && press !== 'estop' && press !== 'clear',
   )
   const canEstop = allowed.includes('estop') && !blocked.estop
+  const readinessAction = canCheckReadiness(run, viewerId, connected)
   const hint = primary ? blocked[primary] : undefined
 
   // Start the primary press's settle time when its action changes, but not
@@ -284,7 +297,12 @@ export function OperatorConsole({
           className="border-border bg-background-secondary justify-between rounded-lg border px-3 py-2"
         />
 
-        <ConsoleAlerts unknownOutputs={outputsSummary(run)} notice={notice} />
+        <ConsoleAlerts
+          unknownOutputs={outputsSummary(run)}
+          canCheckReadiness={readinessAction}
+          onCheckReadiness={onCheckReadiness}
+          notice={notice}
+        />
 
         <div
           ref={readout}

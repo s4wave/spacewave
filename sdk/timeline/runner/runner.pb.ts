@@ -111,7 +111,7 @@ export const ControlLeaseStatus_Enum = /* @__PURE__ */ createEnumType(
 export enum OutputReportStatus {
   /**
    * OUTPUT_REPORT_STATUS_UNKNOWN means the output has not confirmed its state,
-   * for example after a lost control lease.
+   * for example after a lost control lease or silent stop.
    */
   UNKNOWN = 0,
 
@@ -195,6 +195,21 @@ export enum RunCommandKind {
    * RUN_COMMAND_KIND_SEEK moves the playhead while STOPPED or SIMULATING.
    */
   SEEK = 10,
+
+  /**
+   * RUN_COMMAND_KIND_SET_LOOP configures or clears non-live preview looping.
+   */
+  SET_LOOP = 11,
+
+  /**
+   * RUN_COMMAND_KIND_REPLAY starts non-live recording replay without outputs.
+   */
+  REPLAY = 12,
+
+  /**
+   * RUN_COMMAND_KIND_CHECK_READINESS checks readiness across outputs.
+   */
+  CHECK_READINESS = 13,
 }
 
 export const RunCommandKind_Enum = /* @__PURE__ */ createEnumType(
@@ -211,6 +226,9 @@ export const RunCommandKind_Enum = /* @__PURE__ */ createEnumType(
     [8, 'RUN_COMMAND_KIND_ESTOP'],
     [9, 'RUN_COMMAND_KIND_CLEAR_ESTOP'],
     [10, 'RUN_COMMAND_KIND_SEEK'],
+    [11, 'RUN_COMMAND_KIND_SET_LOOP'],
+    [12, 'RUN_COMMAND_KIND_REPLAY'],
+    [13, 'RUN_COMMAND_KIND_CHECK_READINESS'],
   ],
 )
 
@@ -449,6 +467,93 @@ export const OutputStatus: MessageType<OutputStatus> =
   )
 
 /**
+ * RunCheckpoint persists the minimal durable state required to preserve a
+ * HOLDING gate across a daemon restart and safely disarm a live ARMED or
+ * RUNNING run on restart with zero unconfirmed live motion.
+ *
+ * @generated from message s4wave.timeline.runner.RunCheckpoint
+ */
+export interface RunCheckpoint {
+  /**
+   * State is the TimelineRunState at the time the checkpoint was written.
+   */
+  state?: TimelineRunState
+  /**
+   * TimelineNs is the playhead offset in nanoseconds when checkpointed.
+   */
+  timelineNs?: bigint
+  /**
+   * HoldingSegmentId is the WAIT_OPERATOR segment ID when holding.
+   */
+  holdingSegmentId?: string
+  /**
+   * HoldingGateLabel is the operator prompt shown while holding.
+   */
+  holdingGateLabel?: string
+  /**
+   * HoldingAtNs is the timeline position of the active hold.
+   */
+  holdingAtNs?: bigint
+  /**
+   * ReleasedGateIds lists WAIT_OPERATOR segment IDs already released in this run.
+   */
+  releasedGateIds?: string[]
+  /**
+   * ArmedOutputIds lists the named outputs armed for this live run.
+   */
+  armedOutputIds?: string[]
+  /**
+   * BoundsLoaded reports whether SafetyBounds were verified and loaded.
+   */
+  boundsLoaded?: boolean
+  /**
+   * SafetyVerified reports whether static safety checks passed.
+   */
+  safetyVerified?: boolean
+  /**
+   * EstopLatched reports whether an emergency stop fault is latched.
+   */
+  estopLatched?: boolean
+  /**
+   * EstopReason describes why E-stop was latched.
+   */
+  estopReason?: string
+  /**
+   * ReadinessRequired records whether rearming is blocked until readiness is checked.
+   */
+  readinessRequired?: boolean
+  /**
+   * Outputs preserves per-output confirmation status across restarts.
+   */
+  outputs?: OutputStatus[]
+  /**
+   * SavedAtUnixMs is the Unix millisecond timestamp when the checkpoint was saved.
+   */
+  savedAtUnixMs?: bigint
+}
+
+export const RunCheckpoint: MessageType<RunCheckpoint> =
+  /* @__PURE__ */ createMessageType<RunCheckpoint>(
+    's4wave.timeline.runner.RunCheckpoint',
+    () => [
+      [1, 'state', 14, 0, TimelineRunState_Enum],
+      [2, 'timeline_ns', 4],
+      [3, 'holding_segment_id', 9],
+      [4, 'holding_gate_label', 9],
+      [5, 'holding_at_ns', 4],
+      [6, 'released_gate_ids', 9, 1],
+      [7, 'armed_output_ids', 9, 1],
+      [8, 'bounds_loaded', 8],
+      [9, 'safety_verified', 8],
+      [10, 'estop_latched', 8],
+      [11, 'estop_reason', 9],
+      [12, 'readiness_required', 8],
+      [13, 'outputs', 11, 1, OutputStatus.codec],
+      [14, 'saved_at_unix_ms', 3],
+    ],
+  )
+
+/**
  * RunSnapshot is the authoritative state of one service-owned TimelineRun
  * pushed to every watcher and returned by commands.
  *
@@ -529,6 +634,30 @@ export interface RunSnapshot {
    * UpdatedAtUnixMs is the server Unix timestamp when this snapshot was taken.
    */
   updatedAtUnixMs?: bigint
+  /**
+   * ArmedOutputIds lists the named outputs currently armed for live execution.
+   */
+  armedOutputIds?: string[]
+  /**
+   * ReadinessRequired is true when rearming is refused until readiness is checked again.
+   */
+  readinessRequired?: boolean
+  /**
+   * ReplayMode is true while running non-live replay preview.
+   */
+  replayMode?: boolean
+  /**
+   * LoopEnabled is true while non-live simulation or replay loops a range.
+   */
+  loopEnabled?: boolean
+  /**
+   * LoopStartNs is the inclusive start offset of the non-live loop range.
+   */
+  loopStartNs?: bigint
+  /**
+   * LoopEndNs is the exclusive end offset of the non-live loop range.
+   */
+  loopEndNs?: bigint
 }
 
 export const RunSnapshot: MessageType<RunSnapshot> =
@@ -553,6 +682,12 @@ export const RunSnapshot: MessageType<RunSnapshot> =
       [16, 'outputs_known', 8],
       [17, 'outputs', 11, 1, OutputStatus.codec],
       [18, 'updated_at_unix_ms', 3],
+      [19, 'armed_output_ids', 9, 1],
+      [20, 'readiness_required', 8],
+      [21, 'replay_mode', 8],
+      [22, 'loop_enabled', 8],
+      [23, 'loop_start_ns', 4],
+      [24, 'loop_end_ns', 4],
     ],
   )
 
@@ -700,13 +835,29 @@ export interface SendCommandRequest {
    */
   gateLabel?: string
   /**
-   * TimelineNs sets the target playhead for SEEK or gate position for HOLD.
+   * TimelineNs sets the target playhead for SEEK, REPLAY, or manual HOLD.
    */
   timelineNs?: bigint
   /**
    * Reason explains an ESTOP trigger.
    */
   reason?: string
+  /**
+   * OutputIds optionally names the target outputs for ARM or CHECK_READINESS.
+   */
+  outputIds?: string[]
+  /**
+   * LoopEnabled enables or disables non-live preview looping on SET_LOOP or REPLAY.
+   */
+  loopEnabled?: boolean
+  /**
+   * LoopStartNs sets the inclusive start offset of the non-live loop range.
+   */
+  loopStartNs?: bigint
+  /**
+   * LoopEndNs sets the exclusive end offset of the non-live loop range.
+   */
+  loopEndNs?: bigint
 }
 
 export const SendCommandRequest: MessageType<SendCommandRequest> =
@@ -720,6 +871,10 @@ export const SendCommandRequest: MessageType<SendCommandRequest> =
       [5, 'gate_label', 9],
       [6, 'timeline_ns', 4],
       [7, 'reason', 9],
+      [8, 'output_ids', 9, 1],
+      [9, 'loop_enabled', 8],
+      [10, 'loop_start_ns', 4],
+      [11, 'loop_end_ns', 4],
     ],
   )
 
@@ -805,6 +960,67 @@ export const ReportOutputResponse: MessageType<ReportOutputResponse> =
   /* @__PURE__ */ createMessageType<ReportOutputResponse>(
     's4wave.timeline.runner.ReportOutputResponse',
     () => [[1, 'snapshot', 11, 0, RunSnapshot.codec]],
+  )
+
+/**
+ * CheckReadinessRequest asks the runner service to probe output readiness
+ * before permitting a rearm after an unconfirmed stop or live-run restart.
+ *
+ * @generated from message s4wave.timeline.runner.CheckReadinessRequest
+ */
+export interface CheckReadinessRequest {
+  /**
+   * HolderId identifies the operator requesting the readiness check.
+   */
+  holderId?: string
+  /**
+   * LeaseId identifies the operator active control lease.
+   */
+  leaseId?: string
+  /**
+   * OutputIds optionally scopes readiness checks; empty checks all tracked outputs.
+   */
+  outputIds?: string[]
+}
+
+export const CheckReadinessRequest: MessageType<CheckReadinessRequest> =
+  /* @__PURE__ */ createMessageType<CheckReadinessRequest>(
+    's4wave.timeline.runner.CheckReadinessRequest',
+    () => [
+      [1, 'holder_id', 9],
+      [2, 'lease_id', 9],
+      [3, 'output_ids', 9, 1],
+    ],
+  )
+
+/**
+ * CheckReadinessResponse reports whether all outputs confirmed ready.
+ *
+ * @generated from message s4wave.timeline.runner.CheckReadinessResponse
+ */
+export interface CheckReadinessResponse {
+  /**
+   * Ready is true when every tracked output confirmed ready and rearming is allowed.
+   */
+  ready?: boolean
+  /**
+   * RefusedReason explains why readiness could not be checked or failed.
+   */
+  refusedReason?: string
+  /**
+   * Snapshot is the authoritative run state after checking readiness.
+   */
+  snapshot?: RunSnapshot
+}
+
+export const CheckReadinessResponse: MessageType<CheckReadinessResponse> =
+  /* @__PURE__ */ createMessageType<CheckReadinessResponse>(
+    's4wave.timeline.runner.CheckReadinessResponse',
+    () => [
+      [1, 'ready', 8],
+      [2, 'refused_reason', 9],
+      [3, 'snapshot', 11, 0, RunSnapshot.codec],
+    ],
   )
 
 /**

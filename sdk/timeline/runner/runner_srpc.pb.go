@@ -26,6 +26,8 @@ type SRPCTimelineRunServiceClient interface {
 	SendCommand(ctx context.Context, in *SendCommandRequest) (*SendCommandResponse, error)
 	// ReportOutput records an output confirmed state, clearing unknown status.
 	ReportOutput(ctx context.Context, in *ReportOutputRequest) (*ReportOutputResponse, error)
+	// CheckReadiness probes output readiness and clears unknown/readiness blocks.
+	CheckReadiness(ctx context.Context, in *CheckReadinessRequest) (*CheckReadinessResponse, error)
 }
 
 type srpcTimelineRunServiceClient struct {
@@ -124,6 +126,15 @@ func (c *srpcTimelineRunServiceClient) ReportOutput(ctx context.Context, in *Rep
 	return out, nil
 }
 
+func (c *srpcTimelineRunServiceClient) CheckReadiness(ctx context.Context, in *CheckReadinessRequest) (*CheckReadinessResponse, error) {
+	out := new(CheckReadinessResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "CheckReadiness", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 type SRPCTimelineRunServiceServer interface {
 	// GetRunState returns the current run state snapshot.
 	GetRunState(context.Context, *GetRunStateRequest) (*GetRunStateResponse, error)
@@ -137,6 +148,8 @@ type SRPCTimelineRunServiceServer interface {
 	SendCommand(context.Context, *SendCommandRequest) (*SendCommandResponse, error)
 	// ReportOutput records an output confirmed state, clearing unknown status.
 	ReportOutput(context.Context, *ReportOutputRequest) (*ReportOutputResponse, error)
+	// CheckReadiness probes output readiness and clears unknown/readiness blocks.
+	CheckReadiness(context.Context, *CheckReadinessRequest) (*CheckReadinessResponse, error)
 }
 
 const SRPCTimelineRunServiceServiceID = "s4wave.timeline.runner.TimelineRunService"
@@ -171,6 +184,7 @@ func (SRPCTimelineRunServiceHandler) GetMethodIDs() []string {
 		"ReleaseControl",
 		"SendCommand",
 		"ReportOutput",
+		"CheckReadiness",
 	}
 }
 
@@ -195,6 +209,8 @@ func (d *SRPCTimelineRunServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_SendCommand(d.impl, strm)
 	case "ReportOutput":
 		return true, d.InvokeMethod_ReportOutput(d.impl, strm)
+	case "CheckReadiness":
+		return true, d.InvokeMethod_CheckReadiness(d.impl, strm)
 	default:
 		return false, nil
 	}
@@ -269,6 +285,18 @@ func (SRPCTimelineRunServiceHandler) InvokeMethod_ReportOutput(impl SRPCTimeline
 	return strm.MsgSend(out)
 }
 
+func (SRPCTimelineRunServiceHandler) InvokeMethod_CheckReadiness(impl SRPCTimelineRunServiceServer, strm srpc.Stream) error {
+	req := new(CheckReadinessRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.CheckReadiness(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
 type SRPCTimelineRunService_GetRunStateStream interface {
 	srpc.Stream
 }
@@ -329,5 +357,13 @@ type SRPCTimelineRunService_ReportOutputStream interface {
 }
 
 type srpcTimelineRunService_ReportOutputStream struct {
+	srpc.Stream
+}
+
+type SRPCTimelineRunService_CheckReadinessStream interface {
+	srpc.Stream
+}
+
+type srpcTimelineRunService_CheckReadinessStream struct {
 	srpc.Stream
 }

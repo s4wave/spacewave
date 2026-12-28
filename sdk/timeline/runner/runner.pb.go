@@ -124,7 +124,7 @@ type OutputReportStatus int32
 
 const (
 	// OUTPUT_REPORT_STATUS_UNKNOWN means the output has not confirmed its state,
-	// for example after a lost control lease.
+	// for example after a lost control lease or silent stop.
 	OutputReportStatus_OUTPUT_REPORT_STATUS_UNKNOWN OutputReportStatus = 0
 	// OUTPUT_REPORT_STATUS_CONFIRMED means the output reported its state cleanly.
 	OutputReportStatus_OUTPUT_REPORT_STATUS_CONFIRMED OutputReportStatus = 1
@@ -186,6 +186,12 @@ const (
 	RunCommandKind_RUN_COMMAND_KIND_CLEAR_ESTOP RunCommandKind = 9
 	// RUN_COMMAND_KIND_SEEK moves the playhead while STOPPED or SIMULATING.
 	RunCommandKind_RUN_COMMAND_KIND_SEEK RunCommandKind = 10
+	// RUN_COMMAND_KIND_SET_LOOP configures or clears non-live preview looping.
+	RunCommandKind_RUN_COMMAND_KIND_SET_LOOP RunCommandKind = 11
+	// RUN_COMMAND_KIND_REPLAY starts non-live recording replay without outputs.
+	RunCommandKind_RUN_COMMAND_KIND_REPLAY RunCommandKind = 12
+	// RUN_COMMAND_KIND_CHECK_READINESS checks readiness across outputs.
+	RunCommandKind_RUN_COMMAND_KIND_CHECK_READINESS RunCommandKind = 13
 )
 
 // Enum value maps for RunCommandKind.
@@ -202,19 +208,25 @@ var (
 		8:  "RUN_COMMAND_KIND_ESTOP",
 		9:  "RUN_COMMAND_KIND_CLEAR_ESTOP",
 		10: "RUN_COMMAND_KIND_SEEK",
+		11: "RUN_COMMAND_KIND_SET_LOOP",
+		12: "RUN_COMMAND_KIND_REPLAY",
+		13: "RUN_COMMAND_KIND_CHECK_READINESS",
 	}
 	RunCommandKind_value = map[string]int32{
-		"RUN_COMMAND_KIND_UNKNOWN":     0,
-		"RUN_COMMAND_KIND_SIMULATE":    1,
-		"RUN_COMMAND_KIND_ARM":         2,
-		"RUN_COMMAND_KIND_DISARM":      3,
-		"RUN_COMMAND_KIND_PLAY":        4,
-		"RUN_COMMAND_KIND_HOLD":        5,
-		"RUN_COMMAND_KIND_GO":          6,
-		"RUN_COMMAND_KIND_STOP":        7,
-		"RUN_COMMAND_KIND_ESTOP":       8,
-		"RUN_COMMAND_KIND_CLEAR_ESTOP": 9,
-		"RUN_COMMAND_KIND_SEEK":        10,
+		"RUN_COMMAND_KIND_UNKNOWN":         0,
+		"RUN_COMMAND_KIND_SIMULATE":        1,
+		"RUN_COMMAND_KIND_ARM":             2,
+		"RUN_COMMAND_KIND_DISARM":          3,
+		"RUN_COMMAND_KIND_PLAY":            4,
+		"RUN_COMMAND_KIND_HOLD":            5,
+		"RUN_COMMAND_KIND_GO":              6,
+		"RUN_COMMAND_KIND_STOP":            7,
+		"RUN_COMMAND_KIND_ESTOP":           8,
+		"RUN_COMMAND_KIND_CLEAR_ESTOP":     9,
+		"RUN_COMMAND_KIND_SEEK":            10,
+		"RUN_COMMAND_KIND_SET_LOOP":        11,
+		"RUN_COMMAND_KIND_REPLAY":          12,
+		"RUN_COMMAND_KIND_CHECK_READINESS": 13,
 	}
 )
 
@@ -566,6 +578,145 @@ func (x *OutputStatus) GetReportedAtUnixMs() int64 {
 	return 0
 }
 
+// RunCheckpoint persists the minimal durable state required to preserve a
+// HOLDING gate across a daemon restart and safely disarm a live ARMED or
+// RUNNING run on restart with zero unconfirmed live motion.
+type RunCheckpoint struct {
+	unknownFields []byte
+	// State is the TimelineRunState at the time the checkpoint was written.
+	State TimelineRunState `protobuf:"varint,1,opt,name=state,proto3" json:"state,omitempty"`
+	// TimelineNs is the playhead offset in nanoseconds when checkpointed.
+	TimelineNs uint64 `protobuf:"varint,2,opt,name=timeline_ns,json=timelineNs,proto3" json:"timelineNs,omitempty"`
+	// HoldingSegmentId is the WAIT_OPERATOR segment ID when holding.
+	HoldingSegmentId string `protobuf:"bytes,3,opt,name=holding_segment_id,json=holdingSegmentId,proto3" json:"holdingSegmentId,omitempty"`
+	// HoldingGateLabel is the operator prompt shown while holding.
+	HoldingGateLabel string `protobuf:"bytes,4,opt,name=holding_gate_label,json=holdingGateLabel,proto3" json:"holdingGateLabel,omitempty"`
+	// HoldingAtNs is the timeline position of the active hold.
+	HoldingAtNs uint64 `protobuf:"varint,5,opt,name=holding_at_ns,json=holdingAtNs,proto3" json:"holdingAtNs,omitempty"`
+	// ReleasedGateIds lists WAIT_OPERATOR segment IDs already released in this run.
+	ReleasedGateIds []string `protobuf:"bytes,6,rep,name=released_gate_ids,json=releasedGateIds,proto3" json:"releasedGateIds,omitempty"`
+	// ArmedOutputIds lists the named outputs armed for this live run.
+	ArmedOutputIds []string `protobuf:"bytes,7,rep,name=armed_output_ids,json=armedOutputIds,proto3" json:"armedOutputIds,omitempty"`
+	// BoundsLoaded reports whether SafetyBounds were verified and loaded.
+	BoundsLoaded bool `protobuf:"varint,8,opt,name=bounds_loaded,json=boundsLoaded,proto3" json:"boundsLoaded,omitempty"`
+	// SafetyVerified reports whether static safety checks passed.
+	SafetyVerified bool `protobuf:"varint,9,opt,name=safety_verified,json=safetyVerified,proto3" json:"safetyVerified,omitempty"`
+	// EstopLatched reports whether an emergency stop fault is latched.
+	EstopLatched bool `protobuf:"varint,10,opt,name=estop_latched,json=estopLatched,proto3" json:"estopLatched,omitempty"`
+	// EstopReason describes why E-stop was latched.
+	EstopReason string `protobuf:"bytes,11,opt,name=estop_reason,json=estopReason,proto3" json:"estopReason,omitempty"`
+	// ReadinessRequired records whether rearming is blocked until readiness is checked.
+	ReadinessRequired bool `protobuf:"varint,12,opt,name=readiness_required,json=readinessRequired,proto3" json:"readinessRequired,omitempty"`
+	// Outputs preserves per-output confirmation status across restarts.
+	Outputs []*OutputStatus `protobuf:"bytes,13,rep,name=outputs,proto3" json:"outputs,omitempty"`
+	// SavedAtUnixMs is the Unix millisecond timestamp when the checkpoint was saved.
+	SavedAtUnixMs int64 `protobuf:"varint,14,opt,name=saved_at_unix_ms,json=savedAtUnixMs,proto3" json:"savedAtUnixMs,omitempty"`
+}
+
+func (x *RunCheckpoint) Reset() {
+	*x = RunCheckpoint{}
+}
+
+func (*RunCheckpoint) ProtoMessage() {}
+
+func (x *RunCheckpoint) GetState() TimelineRunState {
+	if x != nil {
+		return x.State
+	}
+	return TimelineRunState_TIMELINE_RUN_STATE_UNKNOWN
+}
+
+func (x *RunCheckpoint) GetTimelineNs() uint64 {
+	if x != nil {
+		return x.TimelineNs
+	}
+	return 0
+}
+
+func (x *RunCheckpoint) GetHoldingSegmentId() string {
+	if x != nil {
+		return x.HoldingSegmentId
+	}
+	return ""
+}
+
+func (x *RunCheckpoint) GetHoldingGateLabel() string {
+	if x != nil {
+		return x.HoldingGateLabel
+	}
+	return ""
+}
+
+func (x *RunCheckpoint) GetHoldingAtNs() uint64 {
+	if x != nil {
+		return x.HoldingAtNs
+	}
+	return 0
+}
+
+func (x *RunCheckpoint) GetReleasedGateIds() []string {
+	if x != nil {
+		return x.ReleasedGateIds
+	}
+	return nil
+}
+
+func (x *RunCheckpoint) GetArmedOutputIds() []string {
+	if x != nil {
+		return x.ArmedOutputIds
+	}
+	return nil
+}
+
+func (x *RunCheckpoint) GetBoundsLoaded() bool {
+	if x != nil {
+		return x.BoundsLoaded
+	}
+	return false
+}
+
+func (x *RunCheckpoint) GetSafetyVerified() bool {
+	if x != nil {
+		return x.SafetyVerified
+	}
+	return false
+}
+
+func (x *RunCheckpoint) GetEstopLatched() bool {
+	if x != nil {
+		return x.EstopLatched
+	}
+	return false
+}
+
+func (x *RunCheckpoint) GetEstopReason() string {
+	if x != nil {
+		return x.EstopReason
+	}
+	return ""
+}
+
+func (x *RunCheckpoint) GetReadinessRequired() bool {
+	if x != nil {
+		return x.ReadinessRequired
+	}
+	return false
+}
+
+func (x *RunCheckpoint) GetOutputs() []*OutputStatus {
+	if x != nil {
+		return x.Outputs
+	}
+	return nil
+}
+
+func (x *RunCheckpoint) GetSavedAtUnixMs() int64 {
+	if x != nil {
+		return x.SavedAtUnixMs
+	}
+	return 0
+}
+
 // RunSnapshot is the authoritative state of one service-owned TimelineRun
 // pushed to every watcher and returned by commands.
 type RunSnapshot struct {
@@ -608,6 +759,18 @@ type RunSnapshot struct {
 	Outputs []*OutputStatus `protobuf:"bytes,17,rep,name=outputs,proto3" json:"outputs,omitempty"`
 	// UpdatedAtUnixMs is the server Unix timestamp when this snapshot was taken.
 	UpdatedAtUnixMs int64 `protobuf:"varint,18,opt,name=updated_at_unix_ms,json=updatedAtUnixMs,proto3" json:"updatedAtUnixMs,omitempty"`
+	// ArmedOutputIds lists the named outputs currently armed for live execution.
+	ArmedOutputIds []string `protobuf:"bytes,19,rep,name=armed_output_ids,json=armedOutputIds,proto3" json:"armedOutputIds,omitempty"`
+	// ReadinessRequired is true when rearming is refused until readiness is checked again.
+	ReadinessRequired bool `protobuf:"varint,20,opt,name=readiness_required,json=readinessRequired,proto3" json:"readinessRequired,omitempty"`
+	// ReplayMode is true while running non-live replay preview.
+	ReplayMode bool `protobuf:"varint,21,opt,name=replay_mode,json=replayMode,proto3" json:"replayMode,omitempty"`
+	// LoopEnabled is true while non-live simulation or replay loops a range.
+	LoopEnabled bool `protobuf:"varint,22,opt,name=loop_enabled,json=loopEnabled,proto3" json:"loopEnabled,omitempty"`
+	// LoopStartNs is the inclusive start offset of the non-live loop range.
+	LoopStartNs uint64 `protobuf:"varint,23,opt,name=loop_start_ns,json=loopStartNs,proto3" json:"loopStartNs,omitempty"`
+	// LoopEndNs is the exclusive end offset of the non-live loop range.
+	LoopEndNs uint64 `protobuf:"varint,24,opt,name=loop_end_ns,json=loopEndNs,proto3" json:"loopEndNs,omitempty"`
 }
 
 func (x *RunSnapshot) Reset() {
@@ -738,6 +901,48 @@ func (x *RunSnapshot) GetOutputs() []*OutputStatus {
 func (x *RunSnapshot) GetUpdatedAtUnixMs() int64 {
 	if x != nil {
 		return x.UpdatedAtUnixMs
+	}
+	return 0
+}
+
+func (x *RunSnapshot) GetArmedOutputIds() []string {
+	if x != nil {
+		return x.ArmedOutputIds
+	}
+	return nil
+}
+
+func (x *RunSnapshot) GetReadinessRequired() bool {
+	if x != nil {
+		return x.ReadinessRequired
+	}
+	return false
+}
+
+func (x *RunSnapshot) GetReplayMode() bool {
+	if x != nil {
+		return x.ReplayMode
+	}
+	return false
+}
+
+func (x *RunSnapshot) GetLoopEnabled() bool {
+	if x != nil {
+		return x.LoopEnabled
+	}
+	return false
+}
+
+func (x *RunSnapshot) GetLoopStartNs() uint64 {
+	if x != nil {
+		return x.LoopStartNs
+	}
+	return 0
+}
+
+func (x *RunSnapshot) GetLoopEndNs() uint64 {
+	if x != nil {
+		return x.LoopEndNs
 	}
 	return 0
 }
@@ -900,10 +1105,18 @@ type SendCommandRequest struct {
 	GateSegmentId string `protobuf:"bytes,4,opt,name=gate_segment_id,json=gateSegmentId,proto3" json:"gateSegmentId,omitempty"`
 	// GateLabel optionally labels a manual HOLD.
 	GateLabel string `protobuf:"bytes,5,opt,name=gate_label,json=gateLabel,proto3" json:"gateLabel,omitempty"`
-	// TimelineNs sets the target playhead for SEEK or gate position for HOLD.
+	// TimelineNs sets the target playhead for SEEK, REPLAY, or manual HOLD.
 	TimelineNs uint64 `protobuf:"varint,6,opt,name=timeline_ns,json=timelineNs,proto3" json:"timelineNs,omitempty"`
 	// Reason explains an ESTOP trigger.
 	Reason string `protobuf:"bytes,7,opt,name=reason,proto3" json:"reason,omitempty"`
+	// OutputIds optionally names the target outputs for ARM or CHECK_READINESS.
+	OutputIds []string `protobuf:"bytes,8,rep,name=output_ids,json=outputIds,proto3" json:"outputIds,omitempty"`
+	// LoopEnabled enables or disables non-live preview looping on SET_LOOP or REPLAY.
+	LoopEnabled bool `protobuf:"varint,9,opt,name=loop_enabled,json=loopEnabled,proto3" json:"loopEnabled,omitempty"`
+	// LoopStartNs sets the inclusive start offset of the non-live loop range.
+	LoopStartNs uint64 `protobuf:"varint,10,opt,name=loop_start_ns,json=loopStartNs,proto3" json:"loopStartNs,omitempty"`
+	// LoopEndNs sets the exclusive end offset of the non-live loop range.
+	LoopEndNs uint64 `protobuf:"varint,11,opt,name=loop_end_ns,json=loopEndNs,proto3" json:"loopEndNs,omitempty"`
 }
 
 func (x *SendCommandRequest) Reset() {
@@ -959,6 +1172,34 @@ func (x *SendCommandRequest) GetReason() string {
 		return x.Reason
 	}
 	return ""
+}
+
+func (x *SendCommandRequest) GetOutputIds() []string {
+	if x != nil {
+		return x.OutputIds
+	}
+	return nil
+}
+
+func (x *SendCommandRequest) GetLoopEnabled() bool {
+	if x != nil {
+		return x.LoopEnabled
+	}
+	return false
+}
+
+func (x *SendCommandRequest) GetLoopStartNs() uint64 {
+	if x != nil {
+		return x.LoopStartNs
+	}
+	return 0
+}
+
+func (x *SendCommandRequest) GetLoopEndNs() uint64 {
+	if x != nil {
+		return x.LoopEndNs
+	}
+	return 0
 }
 
 // SendCommandResponse reports whether the service applied or refused a command.
@@ -1061,6 +1302,83 @@ func (x *ReportOutputResponse) Reset() {
 func (*ReportOutputResponse) ProtoMessage() {}
 
 func (x *ReportOutputResponse) GetSnapshot() *RunSnapshot {
+	if x != nil {
+		return x.Snapshot
+	}
+	return nil
+}
+
+// CheckReadinessRequest asks the runner service to probe output readiness
+// before permitting a rearm after an unconfirmed stop or live-run restart.
+type CheckReadinessRequest struct {
+	unknownFields []byte
+	// HolderId identifies the operator requesting the readiness check.
+	HolderId string `protobuf:"bytes,1,opt,name=holder_id,json=holderId,proto3" json:"holderId,omitempty"`
+	// LeaseId identifies the operator active control lease.
+	LeaseId string `protobuf:"bytes,2,opt,name=lease_id,json=leaseId,proto3" json:"leaseId,omitempty"`
+	// OutputIds optionally scopes readiness checks; empty checks all tracked outputs.
+	OutputIds []string `protobuf:"bytes,3,rep,name=output_ids,json=outputIds,proto3" json:"outputIds,omitempty"`
+}
+
+func (x *CheckReadinessRequest) Reset() {
+	*x = CheckReadinessRequest{}
+}
+
+func (*CheckReadinessRequest) ProtoMessage() {}
+
+func (x *CheckReadinessRequest) GetHolderId() string {
+	if x != nil {
+		return x.HolderId
+	}
+	return ""
+}
+
+func (x *CheckReadinessRequest) GetLeaseId() string {
+	if x != nil {
+		return x.LeaseId
+	}
+	return ""
+}
+
+func (x *CheckReadinessRequest) GetOutputIds() []string {
+	if x != nil {
+		return x.OutputIds
+	}
+	return nil
+}
+
+// CheckReadinessResponse reports whether all outputs confirmed ready.
+type CheckReadinessResponse struct {
+	unknownFields []byte
+	// Ready is true when every tracked output confirmed ready and rearming is allowed.
+	Ready bool `protobuf:"varint,1,opt,name=ready,proto3" json:"ready,omitempty"`
+	// RefusedReason explains why readiness could not be checked or failed.
+	RefusedReason string `protobuf:"bytes,2,opt,name=refused_reason,json=refusedReason,proto3" json:"refusedReason,omitempty"`
+	// Snapshot is the authoritative run state after checking readiness.
+	Snapshot *RunSnapshot `protobuf:"bytes,3,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
+}
+
+func (x *CheckReadinessResponse) Reset() {
+	*x = CheckReadinessResponse{}
+}
+
+func (*CheckReadinessResponse) ProtoMessage() {}
+
+func (x *CheckReadinessResponse) GetReady() bool {
+	if x != nil {
+		return x.Ready
+	}
+	return false
+}
+
+func (x *CheckReadinessResponse) GetRefusedReason() string {
+	if x != nil {
+		return x.RefusedReason
+	}
+	return ""
+}
+
+func (x *CheckReadinessResponse) GetSnapshot() *RunSnapshot {
 	if x != nil {
 		return x.Snapshot
 	}
@@ -1235,6 +1553,35 @@ func (m *OutputStatus) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
+func (m *RunCheckpoint) CloneVT() *RunCheckpoint {
+	if m == nil {
+		return (*RunCheckpoint)(nil)
+	}
+	r := new(RunCheckpoint)
+	r.State = m.State
+	r.TimelineNs = m.TimelineNs
+	r.HoldingSegmentId = m.HoldingSegmentId
+	r.HoldingGateLabel = m.HoldingGateLabel
+	r.HoldingAtNs = m.HoldingAtNs
+	r.BoundsLoaded = m.BoundsLoaded
+	r.SafetyVerified = m.SafetyVerified
+	r.EstopLatched = m.EstopLatched
+	r.EstopReason = m.EstopReason
+	r.ReadinessRequired = m.ReadinessRequired
+	r.SavedAtUnixMs = m.SavedAtUnixMs
+	r.ReleasedGateIds = protobuf_go_lite.CloneSlice(m.ReleasedGateIds)
+	r.ArmedOutputIds = protobuf_go_lite.CloneSlice(m.ArmedOutputIds)
+	r.Outputs = protobuf_go_lite.CloneVTSlice(m.Outputs)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *RunCheckpoint) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *RunSnapshot) CloneVT() *RunSnapshot {
 	if m == nil {
 		return (*RunSnapshot)(nil)
@@ -1255,9 +1602,15 @@ func (m *RunSnapshot) CloneVT() *RunSnapshot {
 	r.HasGateHold = m.HasGateHold
 	r.OutputsKnown = m.OutputsKnown
 	r.UpdatedAtUnixMs = m.UpdatedAtUnixMs
+	r.ReadinessRequired = m.ReadinessRequired
+	r.ReplayMode = m.ReplayMode
+	r.LoopEnabled = m.LoopEnabled
+	r.LoopStartNs = m.LoopStartNs
+	r.LoopEndNs = m.LoopEndNs
 	r.ReleasedGateIds = protobuf_go_lite.CloneSlice(m.ReleasedGateIds)
 	r.Lease = protobuf_go_lite.CloneVTValue(m.Lease)
 	r.Outputs = protobuf_go_lite.CloneVTSlice(m.Outputs)
+	r.ArmedOutputIds = protobuf_go_lite.CloneSlice(m.ArmedOutputIds)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1351,6 +1704,10 @@ func (m *SendCommandRequest) CloneVT() *SendCommandRequest {
 	r.GateLabel = m.GateLabel
 	r.TimelineNs = m.TimelineNs
 	r.Reason = m.Reason
+	r.LoopEnabled = m.LoopEnabled
+	r.LoopStartNs = m.LoopStartNs
+	r.LoopEndNs = m.LoopEndNs
+	r.OutputIds = protobuf_go_lite.CloneSlice(m.OutputIds)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1411,6 +1768,42 @@ func (m *ReportOutputResponse) CloneVT() *ReportOutputResponse {
 }
 
 func (m *ReportOutputResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *CheckReadinessRequest) CloneVT() *CheckReadinessRequest {
+	if m == nil {
+		return (*CheckReadinessRequest)(nil)
+	}
+	r := new(CheckReadinessRequest)
+	r.HolderId = m.HolderId
+	r.LeaseId = m.LeaseId
+	r.OutputIds = protobuf_go_lite.CloneSlice(m.OutputIds)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *CheckReadinessRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *CheckReadinessResponse) CloneVT() *CheckReadinessResponse {
+	if m == nil {
+		return (*CheckReadinessResponse)(nil)
+	}
+	r := new(CheckReadinessResponse)
+	r.Ready = m.Ready
+	r.RefusedReason = m.RefusedReason
+	r.Snapshot = protobuf_go_lite.CloneVTValue(m.Snapshot)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *CheckReadinessResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -1651,6 +2044,65 @@ func (this *OutputStatus) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+func (this *RunCheckpoint) EqualVT(that *RunCheckpoint) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.State != that.State {
+		return false
+	}
+	if this.TimelineNs != that.TimelineNs {
+		return false
+	}
+	if this.HoldingSegmentId != that.HoldingSegmentId {
+		return false
+	}
+	if this.HoldingGateLabel != that.HoldingGateLabel {
+		return false
+	}
+	if this.HoldingAtNs != that.HoldingAtNs {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.ReleasedGateIds, that.ReleasedGateIds) {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.ArmedOutputIds, that.ArmedOutputIds) {
+		return false
+	}
+	if this.BoundsLoaded != that.BoundsLoaded {
+		return false
+	}
+	if this.SafetyVerified != that.SafetyVerified {
+		return false
+	}
+	if this.EstopLatched != that.EstopLatched {
+		return false
+	}
+	if this.EstopReason != that.EstopReason {
+		return false
+	}
+	if this.ReadinessRequired != that.ReadinessRequired {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Outputs, that.Outputs, func() *OutputStatus { return &OutputStatus{} }) {
+		return false
+	}
+	if this.SavedAtUnixMs != that.SavedAtUnixMs {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *RunCheckpoint) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*RunCheckpoint)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
 func (this *RunSnapshot) EqualVT(that *RunSnapshot) bool {
 	if this == that {
 		return true
@@ -1709,6 +2161,24 @@ func (this *RunSnapshot) EqualVT(that *RunSnapshot) bool {
 		return false
 	}
 	if this.UpdatedAtUnixMs != that.UpdatedAtUnixMs {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.ArmedOutputIds, that.ArmedOutputIds) {
+		return false
+	}
+	if this.ReadinessRequired != that.ReadinessRequired {
+		return false
+	}
+	if this.ReplayMode != that.ReplayMode {
+		return false
+	}
+	if this.LoopEnabled != that.LoopEnabled {
+		return false
+	}
+	if this.LoopStartNs != that.LoopStartNs {
+		return false
+	}
+	if this.LoopEndNs != that.LoopEndNs {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1850,6 +2320,18 @@ func (this *SendCommandRequest) EqualVT(that *SendCommandRequest) bool {
 	if this.Reason != that.Reason {
 		return false
 	}
+	if !protobuf_go_lite.EqualSlice(this.OutputIds, that.OutputIds) {
+		return false
+	}
+	if this.LoopEnabled != that.LoopEnabled {
+		return false
+	}
+	if this.LoopStartNs != that.LoopStartNs {
+		return false
+	}
+	if this.LoopEndNs != that.LoopEndNs {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -1930,6 +2412,58 @@ func (this *ReportOutputResponse) EqualVT(that *ReportOutputResponse) bool {
 
 func (this *ReportOutputResponse) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*ReportOutputResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *CheckReadinessRequest) EqualVT(that *CheckReadinessRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.HolderId != that.HolderId {
+		return false
+	}
+	if this.LeaseId != that.LeaseId {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.OutputIds, that.OutputIds) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *CheckReadinessRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*CheckReadinessRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *CheckReadinessResponse) EqualVT(that *CheckReadinessResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Ready != that.Ready {
+		return false
+	}
+	if this.RefusedReason != that.RefusedReason {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Snapshot, that.Snapshot) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *CheckReadinessResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*CheckReadinessResponse)
 	if !ok {
 		return false
 	}
@@ -2580,6 +3114,181 @@ func (x *OutputStatus) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the RunCheckpoint message to JSON.
+func (x *RunCheckpoint) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.State != 0 || s.HasField("state") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("state")
+		x.State.MarshalProtoJSON(s)
+	}
+	if x.TimelineNs != 0 || s.HasField("timelineNs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("timelineNs")
+		s.WriteUint64(x.TimelineNs)
+	}
+	if x.HoldingSegmentId != "" || s.HasField("holdingSegmentId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("holdingSegmentId")
+		s.WriteString(x.HoldingSegmentId)
+	}
+	if x.HoldingGateLabel != "" || s.HasField("holdingGateLabel") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("holdingGateLabel")
+		s.WriteString(x.HoldingGateLabel)
+	}
+	if x.HoldingAtNs != 0 || s.HasField("holdingAtNs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("holdingAtNs")
+		s.WriteUint64(x.HoldingAtNs)
+	}
+	if len(x.ReleasedGateIds) > 0 || s.HasField("releasedGateIds") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("releasedGateIds")
+		s.WriteStringArray(x.ReleasedGateIds)
+	}
+	if len(x.ArmedOutputIds) > 0 || s.HasField("armedOutputIds") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("armedOutputIds")
+		s.WriteStringArray(x.ArmedOutputIds)
+	}
+	if x.BoundsLoaded || s.HasField("boundsLoaded") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("boundsLoaded")
+		s.WriteBool(x.BoundsLoaded)
+	}
+	if x.SafetyVerified || s.HasField("safetyVerified") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("safetyVerified")
+		s.WriteBool(x.SafetyVerified)
+	}
+	if x.EstopLatched || s.HasField("estopLatched") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("estopLatched")
+		s.WriteBool(x.EstopLatched)
+	}
+	if x.EstopReason != "" || s.HasField("estopReason") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("estopReason")
+		s.WriteString(x.EstopReason)
+	}
+	if x.ReadinessRequired || s.HasField("readinessRequired") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("readinessRequired")
+		s.WriteBool(x.ReadinessRequired)
+	}
+	if len(x.Outputs) > 0 || s.HasField("outputs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("outputs")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Outputs {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("outputs"))
+		}
+		s.WriteArrayEnd()
+	}
+	if x.SavedAtUnixMs != 0 || s.HasField("savedAtUnixMs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("savedAtUnixMs")
+		s.WriteInt64(x.SavedAtUnixMs)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the RunCheckpoint to JSON.
+func (x *RunCheckpoint) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the RunCheckpoint message from JSON.
+func (x *RunCheckpoint) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "state":
+			s.AddField("state")
+			x.State.UnmarshalProtoJSON(s)
+		case "timeline_ns", "timelineNs":
+			s.AddField("timeline_ns")
+			x.TimelineNs = s.ReadUint64()
+		case "holding_segment_id", "holdingSegmentId":
+			s.AddField("holding_segment_id")
+			x.HoldingSegmentId = s.ReadString()
+		case "holding_gate_label", "holdingGateLabel":
+			s.AddField("holding_gate_label")
+			x.HoldingGateLabel = s.ReadString()
+		case "holding_at_ns", "holdingAtNs":
+			s.AddField("holding_at_ns")
+			x.HoldingAtNs = s.ReadUint64()
+		case "released_gate_ids", "releasedGateIds":
+			s.AddField("released_gate_ids")
+			if s.ReadNil() {
+				x.ReleasedGateIds = nil
+				return
+			}
+			x.ReleasedGateIds = s.ReadStringArray()
+		case "armed_output_ids", "armedOutputIds":
+			s.AddField("armed_output_ids")
+			if s.ReadNil() {
+				x.ArmedOutputIds = nil
+				return
+			}
+			x.ArmedOutputIds = s.ReadStringArray()
+		case "bounds_loaded", "boundsLoaded":
+			s.AddField("bounds_loaded")
+			x.BoundsLoaded = s.ReadBool()
+		case "safety_verified", "safetyVerified":
+			s.AddField("safety_verified")
+			x.SafetyVerified = s.ReadBool()
+		case "estop_latched", "estopLatched":
+			s.AddField("estop_latched")
+			x.EstopLatched = s.ReadBool()
+		case "estop_reason", "estopReason":
+			s.AddField("estop_reason")
+			x.EstopReason = s.ReadString()
+		case "readiness_required", "readinessRequired":
+			s.AddField("readiness_required")
+			x.ReadinessRequired = s.ReadBool()
+		case "outputs":
+			s.AddField("outputs")
+			if s.ReadNil() {
+				x.Outputs = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Outputs = append(x.Outputs, nil)
+					return
+				}
+				v := &OutputStatus{}
+				v.UnmarshalProtoJSON(s.WithField("outputs", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Outputs = append(x.Outputs, v)
+			})
+		case "saved_at_unix_ms", "savedAtUnixMs":
+			s.AddField("saved_at_unix_ms")
+			x.SavedAtUnixMs = s.ReadInt64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the RunCheckpoint from JSON.
+func (x *RunCheckpoint) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the RunSnapshot message to JSON.
 func (x *RunSnapshot) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -2684,6 +3393,36 @@ func (x *RunSnapshot) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("updatedAtUnixMs")
 		s.WriteInt64(x.UpdatedAtUnixMs)
 	}
+	if len(x.ArmedOutputIds) > 0 || s.HasField("armedOutputIds") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("armedOutputIds")
+		s.WriteStringArray(x.ArmedOutputIds)
+	}
+	if x.ReadinessRequired || s.HasField("readinessRequired") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("readinessRequired")
+		s.WriteBool(x.ReadinessRequired)
+	}
+	if x.ReplayMode || s.HasField("replayMode") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("replayMode")
+		s.WriteBool(x.ReplayMode)
+	}
+	if x.LoopEnabled || s.HasField("loopEnabled") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("loopEnabled")
+		s.WriteBool(x.LoopEnabled)
+	}
+	if x.LoopStartNs != 0 || s.HasField("loopStartNs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("loopStartNs")
+		s.WriteUint64(x.LoopStartNs)
+	}
+	if x.LoopEndNs != 0 || s.HasField("loopEndNs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("loopEndNs")
+		s.WriteUint64(x.LoopEndNs)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -2778,6 +3517,28 @@ func (x *RunSnapshot) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "updated_at_unix_ms", "updatedAtUnixMs":
 			s.AddField("updated_at_unix_ms")
 			x.UpdatedAtUnixMs = s.ReadInt64()
+		case "armed_output_ids", "armedOutputIds":
+			s.AddField("armed_output_ids")
+			if s.ReadNil() {
+				x.ArmedOutputIds = nil
+				return
+			}
+			x.ArmedOutputIds = s.ReadStringArray()
+		case "readiness_required", "readinessRequired":
+			s.AddField("readiness_required")
+			x.ReadinessRequired = s.ReadBool()
+		case "replay_mode", "replayMode":
+			s.AddField("replay_mode")
+			x.ReplayMode = s.ReadBool()
+		case "loop_enabled", "loopEnabled":
+			s.AddField("loop_enabled")
+			x.LoopEnabled = s.ReadBool()
+		case "loop_start_ns", "loopStartNs":
+			s.AddField("loop_start_ns")
+			x.LoopStartNs = s.ReadUint64()
+		case "loop_end_ns", "loopEndNs":
+			s.AddField("loop_end_ns")
+			x.LoopEndNs = s.ReadUint64()
 		}
 	})
 }
@@ -3062,6 +3823,26 @@ func (x *SendCommandRequest) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("reason")
 		s.WriteString(x.Reason)
 	}
+	if len(x.OutputIds) > 0 || s.HasField("outputIds") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("outputIds")
+		s.WriteStringArray(x.OutputIds)
+	}
+	if x.LoopEnabled || s.HasField("loopEnabled") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("loopEnabled")
+		s.WriteBool(x.LoopEnabled)
+	}
+	if x.LoopStartNs != 0 || s.HasField("loopStartNs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("loopStartNs")
+		s.WriteUint64(x.LoopStartNs)
+	}
+	if x.LoopEndNs != 0 || s.HasField("loopEndNs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("loopEndNs")
+		s.WriteUint64(x.LoopEndNs)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -3100,6 +3881,22 @@ func (x *SendCommandRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "reason":
 			s.AddField("reason")
 			x.Reason = s.ReadString()
+		case "output_ids", "outputIds":
+			s.AddField("output_ids")
+			if s.ReadNil() {
+				x.OutputIds = nil
+				return
+			}
+			x.OutputIds = s.ReadStringArray()
+		case "loop_enabled", "loopEnabled":
+			s.AddField("loop_enabled")
+			x.LoopEnabled = s.ReadBool()
+		case "loop_start_ns", "loopStartNs":
+			s.AddField("loop_start_ns")
+			x.LoopStartNs = s.ReadUint64()
+		case "loop_end_ns", "loopEndNs":
+			s.AddField("loop_end_ns")
+			x.LoopEndNs = s.ReadUint64()
 		}
 	})
 }
@@ -3280,6 +4077,130 @@ func (x *ReportOutputResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 
 // UnmarshalJSON unmarshals the ReportOutputResponse from JSON.
 func (x *ReportOutputResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the CheckReadinessRequest message to JSON.
+func (x *CheckReadinessRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.HolderId != "" || s.HasField("holderId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("holderId")
+		s.WriteString(x.HolderId)
+	}
+	if x.LeaseId != "" || s.HasField("leaseId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("leaseId")
+		s.WriteString(x.LeaseId)
+	}
+	if len(x.OutputIds) > 0 || s.HasField("outputIds") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("outputIds")
+		s.WriteStringArray(x.OutputIds)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the CheckReadinessRequest to JSON.
+func (x *CheckReadinessRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the CheckReadinessRequest message from JSON.
+func (x *CheckReadinessRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "holder_id", "holderId":
+			s.AddField("holder_id")
+			x.HolderId = s.ReadString()
+		case "lease_id", "leaseId":
+			s.AddField("lease_id")
+			x.LeaseId = s.ReadString()
+		case "output_ids", "outputIds":
+			s.AddField("output_ids")
+			if s.ReadNil() {
+				x.OutputIds = nil
+				return
+			}
+			x.OutputIds = s.ReadStringArray()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the CheckReadinessRequest from JSON.
+func (x *CheckReadinessRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the CheckReadinessResponse message to JSON.
+func (x *CheckReadinessResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Ready || s.HasField("ready") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("ready")
+		s.WriteBool(x.Ready)
+	}
+	if x.RefusedReason != "" || s.HasField("refusedReason") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("refusedReason")
+		s.WriteString(x.RefusedReason)
+	}
+	if x.Snapshot != nil || s.HasField("snapshot") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("snapshot")
+		x.Snapshot.MarshalProtoJSON(s.WithField("snapshot"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the CheckReadinessResponse to JSON.
+func (x *CheckReadinessResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the CheckReadinessResponse message from JSON.
+func (x *CheckReadinessResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "ready":
+			s.AddField("ready")
+			x.Ready = s.ReadBool()
+		case "refused_reason", "refusedReason":
+			s.AddField("refused_reason")
+			x.RefusedReason = s.ReadString()
+		case "snapshot":
+			if s.ReadNil() {
+				x.Snapshot = nil
+				return
+			}
+			x.Snapshot = &RunSnapshot{}
+			x.Snapshot.UnmarshalProtoJSON(s.WithField("snapshot", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the CheckReadinessResponse from JSON.
+func (x *CheckReadinessResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -3745,6 +4666,119 @@ func (m *OutputStatus) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *RunCheckpoint) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *RunCheckpoint) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *RunCheckpoint) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.SavedAtUnixMs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.SavedAtUnixMs))
+		i--
+		dAtA[i] = 0x70
+	}
+	if len(m.Outputs) > 0 {
+		for iNdEx := len(m.Outputs) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Outputs[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x6a
+		}
+	}
+	if m.ReadinessRequired {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.ReadinessRequired)
+		i--
+		dAtA[i] = 0x60
+	}
+	if len(m.EstopReason) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.EstopReason)
+		i--
+		dAtA[i] = 0x5a
+	}
+	if m.EstopLatched {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.EstopLatched)
+		i--
+		dAtA[i] = 0x50
+	}
+	if m.SafetyVerified {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.SafetyVerified)
+		i--
+		dAtA[i] = 0x48
+	}
+	if m.BoundsLoaded {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.BoundsLoaded)
+		i--
+		dAtA[i] = 0x40
+	}
+	if len(m.ArmedOutputIds) > 0 {
+		for iNdEx := len(m.ArmedOutputIds) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.ArmedOutputIds[iNdEx])
+			i--
+			dAtA[i] = 0x3a
+		}
+	}
+	if len(m.ReleasedGateIds) > 0 {
+		for iNdEx := len(m.ReleasedGateIds) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.ReleasedGateIds[iNdEx])
+			i--
+			dAtA[i] = 0x32
+		}
+	}
+	if m.HoldingAtNs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.HoldingAtNs))
+		i--
+		dAtA[i] = 0x28
+	}
+	if len(m.HoldingGateLabel) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.HoldingGateLabel)
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.HoldingSegmentId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.HoldingSegmentId)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.TimelineNs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.TimelineNs))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.State != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.State))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *RunSnapshot) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -3773,6 +4807,50 @@ func (m *RunSnapshot) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.LoopEndNs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.LoopEndNs))
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0xc0
+	}
+	if m.LoopStartNs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.LoopStartNs))
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0xb8
+	}
+	if m.LoopEnabled {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.LoopEnabled)
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0xb0
+	}
+	if m.ReplayMode {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.ReplayMode)
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0xa8
+	}
+	if m.ReadinessRequired {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.ReadinessRequired)
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0xa0
+	}
+	if len(m.ArmedOutputIds) > 0 {
+		for iNdEx := len(m.ArmedOutputIds) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.ArmedOutputIds[iNdEx])
+			i--
+			dAtA[i] = 0x1
+			i--
+			dAtA[i] = 0x9a
+		}
 	}
 	if m.UpdatedAtUnixMs != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.UpdatedAtUnixMs))
@@ -4109,6 +5187,28 @@ func (m *SendCommandRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.LoopEndNs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.LoopEndNs))
+		i--
+		dAtA[i] = 0x58
+	}
+	if m.LoopStartNs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.LoopStartNs))
+		i--
+		dAtA[i] = 0x50
+	}
+	if m.LoopEnabled {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.LoopEnabled)
+		i--
+		dAtA[i] = 0x48
+	}
+	if len(m.OutputIds) > 0 {
+		for iNdEx := len(m.OutputIds) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.OutputIds[iNdEx])
+			i--
+			dAtA[i] = 0x42
+		}
+	}
 	if len(m.Reason) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Reason)
 		i--
@@ -4289,6 +5389,107 @@ func (m *ReportOutputResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
 		i--
 		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *CheckReadinessRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *CheckReadinessRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *CheckReadinessRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.OutputIds) > 0 {
+		for iNdEx := len(m.OutputIds) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.OutputIds[iNdEx])
+			i--
+			dAtA[i] = 0x1a
+		}
+	}
+	if len(m.LeaseId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.LeaseId)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.HolderId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.HolderId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *CheckReadinessResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *CheckReadinessResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *CheckReadinessResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Snapshot != nil {
+		size, err := m.Snapshot.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.RefusedReason) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.RefusedReason)
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Ready {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Ready)
+		i--
+		dAtA[i] = 0x8
 	}
 	return len(dAtA) - i, nil
 }
@@ -4521,6 +5722,33 @@ func (m *OutputStatus) SizeVT() (n int) {
 	return n
 }
 
+func (m *RunCheckpoint) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.State)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.TimelineNs)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.HoldingSegmentId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.HoldingGateLabel)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.HoldingAtNs)
+	n += protobuf_go_lite.SizeStringSlice(1, m.ReleasedGateIds)
+	n += protobuf_go_lite.SizeStringSlice(1, m.ArmedOutputIds)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.BoundsLoaded)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.SafetyVerified)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.EstopLatched)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.EstopReason)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.ReadinessRequired)
+	for _, e := range m.Outputs {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.SavedAtUnixMs)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *RunSnapshot) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -4551,6 +5779,12 @@ func (m *RunSnapshot) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(2, l)
 	}
 	n += protobuf_go_lite.SizeVarintNonZero(2, m.UpdatedAtUnixMs)
+	n += protobuf_go_lite.SizeStringSlice(2, m.ArmedOutputIds)
+	n += protobuf_go_lite.SizeBoolNonZero(2, m.ReadinessRequired)
+	n += protobuf_go_lite.SizeBoolNonZero(2, m.ReplayMode)
+	n += protobuf_go_lite.SizeBoolNonZero(2, m.LoopEnabled)
+	n += protobuf_go_lite.SizeVarintNonZero(2, m.LoopStartNs)
+	n += protobuf_go_lite.SizeVarintNonZero(2, m.LoopEndNs)
 	n += len(m.unknownFields)
 	return n
 }
@@ -4625,6 +5859,10 @@ func (m *SendCommandRequest) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.GateLabel)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.TimelineNs)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Reason)
+	n += protobuf_go_lite.SizeStringSlice(1, m.OutputIds)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.LoopEnabled)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.LoopStartNs)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.LoopEndNs)
 	n += len(m.unknownFields)
 	return n
 }
@@ -4665,6 +5903,35 @@ func (m *ReportOutputResponse) SizeVT() (n int) {
 	}
 	var l int
 	_ = l
+	if m.Snapshot != nil {
+		l = m.Snapshot.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *CheckReadinessRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.HolderId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.LeaseId)
+	n += protobuf_go_lite.SizeStringSlice(1, m.OutputIds)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *CheckReadinessResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Ready)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.RefusedReason)
 	if m.Snapshot != nil {
 		l = m.Snapshot.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
@@ -4922,6 +6189,91 @@ func (x *OutputStatus) String() string {
 	return x.MarshalProtoText()
 }
 
+func (x *RunCheckpoint) MarshalProtoText() string {
+	if x == nil {
+		return "RunCheckpoint {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "RunCheckpoint")
+	if x.State != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "state")
+		protobuf_go_lite.TextWriteStringer(&sb, TimelineRunState(x.State))
+	}
+	if x.TimelineNs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "timeline_ns")
+		protobuf_go_lite.TextWriteUint(&sb, x.TimelineNs)
+	}
+	if x.HoldingSegmentId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "holding_segment_id")
+		protobuf_go_lite.TextWriteString(&sb, x.HoldingSegmentId)
+	}
+	if x.HoldingGateLabel != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "holding_gate_label")
+		protobuf_go_lite.TextWriteString(&sb, x.HoldingGateLabel)
+	}
+	if x.HoldingAtNs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "holding_at_ns")
+		protobuf_go_lite.TextWriteUint(&sb, x.HoldingAtNs)
+	}
+	if len(x.ReleasedGateIds) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "released_gate_ids")
+		for i, v := range x.ReleasedGateIds {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if len(x.ArmedOutputIds) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "armed_output_ids")
+		for i, v := range x.ArmedOutputIds {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.BoundsLoaded != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "bounds_loaded")
+		protobuf_go_lite.TextWriteBool(&sb, x.BoundsLoaded)
+	}
+	if x.SafetyVerified != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "safety_verified")
+		protobuf_go_lite.TextWriteBool(&sb, x.SafetyVerified)
+	}
+	if x.EstopLatched != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "estop_latched")
+		protobuf_go_lite.TextWriteBool(&sb, x.EstopLatched)
+	}
+	if x.EstopReason != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "estop_reason")
+		protobuf_go_lite.TextWriteString(&sb, x.EstopReason)
+	}
+	if x.ReadinessRequired != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "readiness_required")
+		protobuf_go_lite.TextWriteBool(&sb, x.ReadinessRequired)
+	}
+	if len(x.Outputs) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "outputs")
+		for i, v := range x.Outputs {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &OutputStatus{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.SavedAtUnixMs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "saved_at_unix_ms")
+		protobuf_go_lite.TextWriteInt(&sb, x.SavedAtUnixMs)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *RunCheckpoint) String() string {
+	return x.MarshalProtoText()
+}
+
 func (x *RunSnapshot) MarshalProtoText() string {
 	if x == nil {
 		return "RunSnapshot {}"
@@ -5011,6 +6363,34 @@ func (x *RunSnapshot) MarshalProtoText() string {
 	if x.UpdatedAtUnixMs != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "updated_at_unix_ms")
 		protobuf_go_lite.TextWriteInt(&sb, x.UpdatedAtUnixMs)
+	}
+	if len(x.ArmedOutputIds) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "armed_output_ids")
+		for i, v := range x.ArmedOutputIds {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.ReadinessRequired != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "readiness_required")
+		protobuf_go_lite.TextWriteBool(&sb, x.ReadinessRequired)
+	}
+	if x.ReplayMode != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "replay_mode")
+		protobuf_go_lite.TextWriteBool(&sb, x.ReplayMode)
+	}
+	if x.LoopEnabled != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "loop_enabled")
+		protobuf_go_lite.TextWriteBool(&sb, x.LoopEnabled)
+	}
+	if x.LoopStartNs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "loop_start_ns")
+		protobuf_go_lite.TextWriteUint(&sb, x.LoopStartNs)
+	}
+	if x.LoopEndNs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "loop_end_ns")
+		protobuf_go_lite.TextWriteUint(&sb, x.LoopEndNs)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -5149,6 +6529,26 @@ func (x *SendCommandRequest) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "reason")
 		protobuf_go_lite.TextWriteString(&sb, x.Reason)
 	}
+	if len(x.OutputIds) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "output_ids")
+		for i, v := range x.OutputIds {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.LoopEnabled != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "loop_enabled")
+		protobuf_go_lite.TextWriteBool(&sb, x.LoopEnabled)
+	}
+	if x.LoopStartNs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "loop_start_ns")
+		protobuf_go_lite.TextWriteUint(&sb, x.LoopStartNs)
+	}
+	if x.LoopEndNs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "loop_end_ns")
+		protobuf_go_lite.TextWriteUint(&sb, x.LoopEndNs)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -5224,6 +6624,60 @@ func (x *ReportOutputResponse) MarshalProtoText() string {
 }
 
 func (x *ReportOutputResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *CheckReadinessRequest) MarshalProtoText() string {
+	if x == nil {
+		return "CheckReadinessRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "CheckReadinessRequest")
+	if x.HolderId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "holder_id")
+		protobuf_go_lite.TextWriteString(&sb, x.HolderId)
+	}
+	if x.LeaseId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "lease_id")
+		protobuf_go_lite.TextWriteString(&sb, x.LeaseId)
+	}
+	if len(x.OutputIds) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "output_ids")
+		for i, v := range x.OutputIds {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *CheckReadinessRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *CheckReadinessResponse) MarshalProtoText() string {
+	if x == nil {
+		return "CheckReadinessResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "CheckReadinessResponse")
+	if x.Ready != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "ready")
+		protobuf_go_lite.TextWriteBool(&sb, x.Ready)
+	}
+	if x.RefusedReason != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "refused_reason")
+		protobuf_go_lite.TextWriteString(&sb, x.RefusedReason)
+	}
+	if x.Snapshot != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "snapshot")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Snapshot)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *CheckReadinessResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -5794,6 +7248,190 @@ func (m *OutputStatus) UnmarshalVT(dAtA []byte) error {
 	return nil
 }
 
+func (m *RunCheckpoint) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: RunCheckpoint: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: RunCheckpoint: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field State", wireType)
+			}
+			m.State = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.State = TimelineRunState(_v)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TimelineNs", wireType)
+			}
+			m.TimelineNs = 0
+			m.TimelineNs, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HoldingSegmentId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.HoldingSegmentId = v
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HoldingGateLabel", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.HoldingGateLabel = v
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HoldingAtNs", wireType)
+			}
+			m.HoldingAtNs = 0
+			m.HoldingAtNs, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReleasedGateIds", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ReleasedGateIds = append(m.ReleasedGateIds, v)
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ArmedOutputIds", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ArmedOutputIds = append(m.ArmedOutputIds, v)
+		case 8:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BoundsLoaded", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.BoundsLoaded = bool(v)
+		case 9:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SafetyVerified", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SafetyVerified = bool(v)
+		case 10:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field EstopLatched", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.EstopLatched = bool(v)
+		case 11:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field EstopReason", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.EstopReason = v
+		case 12:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReadinessRequired", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ReadinessRequired = bool(v)
+		case 13:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Outputs", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Outputs = append(m.Outputs, &OutputStatus{})
+			if err := m.Outputs[len(m.Outputs)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 14:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SavedAtUnixMs", wireType)
+			}
+			m.SavedAtUnixMs = 0
+			m.SavedAtUnixMs, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
 func (m *RunSnapshot) UnmarshalVT(dAtA []byte) error {
 	l := len(dAtA)
 	iNdEx := 0
@@ -5996,6 +7634,64 @@ func (m *RunSnapshot) UnmarshalVT(dAtA []byte) error {
 			}
 			m.UpdatedAtUnixMs = 0
 			m.UpdatedAtUnixMs, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 19:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ArmedOutputIds", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ArmedOutputIds = append(m.ArmedOutputIds, v)
+		case 20:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReadinessRequired", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ReadinessRequired = bool(v)
+		case 21:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReplayMode", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ReplayMode = bool(v)
+		case 22:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field LoopEnabled", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.LoopEnabled = bool(v)
+		case 23:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field LoopStartNs", wireType)
+			}
+			m.LoopStartNs = 0
+			m.LoopStartNs, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 24:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field LoopEndNs", wireType)
+			}
+			m.LoopEndNs = 0
+			m.LoopEndNs, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
 			if err != nil {
 				return err
 			}
@@ -6403,6 +8099,44 @@ func (m *SendCommandRequest) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Reason = v
+		case 8:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field OutputIds", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.OutputIds = append(m.OutputIds, v)
+		case 9:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field LoopEnabled", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.LoopEnabled = bool(v)
+		case 10:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field LoopStartNs", wireType)
+			}
+			m.LoopStartNs = 0
+			m.LoopStartNs, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 11:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field LoopEndNs", wireType)
+			}
+			m.LoopEndNs = 0
+			m.LoopEndNs, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -6609,6 +8343,157 @@ func (m *ReportOutputResponse) UnmarshalVT(dAtA []byte) error {
 		}
 		switch fieldNum {
 		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Snapshot", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Snapshot == nil {
+				m.Snapshot = &RunSnapshot{}
+			}
+			if err := m.Snapshot.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *CheckReadinessRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: CheckReadinessRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: CheckReadinessRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HolderId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.HolderId = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field LeaseId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.LeaseId = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field OutputIds", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.OutputIds = append(m.OutputIds, v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *CheckReadinessResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: CheckReadinessResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: CheckReadinessResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Ready", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Ready = bool(v)
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RefusedReason", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.RefusedReason = v
+		case 3:
 			if wireType != 2 {
 				return fmt.Errorf("proto: wrong wireType = %d for field Snapshot", wireType)
 			}

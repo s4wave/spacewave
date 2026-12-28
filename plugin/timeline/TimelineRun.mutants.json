@@ -69,8 +69,8 @@
     "name": "arming succeeds without holding a control lease",
     "replace": [
       [
-        "ArmTimeline(op) ==\n  /\\ CanCommand(op)\n  /\\ outputsKnown",
-        "ArmTimeline(op) ==\n  /\\ outputsKnown"
+        "ArmTimeline(op, targets) ==\n  /\\ CanCommand(op)\n  /\\ outputsKnown",
+        "ArmTimeline(op, targets) ==\n  /\\ outputsKnown"
       ]
     ],
     "expect": "NoRunWithoutLease",
@@ -80,8 +80,8 @@
     "name": "lost lease leaves the run active",
     "replace": [
       [
-        "  /\\ actuatorsMoving' = FALSE\n  /\\ outputsKnown' = FALSE\n  /\\ lostAckPending' = TRUE\n  /\\ phase' = IF phase = \"estop\" THEN \"estop\" ELSE \"stopped\"",
-        "  /\\ actuatorsMoving' = actuatorsMoving\n  /\\ outputsKnown' = FALSE\n  /\\ lostAckPending' = TRUE\n  /\\ phase' = phase"
+        "  /\\ phase' = IF phase = \"estop\" THEN \"estop\" ELSE \"stopped\"\n  /\\ boundsLoaded' = IF phase = \"estop\" THEN boundsLoaded ELSE FALSE",
+        "  /\\ phase' = phase\n  /\\ boundsLoaded' = boundsLoaded"
       ]
     ],
     "expect": "NoRunWithoutLease",
@@ -113,11 +113,77 @@
     "name": "arming succeeds while outputs remain unknown after lease loss",
     "replace": [
       [
-        "ArmTimeline(op) ==\n  /\\ CanCommand(op)\n  /\\ outputsKnown\n  /\\ phase = \"stopped\"",
-        "ArmTimeline(op) ==\n  /\\ CanCommand(op)\n  /\\ phase = \"stopped\""
+        "ArmTimeline(op, targets) ==\n  /\\ CanCommand(op)\n  /\\ outputsKnown\n  /\\ ~readinessRequired\n  /\\ \\A o \\in Outputs : outStatus[o] /= \"unknown\"\n  /\\ phase = \"stopped\"",
+        "ArmTimeline(op, targets) ==\n  /\\ CanCommand(op)\n  /\\ ~readinessRequired\n  /\\ phase = \"stopped\""
       ]
     ],
     "expect": "UnknownOutputsUntilReported",
+    "config": "TimelineRun.cfg"
+  },
+  {
+    "name": "preview scrubbing, looping, editing, or replay actuates an output",
+    "replace": [
+      [
+        "PreviewActivity(op) ==\n  /\\ CanCommand(op)\n  /\\ phase \\in {\"stopped\", \"simulate\"}\n  /\\ actuatedOutputs' = {}",
+        "PreviewActivity(op) ==\n  /\\ CanCommand(op)\n  /\\ phase \\in {\"stopped\", \"simulate\"}\n  /\\ actuatedOutputs' = {\"out1\"}"
+      ]
+    ],
+    "expect": "OnlyArmedNamedOutputsActuate",
+    "config": "TimelineRun.cfg"
+  },
+  {
+    "name": "live playback actuates an unnamed output outside armedOutputs",
+    "replace": [
+      [
+        "  /\\ phase = \"armed\"\n  /\\ boundsLoaded\n  /\\ safetyVerified\n  /\\ ~estopLatched\n  /\\ armedOutputs /= {}\n  /\\ phase' = \"playing\"\n  /\\ actuatorsMoving' = TRUE\n  /\\ actuatedOutputs' = armedOutputs",
+        "  /\\ phase = \"armed\"\n  /\\ boundsLoaded\n  /\\ safetyVerified\n  /\\ ~estopLatched\n  /\\ armedOutputs /= {}\n  /\\ phase' = \"playing\"\n  /\\ actuatorsMoving' = TRUE\n  /\\ actuatedOutputs' = Outputs"
+      ]
+    ],
+    "expect": "OnlyArmedNamedOutputsActuate",
+    "config": "TimelineRun.cfg"
+  },
+  {
+    "name": "stop with silent output leaves outputs known",
+    "replace": [
+      [
+        "  /\\ outStatus' = [o \\in Outputs |-> IF o = \"out1\" THEN \"stopped\" ELSE \"unknown\"]\n  /\\ outputsKnown' = FALSE\n  /\\ readinessRequired' = TRUE",
+        "  /\\ outStatus' = [o \\in Outputs |-> IF o = \"out1\" THEN \"stopped\" ELSE \"unknown\"]\n  /\\ outputsKnown' = TRUE\n  /\\ readinessRequired' = FALSE"
+      ]
+    ],
+    "expect": "UnknownOutputsUntilReported",
+    "config": "TimelineRun.cfg"
+  },
+  {
+    "name": "outputs report bypasses readiness check after silent stop",
+    "replace": [
+      [
+        "OutputsReport ==\n  /\\ ~outputsKnown\n  /\\ ~readinessRequired",
+        "OutputsReport ==\n  /\\ ~outputsKnown"
+      ]
+    ],
+    "expect": "ReadinessBeforeRearm",
+    "config": "TimelineRun.cfg"
+  },
+  {
+    "name": "restart during live run leaves run active without lease",
+    "replace": [
+      [
+        "RestartDuringRun ==\n  /\\ phase \\in {\"armed\", \"playing\"}\n  /\\ phase' = \"stopped\"",
+        "RestartDuringRun ==\n  /\\ phase \\in {\"armed\", \"playing\"}\n  /\\ phase' = phase"
+      ]
+    ],
+    "expect": "NoRunWithoutLease",
+    "config": "TimelineRun.cfg"
+  },
+  {
+    "name": "restart during hold drops the hold",
+    "replace": [
+      [
+        "RestartDuringHold ==\n  /\\ phase = \"holding\"\n  /\\ phase' = \"holding\"\n  /\\ holdLostOnRestart' = (holdLostOnRestart \\/ phase' /= \"holding\")\n  /\\ actuatorsMoving' = FALSE\n  /\\ actuatedOutputs' = {}\n  /\\ holders' = {}\n  /\\ leaseLost' = FALSE\n  /\\ UNCHANGED <<boundsLoaded, safetyVerified, estopLatched, outputsKnown,\n                 lostAckPending, stolenLease, outStatus, armedOutputs,\n                 readinessRequired>>",
+        "RestartDuringHold ==\n  /\\ phase = \"holding\"\n  /\\ phase' = \"stopped\"\n  /\\ holdLostOnRestart' = (holdLostOnRestart \\/ phase' /= \"holding\")\n  /\\ actuatorsMoving' = FALSE\n  /\\ actuatedOutputs' = {}\n  /\\ holders' = {}\n  /\\ leaseLost' = FALSE\n  /\\ armedOutputs' = {}\n  /\\ UNCHANGED <<boundsLoaded, safetyVerified, estopLatched, outputsKnown,\n                 lostAckPending, stolenLease, outStatus,\n                 readinessRequired>>"
+      ]
+    ],
+    "expect": "HoldSurvivesRestart",
     "config": "TimelineRun.cfg"
   }
 ]

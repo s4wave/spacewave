@@ -179,6 +179,26 @@ func (r *TimelineRun) Simulate() error {
 	return nil
 }
 
+// VerifyArm statically verifies SafetyBounds on the Timeline while STOPPED
+// without transitioning state to ARMED, so RunService can arm external outputs
+// before exposing ARMED.
+func (r *TimelineRun) VerifyArm() error {
+	// Guard against latched ESTOP and states other than STOPPED.
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.estopLatched {
+		return ErrEStopLatched
+	}
+	if r.state != TimelineRunState_TIMELINE_RUN_STATE_STOPPED {
+		return errors.Wrapf(ErrInvalidTransition, "cannot arm from %s", r.state.String())
+	}
+
+	// Run static SafetyBounds verification and record the report without mutating state.
+	report := s4wave_timeline_safety.VerifyTimeline(r.timeline, r.safetyOpts)
+	r.lastReport = report
+	return report.Err()
+}
+
 // Arm statically verifies SafetyBounds on the Timeline and transitions
 // STOPPED -> ARMED only when verification passes.
 func (r *TimelineRun) Arm() error {
@@ -410,6 +430,61 @@ func (r *TimelineRun) ResetEStop() error {
 	r.resetPlayheadLocked()
 	r.state = TimelineRunState_TIMELINE_RUN_STATE_STOPPED
 	return nil
+}
+
+// ActiveTrackIDs returns the sorted IDs of all non-muted tracks declared on
+// the controlled Timeline.
+func (r *TimelineRun) ActiveTrackIDs() []string {
+	// Collect every non-muted track ID from the controlled Timeline.
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var ids []string
+	for _, track := range r.timeline.GetTracks() {
+		if track.GetId() == "" || track.GetMuted() {
+			continue
+		}
+		ids = append(ids, track.GetId())
+	}
+
+	// Sort and deduplicate the active track IDs for deterministic arming.
+	slices.Sort(ids)
+	return slices.Compact(ids)
+}
+
+// RestoreHold restores a persisted HOLDING state after a daemon restart,
+// preserving the held segment, operator prompt, playhead offset, and released
+// gates without starting live motion.
+func (r *TimelineRun) RestoreHold(timelineNs uint64, segmentID, label string, releasedGateIDs []string) {
+	// Replace the state machine fields under r.mu so recovery is atomic.
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.estopLatched = false
+	r.estopReason = ""
+	r.state = TimelineRunState_TIMELINE_RUN_STATE_HOLDING
+	r.timelineNs = timelineNs
+	r.holdingSegmentID = segmentID
+	r.holdingGateLabel = cmp.Or(label, "Operator hold")
+
+	// Restore every previously released WAIT_OPERATOR gate ID.
+	clear(r.releasedGates)
+	for _, id := range releasedGateIDs {
+		if id != "" {
+			r.releasedGates[id] = struct{}{}
+		}
+	}
+}
+
+// RestoreEStop restores a persisted latched ESTOP state after a daemon restart.
+func (r *TimelineRun) RestoreEStop(timelineNs uint64, reason string) {
+	// Latch ESTOP at timelineNs and clear any gate hold under r.mu.
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.state = TimelineRunState_TIMELINE_RUN_STATE_ESTOP
+	r.timelineNs = timelineNs
+	r.estopLatched = true
+	r.estopReason = cmp.Or(reason, "E-stop latched")
+	r.holdingSegmentID = ""
+	r.holdingGateLabel = ""
 }
 
 // resetPlayheadLocked clears playhead and gate state under r.mu.

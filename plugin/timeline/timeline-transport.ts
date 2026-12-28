@@ -2,6 +2,8 @@ import {
   RunCommandKind,
   type AcquireControlRequest,
   type AcquireControlResponse,
+  type CheckReadinessRequest,
+  type CheckReadinessResponse,
   type GetRunStateRequest,
   type GetRunStateResponse,
   type ReleaseControlRequest,
@@ -77,6 +79,10 @@ export interface TimelineRunClient {
     request: ReportOutputRequest,
     abortSignal?: AbortSignal,
   ): Promise<ReportOutputResponse>
+  CheckReadiness(
+    request: CheckReadinessRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<CheckReadinessResponse>
 }
 
 // TimelineTransportOptions configures viewer identity, playhead clock, and
@@ -254,6 +260,120 @@ export class TimelineTransport {
           leaseId: this.run.lease.leaseId,
           command: RunCommandKind.SEEK,
           timelineNs: BigInt(Math.round(clamped)),
+        },
+        this.watchAbort.signal,
+      )
+      this.applyResponse(
+        resp.snapshot,
+        resp.accepted ? null : resp.refusedReason,
+      )
+      return !!resp.accepted
+    } catch (err) {
+      this.setNotice(errorMessage(err))
+      return false
+    }
+  }
+
+  // checkReadiness asks the standing service to probe tracked outputs before
+  // rearming after a silent stop or live-run restart.
+  async checkReadiness(outputIds?: string[]): Promise<boolean> {
+    if (!this.client) {
+      this.setNotice('No timeline-runner service is attached to this Timeline')
+      return false
+    }
+    try {
+      const resp = await this.client.CheckReadiness(
+        {
+          holderId: this.holderId,
+          leaseId: this.run.lease.leaseId,
+          outputIds,
+        },
+        this.watchAbort.signal,
+      )
+      this.applyResponse(resp.snapshot, resp.ready ? null : resp.refusedReason)
+      return !!resp.ready
+    } catch (err) {
+      this.setNotice(errorMessage(err))
+      return false
+    }
+  }
+
+  // armOutputs requests ARM for an explicit list of named outputs.
+  async armOutputs(outputIds: string[]): Promise<boolean> {
+    if (!this.client) {
+      this.setNotice('No timeline-runner service is attached to this Timeline')
+      return false
+    }
+    try {
+      const resp = await this.client.SendCommand(
+        {
+          holderId: this.holderId,
+          leaseId: this.run.lease.leaseId,
+          command: RunCommandKind.ARM,
+          outputIds,
+        },
+        this.watchAbort.signal,
+      )
+      this.applyResponse(
+        resp.snapshot,
+        resp.accepted ? null : resp.refusedReason,
+      )
+      return !!resp.accepted
+    } catch (err) {
+      this.setNotice(errorMessage(err))
+      return false
+    }
+  }
+
+  // setLoop configures or disables non-live simulation/replay looping without
+  // touching any output.
+  async setLoop(enabled: boolean, startNs = 0, endNs = 0): Promise<boolean> {
+    if (!this.client) {
+      this.setNotice('No timeline-runner service is attached to this Timeline')
+      return false
+    }
+    try {
+      const resp = await this.client.SendCommand(
+        {
+          holderId: this.holderId,
+          leaseId: this.run.lease.leaseId,
+          command: RunCommandKind.SET_LOOP,
+          loopEnabled: enabled,
+          loopStartNs: BigInt(Math.max(0, Math.round(startNs))),
+          loopEndNs: BigInt(Math.max(0, Math.round(endNs))),
+        },
+        this.watchAbort.signal,
+      )
+      this.applyResponse(
+        resp.snapshot,
+        resp.accepted ? null : resp.refusedReason,
+      )
+      return !!resp.accepted
+    } catch (err) {
+      this.setNotice(errorMessage(err))
+      return false
+    }
+  }
+
+  // startReplay enters non-live recording replay without touching any output.
+  async startReplay(
+    atNs = 0,
+    loop?: { startNs: number; endNs: number },
+  ): Promise<boolean> {
+    if (!this.client) {
+      this.setNotice('No timeline-runner service is attached to this Timeline')
+      return false
+    }
+    try {
+      const resp = await this.client.SendCommand(
+        {
+          holderId: this.holderId,
+          leaseId: this.run.lease.leaseId,
+          command: RunCommandKind.REPLAY,
+          timelineNs: BigInt(Math.max(0, Math.round(atNs))),
+          loopEnabled: !!loop,
+          loopStartNs: BigInt(Math.max(0, Math.round(loop?.startNs ?? 0))),
+          loopEndNs: BigInt(Math.max(0, Math.round(loop?.endNs ?? 0))),
         },
         this.watchAbort.signal,
       )

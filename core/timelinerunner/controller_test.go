@@ -202,3 +202,212 @@ func TestStandingControllerServesTimelineRunService(t *testing.T) {
 	_ = cliConn.Close()
 	assert.NilError(t, <-srvDone)
 }
+
+// TestStandingControllerRestartPreservesHoldAndDisarmsRun verifies Iteration 5
+// against the real standing controller and World engine: restarting the daemon
+// controller during HOLDING preserves the hold with its HoldingSegmentId, while
+// restarting during RUNNING returns disarmed with zero unconfirmed live motion.
+func TestStandingControllerRestartPreservesHoldAndDisarmsRun(t *testing.T) {
+	// Set up an in-memory World with a Timeline containing one WAIT_OPERATOR gate.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	tb := world_testbed.MustDefault(t, ctx)
+	opc := world.NewLookupOpController(
+		"test-timelinerunner-restart-ops",
+		tb.EngineID,
+		world.NewSchema(slices.Concat(s4wave_timeline.TimelineTypes, s4wave_flowgraph.FlowgraphTypes)).LookupOp,
+	)
+	_, err := tb.Bus.AddController(ctx, opc, nil)
+	assert.NilError(t, err)
+
+	_, _, err = tb.WorldState.ApplyWorldOp(ctx, &s4wave_timeline.CreateTimelineOp{
+		ObjectKey: "timeline/restart",
+		Name:      "Restart Show",
+		Timebase:  &s4wave_timeline.SmpteTimebase{FpsNum: 30, FpsDen: 1},
+		Timestamp: timestamppb.Now(),
+	}, "")
+	assert.NilError(t, err)
+	_, _, err = tb.WorldState.ApplyWorldOp(ctx, &s4wave_timeline.PutTrackOp{
+		ObjectKey: "timeline/restart",
+		Track: &s4wave_timeline.Track{
+			Id:   "track/drone-1",
+			Name: "Drone 1",
+			Kind: s4wave_timeline.TrackKind_TRACK_KIND_SPATIAL,
+		},
+		Timestamp: timestamppb.Now(),
+	}, "")
+	assert.NilError(t, err)
+	_, _, err = tb.WorldState.ApplyWorldOp(ctx, &s4wave_timeline.PutSegmentOp{
+		ObjectKey: "timeline/restart",
+		Segment: &s4wave_timeline.Segment{
+			Id:         "seg/intro",
+			Name:       "Intro",
+			StartNs:    0,
+			DurationNs: 50_000_000,
+			GateMode:   s4wave_timeline.SegmentGateMode_SEGMENT_GATE_MODE_AUTO,
+		},
+		Timestamp: timestamppb.Now(),
+	}, "")
+	assert.NilError(t, err)
+	_, _, err = tb.WorldState.ApplyWorldOp(ctx, &s4wave_timeline.PutSegmentOp{
+		ObjectKey: "timeline/restart",
+		Segment: &s4wave_timeline.Segment{
+			Id:         "seg/dancers",
+			Name:       "Dancers",
+			StartNs:    50_000_000,
+			DurationNs: 5_000_000_000,
+			GateMode:   s4wave_timeline.SegmentGateMode_SEGMENT_GATE_MODE_WAIT_OPERATOR,
+			GateLabel:  "Cue dancers",
+		},
+		Timestamp: timestamppb.Now(),
+	}, "")
+	assert.NilError(t, err)
+	_, _, err = tb.WorldState.ApplyWorldOp(ctx, &s4wave_timeline.SetSafetyBoundsOp{
+		ObjectKey: "timeline/restart",
+		SafetyBounds: &s4wave_timeline.SafetyBounds{
+			MinPosition:       &s4wave_scene.Vec3{X: -10, Y: 0, Z: -10},
+			MaxPosition:       &s4wave_scene.Vec3{X: 10, Y: 10, Z: 10},
+			MaxLinearSpeedMps: 5,
+		},
+		Timestamp: timestamppb.Now(),
+	}, "")
+	assert.NilError(t, err)
+
+	// Compile the runner config and start controller instance 1.
+	p, _, _, err := peer.NewPeerWithGenerateED25519()
+	assert.NilError(t, err)
+	cfgs, err := (s4wave_timeline_runner.NodeType{}).Compile(ctx, &s4wave_flowgraph.PlacedFlowgraphNode{
+		EngineID:     tb.EngineID,
+		FlowgraphKey: "flowgraph/restart",
+		NodeID:       "runner",
+		DevicePeerID: p.GetPeerID().String(),
+		Node: &s4wave_flowgraph.FlowgraphNode{
+			TypeId:    s4wave_timeline_runner.NodeTypeID,
+			ObjectKey: "timeline/restart",
+			Parameters: map[string]string{
+				s4wave_timeline_runner.ParamLeaseTTLMs: "10000",
+			},
+		},
+	})
+	assert.NilError(t, err)
+	conf := cfgs["timeline-runner"].(*s4wave_timeline_runner.Config)
+
+	newClient := func(svc *s4wave_timeline_runner.RunService) s4wave_timeline_runner.SRPCTimelineRunServiceClient {
+		mux := srpc.NewMux()
+		assert.NilError(t, s4wave_timeline_runner.SRPCRegisterTimelineRunService(mux, svc))
+		return s4wave_timeline_runner.NewSRPCTimelineRunServiceClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(mux))))
+	}
+
+	ctrl1 := NewController(logrus.NewEntry(logrus.StandardLogger()), tb.Bus, conf)
+	release1, err := tb.Bus.AddController(ctx, ctrl1, nil)
+	assert.NilError(t, err)
+	client1 := newClient(ctrl1.Service())
+
+	// Wait for controller 1 to load the Timeline, then arm, play, and reach the gate hold.
+	w1Ctx, cancelW1 := context.WithCancel(ctx)
+	strm1, err := client1.WatchRunState(w1Ctx, &s4wave_timeline_runner.WatchRunStateRequest{})
+	assert.NilError(t, err)
+	for {
+		msg, recvErr := strm1.Recv()
+		assert.NilError(t, recvErr)
+		if len(msg.GetSnapshot().GetOutputs()) == 1 && msg.GetSnapshot().GetOutputs()[0].GetOutputId() == "track/drone-1" {
+			break
+		}
+	}
+
+	acq1, err := client1.AcquireControl(ctx, &s4wave_timeline_runner.AcquireControlRequest{
+		HolderId:   "op/ana",
+		HolderName: "Ana",
+	})
+	assert.NilError(t, err)
+	lease1 := acq1.GetSnapshot().GetLease().GetLeaseId()
+	_, err = client1.SendCommand(ctx, &s4wave_timeline_runner.SendCommandRequest{
+		HolderId: "op/ana",
+		LeaseId:  lease1,
+		Command:  s4wave_timeline_runner.RunCommandKind_RUN_COMMAND_KIND_ARM,
+	})
+	assert.NilError(t, err)
+	_, err = client1.SendCommand(ctx, &s4wave_timeline_runner.SendCommandRequest{
+		HolderId: "op/ana",
+		LeaseId:  lease1,
+		Command:  s4wave_timeline_runner.RunCommandKind_RUN_COMMAND_KIND_PLAY,
+	})
+	assert.NilError(t, err)
+
+	for {
+		msg, recvErr := strm1.Recv()
+		assert.NilError(t, recvErr)
+		if msg.GetSnapshot().GetState() == s4wave_timeline_runner.TimelineRunState_TIMELINE_RUN_STATE_HOLDING {
+			assert.Equal(t, msg.GetSnapshot().GetHoldingSegmentId(), "seg/dancers")
+			break
+		}
+	}
+	cancelW1()
+
+	// Stop controller 1 during HOLDING and start a fresh controller 2 on the same World.
+	release1()
+	ctrl2 := NewController(logrus.NewEntry(logrus.StandardLogger()), tb.Bus, conf)
+	release2, err := tb.Bus.AddController(ctx, ctrl2, nil)
+	assert.NilError(t, err)
+	client2 := newClient(ctrl2.Service())
+
+	// Verify controller 2 recovers HOLDING with HoldingSegmentId intact and zero motion.
+	w2Ctx, cancelW2 := context.WithCancel(ctx)
+	strm2, err := client2.WatchRunState(w2Ctx, &s4wave_timeline_runner.WatchRunStateRequest{})
+	assert.NilError(t, err)
+	for {
+		msg, recvErr := strm2.Recv()
+		assert.NilError(t, recvErr)
+		snap := msg.GetSnapshot()
+		if snap.GetState() == s4wave_timeline_runner.TimelineRunState_TIMELINE_RUN_STATE_HOLDING {
+			assert.Equal(t, snap.GetHoldingSegmentId(), "seg/dancers")
+			assert.Equal(t, snap.GetHoldingGateLabel(), "Cue dancers")
+			assert.Assert(t, !snap.GetActuatorsMoving())
+			assert.Equal(t, snap.GetLease().GetStatus(), s4wave_timeline_runner.ControlLeaseStatus_CONTROL_LEASE_STATUS_AVAILABLE)
+			break
+		}
+	}
+	cancelW2()
+
+	// Acquire control on controller 2, release the gate to RUNNING, then restart during RUNNING.
+	acq2, err := client2.AcquireControl(ctx, &s4wave_timeline_runner.AcquireControlRequest{
+		HolderId:   "op/ana",
+		HolderName: "Ana",
+	})
+	assert.NilError(t, err)
+	lease2 := acq2.GetSnapshot().GetLease().GetLeaseId()
+	goResp, err := client2.SendCommand(ctx, &s4wave_timeline_runner.SendCommandRequest{
+		HolderId:      "op/ana",
+		LeaseId:       lease2,
+		Command:       s4wave_timeline_runner.RunCommandKind_RUN_COMMAND_KIND_GO,
+		GateSegmentId: "seg/dancers",
+	})
+	assert.NilError(t, err)
+	assert.Assert(t, goResp.GetAccepted())
+	assert.Equal(t, goResp.GetSnapshot().GetState(), s4wave_timeline_runner.TimelineRunState_TIMELINE_RUN_STATE_RUNNING)
+
+	// Stop controller 2 while RUNNING and start controller 3: must return disarmed.
+	release2()
+	ctrl3 := NewController(logrus.NewEntry(logrus.StandardLogger()), tb.Bus, conf)
+	release3, err := tb.Bus.AddController(ctx, ctrl3, nil)
+	assert.NilError(t, err)
+	defer release3()
+	client3 := newClient(ctrl3.Service())
+
+	w3Ctx, cancelW3 := context.WithCancel(ctx)
+	defer cancelW3()
+	strm3, err := client3.WatchRunState(w3Ctx, &s4wave_timeline_runner.WatchRunStateRequest{})
+	assert.NilError(t, err)
+	for {
+		msg, recvErr := strm3.Recv()
+		assert.NilError(t, recvErr)
+		snap := msg.GetSnapshot()
+		if snap.GetReadinessRequired() {
+			assert.Equal(t, snap.GetState(), s4wave_timeline_runner.TimelineRunState_TIMELINE_RUN_STATE_STOPPED)
+			assert.Assert(t, !snap.GetBoundsLoaded())
+			assert.Assert(t, !snap.GetActuatorsMoving())
+			assert.Assert(t, !snap.GetOutputsKnown())
+			break
+		}
+	}
+}

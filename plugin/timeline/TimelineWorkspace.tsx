@@ -290,7 +290,9 @@ export function TimelineWorkspace({
   const onReleaseControl = useCallback(() => {
     void transport.releaseControl()
   }, [transport])
-
+  const onCheckReadiness = useCallback(() => {
+    void transport.checkReadiness()
+  }, [transport])
   const now = useMemo(() => (frames ? () => frames.now() : undefined), [frames])
   const notice = transportNotice ?? serviceNotice
   const showScene = scenePane !== undefined && scene
@@ -311,6 +313,7 @@ export function TimelineWorkspace({
         onPress={onPress}
         onRequestControl={onRequestControl}
         onReleaseControl={onReleaseControl}
+        onCheckReadiness={onCheckReadiness}
         onEditor={() => setPicked('editor')}
         now={now}
       />
@@ -330,6 +333,7 @@ export function TimelineWorkspace({
         onPress={onPress}
         onRequestControl={onRequestControl}
         onReleaseControl={onReleaseControl}
+        onCheckReadiness={onCheckReadiness}
         beats={model.beats.length > 0 ? beats : null}
         onBeats={() => setBeats(!beats)}
         scene={scenePane !== undefined ? scene : null}

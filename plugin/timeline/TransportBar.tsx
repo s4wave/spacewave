@@ -22,6 +22,7 @@ import { ControlLeaseControls } from './ControlLeaseControls.js'
 import type { PlayheadClock } from './playhead-clock.js'
 import { formatTimebase, formatTimecode } from './smpte.js'
 import {
+  canCheckReadiness,
   outputsSummary,
   runLabel,
   runTone,
@@ -65,10 +66,14 @@ const toneClasses: Record<RunTone, string> = {
 // TransportNotices renders unknown-output, refusal, E-stop, or disabled hints.
 function TransportNotices({
   run,
+  canCheckReadiness,
+  onCheckReadiness,
   notice,
   hint,
 }: {
   run: RunState
+  canCheckReadiness: boolean
+  onCheckReadiness?: () => void
   notice?: string | null
   hint?: string
 }) {
@@ -79,6 +84,11 @@ function TransportNotices({
         <span aria-label="Output status" className="text-error text-xs">
           {unknownOutputs}
         </span>
+      )}
+      {canCheckReadiness && onCheckReadiness && (
+        <Button size="sm" variant="outline" onClick={onCheckReadiness}>
+          Check readiness
+        </Button>
       )}
       {notice && (
         <span role="alert" className="text-error text-xs">
@@ -159,6 +169,7 @@ export function TransportBar({
   onPress,
   onRequestControl,
   onReleaseControl,
+  onCheckReadiness,
   beats,
   onBeats,
   scene,
@@ -175,6 +186,7 @@ export function TransportBar({
   onPress: (press: TransportPress) => void
   onRequestControl?: () => void
   onReleaseControl?: () => void
+  onCheckReadiness?: () => void
   beats: boolean | null
   onBeats: () => void
   scene: boolean | null
@@ -184,6 +196,7 @@ export function TransportBar({
   const readout = useRef<HTMLSpanElement>(null)
   const presses = transportPresses(run)
   const firstHint = presses.map((p) => blocked[p]).find(Boolean)
+  const readinessAction = canCheckReadiness(run, viewerId, connected)
 
   // Write the timecode on every clock tick outside React, and after each
   // render so it matches the clock again.
@@ -244,7 +257,13 @@ export function TransportBar({
           )
         })}
       </div>
-      <TransportNotices run={run} notice={notice} hint={firstHint} />
+      <TransportNotices
+        run={run}
+        canCheckReadiness={readinessAction}
+        onCheckReadiness={onCheckReadiness}
+        notice={notice}
+        hint={firstHint}
+      />
       <ViewToggles
         beats={beats}
         onBeats={onBeats}

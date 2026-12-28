@@ -116,7 +116,7 @@ message ControlLease {
 // OutputReportStatus reports whether an output state is confirmed or unknown.
 enum OutputReportStatus {
   // OUTPUT_REPORT_STATUS_UNKNOWN means the output has not confirmed its state,
-  // for example after a lost control lease.
+  // for example after a lost control lease or silent stop.
   OUTPUT_REPORT_STATUS_UNKNOWN = 0;
   // OUTPUT_REPORT_STATUS_CONFIRMED means the output reported its state cleanly.
   OUTPUT_REPORT_STATUS_CONFIRMED = 1;
@@ -136,6 +136,40 @@ message OutputStatus {
   string detail = 4;
   // ReportedAtUnixMs is when the output last reported, or 0 if unreported.
   int64 reported_at_unix_ms = 5;
+}
+
+// RunCheckpoint persists the minimal durable state required to preserve a
+// HOLDING gate across a daemon restart and safely disarm a live ARMED or
+// RUNNING run on restart with zero unconfirmed live motion.
+message RunCheckpoint {
+  // State is the TimelineRunState at the time the checkpoint was written.
+  TimelineRunState state = 1;
+  // TimelineNs is the playhead offset in nanoseconds when checkpointed.
+  uint64 timeline_ns = 2;
+  // HoldingSegmentId is the WAIT_OPERATOR segment ID when holding.
+  string holding_segment_id = 3;
+  // HoldingGateLabel is the operator prompt shown while holding.
+  string holding_gate_label = 4;
+  // HoldingAtNs is the timeline position of the active hold.
+  uint64 holding_at_ns = 5;
+  // ReleasedGateIds lists WAIT_OPERATOR segment IDs already released in this run.
+  repeated string released_gate_ids = 6;
+  // ArmedOutputIds lists the named outputs armed for this live run.
+  repeated string armed_output_ids = 7;
+  // BoundsLoaded reports whether SafetyBounds were verified and loaded.
+  bool bounds_loaded = 8;
+  // SafetyVerified reports whether static safety checks passed.
+  bool safety_verified = 9;
+  // EstopLatched reports whether an emergency stop fault is latched.
+  bool estop_latched = 10;
+  // EstopReason describes why E-stop was latched.
+  string estop_reason = 11;
+  // ReadinessRequired records whether rearming is blocked until readiness is checked.
+  bool readiness_required = 12;
+  // Outputs preserves per-output confirmation status across restarts.
+  repeated OutputStatus outputs = 13;
+  // SavedAtUnixMs is the Unix millisecond timestamp when the checkpoint was saved.
+  int64 saved_at_unix_ms = 14;
 }
 
 // RunSnapshot is the authoritative state of one service-owned TimelineRun
@@ -179,6 +213,18 @@ message RunSnapshot {
   repeated OutputStatus outputs = 17;
   // UpdatedAtUnixMs is the server Unix timestamp when this snapshot was taken.
   int64 updated_at_unix_ms = 18;
+  // ArmedOutputIds lists the named outputs currently armed for live execution.
+  repeated string armed_output_ids = 19;
+  // ReadinessRequired is true when rearming is refused until readiness is checked again.
+  bool readiness_required = 20;
+  // ReplayMode is true while running non-live replay preview.
+  bool replay_mode = 21;
+  // LoopEnabled is true while non-live simulation or replay loops a range.
+  bool loop_enabled = 22;
+  // LoopStartNs is the inclusive start offset of the non-live loop range.
+  uint64 loop_start_ns = 23;
+  // LoopEndNs is the exclusive end offset of the non-live loop range.
+  uint64 loop_end_ns = 24;
 }
 
 // RunCommandKind selects one state transition requested against a TimelineRun.
@@ -205,6 +251,12 @@ enum RunCommandKind {
   RUN_COMMAND_KIND_CLEAR_ESTOP = 9;
   // RUN_COMMAND_KIND_SEEK moves the playhead while STOPPED or SIMULATING.
   RUN_COMMAND_KIND_SEEK = 10;
+  // RUN_COMMAND_KIND_SET_LOOP configures or clears non-live preview looping.
+  RUN_COMMAND_KIND_SET_LOOP = 11;
+  // RUN_COMMAND_KIND_REPLAY starts non-live recording replay without outputs.
+  RUN_COMMAND_KIND_REPLAY = 12;
+  // RUN_COMMAND_KIND_CHECK_READINESS checks readiness across outputs.
+  RUN_COMMAND_KIND_CHECK_READINESS = 13;
 }
 
 // AcquireControlRequest requests or renews the exclusive control lease.
@@ -259,10 +311,18 @@ message SendCommandRequest {
   string gate_segment_id = 4;
   // GateLabel optionally labels a manual HOLD.
   string gate_label = 5;
-  // TimelineNs sets the target playhead for SEEK or gate position for HOLD.
+  // TimelineNs sets the target playhead for SEEK, REPLAY, or manual HOLD.
   uint64 timeline_ns = 6;
   // Reason explains an ESTOP trigger.
   string reason = 7;
+  // OutputIds optionally names the target outputs for ARM or CHECK_READINESS.
+  repeated string output_ids = 8;
+  // LoopEnabled enables or disables non-live preview looping on SET_LOOP or REPLAY.
+  bool loop_enabled = 9;
+  // LoopStartNs sets the inclusive start offset of the non-live loop range.
+  uint64 loop_start_ns = 10;
+  // LoopEndNs sets the exclusive end offset of the non-live loop range.
+  uint64 loop_end_ns = 11;
 }
 
 // SendCommandResponse reports whether the service applied or refused a command.
@@ -292,6 +352,27 @@ message ReportOutputRequest {
 message ReportOutputResponse {
   // Snapshot is the authoritative run state after recording the output report.
   RunSnapshot snapshot = 1;
+}
+
+// CheckReadinessRequest asks the runner service to probe output readiness
+// before permitting a rearm after an unconfirmed stop or live-run restart.
+message CheckReadinessRequest {
+  // HolderId identifies the operator requesting the readiness check.
+  string holder_id = 1;
+  // LeaseId identifies the operator active control lease.
+  string lease_id = 2;
+  // OutputIds optionally scopes readiness checks; empty checks all tracked outputs.
+  repeated string output_ids = 3;
+}
+
+// CheckReadinessResponse reports whether all outputs confirmed ready.
+message CheckReadinessResponse {
+  // Ready is true when every tracked output confirmed ready and rearming is allowed.
+  bool ready = 1;
+  // RefusedReason explains why readiness could not be checked or failed.
+  string refused_reason = 2;
+  // Snapshot is the authoritative run state after checking readiness.
+  RunSnapshot snapshot = 3;
 }
 
 // GetRunStateRequest reads the current authoritative run snapshot once.
@@ -329,4 +410,6 @@ service TimelineRunService {
   rpc SendCommand(SendCommandRequest) returns (SendCommandResponse);
   // ReportOutput records an output confirmed state, clearing unknown status.
   rpc ReportOutput(ReportOutputRequest) returns (ReportOutputResponse);
+  // CheckReadiness probes output readiness and clears unknown/readiness blocks.
+  rpc CheckReadiness(CheckReadinessRequest) returns (CheckReadinessResponse);
 }

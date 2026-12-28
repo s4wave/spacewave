@@ -268,3 +268,162 @@ describe('TimelineTransport one-shot control lease renewal', () => {
     expect(leaseTimers.pendingCount()).toBe(0)
   })
 })
+
+describe('Iterations 3, 4, and 5 via TimelineTransport', () => {
+  it('keeps scrubbing, looping, editing, simulation, and replay from reaching outputs and sends live only to named outputs', async () => {
+    const tl = sampleTimeline()
+    const model = buildTimelineModel(tl)
+    const calls = { droneA: 0, lights: 0, pyro: 0 }
+    const service = new FakeTimelineRunService(tl, {
+      defaultTtlMs: 30_000,
+      outputSinks: {
+        'trk/drone': {
+          onLiveCommand: () => {
+            calls.droneA++
+          },
+          onStop: () => {
+            calls.droneA++
+            return { confirmed: true }
+          },
+        },
+        'trk/lights': {
+          onLiveCommand: () => {
+            calls.lights++
+          },
+          onStop: () => {
+            calls.lights++
+            return { confirmed: true }
+          },
+        },
+        'trk/spare': {
+          onLiveCommand: () => {
+            calls.pyro++
+          },
+          onStop: () => {
+            calls.pyro++
+            return { confirmed: true }
+          },
+        },
+      },
+    })
+    const ana = connect(service, model, 'op/ana', 'Ana')
+    await flush()
+    expect(await ana.transport.requestControl()).toBe(true)
+
+    // Scrub, edit, set loop, simulate, replay, and stop: zero output calls.
+    expect(await ana.transport.seek(1.5e9)).toBe(true)
+    service.updateTimeline({ ...tl, name: 'Edited Show' })
+    expect(await ana.transport.setLoop(true, 1e9, 3e9)).toBe(true)
+    expect(await ana.transport.press('simulate')).toBe(true)
+    service.advanceTime(4_500)
+    await flush()
+    expect(ana.transport.getRun().timelineNs).toBe(1.5e9)
+
+    expect(
+      await ana.transport.startReplay(3.5e9, { startNs: 3e9, endNs: 6e9 }),
+    ).toBe(true)
+    expect(ana.transport.getRun().replayMode).toBe(true)
+    service.advanceTime(3_000)
+    await flush()
+    expect(await ana.transport.seek(4e9)).toBe(true)
+    expect(await ana.transport.press('stop')).toBe(true)
+    expect(calls).toEqual({ droneA: 0, lights: 0, pyro: 0 })
+
+    // Armed run naming only track/drone-a reaches only track/drone-a.
+    expect(await ana.transport.armOutputs(['trk/drone'])).toBe(true)
+    expect(await ana.transport.press('play')).toBe(true)
+    expect(await ana.transport.press('stop')).toBe(true)
+    expect(calls.droneA).toBe(3)
+    expect(calls.lights).toBe(0)
+    expect(calls.pyro).toBe(0)
+    ana.transport.dispose()
+  })
+
+  it('shows one stopped and one unknown on silent stop and refuses rearm until readiness is checked', async () => {
+    const tl = sampleTimeline()
+    const model = buildTimelineModel(tl)
+    let lightsReady = false
+    const service = new FakeTimelineRunService(tl, {
+      defaultTtlMs: 30_000,
+      outputSinks: {
+        'trk/drone': {
+          onStop: () => ({ confirmed: true, detail: 'Motors stopped' }),
+          onCheckReadiness: () => ({ confirmed: true, detail: 'Ready' }),
+        },
+        'trk/lights': {
+          onStop: () => ({ confirmed: false }),
+          onCheckReadiness: () => ({ confirmed: lightsReady }),
+        },
+      },
+    })
+    const ana = connect(service, model, 'op/ana', 'Ana')
+    await flush()
+    expect(await ana.transport.requestControl()).toBe(true)
+    expect(await ana.transport.armOutputs(['trk/drone', 'trk/lights'])).toBe(
+      true,
+    )
+    expect(await ana.transport.press('play')).toBe(true)
+    expect(await ana.transport.press('stop')).toBe(true)
+
+    const afterStop = ana.transport.getRun()
+    expect(afterStop.phase).toBe('stopped')
+    expect(afterStop.outputsKnown).toBe(false)
+    expect(afterStop.readinessRequired).toBe(true)
+    const statusById = Object.fromEntries(
+      afterStop.outputs.map((o) => [o.outputId, o.status]),
+    )
+    expect(statusById['trk/drone']).toBe('stopped')
+    expect(statusById['trk/lights']).toBe('unknown')
+
+    // Rearming is refused while readiness has not passed.
+    expect(await ana.transport.armOutputs(['trk/drone', 'trk/lights'])).toBe(
+      false,
+    )
+    expect(await ana.transport.checkReadiness()).toBe(false)
+
+    // Once the silent output recovers and readiness is checked again, rearming succeeds.
+    lightsReady = true
+    expect(await ana.transport.armOutputs(['trk/drone', 'trk/lights'])).toBe(
+      false,
+    )
+    expect(await ana.transport.checkReadiness()).toBe(true)
+    expect(await ana.transport.armOutputs(['trk/drone', 'trk/lights'])).toBe(
+      true,
+    )
+    expect(ana.transport.getRun().phase).toBe('armed')
+    ana.transport.dispose()
+  })
+
+  it('preserves a hold across daemon restart and disarms a live run on restart', async () => {
+    const tl = sampleTimeline()
+    const model = buildTimelineModel(tl)
+    const service = new FakeTimelineRunService(tl, { defaultTtlMs: 30_000 })
+    const ana = connect(service, model, 'op/ana', 'Ana')
+    await flush()
+    expect(await ana.transport.requestControl()).toBe(true)
+    expect(await ana.transport.press('arm')).toBe(true)
+    expect(await ana.transport.press('play')).toBe(true)
+
+    // Hit WAIT_OPERATOR gate at 4s, then restart daemon during HOLDING.
+    service.advanceTime(4_500)
+    await flush()
+    expect(ana.transport.getRun().phase).toBe('holding')
+    service.restart()
+    await flush()
+    expect(ana.transport.getRun().phase).toBe('holding')
+    expect(ana.transport.getRun().gate?.segmentId).toBe('seg/dancers')
+    expect(ana.transport.getRun().actuatorsMoving).toBe(false)
+
+    // Acquire control, resume to RUNNING, then restart daemon during RUNNING.
+    expect(await ana.transport.requestControl()).toBe(true)
+    expect(await ana.transport.press('go')).toBe(true)
+    expect(ana.transport.getRun().phase).toBe('playing')
+    service.restart()
+    await flush()
+    expect(ana.transport.getRun().phase).toBe('stopped')
+    expect(ana.transport.getRun().boundsLoaded).toBe(false)
+    expect(ana.transport.getRun().actuatorsMoving).toBe(false)
+    expect(ana.transport.getRun().readinessRequired).toBe(true)
+    ana.transport.dispose()
+  })
+})
