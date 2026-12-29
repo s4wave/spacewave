@@ -22,6 +22,12 @@ const (
 	// ToolBlood names the directory of the Blood toolchain in the tools tree. It
 	// holds the blood executable and its std-store directory.
 	ToolBlood = "blood"
+	// ToolBldr names the optional Bldr runner executable in the tools tree. When
+	// present, it is installed at /usr/bin/bldr for sandboxed plugin builds.
+	ToolBldr = "bldr"
+	// ToolSDK names the optional carried TypeScript SDK directory in the tools
+	// tree. When present, it is installed at /sdk with its module symlink.
+	ToolSDK = "sdk"
 )
 
 const (
@@ -31,6 +37,10 @@ const (
 	realGit = "usr/libexec/spacewave/git"
 	// bloodDir is the directory of the Blood toolchain.
 	bloodDir = "opt/blood"
+	// bldrPath is where sandboxed plugin builds invoke the Bldr runner.
+	bldrPath = "usr/bin/bldr"
+	// sdkDir is where the carried TypeScript SDK lives inside the toolchain root.
+	sdkDir = "sdk"
 	// certificateDir is where Debian keeps each trusted certificate.
 	certificateDir = "usr/share/ca-certificates"
 	// maxCertificateBytes bounds the certificate bundle, which is built in memory.
@@ -164,7 +174,65 @@ func (u *unpacker) installTools(tools fs.FS) error {
 	if _, err := u.root.Stat(path.Join(bloodDir, "blood")); err != nil {
 		return errors.Wrap(err, "blood executable")
 	}
-	return u.symlink("/"+bloodDir+"/blood", "usr/local/bin/blood")
+	if err := u.symlink("/"+bloodDir+"/blood", "usr/local/bin/blood"); err != nil {
+		return err
+	}
+
+	// Install the optional Bldr runner and carried TypeScript SDK when supplied.
+	if err := u.installOptionalBldr(tools); err != nil {
+		return err
+	}
+	return u.installOptionalSDK(tools)
+}
+
+// installOptionalBldr installs ToolBldr at /usr/bin/bldr when present in tools.
+func (u *unpacker) installOptionalBldr(tools fs.FS) error {
+	// Skip cleanly when the tools tree does not ship a Bldr executable.
+	if _, err := fs.Lstat(tools, ToolBldr); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	return u.copyTool(tools, ToolBldr, bldrPath, 0o755)
+}
+
+// installOptionalSDK copies the optional ToolSDK tree into /sdk without
+// following symlinks and wires the carried spacewave module symlink.
+func (u *unpacker) installOptionalSDK(tools fs.FS) error {
+	// Require a real directory when ToolSDK is supplied.
+	info, err := fs.Lstat(tools, ToolSDK)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if !info.IsDir() {
+		return errors.Errorf("%s is not a directory", ToolSDK)
+	}
+
+	// Copy every regular file and directory from ToolSDK into /sdk.
+	err = fs.WalkDir(tools, ToolSDK, func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		dest := sdkDir + name[len(ToolSDK):]
+		if entry.IsDir() {
+			return u.mkdir(dest, 0o755)
+		}
+		return u.copyTool(tools, name, dest, 0o644)
+	})
+	if err != nil {
+		return err
+	}
+
+	// Point the carried spacewave module path at /sdk unless already present.
+	linkPath := path.Join(sdkDir, "vendor", "github.com", "s4wave", "spacewave")
+	if _, err := u.root.Lstat(linkPath); err == nil {
+		return nil
+	}
+	return u.symlink("/"+sdkDir, linkPath)
 }
 
 // copyTool writes the regular file name of tools as dest with mode, and refuses a
@@ -227,8 +295,23 @@ func (u *unpacker) configure() error {
 		return err
 	}
 
-	// Create the mountpoints a Sandbox uses.
-	for _, dir := range []string{"cache", "dev", "proc", "run", "sys", "tmp", "work"} {
+	// Create the mountpoints a Sandbox and offline plugin builds use.
+	for _, dir := range []string{
+		"cache",
+		"cache/go-build",
+		"cache/go-mod",
+		"cache/bun",
+		"cache/bldr-web-pkgs",
+		"dev",
+		"out",
+		"proc",
+		"run",
+		"sdk",
+		"sys",
+		"tmp",
+		"work",
+		"workspace",
+	} {
 		if err := u.mkdir(dir, 0o755); err != nil {
 			return err
 		}

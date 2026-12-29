@@ -5,6 +5,7 @@ import (
 	"os"
 	oexec "os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/aperturerobotics/util/autobun"
 	"github.com/aperturerobotics/util/exec"
@@ -37,6 +38,10 @@ func BunTool(ctx context.Context, le *logrus.Entry, stateDir, pkg, bin string, a
 	return cmd, nil
 }
 
+// OfflineEnv enables offline Bun execution (--offline and PATH-only binary
+// lookup) when set to a truthy value such as "1" or "true".
+const OfflineEnv = "BLDR_OFFLINE"
+
 // BunInstall runs "bun install" with the given arguments.
 func BunInstall(ctx context.Context, le *logrus.Entry, stateDir string, installArgs ...string) (*oexec.Cmd, error) {
 	// Resolve the bun binary and assemble the install arguments.
@@ -45,8 +50,11 @@ func BunInstall(ctx context.Context, le *logrus.Entry, stateDir string, installA
 		return nil, err
 	}
 
-	// Build the install command with the release-age guard.
+	// Build the install command with the release-age guard and offline flag.
 	args := append([]string{"install"}, bunMinimumReleaseAgeArg()...)
+	if isOfflineEnv() {
+		args = append(args, "--offline")
+	}
 	args = append(args, installArgs...)
 	return exec.NewCmd(ctx, bunPath, args...), nil
 }
@@ -73,13 +81,23 @@ func bunMinimumReleaseAgeArg() []string {
 	return []string{"--minimum-release-age=" + minAge}
 }
 
+// isOfflineEnv reports whether OfflineEnv requests offline Bun execution.
+func isOfflineEnv() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(OfflineEnv))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
 // ResolveBunPath resolves the path to the bun binary.
 // If bun is in PATH, returns that path.
-// If not, downloads bun to stateDir and returns that path.
-// If stateDir is empty and bun is not in PATH, returns an error.
+// If not, downloads bun to stateDir and returns that path unless OfflineEnv
+// is enabled. If stateDir is empty and bun is not in PATH, returns an error.
 func ResolveBunPath(ctx context.Context, le *logrus.Entry, stateDir string) (string, error) {
-	// If stateDir is empty, use system PATH
-	if stateDir == "" {
+	// Offline sandboxes resolve bun exclusively from the toolchain PATH.
+	if stateDir == "" || isOfflineEnv() {
 		return oexec.LookPath("bun")
 	}
 

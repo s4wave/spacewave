@@ -377,20 +377,22 @@ func (r *forgeWorkerResource) Execute(
 	}
 	defer peerRelease()
 
-	// Build the Space-aware exec handler bridge factories, so the execution
-	// controller dispatches to SpaceExecRegistry handlers. The plugin bridge
-	// receives the bus so it can load plugin-owned exec services.
-	execRegistry := space_exec.NewDefaultRegistryWithBus(r.b)
-	bridgeFactories := space_exec.BridgeFactories(execRegistry)
-
-	// Construct the reconciler of kept sandboxes. Forge sandbox tasks share its
-	// mount resolver, so both use the same caches and approved image signers.
+	// Construct the reconciler of kept sandboxes. Forge sandbox tasks and
+	// sandboxed plugin builds share its mount resolver, so all use the same
+	// devcache volumes and approved image signers.
 	reconciler := sandbox_reconciler.New(le, r.b, r.engine, r.ws, r.peerID, r.objectKey, declared.deviceKey, r.sandboxRegistry, r.sandboxConsent)
+	var spaceID string
 	if ref, ok := core_space.SharedObjectRefFromEngineId(r.engineID); ok {
-		reconciler.SetSpaceID(ref.GetBlockStoreId())
+		spaceID = ref.GetBlockStoreId()
+		reconciler.SetSpaceID(spaceID)
 	}
 	reconciler.Mounts().SetCacheRoot(hostSandboxCacheRoot())
 	reconciler.Mounts().SetImageSigners(declared.imageSigners)
+
+	// Build the Space-aware exec handler bridge factories, wiring immutable
+	// plugin builds to this Worker's sandbox registry and devcache mount resolver.
+	execRegistry := newWorkerExecRegistry(r.b, spaceID, r.sandboxRegistry, r.sandboxConsent, reconciler.Mounts())
+	bridgeFactories := space_exec.BridgeFactories(execRegistry)
 
 	// Collect the forge controller factories the WorkerController starts via
 	// LoadControllerWithConfig directives. Native builds add the OS image

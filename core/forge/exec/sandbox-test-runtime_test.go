@@ -100,7 +100,8 @@ func (r *namespaceBuildRuntime) Capabilities(_ context.Context) (*forge_sandbox.
 			forge_sandbox.NetworkMode_NETWORK_MODE_NONE,
 			forge_sandbox.NetworkMode_NETWORK_MODE_SPACE_ONLY,
 		},
-		AbiVersion: "s4fs-ns-test-v1",
+		AbiVersion:          "s4fs-ns-test-v1",
+		SupportsCacheMounts: true,
 	}, nil
 }
 
@@ -116,9 +117,6 @@ func (r *namespaceBuildRuntime) Start(ctx context.Context, req *forge_sandbox.St
 	if err != nil {
 		return nil, err
 	}
-	if err := cspec.Validate(); err != nil {
-		return nil, err
-	}
 	wsCursor := req.MountCursors["/workspace"]
 	outCursor := req.MountCursors["/out"]
 	if wsCursor == nil || outCursor == nil {
@@ -126,15 +124,32 @@ func (r *namespaceBuildRuntime) Start(ctx context.Context, req *forge_sandbox.St
 	}
 
 	// Prepare an isolated read-only root template with pre-created mountpoints
-	// plus ephemeral CoW workspace and /out directories.
+	// plus ephemeral CoW workspace, /out, and scratch directories.
 	stageDir, err := os.MkdirTemp("", "spacewave-ns-test-")
 	if err != nil {
+		return nil, err
+	}
+	if slices.ContainsFunc(cspec.Mounts, func(m os_container.MountSpec) bool { return m.CopyOnWrite && m.Cursor == nil }) {
+		cspec.ScratchDir = filepath.Join(stageDir, "scratch")
+		if err := os.MkdirAll(cspec.ScratchDir, 0o700); err != nil {
+			_ = os.RemoveAll(stageDir)
+			return nil, err
+		}
+	}
+	if err := cspec.Validate(); err != nil {
+		_ = os.RemoveAll(stageDir)
 		return nil, err
 	}
 	rootTemplate := filepath.Join(stageDir, "root")
 	wsDir := filepath.Join(stageDir, "workspace")
 	outDir := filepath.Join(stageDir, "out")
-	if err := prepareReadOnlyRootTemplate(rootTemplate, wsDir, outDir, r.extraROBindings); err != nil {
+	cacheOverlayMounts := make(map[string]string)
+	for _, m := range cspec.Mounts {
+		if m.CopyOnWrite && m.Cursor == nil && m.Source != "" {
+			cacheOverlayMounts[m.Target] = m.Source
+		}
+	}
+	if err := prepareReadOnlyRootTemplate(rootTemplate, wsDir, outDir, r.extraROBindings, cacheOverlayMounts); err != nil {
 		_ = os.RemoveAll(stageDir)
 		return nil, err
 	}
@@ -153,9 +168,35 @@ func (r *namespaceBuildRuntime) Start(ctx context.Context, req *forge_sandbox.St
 		return nil, errors.Wrap(syncErr, "sync workspace cursor")
 	}
 
+	// Sync an in-memory /sdk cursor into an ephemeral CoW directory when no
+	// pre-built host sdkDir was configured on the test runtime.
+	effectiveSDKDir := r.sdkDir
+	sdkIsOverlay := false
+	if effectiveSDKDir == "" && req.MountCursors["/sdk"] != nil {
+		sdkStage := filepath.Join(stageDir, "sdk")
+		if err := os.MkdirAll(sdkStage, 0o755); err != nil {
+			_ = os.RemoveAll(stageDir)
+			return nil, err
+		}
+		sdkHandle, err := unixfs.NewFSHandle(req.MountCursors["/sdk"])
+		if err != nil {
+			_ = os.RemoveAll(stageDir)
+			return nil, err
+		}
+		sdkSyncErr := unixfs_sync.Sync(ctx, sdkStage, sdkHandle, unixfs_sync.DeleteMode_DeleteMode_NONE, nil)
+		sdkHandle.Release()
+		if sdkSyncErr != nil {
+			_ = os.RemoveAll(stageDir)
+			return nil, errors.Wrap(sdkSyncErr, "sync sdk cursor")
+		}
+		effectiveSDKDir = sdkStage
+		sdkIsOverlay = true
+	}
+
 	// Build bwrap arguments enforcing kernel network, PID, UTS, IPC isolation,
-	// read-only root, clean environment, and zero host $HOME or /tmp visibility.
-	bwrapArgs := buildTestBwrapArgs(rootTemplate, wsDir, outDir, r.bldrBinDir, r.sdkDir, r.extraROBindings, req.Spec)
+	// read-only root, CoW devcache overlays, clean environment, and zero host
+	// $HOME or /tmp visibility.
+	bwrapArgs := buildTestBwrapArgs(rootTemplate, wsDir, outDir, r.bldrBinDir, effectiveSDKDir, sdkIsOverlay, r.extraROBindings, cacheOverlayMounts, req.Spec)
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	inst := &namespaceBuildInstance{
 		cancel:   cancel,
@@ -283,7 +324,7 @@ func (r *namespaceBuildRuntime) containerSpec() *os_container.ContainerSpec {
 
 // prepareReadOnlyRootTemplate pre-creates every directory and file mountpoint
 // inside rootTemplate before bwrap binds it read-only at /.
-func prepareReadOnlyRootTemplate(rootTemplate, wsDir, outDir string, extraROBindings map[string]string) error {
+func prepareReadOnlyRootTemplate(rootTemplate, wsDir, outDir string, extraROBindings, cacheOverlayMounts map[string]string) error {
 	// Create base mountpoint directories and ephemeral staging directories.
 	dirs := []string{
 		rootTemplate, wsDir, outDir,
@@ -318,6 +359,11 @@ func prepareReadOnlyRootTemplate(rootTemplate, wsDir, outDir string, extraROBind
 			return err
 		}
 	}
+	for target := range cacheOverlayMounts {
+		if err := os.MkdirAll(filepath.Join(rootTemplate, strings.TrimPrefix(target, "/")), 0o755); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -330,7 +376,9 @@ func buildTestBwrapArgs(
 	outDir string,
 	bldrBinDir string,
 	sdkDir string,
+	sdkIsOverlay bool,
 	extraROBindings map[string]string,
+	cacheOverlayMounts map[string]string,
 	spec *forge_sandbox.SandboxSpec,
 ) []string {
 	// Bind an empty read-only root template so writes outside /workspace, /out,
@@ -366,7 +414,14 @@ func buildTestBwrapArgs(
 		args = append(args, "--ro-bind", bldrBinDir, "/opt/bldr")
 	}
 	if sdkDir != "" {
-		args = append(args, "--ro-bind", sdkDir, "/sdk")
+		if sdkIsOverlay {
+			args = append(args, "--overlay-src", sdkDir, "--tmp-overlay", "/sdk")
+		} else {
+			args = append(args, "--ro-bind", sdkDir, "/sdk")
+		}
+	}
+	for _, target := range slices.Sorted(maps.Keys(cacheOverlayMounts)) {
+		args = append(args, "--overlay-src", cacheOverlayMounts[target], "--tmp-overlay", target)
 	}
 
 	// Bind ephemeral CoW /workspace and dedicated writable /out, clear host env,

@@ -15,6 +15,7 @@ import (
 	manifest "github.com/s4wave/spacewave/bldr/manifest"
 	builder "github.com/s4wave/spacewave/bldr/manifest/builder"
 	manifest_world "github.com/s4wave/spacewave/bldr/manifest/world"
+	bldr_platform "github.com/s4wave/spacewave/bldr/platform"
 	bldr_sandbox "github.com/s4wave/spacewave/bldr/sandbox"
 	"github.com/s4wave/spacewave/db/block"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
@@ -25,6 +26,7 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	forge_target "github.com/s4wave/spacewave/forge/target"
+	s4wave_sandbox_devcache "github.com/s4wave/spacewave/sdk/sandbox/devcache"
 	"github.com/sirupsen/logrus"
 )
 
@@ -38,8 +40,9 @@ const (
 // SandboxBuildConfig configures sandboxed execution for immutable non-block
 // plugin builds. When configured on a plugin build handler, every non-block
 // immutable build executes inside the selected SandboxRuntime with
-// NETWORK_MODE_NONE, read-only CoW /workspace, and an ephemeral /out cursor,
-// never falling back to host execution.
+// NETWORK_MODE_NONE, read-only CoW /workspace, read-only CoW devcache mounts
+// when configured, and an ephemeral /out cursor, never falling back to host
+// execution.
 type SandboxBuildConfig struct {
 	// Runtime executes the sandbox build directly when set.
 	Runtime forge_sandbox.SandboxRuntime
@@ -52,12 +55,27 @@ type SandboxBuildConfig struct {
 	// Root declares the SandboxRoot descriptor for the toolchain rootfs.
 	// Defaults to UnixfsRoot{ObjectKey: "toolchain/bldr"}.
 	Root *forge_sandbox.SandboxRoot
+	// MountResolver resolves the toolchain root (including signed os/release
+	// images) and MOUNT_KIND_CACHE host directories for each build when
+	// ResolveRoot or ResolveCacheDirs are not overridden.
+	MountResolver forge_sandbox.MountResolver
 	// ResolveRoot opens the read-only toolchain RootCursor for one build.
 	// The handler releases the returned cursor after stopping the sandbox.
 	ResolveRoot func(ctx context.Context) (unixfs.FSCursor, error)
 	// ResolveSDK optionally opens a read-only UnixFS cursor mounted at /sdk.
+	// When nil and SDKInRoot is false, JS plugin builds automatically mount
+	// an in-memory carried TypeScript SDK cursor without writing to host disk.
 	// The handler releases the returned cursor after stopping the sandbox.
 	ResolveSDK func(ctx context.Context) (unixfs.FSCursor, error)
+	// ResolveCacheDirs optionally resolves MOUNT_KIND_CACHE target paths to
+	// host directories when MountResolver is nil or overridden.
+	ResolveCacheDirs func(ctx context.Context, spec *forge_sandbox.SandboxSpec) (map[string]string, error)
+	// CacheRepoKey optionally sets the Space object key scoping devcache
+	// volumes. Defaults to the pinned plugin source object key.
+	CacheRepoKey string
+	// SDKInRoot indicates that the toolchain root already packages /sdk so the
+	// handler should not attach a separate carried SDK cursor mount.
+	SDKInRoot bool
 	// BldrEntrypoint overrides the bldr binary path inside the sandbox.
 	// Defaults to /usr/bin/bldr.
 	BldrEntrypoint string
@@ -103,9 +121,10 @@ func NewBuildPluginHandlerWithSandbox(b bus.Bus, sandbox *SandboxBuildConfig) Ha
 
 // buildSandboxSpec builds the isolated forge_sandbox.SandboxSpec for one
 // immutable plugin build: read-only CoW /workspace, writable ephemeral /out,
-// tmpfs /tmp, optional read-only CoW /sdk, NETWORK_MODE_NONE, deterministic
-// environment with zero host secrets, and PluginBuildConfig CPU/memory limits.
-func (h *buildPluginHandler) buildSandboxSpec(hasSDK bool) *forge_sandbox.SandboxSpec {
+// tmpfs /tmp, optional read-only CoW /sdk, optional read-only CoW devcache
+// mounts, NETWORK_MODE_NONE, deterministic offline environment with zero host
+// secrets, and PluginBuildConfig CPU/memory limits.
+func (h *buildPluginHandler) buildSandboxSpec(hasSDK, withDevCache bool, cacheRepoKey string) (*forge_sandbox.SandboxSpec, error) {
 	// Resolve isolation floor, toolchain root descriptor, and bldr entrypoint.
 	floor := h.sandbox.IsolationFloor
 	if floor == forge_sandbox.IsolationFloor_ISOLATION_FLOOR_UNKNOWN {
@@ -124,11 +143,14 @@ func (h *buildPluginHandler) buildSandboxSpec(hasSDK bool) *forge_sandbox.Sandbo
 		entrypoint = bldr_sandbox.DefaultBldrEntrypoint
 	}
 
-	// Build a minimal deterministic environment without inheriting host env.
+	// Build a minimal deterministic offline environment without inheriting host env.
 	env := map[string]string{
-		"HOME":   "/tmp",
-		"TMPDIR": "/tmp",
-		"PATH":   "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		"HOME":         "/tmp",
+		"TMPDIR":       "/tmp",
+		"PATH":         "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		"GOPROXY":      "off",
+		"GOSUMDB":      "off",
+		"BLDR_OFFLINE": "1",
 	}
 	maps.Copy(env, h.sandbox.Env)
 
@@ -162,7 +184,7 @@ func (h *buildPluginHandler) buildSandboxSpec(hasSDK bool) *forge_sandbox.Sandbo
 	}
 
 	// Assemble the SandboxSpec with NETWORK_MODE_NONE and requested capacity limits.
-	return &forge_sandbox.SandboxSpec{
+	spec := &forge_sandbox.SandboxSpec{
 		Root:           root,
 		IsolationFloor: floor,
 		NetworkMode:    forge_sandbox.NetworkMode_NETWORK_MODE_NONE,
@@ -183,6 +205,15 @@ func (h *buildPluginHandler) buildSandboxSpec(hasSDK bool) *forge_sandbox.Sandbo
 		Mounts:             mounts,
 		StopTimeoutSeconds: uint32(sandboxBuildStopTimeout / time.Second),
 	}
+
+	// Attach read-only CoW devcache mounts and tool cache environment variables
+	// when a cache directory resolver is wired on this Worker.
+	if withDevCache {
+		if err := s4wave_sandbox_devcache.AddPluginBuildMounts(spec, cacheRepoKey); err != nil {
+			return nil, errors.Wrap(err, "attach plugin build devcache mounts")
+		}
+	}
+	return spec, nil
 }
 
 // selectSandboxRuntime resolves the configured sandbox backend and enforces
@@ -220,31 +251,39 @@ func (h *buildPluginHandler) selectSandboxRuntime(
 // untrusted output bundle, and commits the manifest through the Worker's
 // trusted World capability.
 func (h *buildPluginHandler) executeSandboxed(ctx context.Context) error {
-	// Log sandbox build start and open the optional toolchain root and SDK cursors.
+	// Log sandbox build start and resolve the optional /sdk cursor without
+	// writing SDK files to host disk.
 	if err := h.handle.WriteLog(ctx, "info", "Building "+h.manifestID+" from "+h.source.GetKey()+" in sandbox"); err != nil {
 		return err
 	}
-	var rootCursor unixfs.FSCursor
-	if h.sandbox.ResolveRoot != nil {
-		var err error
-		rootCursor, err = h.sandbox.ResolveRoot(ctx)
-		if err != nil {
-			return errors.Wrap(err, "resolve sandbox toolchain root")
-		}
-		defer rootCursor.Release()
+	cacheRepoKey := strings.TrimSpace(h.sandbox.CacheRepoKey)
+	if cacheRepoKey == "" {
+		cacheRepoKey = h.source.GetKey()
 	}
+	useDevCache := h.sandbox.MountResolver != nil || h.sandbox.ResolveCacheDirs != nil
 	var sdkCursor unixfs.FSCursor
-	if h.sandbox.ResolveSDK != nil {
+	switch {
+	case h.sandbox.ResolveSDK != nil:
 		var err error
 		sdkCursor, err = h.sandbox.ResolveSDK(ctx)
 		if err != nil {
 			return errors.Wrap(err, "resolve sandbox sdk cursor")
 		}
 		defer sdkCursor.Release()
+	case !h.sandbox.SDKInRoot && h.platformID == bldr_platform.PlatformID_JS:
+		var err error
+		sdkCursor, err = NewCarriedSDKCursor()
+		if err != nil {
+			return errors.Wrap(err, "build carried sandbox sdk cursor")
+		}
+		defer sdkCursor.Release()
 	}
 
 	// Build the SandboxSpec, select the backend, and lock s4fs-ns to a read-only root.
-	spec := h.buildSandboxSpec(sdkCursor != nil)
+	spec, err := h.buildSandboxSpec(sdkCursor != nil, useDevCache, cacheRepoKey)
+	if err != nil {
+		return err
+	}
 	rt, caps, err := h.selectSandboxRuntime(ctx, spec)
 	if err != nil {
 		return errors.Wrap(err, "select plugin build sandbox runtime")
@@ -252,6 +291,36 @@ func (h *buildPluginHandler) executeSandboxed(ctx context.Context) error {
 	if caps.GetBackendId() == forge_sandbox.BackendS4fsNs && spec.GetBackend() == nil {
 		spec.Backend = &forge_sandbox.SandboxSpec_S4FsNs{
 			S4FsNs: &forge_sandbox.S4FsNsBackendConfig{ReadOnlyRoot: true},
+		}
+	}
+
+	// Resolve the toolchain root cursor (including signed os/release images)
+	// and MOUNT_KIND_CACHE host directories before opening storage.
+	var rootCursor unixfs.FSCursor
+	var cacheDirs map[string]string
+	if h.sandbox.MountResolver != nil {
+		resolveSpec := filterSpecForMountResolver(spec, h.sandbox.ResolveRoot == nil)
+		resolved, resolveErr := h.sandbox.MountResolver.ResolveMounts(ctx, resolveSpec)
+		if resolveErr != nil {
+			return errors.Wrap(resolveErr, "resolve sandbox toolchain root and devcache")
+		}
+		defer resolved.Release()
+		if h.sandbox.ResolveRoot == nil {
+			rootCursor = resolved.Root
+		}
+		cacheDirs = resolved.CacheDirs
+	}
+	if h.sandbox.ResolveRoot != nil {
+		rootCursor, err = h.sandbox.ResolveRoot(ctx)
+		if err != nil {
+			return errors.Wrap(err, "resolve sandbox toolchain root")
+		}
+		defer rootCursor.Release()
+	}
+	if h.sandbox.ResolveCacheDirs != nil {
+		cacheDirs, err = h.sandbox.ResolveCacheDirs(ctx, spec)
+		if err != nil {
+			return errors.Wrap(err, "resolve sandbox devcache directories")
 		}
 	}
 
@@ -265,7 +334,7 @@ func (h *buildPluginHandler) executeSandboxed(ctx context.Context) error {
 		workspaceCursor := unixfs_block_fs.NewFS(ctx, unixfs_block.NodeType_NodeType_DIRECTORY, cursor.Clone(), nil)
 		defer workspaceCursor.Release()
 
-		// Bind /workspace, /out, and optional /sdk cursors into the StartRequest.
+		// Bind /workspace, /out, optional /sdk cursors, and resolved devcache dirs.
 		mountCursors := map[string]unixfs.FSCursor{
 			bldr_sandbox.DefaultWorkspaceDir: workspaceCursor,
 			bldr_sandbox.DefaultOutDir:       outCursor,
@@ -280,6 +349,7 @@ func (h *buildPluginHandler) executeSandboxed(ctx context.Context) error {
 			Spec:         spec,
 			RootCursor:   rootCursor,
 			MountCursors: mountCursors,
+			CacheDirs:    cacheDirs,
 		}
 
 		// Start the sandbox and guarantee Stop runs on every exit path.
@@ -313,6 +383,9 @@ func (h *buildPluginHandler) executeSandboxed(ctx context.Context) error {
 		}
 		if exitCode != 0 {
 			h.logSandboxFailure(ctx, output)
+			if offlineErr := s4wave_sandbox_devcache.ClassifyOfflineError(output, cacheRepoKey); offlineErr != nil {
+				return offlineErr
+			}
 			return errors.Errorf("sandbox plugin build exited with status %d", exitCode)
 		}
 		if stopErr != nil {
@@ -326,6 +399,24 @@ func (h *buildPluginHandler) executeSandboxed(ctx context.Context) error {
 
 	// Validate /out as untrusted input and commit through the Worker's World engine.
 	return h.ingestSandboxOutput(ctx, outCursor)
+}
+
+// filterSpecForMountResolver builds a stripped SandboxSpec containing only the
+// toolchain Root (when includeRoot is true) and MOUNT_KIND_CACHE mounts so a
+// Space MountResolver resolves signed releases and host cache directories
+// without trying to look up ephemeral /out, /sdk, or pinned /workspace mounts.
+func filterSpecForMountResolver(spec *forge_sandbox.SandboxSpec, includeRoot bool) *forge_sandbox.SandboxSpec {
+	// Keep only the cache mounts and optional root descriptor.
+	out := &forge_sandbox.SandboxSpec{}
+	if includeRoot {
+		out.Root = spec.GetRoot().CloneVT()
+	}
+	for _, m := range spec.GetMounts() {
+		if m.GetKind() == forge_sandbox.MountKind_MOUNT_KIND_CACHE {
+			out.Mounts = append(out.Mounts, m.CloneVT())
+		}
+	}
+	return out
 }
 
 // ingestSandboxOutput validates the untrusted /out cursor, forwards bounded

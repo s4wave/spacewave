@@ -3,10 +3,12 @@ package os_devimage_test
 import (
 	"archive/tar"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	os_devimage "github.com/s4wave/spacewave/os/devimage"
 	"github.com/s4wave/spacewave/os/devimage/devimagetest"
@@ -219,5 +221,55 @@ func requireNoSecret(t *testing.T, dir, secret string) {
 	})
 	if err != nil {
 		t.Error(err)
+	}
+}
+
+// TestAssembleBldrAndSDKToolchain verifies that optional bldr and carried SDK
+// entries install at /usr/bin/bldr and /sdk with the carried module symlink,
+// and that all read-only root plugin-build and devcache mountpoints exist.
+func TestAssembleBldrAndSDKToolchain(t *testing.T) {
+	// Extend the fixture tools tree with bldr and a carried SDK tree.
+	tools := fstest.MapFS{}
+	baseTools := devimagetest.Tools().(fstest.MapFS)
+	maps.Copy(tools, baseTools)
+	tools[os_devimage.ToolBldr] = &fstest.MapFile{Data: []byte("bldr-bin"), Mode: 0o755}
+	tools[os_devimage.ToolSDK] = &fstest.MapFile{Mode: fs.ModeDir | 0o755}
+	tools[os_devimage.ToolSDK+"/bldr/dist/deps/package.json"] = &fstest.MapFile{Data: []byte(`{"name":"sdk"}`), Mode: 0o644}
+
+	// Assemble the image and verify bldr, /sdk, module link, and mountpoints.
+	dir := t.TempDir()
+	f := devimagetest.New(t, "2")
+	if err := os_devimage.Assemble(t.Context(), logrus.NewEntry(logrus.New()), f.Lock, f.Fetch, tools, dir, t.TempDir()); err != nil {
+		t.Fatalf("Assemble with bldr and sdk: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "usr/bin/bldr")); err != nil || string(data) != "bldr-bin" {
+		t.Fatalf("usr/bin/bldr = %q, %v", data, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "sdk/bldr/dist/deps/package.json")); err != nil || string(data) != `{"name":"sdk"}` {
+		t.Fatalf("sdk package.json = %q, %v", data, err)
+	}
+	if target, err := os.Readlink(filepath.Join(dir, "sdk/vendor/github.com/s4wave/spacewave")); err != nil || target != "/sdk" {
+		t.Fatalf("sdk spacewave symlink = %q, %v", target, err)
+	}
+	for _, mp := range []string{
+		"workspace",
+		"out",
+		"sdk",
+		"cache/go-build",
+		"cache/go-mod",
+		"cache/bun",
+		"cache/bldr-web-pkgs",
+	} {
+		if info, err := os.Stat(filepath.Join(dir, mp)); err != nil || !info.IsDir() {
+			t.Fatalf("mountpoint %s = %v, %v; want directory", mp, info, err)
+		}
+	}
+
+	// Refuse a symlinked bldr executable in the tools tree.
+	badTools := fstest.MapFS{}
+	maps.Copy(badTools, baseTools)
+	badTools[os_devimage.ToolBldr] = &fstest.MapFile{Data: []byte("/etc/passwd"), Mode: fs.ModeSymlink | 0o777}
+	if err := os_devimage.Assemble(t.Context(), logrus.NewEntry(logrus.New()), f.Lock, f.Fetch, badTools, t.TempDir(), t.TempDir()); err == nil {
+		t.Fatal("Assemble accepted symlinked bldr tool")
 	}
 }

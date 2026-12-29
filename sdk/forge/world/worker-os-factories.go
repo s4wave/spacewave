@@ -6,11 +6,13 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/pkg/errors"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
+	space_exec "github.com/s4wave/spacewave/core/forge/exec"
 	"github.com/s4wave/spacewave/db/world"
 	forge_hostaccess "github.com/s4wave/spacewave/forge/hostaccess"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
@@ -105,4 +107,53 @@ func newHostSandboxRegistry(
 			RenderNode:      renderNode,
 		}),
 	)
+}
+
+const (
+	// envPluginBuildRelease overrides the signed os/release object key used as
+	// the sandboxed plugin build toolchain root. Defaults to defaultPluginBuildRelease.
+	envPluginBuildRelease = "SPACEWAVE_PLUGIN_BUILD_RELEASE"
+	// defaultPluginBuildRelease names the signed Spacewave development OS release
+	// carrying go, bun, node, and bldr for sandboxed plugin builds.
+	defaultPluginBuildRelease = "os/dev"
+)
+
+// pluginBuildReleaseKey returns the os/release object key configured for
+// sandboxed plugin builds on this Worker.
+func pluginBuildReleaseKey() string {
+	if key := strings.TrimSpace(os.Getenv(envPluginBuildRelease)); key != "" {
+		return key
+	}
+	return defaultPluginBuildRelease
+}
+
+// newWorkerExecRegistry constructs the Space exec registry for a native Forge
+// Worker. When a sandbox registry and mount resolver are attached, immutable
+// non-block plugin builds execute inside the sandbox against the signed
+// Spacewave toolchain release with read-only copy-on-write devcache mounts and
+// the carried TypeScript SDK cursor.
+func newWorkerExecRegistry(
+	b bus.Bus,
+	spaceID string,
+	registry *forge_sandbox.Registry,
+	consent forge_sandbox.PolicyConsent,
+	mounts forge_sandbox.MountResolver,
+) *space_exec.Registry {
+	// Keep the base registry when no sandbox runtime or mount resolver is available.
+	if registry == nil || mounts == nil {
+		return space_exec.NewDefaultRegistryWithBus(b)
+	}
+	return space_exec.NewDefaultRegistryWithSandbox(b, &space_exec.SandboxBuildConfig{
+		Registry:      registry,
+		Consent:       consent,
+		SpaceID:       spaceID,
+		MountResolver: mounts,
+		Root: &forge_sandbox.SandboxRoot{
+			Source: &forge_sandbox.SandboxRoot_OsRelease{
+				OsRelease: &forge_sandbox.OsReleaseRoot{
+					ReleaseObjectKey: pluginBuildReleaseKey(),
+				},
+			},
+		},
+	})
 }

@@ -13,17 +13,7 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
-	"github.com/aperturerobotics/controllerbus/controller"
-	configset_proto "github.com/aperturerobotics/controllerbus/controller/configset/proto"
-	controller_exec "github.com/aperturerobotics/controllerbus/controller/exec"
-	"github.com/aperturerobotics/starpc/rpcstream"
-	"github.com/aperturerobotics/starpc/srpc"
-	"github.com/aperturerobotics/util/backoff"
-	"github.com/aperturerobotics/util/csync"
-	"github.com/aperturerobotics/util/filter"
-	"github.com/aperturerobotics/util/pipesock"
 	"github.com/pkg/errors"
-	spacewave "github.com/s4wave/spacewave"
 	"github.com/s4wave/spacewave/bldr"
 	"github.com/s4wave/spacewave/bldr/devtool"
 	manifest "github.com/s4wave/spacewave/bldr/manifest"
@@ -55,7 +45,6 @@ import (
 	"github.com/s4wave/spacewave/net/util/confparse"
 	"github.com/s4wave/spacewave/sdk/app/carried"
 	"github.com/s4wave/spacewave/sdk/app/stylecompile"
-	app_web "github.com/s4wave/spacewave/web"
 	uuid "github.com/satori/go.uuid"
 	"github.com/sirupsen/logrus"
 )
@@ -582,23 +571,7 @@ func (h *buildPluginHandler) buildSpaceApp(ctx context.Context) error {
 // prepareSDK writes the shipped TypeScript SDK under distRoot for the build.
 func (h *buildPluginHandler) prepareSDK(ctx context.Context, sourceRoot, distRoot string) error {
 	// Sync the SDK and the dependency sources it imports by their vendored paths.
-	const vendorRoot = "vendor/github.com/aperturerobotics/"
-	if err := bldr.PrepareTypeScriptProject(ctx, h.le, sourceRoot, distRoot, map[string]fs.FS{
-		".":    spacewave.DistSources,
-		"bldr": bldr.DistSources,
-		"web":  app_web.DistSources,
-
-		// The SDK imports these dependency sources by their vendored paths.
-		vendorRoot + "controllerbus/controller":                 controller.DistSources,
-		vendorRoot + "controllerbus/controller/configset/proto": configset_proto.DistSources,
-		vendorRoot + "controllerbus/controller/exec":            controller_exec.DistSources,
-		vendorRoot + "starpc/rpcstream":                         rpcstream.DistSources,
-		vendorRoot + "starpc/srpc":                              srpc.DistSources,
-		vendorRoot + "util/backoff":                             backoff.DistSources,
-		vendorRoot + "util/csync":                               csync.DistSources,
-		vendorRoot + "util/filter":                              filter.DistSources,
-		vendorRoot + "util/pipesock":                            pipesock.DistSources,
-	}); err != nil {
+	if err := bldr.PrepareTypeScriptProject(ctx, h.le, sourceRoot, distRoot, CarriedSDKSources()); err != nil {
 		return err
 	}
 

@@ -13,6 +13,7 @@ import (
 	"github.com/aperturerobotics/cli"
 	"github.com/go-git/go-billy/v6/memfs"
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/bldr/distpath"
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
 	bldr_manifest_builder "github.com/s4wave/spacewave/bldr/manifest/builder"
 	"github.com/s4wave/spacewave/bldr/manifest/builder/resultworld"
@@ -21,6 +22,7 @@ import (
 	bldr_project "github.com/s4wave/spacewave/bldr/project"
 	bldr_project_controller "github.com/s4wave/spacewave/bldr/project/controller"
 	bldr_sandbox "github.com/s4wave/spacewave/bldr/sandbox"
+	"github.com/s4wave/spacewave/bldr/util/npm"
 	unixfs_sync "github.com/s4wave/spacewave/db/unixfs/sync"
 	"github.com/sirupsen/logrus"
 )
@@ -152,7 +154,7 @@ func RunSandboxBuild(
 	defer buildBus.Release()
 
 	// Wire the optional read-only /sdk mount into the ephemeral state root.
-	if err := attachSandboxSDK(opts.WorkspaceDir, stateRoot, opts.SDKDir); err != nil {
+	if err := attachSandboxSDK(ctx, buildLe, opts.WorkspaceDir, stateRoot, opts.SDKDir, opts.PlatformID); err != nil {
 		return nil, errors.Wrap(err, "attach sandbox sdk")
 	}
 
@@ -285,8 +287,9 @@ func validateSandboxBuildOptions(opts SandboxBuildOptions) (SandboxBuildOptions,
 }
 
 // attachSandboxSDK symlinks a read-only /sdk tree into the ephemeral .bldr
-// state root and workspace node_modules when present so builds stay offline.
-func attachSandboxSDK(workspaceDir, stateRoot, sdkDir string) error {
+// state root and resolves SDK and workspace node_modules offline from mounted
+// devcache volumes when preinstalled node_modules are not baked into /sdk.
+func attachSandboxSDK(ctx context.Context, le *logrus.Entry, workspaceDir, stateRoot, sdkDir, platformID string) error {
 	// Skip when no SDK directory is configured or mounted.
 	if sdkDir == "" {
 		return nil
@@ -308,23 +311,58 @@ func attachSandboxSDK(workspaceDir, stateRoot, sdkDir string) error {
 		return err
 	}
 
-	// Expose preinstalled SDK node_modules to .bldr and workspace when absent.
+	// Expose preinstalled SDK node_modules directly when baked into /sdk.
 	sdkNodeModules := filepath.Join(sdkDir, "node_modules")
+	wsNodeModules := filepath.Join(workspaceDir, "node_modules")
 	if nmInfo, err := os.Stat(sdkNodeModules); err == nil && nmInfo.IsDir() {
 		if err := ensureSymlinkIfMissing(filepath.Join(stateRoot, "node_modules"), sdkNodeModules); err != nil {
 			return err
 		}
-		wsNodeModules := filepath.Join(workspaceDir, "node_modules")
 		projectNodeModules := filepath.Join(sdkDir, "project-deps", "node_modules")
 		target := sdkNodeModules
 		if pInfo, pErr := os.Stat(projectNodeModules); pErr == nil && pInfo.IsDir() {
 			target = projectNodeModules
 		}
-		if err := ensureSymlinkIfMissing(wsNodeModules, target); err != nil {
-			return err
-		}
+		return ensureSymlinkIfMissing(wsNodeModules, target)
 	}
-	return nil
+
+	// Resolve JS SDK and project dependencies offline via BLDR_SHARED_INSTALL_CACHE
+	// and BUN_INSTALL_CACHE_DIR when /sdk carries source files only.
+	if platformID != bldr_platform.PlatformID_JS {
+		return nil
+	}
+	sdkDepsPkg := distpath.Resolve(sdkDir, "dist", "deps", "package.json")
+	if _, err := os.Stat(sdkDepsPkg); err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	sdkInstall, err := npm.EnsureSharedBunInstall(ctx, le, stateRoot, sdkDepsPkg, filepath.Join(stateRoot, "deps"))
+	if err != nil {
+		return errors.Wrap(err, "install carried sdk dependencies")
+	}
+	sdkModules := filepath.Join(sdkInstall, "node_modules")
+	if err := ensureSymlinkIfMissing(filepath.Join(stateRoot, "node_modules"), sdkModules); err != nil {
+		return err
+	}
+
+	// Link /sdk/node_modules when /sdk is a writable CoW mount; ignore read-only errors.
+	_ = ensureSymlinkIfMissing(sdkNodeModules, sdkModules)
+
+	// Resolve workspace package.json dependencies when present, else share SDK modules.
+	wsTarget := sdkModules
+	projectPkg := filepath.Join(workspaceDir, "package.json")
+	if _, err := os.Stat(projectPkg); err == nil {
+		projectInstall, err := npm.EnsureSharedBunInstall(ctx, le, stateRoot, projectPkg, filepath.Join(stateRoot, "project-deps"))
+		if err != nil {
+			return errors.Wrap(err, "install workspace dependencies")
+		}
+		wsTarget = filepath.Join(projectInstall, "node_modules")
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	return ensureSymlinkIfMissing(wsNodeModules, wsTarget)
 }
 
 // replaceEmptyDirWithSymlink replaces linkPath with a symlink to target if

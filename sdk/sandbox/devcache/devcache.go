@@ -247,8 +247,12 @@ func FillSpec(session *forge_sandbox.SandboxSpec) (*forge_sandbox.SandboxSpec, e
 		return !isFillMount(m.GetKind())
 	})
 	for _, m := range spec.Mounts {
-		if m.GetKind() == forge_sandbox.MountKind_MOUNT_KIND_UNIXFS {
+		switch m.GetKind() {
+		case forge_sandbox.MountKind_MOUNT_KIND_UNIXFS:
 			m.ReadOnly = true
+		case forge_sandbox.MountKind_MOUNT_KIND_CACHE:
+			// Cache fills populate host volumes even when sessions mount them read-only CoW.
+			m.ReadOnly = false
 		}
 	}
 	spec.Attachments = nil
@@ -271,6 +275,11 @@ func FillSpec(session *forge_sandbox.SandboxSpec) (*forge_sandbox.SandboxSpec, e
 		env["PATH"] = p
 	}
 	for _, cache := range toolCaches {
+		if dir := sessionEnv[cache.env]; dir != "" {
+			env[cache.env] = dir
+		}
+	}
+	for _, cache := range pluginBuildCaches {
 		if dir := sessionEnv[cache.env]; dir != "" {
 			env[cache.env] = dir
 		}

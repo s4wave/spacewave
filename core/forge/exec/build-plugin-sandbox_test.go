@@ -288,7 +288,10 @@ func TestBuildPluginSandboxSpecPassesS4fsNs(t *testing.T) {
 	}
 
 	// Build the spec and translate it through the real s4fs-ns adapter.
-	spec := h.buildSandboxSpec(true)
+	spec, err := h.buildSandboxSpec(true, false, "")
+	if err != nil {
+		t.Fatalf("buildSandboxSpec: %v", err)
+	}
 	spec.Backend = &forge_sandbox.SandboxSpec_S4FsNs{
 		S4FsNs: &forge_sandbox.S4FsNsBackendConfig{ReadOnlyRoot: true},
 	}
@@ -1080,7 +1083,10 @@ func main() {
 				Env:            env,
 			},
 		}
-		spec := h.buildSandboxSpec(false)
+		spec, err := h.buildSandboxSpec(false, false, "")
+		if err != nil {
+			t.Fatalf("buildSandboxSpec: %v", err)
+		}
 		spec.Args = []string{"generate", "./..."}
 		spec.Backend = &forge_sandbox.SandboxSpec_S4FsNs{
 			S4FsNs: &forge_sandbox.S4FsNsBackendConfig{ReadOnlyRoot: true},
