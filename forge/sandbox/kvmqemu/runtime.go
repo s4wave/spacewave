@@ -16,6 +16,7 @@ import (
 
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
+	device_reclaim "github.com/s4wave/spacewave/core/device/reclaim"
 	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
 	"github.com/s4wave/spacewave/core/frametrack"
 	"github.com/s4wave/spacewave/db/block"
@@ -65,7 +66,8 @@ type instance struct {
 	overlay *checkpoint.OverlayCheckpoint
 	// specDigest records the SandboxSpec digest for committed checkpoints.
 	specDigest string
-	// bridgeAddr is the persistent GuestBridge endpoint (vsock or Unix socket).
+	// bridgeAddr is the persistent GuestBridge endpoint (vsock or Unix socket),
+	// guarded by mtx once the instance starts.
 	bridgeAddr *guestbridge.Address
 	// stopTimeout bounds graceful QMP/SIGTERM shutdown before SIGKILL.
 	stopTimeout time.Duration
@@ -81,8 +83,8 @@ type instance struct {
 	vaapiEncoderPath string
 	// qemu is the QEMU child of this process, nil for an adopted instance.
 	qemu *ownedChild
-	// adopted holds the QEMU processes of an instance another daemon started.
-	adopted []int
+	// adopted holds the verified QEMU processes of an instance another daemon started.
+	adopted []adoptedProcess
 	// done closes once QEMU has exited and been reaped (nil for adopted instances).
 	done chan struct{}
 	// mounts are the guest mounts this process serves, nil when the spec has none.
@@ -245,7 +247,10 @@ func (r *Runtime) startInstance(
 	parentCheckpointKey string,
 	incomingDefer bool,
 ) (_ *forge_sandbox.StartResult, _ *instance, retErr error) {
-	// Validate capabilities, local DevicePolicy consent, and host KVM readiness.
+	// Validate context, capabilities, local DevicePolicy consent, and host KVM readiness.
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
 	if req == nil || req.Spec == nil {
 		return nil, nil, forge_sandbox.ErrSpecRequired
 	}
@@ -373,8 +378,11 @@ func (r *Runtime) startInstance(
 		return nil, nil, errors.Wrap(err, "kvm-qemu: start qemu process")
 	}
 
-	// Register the live instance for Stop, Attach, Snapshot, and Reconcile.
+	// Persist the pidfile and verified owner identity record for post-crash sweeps.
 	_ = os.WriteFile(plan.PIDFilePath, []byte(strconv.Itoa(cmd.Process.Pid)+"\n"), 0o600)
+	_ = writeOwnerRecord(plan.RuntimeDir, req.RuntimeID, cmd.Process.Pid)
+
+	// Register the live instance for Stop, Attach, Snapshot, and Reconcile.
 	stopTimeout := defaultStopTimeout
 	if secs := req.Spec.GetStopTimeoutSeconds(); secs > 0 {
 		stopTimeout = time.Duration(secs) * time.Second
@@ -585,13 +593,16 @@ func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.Cl
 		return receipt(false), err
 	}
 
-	// Close GuestBridge, the guest mounts, and plan9fs before tearing down
-	// overlays and sockets.
+	// Mark the instance stopped and clear its GuestBridge address before closing.
 	inst.mtx.Lock()
 	bc := inst.bridgeClient
 	inst.bridgeClient = nil
+	inst.bridgeAddr = nil
 	inst.stopped = true
 	inst.mtx.Unlock()
+
+	// Close GuestBridge, the guest mounts, and plan9fs before tearing down
+	// overlays and sockets.
 	if bc != nil {
 		_ = bc.Close()
 	}
@@ -702,8 +713,8 @@ func (r *Runtime) Attach(
 	if !ok {
 		return nil, errors.Wrapf(forge_sandbox.ErrRuntimeNotFound, "kvm-qemu runtime %q not found", runtimeID)
 	}
-	if inst.hasExited() {
-		return nil, errors.Wrapf(forge_sandbox.ErrRuntimeNotFound, "kvm-qemu runtime %q has exited", runtimeID)
+	if inst.isStopped() || inst.qemu == nil || inst.hasExited() {
+		return nil, errors.Wrapf(forge_sandbox.ErrRuntimeNotFound, "kvm-qemu runtime %q is not running", runtimeID)
 	}
 
 	// Wait until the guest has every mount its spec asked for, so no session sees
@@ -720,7 +731,10 @@ func (r *Runtime) Attach(
 	}
 
 	// Require a GuestBridge address for terminal or fallback display attachments.
-	if inst.bridgeAddr == nil {
+	inst.mtx.Lock()
+	hasBridgeAddr := inst.bridgeAddr != nil
+	inst.mtx.Unlock()
+	if !hasBridgeAddr {
 		return nil, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "kvm-qemu instance has no GuestBridge address")
 	}
 
@@ -1118,18 +1132,38 @@ func (r *Runtime) loadPersistedInstance(runtimeID, runtimeDir string) (*instance
 	qmpSocket := filepath.Join(runtimeDir, "qmp.sock")
 	serialPath := filepath.Join(runtimeDir, "serial.log")
 
-	// Find the QEMU processes by argument vector, never by the recorded PID.
+	// Find QEMU processes by verified owner record and argument vector, never
+	// trusting a raw PID file alone.
 	table, err := readProcessTable()
 	if err != nil {
 		return nil, errors.Wrap(err, "kvm-qemu: read process table")
 	}
-	var pids []int
+	seen := make(map[int]struct{})
+	var adopted []adoptedProcess
+	if rec, ok := readOwnerRecord(runtimeDir); ok {
+		if outcome, verErr := verifyOwnerRecordProcess(rec, pidFile); verErr == nil && outcome == device_reclaim.OutcomeStillRunning {
+			adopted = append(adopted, adoptedProcess{
+				pid:            rec.PID,
+				bootID:         rec.BootID,
+				startTimeTicks: rec.StartTimeTicks,
+				hasIdentity:    true,
+			})
+			seen[rec.PID] = struct{}{}
+		}
+	}
+
+	// Merge any unrecorded QEMU processes matching this directory's pidfile.
 	for _, p := range findQemu(table, pidFile) {
-		pids = append(pids, p.pid)
+		if _, ok := seen[p.pid]; ok {
+			continue
+		}
+		adopted = append(adopted, newAdoptedProcess(p.pid))
+		seen[p.pid] = struct{}{}
 	}
 	_, pidErr := os.Stat(pidFile)
 	_, qmpErr := os.Stat(qmpSocket)
-	if len(pids) == 0 && pidErr != nil && qmpErr != nil {
+	_, ownerErr := os.Stat(filepath.Join(runtimeDir, ownerRecordFile))
+	if len(adopted) == 0 && pidErr != nil && qmpErr != nil && ownerErr != nil {
 		return nil, nil
 	}
 
@@ -1159,13 +1193,43 @@ func (r *Runtime) loadPersistedInstance(runtimeID, runtimeDir string) (*instance
 		dbusDisplaySocket: dbusSock,
 		dbusRenderNode:    dbusNode,
 		vaapiEncoderPath:  vaapiBin,
-		adopted:           pids,
+		adopted:           adopted,
 		stopSem:           make(chan struct{}, 1),
 	}, nil
 }
 
-// signal delivers sig to every QEMU process group of the instance. It checks each
-// adopted PID against its command line first, because the host reuses PIDs.
+// isStopped reports whether Stop has closed the instance.
+func (i *instance) isStopped() bool {
+	i.mtx.Lock()
+	stopped := i.stopped
+	i.mtx.Unlock()
+	return stopped
+}
+
+// matchesAdopted verifies that proc still identifies the same QEMU process
+// (command line, boot ID, and kernel start time) before reading liveness or
+// delivering a signal.
+func (i *instance) matchesAdopted(proc adoptedProcess) bool {
+	// Verify the command line carries this instance's -pidfile argument.
+	if !hasPIDFile(processCommand(proc.pid), i.pidFile) {
+		return false
+	}
+	if !proc.hasIdentity {
+		return true
+	}
+
+	// Verify the host boot ID and kernel start time still match the snapshot.
+	bootID, err := device_reclaim.CurrentBootID()
+	if err != nil || bootID != proc.bootID {
+		return false
+	}
+	startTime, err := device_reclaim.ProcessStartTime(proc.pid)
+	return err == nil && startTime == proc.startTimeTicks
+}
+
+// signal delivers sig to every QEMU process group of the instance. It verifies
+// each adopted PID against its command line, boot ID, and kernel start time
+// first, because the host reuses PIDs.
 func (i *instance) signal(sig syscall.Signal) {
 	if i.qemu != nil {
 		if !i.hasExited() {
@@ -1173,9 +1237,9 @@ func (i *instance) signal(sig syscall.Signal) {
 		}
 		return
 	}
-	for _, pid := range i.adopted {
-		if hasPIDFile(processCommand(pid), i.pidFile) {
-			_ = signalProcessGroup(pid, sig)
+	for _, proc := range i.adopted {
+		if i.matchesAdopted(proc) {
+			_ = signalProcessGroup(proc.pid, sig)
 		}
 	}
 }
@@ -1190,12 +1254,7 @@ func (i *instance) hasExited() bool {
 			return false
 		}
 	}
-	for _, pid := range i.adopted {
-		if hasPIDFile(processCommand(pid), i.pidFile) {
-			return false
-		}
-	}
-	return true
+	return !slices.ContainsFunc(i.adopted, i.matchesAdopted)
 }
 
 // waitExit waits up to d (or until ctx cancels) for the QEMU process to exit.
@@ -1242,11 +1301,11 @@ func (i *instance) waitExit(ctx context.Context, d time.Duration) bool {
 // when none was dialed yet or the last one's connection ended. It returns
 // ErrRuntimeNotFound once Stop closed the client.
 func (i *instance) getOrDialBridge(ctx context.Context) (*guestbridge_host.Client, error) {
-	// Reuse the live client.
+	// Reuse the live client and refuse to dial once stopped.
 	i.mtx.Lock()
-	client, stopped := i.bridgeClient, i.stopped
+	client, addr, stopped := i.bridgeClient, i.bridgeAddr, i.stopped
 	i.mtx.Unlock()
-	if stopped {
+	if stopped || addr == nil {
 		return nil, errors.Wrap(forge_sandbox.ErrRuntimeNotFound, "kvm-qemu runtime stopped")
 	}
 	if client != nil && !client.Closed() {
@@ -1255,7 +1314,7 @@ func (i *instance) getOrDialBridge(ctx context.Context) (*guestbridge_host.Clien
 
 	// Dial outside the lock, then keep whichever live client was stored first,
 	// or none when Stop ran meanwhile.
-	dialed, err := guestbridge_host.Dial(ctx, i.bridgeAddr)
+	dialed, err := guestbridge_host.Dial(ctx, addr)
 	if err != nil {
 		return nil, err
 	}
@@ -1293,6 +1352,7 @@ func cleanupRuntimeSockets(runtimeDir, qmpSocket, pidFile string) {
 		_ = os.Remove(pidFile)
 	}
 	if runtimeDir != "" {
+		_ = os.Remove(filepath.Join(runtimeDir, ownerRecordFile))
 		_ = os.Remove(filepath.Join(runtimeDir, "plan9.sock"))
 		_ = os.Remove(filepath.Join(runtimeDir, "s4fs.sock"))
 		_ = os.Remove(filepath.Join(runtimeDir, "display-dbus.sock"))

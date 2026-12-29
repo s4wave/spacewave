@@ -141,6 +141,9 @@ type Reconciler struct {
 	// endedGen records the last RunGeneration whose run ended by itself
 	// (failed or clean exit) so it stays stopped until a new start request.
 	endedGen map[string]uint64
+	// suspendedKeys records sandboxes intentionally stopped by Suspend so Resume
+	// restarts them rather than treating them as dead-daemon orphans.
+	suspendedKeys map[string]struct{}
 	// suspended means that no sandbox may run. Guarded by mtx.
 	suspended bool
 	// runCtx is what the passes of Run use, and the sandboxes they start serve
@@ -187,6 +190,7 @@ func New(
 		active:                make(map[string]*managedSandbox),
 		failedGen:             make(map[string]uint64),
 		endedGen:              make(map[string]uint64),
+		suspendedKeys:         make(map[string]struct{}),
 		wakeCh:                make(chan struct{}, 1),
 	}
 }
@@ -395,24 +399,58 @@ func (r *Reconciler) waitForNextPass(ctx context.Context, nextSeqno uint64, retr
 	return err == nil || errors.Is(err, context.Canceled)
 }
 
-// Close stops every active managed sandbox and tears down its virtual display.
+// Close stops every active managed sandbox, tears down its virtual display, and
+// transitions each stopped sandbox out of BOOTING or RUNNING to DORMANT in the
+// World so graceful shutdown leaves no sandbox stuck booting or running.
 // The caller cancels Run and waits for it to return first, so that Close sees
 // the instances a cancelled pass could not stop.
 func (r *Reconciler) Close(ctx context.Context) {
+	// Clear suspension state and stop every active sandbox runtime.
 	if r == nil {
 		return
 	}
-	if err := r.stopActive(ctx); err != nil {
+	r.mtx.Lock()
+	clear(r.suspendedKeys)
+	r.mtx.Unlock()
+	stopped, err := r.stopActiveInstances(ctx)
+	if err != nil {
 		r.le.WithError(err).Warn("sandboxes left running")
+	}
+
+	// Transition each confirmed-stopped sandbox out of BOOTING or RUNNING.
+	if r.engine == nil {
+		return
+	}
+	for _, inst := range stopped {
+		if inst == nil || inst.generation == 0 {
+			continue
+		}
+		_ = r.recordObservation(
+			ctx, inst.objectKey, inst.generation,
+			s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT,
+			inst.backendID, "", "", inst.withLostWrites(""),
+		)
 	}
 }
 
 // stopActive stops every active instance and returns an error that names those
 // still running.
 func (r *Reconciler) stopActive(ctx context.Context) error {
-	// List the active instances under the mutex.
+	_, err := r.stopActiveInstances(ctx)
+	return err
+}
+
+// stopActiveInstances stops every active instance in parallel and returns the
+// instances confirmed stopped alongside any errors for those still running.
+func (r *Reconciler) stopActiveInstances(ctx context.Context) ([]*managedSandbox, error) {
+	// List the active instances and remember suspended keys under the mutex.
 	r.mtx.Lock()
 	instances := slices.Collect(maps.Values(r.active))
+	if r.suspended {
+		for _, inst := range instances {
+			r.suspendedKeys[inst.objectKey] = struct{}{}
+		}
+	}
 	r.mtx.Unlock()
 
 	// Stop them together, so the total wait is that of the slowest one.
@@ -422,7 +460,15 @@ func (r *Reconciler) stopActive(ctx context.Context) error {
 		wg.Go(func() { errs[i] = r.stopInstance(ctx, inst) })
 	}
 	wg.Wait()
-	return stderrors.Join(errs...)
+
+	// Collect every instance confirmed stopped.
+	stopped := make([]*managedSandbox, 0, len(instances))
+	for i, inst := range instances {
+		if errs[i] == nil {
+			stopped = append(stopped, inst)
+		}
+	}
+	return stopped, stderrors.Join(errs...)
 }
 
 // ReconcilePass reads every spacewave/sandbox object at the current World head,
@@ -510,6 +556,11 @@ func (r *Reconciler) stopDeleted(ctx context.Context, keys []string, sandboxes [
 			delete(r.endedGen, key)
 		}
 	}
+	for key := range r.suspendedKeys {
+		if _, ok := live[key]; !ok {
+			delete(r.suspendedKeys, key)
+		}
+	}
 	r.mtx.Unlock()
 
 	// Stop them outside the lock.
@@ -546,11 +597,24 @@ func (r *Reconciler) reconcileSandbox(ctx context.Context, objKey string, sb *s4
 
 	// Finish the end of a run before anything else uses its files. A stop request
 	// does the same below and reports it.
+	replaced := false
 	if ending && desired != s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT {
-		if replaced, err := r.finishRun(ctx, sb, inst); err != nil || !replaced {
+		var err error
+		replaced, err = r.finishRun(ctx, sb, inst)
+		if err != nil || !replaced {
 			return err
 		}
 		inst = nil
+	}
+
+	// Reconcile orphaned BOOTING or RUNNING observations owned by a dead daemon
+	// epoch on this Device before starting or attaching anything new.
+	if inst == nil && !replaced &&
+		r.isOrphanedLocalObservation(sb, observed) &&
+		!r.isEndedGeneration(objKey, sb.GetRunGeneration()) &&
+		!r.consumeSuspendedKey(objKey) &&
+		desired != s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT {
+		return r.reapOrphanedObservation(ctx, objKey, sb)
 	}
 
 	// Dispatch the requested lifecycle transition.
@@ -730,6 +794,43 @@ func (r *Reconciler) isHostedByOtherDevice(
 	return live && owner != "" && self != "" && owner != self
 }
 
+// isOrphanedLocalObservation reports whether sb claims a BOOTING or RUNNING run
+// on this Device while this Reconciler tracks no active instance for it.
+func (r *Reconciler) isOrphanedLocalObservation(
+	sb *s4wave_sandbox.Sandbox,
+	observed s4wave_sandbox.SandboxLifecycleState,
+) bool {
+	owner := sb.GetDeviceKey()
+	self := r.currentDeviceKey()
+	live := observed == s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_BOOTING ||
+		observed == s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING
+	return live && owner != "" && self != "" && owner == self
+}
+
+// consumeSuspendedKey reports whether objKey was stopped by Suspend on this
+// Reconciler and clears its marker so Resume restarts it once.
+func (r *Reconciler) consumeSuspendedKey(objKey string) bool {
+	// Consume the suspended marker under mtx so Resume restarts it once.
+	r.mtx.Lock()
+	_, ok := r.suspendedKeys[objKey]
+	if ok {
+		delete(r.suspendedKeys, objKey)
+	}
+	r.mtx.Unlock()
+	return ok
+}
+
+// isRuntimeLive reports whether runtimeID is still the live, non-ending active
+// instance for objKey on this Reconciler.
+func (r *Reconciler) isRuntimeLive(objKey, runtimeID string) bool {
+	// Check active tracking and ending state under mtx.
+	r.mtx.Lock()
+	inst := r.active[objKey]
+	live := inst != nil && inst.runtimeID == runtimeID && !inst.ending && !r.suspended
+	r.mtx.Unlock()
+	return live
+}
+
 // isUnsupportedHostBackend reports whether err indicates this host cannot run
 // sb because the requested backend is unavailable, unregistered, short of the
 // spec's isolation, network, or hardware requirements, or denied by local
@@ -819,8 +920,9 @@ func (r *Reconciler) restoreSandbox(ctx context.Context, objKey string, sb *s4wa
 	return nil
 }
 
-// registerRunningInstance attaches any GUI virtual display, tracks the live
-// instance, commits RUNNING, and watches for abnormal guest exit.
+// registerRunningInstance tracks the live instance, watches for guest exit so
+// display attachment aborts immediately on crash, attaches any GUI virtual
+// display, publishes stream handlers, and commits RUNNING while still live.
 func (r *Reconciler) registerRunningInstance(
 	ctx context.Context,
 	objKey string,
@@ -832,6 +934,41 @@ func (r *Reconciler) registerRunningInstance(
 	res *forge_sandbox.StartResult,
 	cursors *sandboxCursors,
 ) {
+	// Tear down the newly launched runtime immediately if the pass was canceled.
+	if ctx.Err() != nil {
+		if rt != nil {
+			_, _ = rt.Stop(context.WithoutCancel(ctx), runtimeID)
+		}
+		cursors.release()
+		return
+	}
+
+	// Create the instance contexts and register tracking before attaching display.
+	watchCtx, stopWatch := context.WithCancel(context.WithoutCancel(ctx))
+	attachCtx, cancelAttach := context.WithCancel(ctx)
+	defer cancelAttach()
+	bootDone := make(chan struct{})
+	defer close(bootDone)
+	inst := &managedSandbox{
+		objectKey:  objKey,
+		createdAt:  sb.GetCreatedAt(),
+		runtimeID:  runtimeID,
+		backendID:  backendID,
+		runtime:    rt,
+		generation: gen,
+		stopWatch:  stopWatch,
+		cursors:    cursors,
+	}
+
+	// Track the instance and start exit watching so a guest crash cancels
+	// attachDisplay at once without cycling dead CIDs.
+	r.mtx.Lock()
+	r.active[objKey] = inst
+	r.mtx.Unlock()
+	if res != nil && res.Wait != nil {
+		go r.watchExit(watchCtx, inst, res.Wait, cancelAttach, bootDone)
+	}
+
 	// Attach a virtual display when the SandboxSpec requests headless Wayland GUI.
 	var (
 		displayCapID   string
@@ -840,58 +977,63 @@ func (r *Reconciler) registerRunningInstance(
 		closeAttach    func() error
 	)
 	if sb.GetSpec().GetCapabilities().GetGuiWayland() {
-		displayCapID, displayObjKey, releaseDisplay, closeAttach = r.attachDisplay(ctx, objKey, sb.GetName(), rt, runtimeID)
+		displayCapID, displayObjKey, releaseDisplay, closeAttach = r.attachDisplay(attachCtx, objKey, sb.GetName(), rt, runtimeID)
 	}
-	releaseTerminal := startSandboxTerminalHandler(ctx, r.le, r.b, r.peerID, r.currentSpaceID(), objKey, rt, runtimeID)
-	releaseCommands := startSandboxCommandHandler(
-		ctx, r.le, r.b, r.peerID, r.currentSpaceID(), objKey, r.newGuestAttacher(rt, runtimeID),
+
+	// Verify the instance is still live and unstopped before binding handlers.
+	releaseStop, err := inst.stopMtx.Lock(context.WithoutCancel(ctx))
+	if err != nil {
+		releaseDisplayResources(releaseDisplay, closeAttach)
+		return
+	}
+	if inst.stopped || ctx.Err() != nil || !r.isRuntimeLive(objKey, runtimeID) {
+		releaseStop()
+		releaseDisplayResources(releaseDisplay, closeAttach)
+		return
+	}
+
+	// Bind display, terminal, command, and guest stream handlers onto inst.
+	inst.displayCapID = displayCapID
+	inst.displayObjKey = displayObjKey
+	inst.releaseDisplay = releaseDisplay
+	inst.closeAttach = closeAttach
+	inst.releaseTerminal = startSandboxTerminalHandler(ctx, r.le, r.b, r.peerID, r.currentSpaceID(), objKey, rt, runtimeID)
+	inst.releaseCommands = startSandboxCommandHandler(
+		ctx, r.le, r.b, r.peerID, r.currentSpaceID(), objKey, r.newGuestAttacher(objKey, rt, runtimeID),
 		func(ctx context.Context, rev uint64) error {
 			return cursors.waitWorldRevision(ctx, r.ws, rev)
 		},
 	)
-	releaseGuest := startSandboxGuestHandler(ctx, r.le, r.b, r.peerID, r.currentSpaceID(), objKey, r.newGuestAttacher(rt, runtimeID))
+	inst.releaseGuest = startSandboxGuestHandler(ctx, r.le, r.b, r.peerID, r.currentSpaceID(), objKey, r.newGuestAttacher(objKey, rt, runtimeID))
+	releaseStop()
 
-	// Track the running instance and publish RUNNING to the Space World.
-	watchCtx, stopWatch := context.WithCancel(context.WithoutCancel(ctx))
-	inst := &managedSandbox{
-		objectKey:       objKey,
-		createdAt:       sb.GetCreatedAt(),
-		runtimeID:       runtimeID,
-		backendID:       backendID,
-		runtime:         rt,
-		generation:      gen,
-		displayCapID:    displayCapID,
-		displayObjKey:   displayObjKey,
-		releaseDisplay:  releaseDisplay,
-		closeAttach:     closeAttach,
-		releaseTerminal: releaseTerminal,
-		releaseCommands: releaseCommands,
-		releaseGuest:    releaseGuest,
-		stopWatch:       stopWatch,
-		cursors:         cursors,
-	}
-	r.mtx.Lock()
-	r.active[objKey] = inst
-	r.mtx.Unlock()
+	// Commit RUNNING before bootDone closes so watchExit never races ahead of it.
 	r.commitObservation(
 		ctx, objKey, gen,
 		s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING,
 		backendID, checkpointKey, displayObjKey, "",
 	)
+}
 
-	// Watch for unexpected guest exit in the background.
-	if res != nil && res.Wait != nil {
-		go r.watchExit(watchCtx, inst, res.Wait)
+// releaseDisplayResources tears down a newly created display attachment that
+// could not be bound to a live instance.
+func releaseDisplayResources(releaseDisplay func(), closeAttach func() error) {
+	if releaseDisplay != nil {
+		releaseDisplay()
+	}
+	if closeAttach != nil {
+		_ = closeAttach()
 	}
 }
 
-// newGuestAttacher returns the attacher for one running instance.
-func (r *Reconciler) newGuestAttacher(rt forge_sandbox.SandboxRuntime, runtimeID string) *guestAttacher {
+// newGuestAttacher returns the live-gated attacher for one running instance.
+func (r *Reconciler) newGuestAttacher(objKey string, rt forge_sandbox.SandboxRuntime, runtimeID string) *guestAttacher {
 	return &guestAttacher{
 		rt:        rt,
 		runtimeID: runtimeID,
 		timeout:   r.displayAttachTimeout,
 		interval:  r.displayAttachInterval,
+		isLive:    func() bool { return r.isRuntimeLive(objKey, runtimeID) },
 	}
 }
 
@@ -907,12 +1049,14 @@ func (r *Reconciler) attachDisplay(
 ) (string, string, func(), func() error) {
 	// Open the GuestBridge-backed display attachment, retrying across the
 	// guest boot window until GuestBridge binds its vsock listener.
-	sess, err := r.newGuestAttacher(rt, runtimeID).attach(ctx, &forge_sandbox.Attachment{
+	sess, err := r.newGuestAttacher(objKey, rt, runtimeID).attach(ctx, &forge_sandbox.Attachment{
 		Kind: forge_sandbox.AttachmentKind_ATTACHMENT_KIND_DISPLAY,
 		Name: objKey,
 	})
 	if err != nil {
-		r.le.WithError(err).WithField("sandbox", objKey).Warn("attach sandbox virtual display failed")
+		if ctx.Err() == nil && r.isRuntimeLive(objKey, runtimeID) {
+			r.le.WithError(err).WithField("sandbox", objKey).Warn("attach sandbox virtual display failed")
+		}
 		return "", "", nil, nil
 	}
 	if sess.DisplaySession == nil || r.virtualSessions == nil {
@@ -921,7 +1065,7 @@ func (r *Reconciler) attachDisplay(
 
 	// Register the virtual display session under a generation-independent
 	// capability ID so stop/boot and restore preserve the linked Display object.
-	capID := "sandbox-display-" + sanitizeSandboxRuntimeID(objKey, 0)
+	capID := sandboxDisplayCapabilityID(objKey)
 	r.virtualSessions.Register(capID, sess.DisplaySession)
 	protocolID, ctrlRelease, err := startVirtualDisplayController(ctx, r.le, r.b, r.peerID, r.currentSpaceID(), r.virtualSessions, capID)
 	if err != nil {
@@ -1132,6 +1276,12 @@ func (r *Reconciler) recordObservation(
 	op.ErrorMessage = errMsg
 	_, _, err := world.NewEngineWorldState(r.engine, true).ApplyWorldOp(ctx, op, r.peerID)
 	return err
+}
+
+// sandboxDisplayCapabilityID returns the deterministic Device display
+// capability ID for objKey.
+func sandboxDisplayCapabilityID(objKey string) string {
+	return "sandbox-display-" + sanitizeSandboxRuntimeID(objKey, 0)
 }
 
 // sanitizeSandboxRuntimeID builds a deterministic, filename-safe runtime ID for

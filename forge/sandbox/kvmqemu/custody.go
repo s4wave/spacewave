@@ -235,12 +235,20 @@ func killRuntimeDBusDaemon(runtimeDir string) {
 // it starts any sandbox, because an orphan still holds its disk, vsock CID, and
 // memory. A VM owned by another live daemon is left alone.
 func (r *Runtime) ReapOrphans(ctx context.Context) ([]string, error) {
-	// List the orphans in one read of the process table.
+	// Sweep persisted owner records first, then union with live /proc orphans.
+	persistedDirs := persistedOrphanRuntimeDirs(r.baseDir)
 	table, err := readProcessTable()
 	if err != nil {
 		return nil, errors.Wrap(err, "kvm-qemu: read process table")
 	}
-	dirs := orphanRuntimeDirs(table, r.baseDir)
+	dirSet := make(map[string]struct{}, len(persistedDirs))
+	for _, dir := range persistedDirs {
+		dirSet[dir] = struct{}{}
+	}
+	for _, dir := range orphanRuntimeDirs(table, r.baseDir) {
+		dirSet[dir] = struct{}{}
+	}
+	dirs := slices.Sorted(maps.Keys(dirSet))
 
 	// Stop them together, so the total wait is that of the slowest one.
 	ids := make([]string, len(dirs))

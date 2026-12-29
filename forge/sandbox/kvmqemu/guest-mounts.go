@@ -205,7 +205,9 @@ func (g *guestMounts) mountAll(ctx context.Context, inst *instance) ([]*guestbri
 		if err == nil {
 			return served, nil
 		}
-		if errors.Is(err, errGuestCannotMount) || errors.Is(err, guestbridge_host.ErrMountRefused) {
+		if errors.Is(err, errGuestCannotMount) ||
+			errors.Is(err, guestbridge_host.ErrMountRefused) ||
+			errors.Is(err, forge_sandbox.ErrRuntimeNotFound) {
 			return nil, err
 		}
 

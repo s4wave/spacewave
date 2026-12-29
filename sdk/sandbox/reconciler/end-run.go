@@ -9,9 +9,14 @@ import (
 	s4wave_sandbox "github.com/s4wave/spacewave/sdk/sandbox"
 )
 
-// stopIncomplete tells a user why a sandbox that should stop still runs. It has
-// no details, because each new message would start another pass at once.
-const stopIncomplete = "the sandbox did not stop completely; its Device tries again"
+const (
+	// stopIncomplete tells a user why a sandbox that should stop still runs. It has
+	// no details, because each new message would start another pass at once.
+	stopIncomplete = "the sandbox did not stop completely; its Device tries again"
+	// orphanedDaemonMessage explains why a sandbox owned by a crashed daemon
+	// transitioned to FAILED on startup.
+	orphanedDaemonMessage = "hosting daemon restarted before sandbox stopped"
+)
 
 // sandboxExit is how a run ended by itself.
 type sandboxExit struct {
@@ -120,11 +125,21 @@ func (r *Reconciler) takeExit(inst *managedSandbox) (exit *sandboxExit, taken bo
 	return inst.exit, false
 }
 
-// watchExit waits until inst ends by itself, stops its runtime and reports how it
-// ended. A pass takes over when the runtime does not stop.
-func (r *Reconciler) watchExit(ctx context.Context, inst *managedSandbox, wait func(context.Context) (int, string, error)) {
-	// Wait for the exit, and read it.
+// watchExit waits until inst ends by itself, cancels any in-flight display
+// attach, stops its runtime, and reports how it ended once boot registration
+// finishes. A pass takes over when the runtime does not stop.
+func (r *Reconciler) watchExit(
+	ctx context.Context,
+	inst *managedSandbox,
+	wait func(context.Context) (int, string, error),
+	onExit func(),
+	bootDone <-chan struct{},
+) {
+	// Wait for the exit, cancel any in-flight attach, and classify the status.
 	code, _, err := wait(ctx)
+	if onExit != nil {
+		onExit()
+	}
 	exit := &sandboxExit{state: s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT}
 	if err != nil {
 		exit.message = err.Error()
@@ -146,6 +161,12 @@ func (r *Reconciler) watchExit(ctx context.Context, inst *managedSandbox, wait f
 	r.endedGen[inst.objectKey] = gen
 	r.mtx.Unlock()
 
+	// Wait for boot registration to finish so exit reporting never races ahead
+	// of registerRunningInstance's initial observation.
+	if bootDone != nil {
+		<-bootDone
+	}
+
 	// Stop the runtime, which cleans up after the exit.
 	stopCtx := context.WithoutCancel(ctx)
 	if err := r.stopInstance(stopCtx, inst); err != nil {
@@ -156,6 +177,56 @@ func (r *Reconciler) watchExit(ctx context.Context, inst *managedSandbox, wait f
 	if exit, _ := r.takeExit(inst); exit != nil {
 		r.commitObservation(stopCtx, inst.objectKey, gen, exit.state, inst.backendID, "", "", inst.withLostWrites(exit.message))
 	}
+}
+
+// reapOrphanedObservation stops any lingering backend runtime for a sandbox
+// left BOOTING or RUNNING by a dead daemon epoch on this Device, removes any
+// stale Device display capability, and records FAILED so the sandbox does not
+// remain stuck in BOOTING or RUNNING.
+func (r *Reconciler) reapOrphanedObservation(ctx context.Context, objKey string, sb *s4wave_sandbox.Sandbox) error {
+	// Confirm any lingering runtime for this generation has stopped.
+	gen := sb.GetRunGeneration()
+	backendID := sb.GetBackendId()
+	if err := r.stopUntrackedRuntime(ctx, objKey, backendID, gen); err != nil {
+		return err
+	}
+
+	// Remove any stale virtual display capability published by the dead daemon.
+	if deviceKey := r.currentDeviceKey(); deviceKey != "" {
+		r.unpublishDeviceDisplayCapability(ctx, deviceKey, sandboxDisplayCapabilityID(objKey))
+	}
+
+	// Mark this generation ended and transition the sandbox out of BOOTING/RUNNING.
+	r.recordEndedGeneration(objKey, gen)
+	return r.recordObservation(
+		ctx, objKey, gen,
+		s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED,
+		backendID, sb.GetActiveCheckpointKey(), "", orphanedDaemonMessage,
+	)
+}
+
+// stopUntrackedRuntime stops a runtime generation that no active instance
+// tracks on this Reconciler (for example after an abrupt daemon crash).
+func (r *Reconciler) stopUntrackedRuntime(ctx context.Context, objKey, backendID string, gen uint64) error {
+	// Resolve the backend adapter when one is registered for this sandbox.
+	if r.registry == nil || backendID == "" || gen == 0 {
+		return nil
+	}
+	rt, ok := r.registry.Get(backendID)
+	if !ok {
+		return nil
+	}
+
+	// Confirm the orphaned generation's runtime has stopped.
+	runtimeID := sanitizeSandboxRuntimeID(objKey, gen)
+	receipt, err := rt.Stop(ctx, runtimeID)
+	if err == nil && !receipt.GetRuntimeStopped() {
+		err = errors.New("the runtime did not confirm the stop")
+	}
+	if err != nil {
+		return errors.Wrap(err, "orphaned sandbox did not stop: "+objKey)
+	}
+	return nil
 }
 
 // finishRun completes the end of inst, which a failed stop or an exit began. It
@@ -229,6 +300,14 @@ func (r *Reconciler) stopSandbox(ctx context.Context, objKey string, sb *s4wave_
 	backendID := sb.GetBackendId()
 	if inst != nil {
 		backendID = inst.backendID
+	}
+	if inst == nil && r.isOrphanedLocalObservation(sb, sb.GetObservedState()) {
+		if err := r.stopUntrackedRuntime(ctx, objKey, backendID, sb.GetRunGeneration()); err != nil {
+			return err
+		}
+		if deviceKey := r.currentDeviceKey(); deviceKey != "" {
+			r.unpublishDeviceDisplayCapability(ctx, deviceKey, sandboxDisplayCapabilityID(objKey))
+		}
 	}
 	if err := r.stopInstance(ctx, inst); err != nil {
 		if sb.GetErrorMessage() != stopIncomplete {
