@@ -87,21 +87,17 @@ func newSilentWSProxy(t *testing.T, targetAddr string) *silentWSProxy {
 	t.Cleanup(p.Close)
 
 	// Accept and forward connections until cleanup.
-	p.wg.Add(1)
-	go func() {
-		defer p.wg.Done()
+	p.wg.Go(func() {
 		for {
 			clientConn, err := ln.Accept()
 			if err != nil {
 				return
 			}
-			p.wg.Add(1)
-			go func() {
-				defer p.wg.Done()
+			p.wg.Go(func() {
 				p.handleConn(clientConn)
-			}()
+			})
 		}
-	}()
+	})
 	return p
 }
 
