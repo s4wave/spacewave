@@ -82,14 +82,18 @@ func (r *runner) activateComposite(
 		return err
 	}
 
-	// Record the composite activation and count the visit.
+	// Record the composite activation with its exact pinned revision and 1-based attempt.
+	visits := r.visits(nodeID)
+	visits.Count++
 	r.run.Activations = append(r.run.Activations, &s4wave_flowgraph.FlowgraphActivation{
-		NodeId:      nodeID,
-		ChildRunKey: childRunKey,
-		Inputs:      inputs,
-		Key:         key,
+		NodeId:             nodeID,
+		ChildRunKey:        childRunKey,
+		Inputs:             inputs,
+		Key:                key,
+		FlowgraphRevision:  r.run.GetFlowgraphRevision(),
+		PreparedRevisionId: r.run.GetSelectedPreparedRevisionId(),
+		Attempt:            visits.GetCount(),
 	})
-	r.visits(nodeID).Count++
 	return nil
 }
 

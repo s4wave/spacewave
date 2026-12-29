@@ -270,8 +270,7 @@ func ResumeRunWithOptions(
 			len(run.GetPausedBranches()) == 0 &&
 			len(req.GetExtraVisits()) == 0 &&
 			len(plan.preview.HeldNodeIDs()) == 0 &&
-			len(plan.newCaptures) == 0 &&
-			len(plan.reuseCaptures) == 0 &&
+			len(plan.nodeStates) == 0 &&
 			!run.GetPause().IsActive() {
 			world.ReleaseObjectState(obj)
 			return nil
@@ -671,29 +670,29 @@ func applyCaptureResume(
 	plan *resumePlan,
 ) {
 	// Drop arrivals unaccepted by targetGraph, targeting reused captures, or
-	// emitted by captures and dependents invalidated by NEW_CAPTURE.
+	// emitted by captures, replaced Steps, and invalidated dependents.
 	run.Arrivals = slices.DeleteFunc(run.Arrivals, func(arrival *s4wave_flowgraph.FlowgraphArrival) bool {
-		if !accepts(graph, arrival) {
-			return true
-		}
-		if plan.reuseCaptures[arrival.GetNodeId()] {
-			return true
-		}
-		from := arrival.GetFromNode()
-		return from != "" && (plan.newCaptures[from] || len(plan.staleByNode[from]) > 0)
+		return !accepts(graph, arrival) || arrivalDroppedByInvalidation(arrival, plan.nodeStates, plan.staleByNode)
 	})
 
-	// Queue fresh arrivals for each capture Step taking a new capture.
-	for _, capID := range slices.Sorted(maps.Keys(plan.newCaptures)) {
-		step := graph.GetNodes()[capID].GetStep()
+	// Queue fresh arrivals for each new capture and replaced Step using reused valid inputs.
+	for _, nodeID := range slices.Sorted(maps.Keys(plan.nodeStates)) {
+		switch plan.nodeStates[nodeID] {
+		case resumeNodeNewCapture, resumeNodeReplaced, resumeNodeHeldReplaced:
+		case resumeNodeKeep, resumeNodeReuseCapture:
+			continue
+		default:
+			continue
+		}
+		step := graph.GetNodes()[nodeID].GetStep()
 		existing := make([]*s4wave_flowgraph.FlowgraphArrival, 0)
 		for _, arrival := range run.GetArrivals() {
-			if arrival.GetNodeId() == capID {
+			if arrival.GetNodeId() == nodeID {
 				existing = append(existing, arrival)
 			}
 		}
-		if len(readyArrivalKeys(graph, capID, step, existing, nil)) == 0 {
-			run.Arrivals = append(run.Arrivals, captureRetriggerArrivals(run, graph, capID)...)
+		if len(readyArrivalKeys(graph, nodeID, step, existing, nil)) == 0 {
+			run.Arrivals = append(run.Arrivals, captureRetriggerArrivals(run, graph, nodeID)...)
 		}
 	}
 	if len(plan.staleByNode) == 0 {
@@ -719,14 +718,23 @@ func applyCaptureResume(
 	}
 	for _, depID := range slices.Sorted(maps.Keys(plan.staleByNode)) {
 		sources := plan.staleByNode[depID]
-		run.StaleNodes[depID] = "stale: new capture on " + strings.Join(sources, ", ")
+		if capSources := plan.staleCapturesByNode[depID]; len(capSources) == len(sources) {
+			run.StaleNodes[depID] = "stale: new capture on " + strings.Join(capSources, ", ")
+		} else {
+			run.StaleNodes[depID] = "stale: upstream changed (" + strings.Join(sources, ", ") + ")"
+		}
 		for _, connID := range slices.Sorted(maps.Keys(graph.GetConnections())) {
 			conn := graph.GetConnections()[connID]
 			if conn.GetInputNode() != depID {
 				continue
 			}
 			upID := conn.GetOutputNode()
-			if plan.newCaptures[upID] || len(plan.staleByNode[upID]) > 0 {
+			switch plan.nodeStates[upID] {
+			case resumeNodeNewCapture, resumeNodeReplaced:
+				continue
+			case resumeNodeKeep, resumeNodeReuseCapture, resumeNodeHeldReplaced:
+			}
+			if len(plan.staleByNode[upID]) > 0 {
 				continue
 			}
 			act := latestConfirmed[upID]

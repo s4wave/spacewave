@@ -185,6 +185,13 @@ message FlowgraphCaptureRecord {
   string task_key = 3;
   // OutputPort is the output port the capture activation emitted.
   string output_port = 4;
+  // FlowgraphRevision is the Flowgraph revision that produced this capture.
+  uint64 flowgraph_revision = 5;
+  // PreparedRevisionId is the prepared revision ID that produced this capture,
+  // or empty when produced by a live revision.
+  string prepared_revision_id = 6;
+  // Attempt is the 1-based attempt number that produced this capture.
+  uint32 attempt = 7;
 }
 
 // FlowgraphEffectKind classifies a side effect a Step produces outside pure
@@ -371,8 +378,11 @@ message SyncFlowgraphControlsOp {
 // FlowgraphResourceService reads and edits an authored graph.
 service FlowgraphResourceService {
   // OpenNodePort opens a stream port through this graph's granting Session.
-  // RpcStreamInit.component_id is "<node>/<port>". The host resolves the node's
-  // Device placement and carries its SRPC calls after acknowledging the route. The destination Session admits the source peer by its own rule.
+  // RpcStreamInit.component_id is "<node>/<port>" or "<node>/<port>/<device>".
+  // Without "<device>", the host selects the node's primary Device placement;
+  // with "<device>", the host targets that specific Device copy and fails
+  // closed if the Device is unknown, not placed for the node, or offline.
+  // The destination Session admits the source peer by its own rule.
   rpc OpenNodePort(stream .rpcstream.RpcStreamPacket) returns (stream .rpcstream.RpcStreamPacket);
   // WatchNodeTrack follows the track a node serves on a track output port,
   // through this graph's granting Session, with its Device's reachability.
@@ -897,6 +907,15 @@ message FlowgraphResumeStepPreview {
   // StaleDueToCaptures lists the sorted capture Step node IDs whose NEW_CAPTURE
   // choice marked this dependent Step stale.
   repeated string stale_due_to_captures = 14;
+  // StaleDueToNodes lists the sorted upstream Step node IDs whose replacement
+  // or new capture marked this dependent Step stale.
+  repeated string stale_due_to_nodes = 15;
+  // Replaced is true when this Step's executable definition changed between the
+  // run's pinned revision and the target revision.
+  bool replaced = 16;
+  // SemanticsChanged is true when a replaced Step or composite subgraph changed
+  // its external effect, acknowledgment, or idempotency contract.
+  bool semantics_changed = 17;
 }
 
 // PreviewFlowgraphRunResumeRequest compares a run's pinned graph revision with
@@ -1188,6 +1207,14 @@ message FlowgraphActivation {
   // Capture records the capture's original time and source when this
   // activation completed a capture Step.
   FlowgraphCaptureRecord capture = 12;
+  // FlowgraphRevision is the Flowgraph revision pinned on the run when this
+  // activation started.
+  uint64 flowgraph_revision = 13;
+  // PreparedRevisionId is the prepared revision ID pinned on the run when this
+  // activation started, or empty when pinned to a live revision.
+  string prepared_revision_id = 14;
+  // Attempt is the 1-based attempt number for this Step within the run.
+  uint32 attempt = 15;
 }
 
 // FlowgraphActivationContext is supplied as the flowgraph/context Task input.

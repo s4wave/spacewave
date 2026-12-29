@@ -915,6 +915,19 @@ export interface FlowgraphCaptureRecord {
    * OutputPort is the output port the capture activation emitted.
    */
   outputPort?: string
+  /**
+   * FlowgraphRevision is the Flowgraph revision that produced this capture.
+   */
+  flowgraphRevision?: bigint
+  /**
+   * PreparedRevisionId is the prepared revision ID that produced this capture,
+   * or empty when produced by a live revision.
+   */
+  preparedRevisionId?: string
+  /**
+   * Attempt is the 1-based attempt number that produced this capture.
+   */
+  attempt?: number
 }
 
 export const FlowgraphCaptureRecord: MessageType<FlowgraphCaptureRecord> =
@@ -925,6 +938,9 @@ export const FlowgraphCaptureRecord: MessageType<FlowgraphCaptureRecord> =
       [2, 'source', 9],
       [3, 'task_key', 9],
       [4, 'output_port', 9],
+      [5, 'flowgraph_revision', 4],
+      [6, 'prepared_revision_id', 9],
+      [7, 'attempt', 13],
     ],
   )
 
@@ -2276,6 +2292,21 @@ export interface FlowgraphResumeStepPreview {
    * choice marked this dependent Step stale.
    */
   staleDueToCaptures?: string[]
+  /**
+   * StaleDueToNodes lists the sorted upstream Step node IDs whose replacement
+   * or new capture marked this dependent Step stale.
+   */
+  staleDueToNodes?: string[]
+  /**
+   * Replaced is true when this Step's executable definition changed between the
+   * run's pinned revision and the target revision.
+   */
+  replaced?: boolean
+  /**
+   * SemanticsChanged is true when a replaced Step or composite subgraph changed
+   * its external effect, acknowledgment, or idempotency contract.
+   */
+  semanticsChanged?: boolean
 }
 
 export const FlowgraphResumeStepPreview: MessageType<FlowgraphResumeStepPreview> =
@@ -2296,6 +2327,9 @@ export const FlowgraphResumeStepPreview: MessageType<FlowgraphResumeStepPreview>
       [12, 'existing_capture', 11, 0, FlowgraphCaptureRecord.codec],
       [13, 'stale', 8],
       [14, 'stale_due_to_captures', 9, 1],
+      [15, 'stale_due_to_nodes', 9, 1],
+      [16, 'replaced', 8],
+      [17, 'semantics_changed', 8],
     ],
   )
 
@@ -2900,6 +2934,20 @@ export interface FlowgraphActivation {
    * activation completed a capture Step.
    */
   capture?: FlowgraphCaptureRecord
+  /**
+   * FlowgraphRevision is the Flowgraph revision pinned on the run when this
+   * activation started.
+   */
+  flowgraphRevision?: bigint
+  /**
+   * PreparedRevisionId is the prepared revision ID pinned on the run when this
+   * activation started, or empty when pinned to a live revision.
+   */
+  preparedRevisionId?: string
+  /**
+   * Attempt is the 1-based attempt number for this Step within the run.
+   */
+  attempt?: number
 }
 
 export const FlowgraphActivation: MessageType<FlowgraphActivation> =
@@ -2918,6 +2966,9 @@ export const FlowgraphActivation: MessageType<FlowgraphActivation> =
       [10, 'child_run_key', 9],
       [11, 'receipt', 14, 0, FlowgraphReceiptState_Enum],
       [12, 'capture', 11, 0, FlowgraphCaptureRecord.codec],
+      [13, 'flowgraph_revision', 4],
+      [14, 'prepared_revision_id', 9],
+      [15, 'attempt', 13],
     ],
   )
 

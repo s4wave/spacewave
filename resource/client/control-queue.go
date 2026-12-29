@@ -99,6 +99,15 @@ func (q *resourceControlQueue) retire(err error) {
 	}
 }
 
+// isRetired reports whether the control queue has retired.
+func (q *resourceControlQueue) isRetired() bool {
+	var retired bool
+	q.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		retired = q.retired
+	})
+	return retired
+}
+
 func (q *resourceControlQueue) run() {
 	defer func() {
 		_ = q.stream.CloseSend()

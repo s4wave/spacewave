@@ -411,7 +411,7 @@ waitCompile:
 			t.Fatal(err)
 		}
 		for stack := range strings.SplitSeq(stacks.String(), "\n\n") {
-			if strings.Contains(stack, "isojs/compiler.CompileContext") && strings.Contains(stack, "newModuleImportHook") && strings.Contains(stack, ".runEventLoop(") == postBoot {
+			if strings.Contains(stack, "isojs/compiler.CompileContext") && strings.Contains(stack, "moduleImportHook") && strings.Contains(stack, ".runEventLoop(") == postBoot {
 				break waitCompile
 			}
 		}

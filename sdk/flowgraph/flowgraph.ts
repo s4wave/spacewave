@@ -55,14 +55,14 @@ export class FlowgraphHandle extends Resource {
     this.service = new FlowgraphResourceServiceClient(resourceRef.client)
   }
 
-  /** openNodePort calls a placed node's port through the granting Session. */
-  openNodePort(nodeID: string, port: string): Client {
+  /**
+   * openNodePort calls a placed node's port through the granting Session.
+   * When deviceKey is supplied, routes to that specific placed Device copy.
+   */
+  openNodePort(nodeID: string, port: string, deviceKey?: string): Client {
+    const route = formatNodePortRoute(nodeID, port, deviceKey)
     return new Client(() =>
-      openRpcStream(
-        `${nodeID}/${port}`,
-        this.service.OpenNodePort.bind(this.service),
-        true,
-      ),
+      openRpcStream(route, this.service.OpenNodePort.bind(this.service), true),
     )
   }
 
@@ -341,4 +341,48 @@ export class FlowgraphHandle extends Resource {
   ): Promise<PreviewFlowgraphRuleOnRecordingResponse> {
     return this.service.PreviewFlowgraphRuleOnRecording(request, abortSignal)
   }
+}
+
+function hasControlByte(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    if (code < 0x20 || code === 0x7f) {
+      return true
+    }
+  }
+  return false
+}
+
+function formatNodePortRoute(
+  nodeID: string,
+  port: string,
+  deviceKey?: string,
+): string {
+  if (hasControlByte(nodeID) || hasControlByte(port)) {
+    throw new Error('node and port must not contain control characters')
+  }
+  if (
+    !nodeID ||
+    !port ||
+    nodeID === '.' ||
+    nodeID === '..' ||
+    port === '.' ||
+    port === '..' ||
+    nodeID.trim() !== nodeID ||
+    port.trim() !== port ||
+    nodeID.includes('/') ||
+    port.includes('/')
+  ) {
+    throw new Error('node and port must be nonempty path segments')
+  }
+  if (deviceKey === undefined) {
+    return `${nodeID}/${port}`
+  }
+  if (hasControlByte(deviceKey)) {
+    throw new Error('target Device key must not contain control characters')
+  }
+  if (!deviceKey || deviceKey.trim() !== deviceKey) {
+    throw new Error('target Device key must be nonempty and trimmed')
+  }
+  return `${nodeID}/${port}/${deviceKey}`
 }

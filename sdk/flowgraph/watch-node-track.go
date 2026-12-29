@@ -44,7 +44,7 @@ func (r *FlowgraphResource) WatchNodeTrack(req *WatchNodeTrackRequest, strm SRPC
 	if r.bus == nil || r.sessionPeerID == "" {
 		return errors.New("Flowgraph track requires a granting Session")
 	}
-	deviceKey, _, err := r.nodePortDevice(ctx, nodeID, port, "track output", isTrackOutput)
+	deviceKey, _, err := r.nodePortDevice(ctx, nodeID, port, "", "track output", isTrackOutput)
 	if err != nil {
 		return err
 	}

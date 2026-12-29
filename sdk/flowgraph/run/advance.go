@@ -678,14 +678,18 @@ func (r *runner) activate(
 		return err
 	}
 
-	// Record the activation and count the visit.
+	// Record the activation with its exact pinned revision and 1-based attempt.
+	visits := r.visits(nodeID)
+	visits.Count++
 	r.run.Activations = append(r.run.Activations, &s4wave_flowgraph.FlowgraphActivation{
-		NodeId:  nodeID,
-		TaskKey: taskKey,
-		Inputs:  inputs,
-		Key:     key,
+		NodeId:             nodeID,
+		TaskKey:            taskKey,
+		Inputs:             inputs,
+		Key:                key,
+		FlowgraphRevision:  r.run.GetFlowgraphRevision(),
+		PreparedRevisionId: r.run.GetSelectedPreparedRevisionId(),
+		Attempt:            visits.GetCount(),
 	})
-	r.visits(nodeID).Count++
 	return nil
 }
 
@@ -1158,10 +1162,13 @@ func (r *runner) recordCapture(activation *s4wave_flowgraph.FlowgraphActivation,
 
 	// Persist the capture provenance on the activation and the run's capture map.
 	rec := &s4wave_flowgraph.FlowgraphCaptureRecord{
-		CapturedAt: timestamp.Now(),
-		Source:     captureSource(r.graph, nodeID, activation.GetInputs()),
-		TaskKey:    activation.GetTaskKey(),
-		OutputPort: port,
+		CapturedAt:         timestamp.Now(),
+		Source:             captureSource(r.graph, nodeID, activation.GetInputs()),
+		TaskKey:            activation.GetTaskKey(),
+		OutputPort:         port,
+		FlowgraphRevision:  activation.GetFlowgraphRevision(),
+		PreparedRevisionId: activation.GetPreparedRevisionId(),
+		Attempt:            activation.GetAttempt(),
 	}
 	activation.Capture = rec
 	if r.run.Captures == nil {

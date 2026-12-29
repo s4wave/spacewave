@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 
 	"github.com/aperturerobotics/starpc/srpc"
 	pkgerrors "github.com/pkg/errors"
@@ -78,13 +79,15 @@ func NewClient(ctx context.Context, service resource.SRPCResourceServiceClient) 
 	}
 
 	// Start the sole control writer and send Init as its first packet.
-	var client *Client
+	var liveClient atomic.Pointer[Client]
 	controls := newResourceControlQueue(
 		stream,
 		func(error) {
-			if client != nil {
-				client.retire()
+			if c := liveClient.Load(); c != nil {
+				c.retire()
+				return
 			}
+			clientCancel()
 		},
 		nil,
 	)
@@ -116,7 +119,7 @@ func NewClient(ctx context.Context, service resource.SRPCResourceServiceClient) 
 		return nil, errors.New("resource client init returned an empty handle or root ID")
 	}
 	attachCtx, cancelAttach := context.WithCancel(clientCtx)
-	client = &Client{
+	client := &Client{
 		ctx:            clientCtx,
 		cancel:         clientCancel,
 		attachCtx:      attachCtx,
@@ -128,9 +131,13 @@ func NewClient(ctx context.Context, service resource.SRPCResourceServiceClient) 
 		done:           make(chan struct{}),
 	}
 
-	// Construct the generation-owned resource and attachment lifetimes.
+	// Construct the generation-owned resource and attachment lifetimes before publishing.
 	client.resourceLifetime = newResourceLifetime(clientCtx, service, controls.enqueue)
 	client.attach = newAttachLifetime(client)
+	liveClient.Store(client)
+	if controls.isRetired() {
+		client.retire()
+	}
 	go client.execute(stream)
 	return client, nil
 }

@@ -60,8 +60,11 @@ export const FlowgraphResourceServiceDefinition = {
   methods: {
     /**
      * OpenNodePort opens a stream port through this graph's granting Session.
-     * RpcStreamInit.component_id is "<node>/<port>". The host resolves the node's
-     * Device placement and carries its SRPC calls after acknowledging the route. The destination Session admits the source peer by its own rule.
+     * RpcStreamInit.component_id is "<node>/<port>" or "<node>/<port>/<device>".
+     * Without "<device>", the host selects the node's primary Device placement;
+     * with "<device>", the host targets that specific Device copy and fails
+     * closed if the Device is unknown, not placed for the node, or offline.
+     * The destination Session admits the source peer by its own rule.
      *
      * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.OpenNodePort
      */
@@ -296,8 +299,11 @@ export const FlowgraphResourceServiceDefinition = {
 export interface FlowgraphResourceService {
   /**
    * OpenNodePort opens a stream port through this graph's granting Session.
-   * RpcStreamInit.component_id is "<node>/<port>". The host resolves the node's
-   * Device placement and carries its SRPC calls after acknowledging the route. The destination Session admits the source peer by its own rule.
+   * RpcStreamInit.component_id is "<node>/<port>" or "<node>/<port>/<device>".
+   * Without "<device>", the host selects the node's primary Device placement;
+   * with "<device>", the host targets that specific Device copy and fails
+   * closed if the Device is unknown, not placed for the node, or offline.
+   * The destination Session admits the source peer by its own rule.
    *
    * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.OpenNodePort
    */
@@ -511,8 +517,11 @@ export interface FlowgraphResourceService {
 export interface FlowgraphResourceServiceHandler {
   /**
    * OpenNodePort opens a stream port through this graph's granting Session.
-   * RpcStreamInit.component_id is "<node>/<port>". The host resolves the node's
-   * Device placement and carries its SRPC calls after acknowledging the route. The destination Session admits the source peer by its own rule.
+   * RpcStreamInit.component_id is "<node>/<port>" or "<node>/<port>/<device>".
+   * Without "<device>", the host selects the node's primary Device placement;
+   * with "<device>", the host targets that specific Device copy and fails
+   * closed if the Device is unknown, not placed for the node, or offline.
+   * The destination Session admits the source peer by its own rule.
    *
    * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.OpenNodePort
    */
@@ -771,8 +780,11 @@ export class FlowgraphResourceServiceClient implements FlowgraphResourceService 
   }
   /**
    * OpenNodePort opens a stream port through this graph's granting Session.
-   * RpcStreamInit.component_id is "<node>/<port>". The host resolves the node's
-   * Device placement and carries its SRPC calls after acknowledging the route. The destination Session admits the source peer by its own rule.
+   * RpcStreamInit.component_id is "<node>/<port>" or "<node>/<port>/<device>".
+   * Without "<device>", the host selects the node's primary Device placement;
+   * with "<device>", the host targets that specific Device copy and fails
+   * closed if the Device is unknown, not placed for the node, or offline.
+   * The destination Session admits the source peer by its own rule.
    *
    * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.OpenNodePort
    */

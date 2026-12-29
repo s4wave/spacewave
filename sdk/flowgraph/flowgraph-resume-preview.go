@@ -35,6 +35,30 @@ func (p *PreviewFlowgraphRunResumeResponse) StaleNodeIDs() []string {
 	return ids
 }
 
+// ReplacedNodeIDs returns the sorted node IDs of Steps whose definition changed
+// between the run's pinned revision and the target revision.
+func (p *PreviewFlowgraphRunResumeResponse) ReplacedNodeIDs() []string {
+	var ids []string
+	for _, step := range p.GetSteps() {
+		if step.GetReplaced() {
+			ids = append(ids, step.GetNodeId())
+		}
+	}
+	return ids
+}
+
+// SemanticsChangedNodeIDs returns the sorted node IDs of replaced Steps whose
+// external effect, acknowledgment, or idempotency contract changed.
+func (p *PreviewFlowgraphRunResumeResponse) SemanticsChangedNodeIDs() []string {
+	var ids []string
+	for _, step := range p.GetSteps() {
+		if step.GetSemanticsChanged() {
+			ids = append(ids, step.GetNodeId())
+		}
+	}
+	return ids
+}
+
 // UnapprovedEffectNodeIDs returns the sorted node IDs of effectful Steps that
 // would rerun and still require explicit per-Step approval.
 func (p *PreviewFlowgraphRunResumeResponse) UnapprovedEffectNodeIDs() []string {
