@@ -28,12 +28,13 @@ describe('PreBlock', () => {
       .element(block.getByRole('button', { name: 'Copy sh' }))
       .toBeInTheDocument()
 
-    // The header sits right on the Shiki frame, and the wrapper keeps the
-    // block's margin in the article.
+    // The header sits right on the cv-code frame in the spectrum palette, and
+    // the wrapper keeps the block's margin in the article.
     const section = block.element()
-    const shiki = section.querySelector('.shiki')
-    expect(shiki).not.toBeNull()
-    expect(getComputedStyle(shiki!).marginTop).toBe('0px')
+    const codeFrame = section.querySelector('.cv-code')
+    expect(codeFrame).not.toBeNull()
+    expect(getComputedStyle(codeFrame!).marginTop).toBe('0px')
+    expect(getComputedStyle(codeFrame!).backgroundColor).toBe('rgb(34, 34, 34)')
     const wrap = section.closest('[data-docs-code]')
     expect(wrap).not.toBeNull()
     expect(getComputedStyle(wrap!).marginTop).toBe('24px')

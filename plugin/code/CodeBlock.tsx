@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LuCheck, LuCopy } from 'react-icons/lu'
 
-import { usePromise } from '@s4wave/web/hooks/usePromise.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
-import { highlightCode } from './highlight.js'
+import { languages } from './highlight/languages/index.js'
+import { codeBlockHtml } from './static/html.js'
+import { spectrum } from './theme.js'
+import './view/view.css'
 
 // CodeBlockProps are the props for CodeBlock.
 export interface CodeBlockProps {
@@ -14,23 +16,25 @@ export interface CodeBlockProps {
 }
 
 /**
- * CodeBlock renders highlighted code with a copy button. It shows plain text
- * while the grammar loads and when Shiki does not know the language.
+ * CodeBlock renders highlighted code synchronously in the spectrum palette
+ * with a copy button. Unknown languages render as plain escaped text inside
+ * the same code frame.
  */
 export function CodeBlock({ code, language, className }: CodeBlockProps) {
-  const { data: html } = usePromise(
-    useCallback(
-      () => highlightCode(code, language || 'text'),
-      [code, language],
-    ),
+  // Highlight synchronously so code blocks never flash unstyled text.
+  const html = useMemo(
+    () => codeBlockHtml(code, languages.get(language || 'text'), spectrum),
+    [code, language],
   )
 
+  // Reset the copied indicator after a brief delay and clear on unmount.
   const [copied, setCopied] = useState(false)
   const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => {
     return () => clearTimeout(copyTimer.current)
   }, [])
 
+  // Copy raw code text to the clipboard and show brief confirmation state.
   const handleCopy = useCallback(() => {
     void navigator.clipboard.writeText(code)
     setCopied(true)
@@ -59,13 +63,7 @@ export function CodeBlock({ code, language, className }: CodeBlockProps) {
         )}
       </button>
 
-      {html ? (
-        <div dangerouslySetInnerHTML={{ __html: html }} />
-      ) : (
-        <pre>
-          <code>{code}</code>
-        </pre>
-      )}
+      <div dangerouslySetInnerHTML={{ __html: html }} />
     </div>
   )
 }

@@ -1,3 +1,5 @@
+@import '../../plugin/code/view/view.css';
+
 /* docs-prose scopes prose typography for rendered documentation markdown. */
 
 .docs-prose {
@@ -125,7 +127,7 @@
   margin: 1.5rem 0;
   padding: 1rem 1.25rem;
   border-radius: 0.5rem;
-  background: oklch(0.15 0.002 16.5) !important;
+  background: oklch(0.15 0.002 16.5);
   border: 1px solid oklch(1 0 0 / 0.06);
   overflow-x: auto;
   font-size: 0.875rem;
@@ -150,12 +152,12 @@
 }
 
 .docs-prose [data-docs-code] pre,
-.docs-prose [data-docs-code] .shiki {
+.docs-prose [data-docs-code] .cv-code {
   margin: 0;
 }
 
-/* Shiki-generated code blocks: the .shiki class wraps highlighted output. */
-.docs-prose .shiki {
+/* Highlighted code blocks emitted by codeBlockHtml. */
+.docs-prose .cv-code {
   margin: 1.5rem 0;
   padding: 1rem 1.25rem;
   border-radius: 0.5rem;
@@ -163,10 +165,12 @@
   overflow-x: auto;
   font-size: 0.875rem;
   line-height: 1.7;
-  font-family: var(--font-mono);
+  font-family: 'Pragmasevka Code', var(--font-mono);
+  font-variant-ligatures: none;
+  font-kerning: none;
 }
 
-.docs-prose .shiki code {
+.docs-prose .cv-code code {
   padding: 0;
   border-radius: 0;
   background: transparent;

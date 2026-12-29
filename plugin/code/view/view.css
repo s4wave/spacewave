@@ -38,12 +38,21 @@
 .cv-path button { all: unset; cursor: pointer; }
 /* The font's metrics put the baseline on a whole pixel. The reference sits half a pixel lower, which only a 2x screen can show. */
 @media (min-resolution: 2dppx) { .cv-row, .cv-number { top: .5px; } .cv-cursor { line-height: 17px; } .cv-path { line-height: 17px; } }
-.cv-diff { background: var(--cv-background); color: var(--cv-foreground); font: var(--cv-size)/var(--cv-line) var(--cv-font); font-variant-ligatures: none; }
-.cv-diff section + section { margin-top: var(--cv-line); }
-.cv-diff header { padding: 0 7px 0 63px; background: var(--cv-current); color: var(--cv-separator); min-height: var(--cv-line); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
-.cv-diff section > div { display: grid; grid-template-columns: 49px 14px 1fr; }
-.cv-diff section > div > span { color: var(--cv-separator); user-select: none; }
+.cv-code { background: var(--cv-background, #222222); color: var(--cv-foreground, #f7f1ff); font-family: var(--cv-font, 'Pragmasevka Code', ui-monospace, Menlo, monospace); font-variant-ligatures: none; font-kerning: none; overflow-x: auto; padding: 1rem 1.25rem; border-radius: 0.5rem; font-size: 0.875rem; line-height: 1.7; }
+.cv-code code { padding: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; }
+.cv-code i { font-style: normal; }
+.cv-diff { background: var(--cv-background, #222222); color: var(--cv-foreground, #f7f1ff); font: var(--cv-size, 14px)/var(--cv-line, 16px) var(--cv-font, 'Pragmasevka Code', ui-monospace, Menlo, monospace); font-variant-ligatures: none; font-kerning: none; -webkit-text-size-adjust: none; }
+.cv-diff section + section { margin-top: var(--cv-line, 16px); }
+.cv-diff header { padding: 0 7px 0 63px; background: var(--cv-current, #363537); color: var(--cv-separator, #585659); min-height: var(--cv-line, 16px); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.cv-diff section > div { display: grid; grid-template-columns: 49px 14px minmax(0, 1fr); }
+.cv-diff section > div > span { color: var(--cv-separator, #585659); user-select: none; }
 .cv-diff section > div > span:first-child { padding-right: 14px; text-align: right; }
+.cv-diff-scroll { position: relative; max-height: var(--cv-diff-max-height, 70vh); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+.cv-diff-space { position: relative; min-width: 100%; }
+.cv-diff-vheader { position: absolute; top: 0; left: 0; right: 0; height: var(--cv-line, 16px); will-change: transform; }
+.cv-diff-vline { position: absolute; top: 0; left: 0; right: 0; display: grid; grid-template-columns: 49px 14px var(--cv-diff-width, minmax(0, 1fr)); contain: layout style; will-change: transform; }
+.cv-diff-vline > span { color: var(--cv-separator, #585659); user-select: none; }
+.cv-diff-vline > span:first-child { padding-right: 14px; text-align: right; }
 .cv-diff .cv-row { position: relative; height: auto; white-space: break-spaces; line-break: anywhere; font: inherit; }
 .cv-diff .cv-row > span { position: relative; }
 .cv-diff mark { position: absolute; inset: 0; background: none; color: transparent; user-select: none; }

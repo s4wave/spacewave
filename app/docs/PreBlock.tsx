@@ -19,7 +19,7 @@ export function PreBlock({
   const fence = readCodeFence(children)
   if (!fence) return <pre {...props}>{children}</pre>
 
-  // The generated table holds the fence's Shiki output when it was built.
+  // The generated table holds the fence's highlighted HTML when it was built.
   const html = getHighlightedHtml(fence)
   return (
     <div data-docs-code>

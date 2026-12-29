@@ -1,5 +1,5 @@
-// Highlights every docs code fence at build time so the app bundle carries
-// the rendered HTML instead of the Shiki runtime and its grammars.
+// Highlights every docs code fence at build time with codeBlockHtml so the app
+// bundle carries the prerendered HTML instead of running highlighting per page.
 
 import { readFile, writeFile } from 'node:fs/promises'
 
@@ -7,13 +7,14 @@ import { Glob } from 'bun'
 import Markdown from 'markdown-to-jsx'
 import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { createHighlighter } from 'shiki'
 
 import {
   codeFenceKey,
   readCodeFence,
   type CodeFence,
 } from '../app/docs/code-fence.js'
+import { codeBlockHtml, spectrum } from '../plugin/code/html.js'
+import { languages } from '../plugin/code/languages.js'
 
 const contentDir = new URL('../app/docs/content/', import.meta.url).pathname
 
@@ -32,24 +33,12 @@ for (const path of paths) {
   )
 }
 
-const highlighter = await createHighlighter({
-  themes: ['vesper'],
-  langs: Array.from(new Set(Array.from(fences.values(), (f) => f.lang))).filter(
-    (lang) => lang !== 'text',
-  ),
-})
-try {
-  const highlights = Array.from(fences.values(), (fence) => ({
-    ...fence,
-    html: highlighter.codeToHtml(fence.code, {
-      lang: fence.lang,
-      theme: 'vesper',
-    }),
-  }))
-  await writeFile(
-    new URL('../app/docs/code-highlight.generated.json', import.meta.url),
-    JSON.stringify(highlights, null, 2) + '\n',
-  )
-} finally {
-  highlighter.dispose()
-}
+// Highlight every collected fence synchronously in the spectrum palette.
+const highlights = Array.from(fences.values(), (fence) => ({
+  ...fence,
+  html: codeBlockHtml(fence.code, languages.get(fence.lang), spectrum),
+}))
+await writeFile(
+  new URL('../app/docs/code-highlight.generated.json', import.meta.url),
+  JSON.stringify(highlights, null, 2) + '\n',
+)

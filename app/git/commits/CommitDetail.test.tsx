@@ -3,16 +3,6 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 
 import { CommitDetail } from './CommitDetail.js'
 
-const mockPatchDiff = vi.hoisted(() =>
-  vi.fn(({ patch }: { patch: string }) => (
-    <pre data-testid="patch-diff">{patch}</pre>
-  )),
-)
-
-vi.mock('@pierre/diffs/react', () => ({
-  PatchDiff: mockPatchDiff,
-}))
-
 describe('CommitDetail', () => {
   afterEach(() => {
     cleanup()
@@ -20,6 +10,7 @@ describe('CommitDetail', () => {
   })
 
   it('loads and renders the commit patch diff', async () => {
+    // Provide a single-file commit whose diff replaces one Markdown line.
     const handle = {
       getCommit: vi.fn().mockResolvedValue({
         hash: 'abc1234567890',
@@ -44,19 +35,25 @@ describe('CommitDetail', () => {
       }),
     }
 
-    render(<CommitDetail handle={handle as never} commitHash="abc1234567890" />)
+    const { container } = render(
+      <CommitDetail handle={handle as never} commitHash="abc1234567890" />,
+    )
 
+    // Verify the commit metadata and rendered DiffView rows appear.
     await waitFor(() => {
       expect(handle.getDiffPatch).toHaveBeenCalledWith('abc1234567890')
     })
 
     expect(await screen.findByText('add file')).toBeTruthy()
     expect(screen.getByText('README.md')).toBeTruthy()
-    expect(screen.getByTestId('patch-diff').textContent).toContain('+new')
-    expect(mockPatchDiff).toHaveBeenCalledTimes(1)
+    const diff = container.querySelector('.cv-diff')
+    expect(diff).not.toBeNull()
+    expect(diff?.querySelector('.cv-removed')?.textContent).toContain('old')
+    expect(diff?.querySelector('.cv-added')?.textContent).toContain('new')
   })
 
   it('shows when the commit patch is truncated', async () => {
+    // Provide a truncated patch where only README.md arrived inside the limit.
     const handle = {
       getCommit: vi.fn().mockResolvedValue({
         hash: 'abc1234567890',
@@ -87,6 +84,7 @@ describe('CommitDetail', () => {
 
     render(<CommitDetail handle={handle as never} commitHash="abc1234567890" />)
 
+    // Verify the truncation banner appears and unincluded files stay hidden.
     await waitFor(() => {
       expect(handle.getDiffPatch).toHaveBeenCalledWith('abc1234567890')
     })

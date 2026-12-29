@@ -1,3 +1,5 @@
+@import '../../plugin/code/view/view.css';
+
 /* blog-prose scopes prose typography for rendered blog markdown. */
 
 .blog-prose h1 {
@@ -108,7 +110,7 @@
   margin: 1.5rem 0;
   padding: 1rem 1.25rem;
   border-radius: 0.5rem;
-  background: oklch(0.15 0.002 16.5) !important;
+  background: oklch(0.15 0.002 16.5);
   border: 1px solid oklch(1 0 0 / 0.06);
   overflow-x: auto;
   font-size: 0.875rem;
@@ -121,6 +123,27 @@
   background: transparent;
   color: inherit;
   font-size: inherit;
+}
+
+.blog-prose .cv-code {
+  margin: 1.5rem 0;
+  padding: 1rem 1.25rem;
+  border-radius: 0.5rem;
+  border: 1px solid oklch(1 0 0 / 0.06);
+  overflow-x: auto;
+  font-size: 0.875rem;
+  line-height: 1.7;
+  font-family: 'Pragmasevka Code', var(--font-mono);
+  font-variant-ligatures: none;
+  font-kerning: none;
+}
+
+.blog-prose .cv-code code {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
 }
 
 .blog-prose img {

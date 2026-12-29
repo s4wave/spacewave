@@ -1,46 +1,32 @@
 import { useCallback, useMemo, useState } from 'react'
 import { LuChevronDown, LuChevronRight } from 'react-icons/lu'
 
-import {
-  MultiFileDiff,
-  PatchDiff,
-  type PatchDiffProps,
-} from '@pierre/diffs/react'
-
+import { DiffView, diffTexts } from '@s4wave/code/DiffView.js'
+import { languages } from '@s4wave/code/languages.js'
 import type { DiffFileStat } from '@s4wave/sdk/git/repo.pb.js'
 import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
 import { gitErrorText } from '../git-copy.js'
 
-// diffOptions draw every Git diff the same way: one column, no file header.
-const diffOptions: NonNullable<PatchDiffProps<undefined>['options']> = {
-  diffStyle: 'unified',
-  diffIndicators: 'classic',
-  hunkSeparators: 'line-info-basic',
-  overflow: 'wrap',
-  themeType: 'dark',
-  disableFileHeader: true,
-}
-
 // GitDiffPatchProps are props for the GitDiffPatch component.
 export interface GitDiffPatchProps {
   patch: string | undefined
+  path?: string
   className?: string
 }
 
-// GitDiffPatch renders a unified git patch with Spacewave styling.
-export function GitDiffPatch({ patch, className }: GitDiffPatchProps) {
+/** GitDiffPatch renders a unified git patch through @s4wave/code/DiffView. */
+export function GitDiffPatch({ patch, path, className }: GitDiffPatchProps) {
+  const language = useMemo(
+    () => languages.forPath(path ?? (patch ? (getPatchPath(patch) ?? '') : '')),
+    [path, patch],
+  )
   if (!patch) return null
 
   return (
     <div className={cn('overflow-hidden', className)}>
-      <PatchDiff
-        patch={patch}
-        disableWorkerPool
-        className="git-diff-patch"
-        options={diffOptions}
-      />
+      <DiffView patch={patch} language={language} />
     </div>
   )
 }
@@ -52,25 +38,19 @@ export interface GitFileDiffProps {
   after: string
 }
 
-// GitFileDiff compares two texts of one file, drawn as GitDiffPatch draws a
-// patch.
+/**
+ * GitFileDiff compares two texts of one file through @s4wave/code/DiffView,
+ * matching GitDiffPatch's unified wrapped layout and spectrum palette.
+ */
 export function GitFileDiff({ path, before, after }: GitFileDiffProps) {
-  const oldFile = useMemo(
-    () => ({ name: path, contents: before }),
-    [path, before],
-  )
-  const newFile = useMemo(
-    () => ({ name: path, contents: after }),
-    [path, after],
+  const hunks = useMemo(
+    () => diffTexts(before, after, languages.forPath(path)),
+    [path, before, after],
   )
   return (
-    <MultiFileDiff
-      oldFile={oldFile}
-      newFile={newFile}
-      disableWorkerPool
-      className="git-diff-patch"
-      options={diffOptions}
-    />
+    <div className="overflow-hidden">
+      <DiffView hunks={hunks} />
+    </div>
   )
 }
 
@@ -175,6 +155,7 @@ export function GitDiffPatchFiles({
             {!isCollapsed && (
               <GitDiffPatch
                 patch={section.patch}
+                path={section.path}
                 className="border-foreground/6 border-t"
               />
             )}

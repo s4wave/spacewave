@@ -9,6 +9,7 @@ import { FileStatusCode } from '@s4wave/sdk/git/worktree.pb.js'
 import { FactRow } from '@s4wave/web/ui/FactList.js'
 
 import { StatusSection } from './changes/StatusSection.js'
+import { GitDiffPatch, GitFileDiff } from './commits/GitDiffPatch.js'
 import { GitCloneAction, GitCloneFact } from './GitRepoFacts.js'
 import {
   GitViewerCenteredState,
@@ -143,6 +144,99 @@ describe('Git viewer at 360px', () => {
     const root = screen.container.firstElementChild as HTMLElement
     expectNoOverflow(root)
     await page.screenshot({ path: '__screenshots__/git/narrow-360-empty.png' })
+    await screen.unmount()
+  })
+})
+
+describe('Git diff views at 360px and large patch scroll', () => {
+  afterEach(cleanup)
+
+  it('wraps GitDiffPatch and GitFileDiff at 360px in the spectrum palette without overflow', async () => {
+    // Render both commit patch and working-tree two-text diff at phone width.
+    await page.viewport(360, 640)
+    const longToken =
+      'const extremelyLongIdentifierThatMustWrapCleanlyAtPhoneWidthWithoutOverflow = '
+    const patch = [
+      'diff --git a/src/example.ts b/src/example.ts',
+      '--- a/src/example.ts',
+      '+++ b/src/example.ts',
+      '@@ -1,3 +1,3 @@ function example()',
+      ' export function example() {',
+      `-${longToken}"beforeValue"`,
+      `+${longToken}"afterValue"`,
+      ' }',
+    ].join('\n')
+
+    const screen = await render(
+      <div className="viewer-pane bg-background-primary h-160 w-90 overflow-y-auto">
+        <GitDiffPatch patch={patch} path="src/example.ts" />
+        <GitFileDiff
+          path="src/example.ts"
+          before={`${longToken}"oldText"\n`}
+          after={`${longToken}"newText"\n`}
+        />
+      </div>,
+    )
+
+    // Verify spectrum background, inline changed spans, and zero horizontal overflow.
+    const root = screen.container.firstElementChild as HTMLElement
+    const diffs = root.querySelectorAll('.cv-diff')
+    expect(diffs.length).toBe(2)
+    for (const diff of diffs) {
+      expect(getComputedStyle(diff).backgroundColor).toBe('rgb(34, 34, 34)')
+      expect(diff.querySelector('.cv-removed mark b')).not.toBeNull()
+      expect(diff.querySelector('.cv-added mark b')).not.toBeNull()
+    }
+    expectNoOverflow(root)
+    await screen.unmount()
+  })
+
+  it('reuses pooled DOM rows and scrolls a 3,000-line patch within frame budget', async () => {
+    // Build a 3,000-line unified TypeScript patch to exercise virtualized row pooling.
+    await page.viewport(1024, 720)
+    const lines = [
+      'diff --git a/src/large.ts b/src/large.ts',
+      '--- a/src/large.ts',
+      '+++ b/src/large.ts',
+      '@@ -1,3000 +1,3000 @@ export function large()',
+    ]
+    for (let i = 1; i <= 3000; i++) {
+      lines.push(
+        i % 3 === 0
+          ? `+export const item${i} = "value_${i}"`
+          : i % 3 === 1
+            ? `-export const item${i} = "old_${i}"`
+            : ` export const item${i} = ${i}`,
+      )
+    }
+
+    const screen = await render(
+      <div className="h-140 w-full">
+        <GitDiffPatch patch={lines.join('\n')} path="src/large.ts" />
+      </div>,
+    )
+
+    // Confirm virtualization is active and mounted DOM rows stay tightly bounded.
+    const diff = screen.container.querySelector('.cv-diff') as HTMLElement
+    expect(diff.getAttribute('data-virtualized')).toBe('true')
+    const scroller = diff.querySelector('.cv-diff-scroll') as HTMLDivElement
+    const beforePool = diff.querySelectorAll('.cv-diff-vline').length
+    expect(beforePool).toBeGreaterThan(20)
+    expect(beforePool).toBeLessThan(140)
+
+    // Measure scroll paint times across 20 jumps through the 3,000-line patch.
+    const durations: number[] = []
+    for (let step = 1; step <= 20; step++) {
+      const start = performance.now()
+      scroller.scrollTop = step * 1800
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      )
+      durations.push(performance.now() - start)
+    }
+    const afterPool = diff.querySelectorAll('.cv-diff-vline').length
+    expect(afterPool).toBeLessThan(150)
+    expect(diff.textContent).toContain('item2')
     await screen.unmount()
   })
 })

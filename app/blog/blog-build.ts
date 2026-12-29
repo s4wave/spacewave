@@ -17,7 +17,6 @@ import {
 } from 'fs'
 import { join } from 'path'
 import matter from 'gray-matter'
-import { createHighlighter } from 'shiki'
 
 import { buildPageHtml } from '../prerender/html-template.js'
 import { serializeJsonScriptData } from '../prerender/json-script.js'
@@ -31,6 +30,7 @@ import { BlogIndex } from './BlogIndex.js'
 import { blogIndexMetadata } from './blog-index-metadata.js'
 import { BlogPostPage } from './BlogPost.js'
 import { BlogTagPage } from './BlogTagPage.js'
+import { highlightCodeBlocks } from './highlight-code-blocks.js'
 import type { BlogPost, BlogPostFrontmatter } from './types.js'
 
 const postsDir = join(process.cwd(), 'app/blog/posts')
@@ -139,44 +139,6 @@ export function collectBlogPaths(includeDrafts = false): string[] {
   return collectBlogPathsFromPosts(discoverPosts(includeDrafts))
 }
 
-const SHIKI_LANGS = [
-  'typescript',
-  'javascript',
-  'go',
-  'bash',
-  'json',
-  'yaml',
-  'html',
-  'css',
-  'markdown',
-  'proto',
-  'toml',
-  'shell',
-] as const
-
-function highlightCodeBlocks(
-  content: string,
-  highlighter: Awaited<ReturnType<typeof createHighlighter>>,
-): string {
-  const codeBlockRegex = /```(\w+)?\n([\s\S]*?)```/g
-  return content.replace(
-    codeBlockRegex,
-    (_match: string, lang: string | undefined, code: string) => {
-      const language = lang || 'text'
-      const trimmedCode = code.replace(/\n$/, '')
-      try {
-        const highlighted = highlighter.codeToHtml(trimmedCode, {
-          lang: language,
-          theme: 'vitesse-dark',
-        })
-        return `<div>${highlighted}</div>`
-      } catch {
-        return `\`\`\`${language}\n${code}\`\`\``
-      }
-    },
-  )
-}
-
 // postToHydrationMeta normalizes a BlogPost for serialization into the
 // blog-data hydration JSON.
 function postToHydrationMeta(p: BlogPost) {
@@ -214,15 +176,10 @@ export async function buildBlog(
     return []
   }
 
-  // Highlight code blocks in all posts with a shared highlighter.
-  const highlighter = await createHighlighter({
-    themes: ['vitesse-dark'],
-    langs: [...SHIKI_LANGS],
-  })
+  // Highlight code blocks in all posts synchronously in the spectrum palette.
   for (let i = 0; i < posts.length; i++) {
-    posts[i].body = highlightCodeBlocks(posts[i].body, highlighter)
+    posts[i].body = highlightCodeBlocks(posts[i].body)
   }
-  highlighter.dispose()
 
   // Collect all unique tags.
   const tagSet = new Set<string>()
