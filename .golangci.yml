@@ -84,6 +84,28 @@ linters:
           deny:
             - pkg: github.com/s4wave/spacewave
               desc: db imports only db, lower-layer net packages, and the standard-library-only runtimeenv policy inside the Spacewave module.
+        sdk-layering:
+          list-mode: lax
+          files:
+            - '**/sdk/**'
+            - '!$test'
+          deny:
+            - pkg: github.com/s4wave/spacewave/bldr/core
+              desc: sdk holds clients and wire types, never the bldr build tool.
+            - pkg: github.com/s4wave/spacewave/bldr/frontend
+              desc: sdk holds clients and wire types, never the bldr build tool.
+            - pkg: github.com/s4wave/spacewave/bldr/plugin/compiler
+              desc: sdk holds clients and wire types, never the bldr build tool.
+            - pkg: github.com/s4wave/spacewave/bldr/plugin/host
+              desc: sdk holds clients and wire types, never the bldr build tool.
+            - pkg: github.com/s4wave/spacewave/bldr/project/starlark
+              desc: sdk holds clients and wire types, never the bldr build tool.
+            - pkg: github.com/s4wave/spacewave/bldr/project/validate/check
+              desc: sdk holds clients and wire types, never the bldr validator code.
+            - pkg: github.com/s4wave/spacewave/core/forge/exec
+              desc: sdk holds clients and wire types, never the Forge build executor.
+            - pkg: github.com/s4wave/spacewave/forge/worker/runtime
+              desc: sdk holds clients and wire types, never the Forge worker runtime.
     gosec:
       excludes:
         - G306

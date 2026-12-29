@@ -209,6 +209,9 @@ if [ -n "$go_files" ]; then
 	# shows it no changed line: its commits passed it when they were made, and a
 	# replay keeps their lines unless a conflict was resolved by hand.
 	check go-paragraphs env GO_PARAGRAPHS_INDEX="$index_file" go run ./.githooks/go-paragraphs
+	if [ -d lint/layering ]; then
+		check sdk-db-layering go test -count=1 -run '^TestRepositorySDKAndDBLayering$' ./lint/layering
+	fi
 
 	go_pkg_dirs=$(printf "%s\n" "$go_files" | tr '\n' '\0' | xargs -0 -n1 dirname | sort -u | sed 's#^\.$#.#; s#^\./##; s#^#./#')
 
