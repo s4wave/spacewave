@@ -3,7 +3,17 @@ package s4db
 import (
 	"context"
 	"hash/fnv"
-	"sync"
+)
+
+// leaseState tracks the release lifecycle of one Lease under db.bcast.
+// The zero value means the lease holds off and has not begun releasing.
+type leaseState uint8
+
+const (
+	// leaseReleasing means one caller is unlocking off outside db.bcast.
+	leaseReleasing leaseState = iota + 1
+	// leaseReleased means off is no longer held by this lease or in db.leases.
+	leaseReleased
 )
 
 // Lease is a named lock held across transactions. One holder at a time, in
@@ -15,9 +25,9 @@ type Lease struct {
 	// off is the lease's lock byte.
 	off int64
 
-	// once releases the lease once.
-	once sync.Once
-	// err is the result of the release.
+	// state tracks release progress under db.bcast.
+	state leaseState
+	// err is the result of the release, set before state becomes leaseReleased.
 	err error
 }
 
@@ -37,11 +47,9 @@ func leaseOff(name string) int64 {
 func (db *DB) TryLease(name string) (*Lease, bool, error) {
 	// Claim the byte in this handle.
 	off := leaseOff(name)
-	var claimed bool
-	var err error
-	db.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		claimed, err = db.claimLeaseLocked(off)
-	})
+	locked := db.bcast.Lock()
+	claimed, err := db.claimLeaseLocked(off)
+	locked.Unlock()
 	if err != nil || !claimed {
 		return nil, false, err
 	}
@@ -124,24 +132,56 @@ func (db *DB) claimLeaseLocked(off int64) (bool, error) {
 
 // dropLease drops the claim on off and wakes this handle's waiters.
 func (db *DB) dropLease(off int64) {
-	db.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		delete(db.leases, off)
-		broadcast()
-	})
+	locked := db.bcast.Lock()
+	delete(db.leases, off)
+	locked.Broadcast()
+	locked.Unlock()
 }
 
-// Release releases the lease. It unlocks the byte before waking this
-// handle's waiters, so a woken waiter finds it free. After Close the file
-// has dropped the lock, so Release only drops the claim.
+// Release releases the lease. It unlocks the byte outside bcast while
+// keeping the handle's claim on off occupied, then deletes the claim and wakes
+// this handle's waiters so a woken waiter finds it free. Concurrent calls wait
+// until the first release finishes and return the same result. After Close
+// the file has dropped the lock, so Release only drops the claim.
 func (l *Lease) Release() error {
-	l.once.Do(func() {
-		l.db.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-			if !l.db.closed.Load() {
-				l.err = l.db.s.unlock(l.off)
-			}
-			delete(l.db.leases, l.off)
-			broadcast()
-		})
-	})
-	return l.err
+	// Transition from held to releasing, or wait for an in-flight release to
+	// finish before returning its result.
+	locked := l.db.bcast.Lock()
+	for l.state == leaseReleasing {
+		waitCh := locked.WaitCh()
+		locked.Unlock()
+		<-waitCh
+		locked = l.db.bcast.Lock()
+	}
+	if l.state == leaseReleased {
+		err := l.err
+		locked.Unlock()
+		return err
+	}
+	if l.db.closed.Load() {
+		l.state = leaseReleased
+		delete(l.db.leases, l.off)
+		locked.Broadcast()
+		locked.Unlock()
+		return nil
+	}
+	l.state = leaseReleasing
+
+	// Keep Close waiting until unlock returns so it cannot close the file
+	// descriptor while unlock runs outside bcast.
+	l.db.lockWaits.Add(1)
+	locked.Unlock()
+
+	// Unlock the byte outside bcast while db.leases[l.off] remains occupied.
+	unlockErr := l.db.s.unlock(l.off)
+	l.db.lockWaits.Done()
+
+	// Record the outcome, drop the claim, and wake waiters.
+	locked = l.db.bcast.Lock()
+	l.err = unlockErr
+	l.state = leaseReleased
+	delete(l.db.leases, l.off)
+	locked.Broadcast()
+	locked.Unlock()
+	return unlockErr
 }
