@@ -263,4 +263,132 @@ describe('Code engine guarantees', () => {
       host.remove()
     }
   })
+
+  test('PlainKeymap search cache two-size scaling (1,000 vs 100,000 lines) skips rescans on Next/Prev', () => {
+    const runAtSize = (lineCount: number) => {
+      // Spread 40 matches evenly across the file so stepping exercises wrap-around too.
+      const stride = Math.floor(lineCount / 40)
+      const lines = Array.from({ length: lineCount }, (_, i) =>
+        i % stride === 0
+          ? `const target_${i} = needleToken(${i})`
+          : `const filler_${i} = ${i}`,
+      )
+      const editor = new Editor(lines.join('\n'), languages.get('ts'))
+      const keymap = new PlainKeymap(editor)
+      editor.keymap = keymap
+
+      // Initial search scans once and caches every match position for (doc.rev, query).
+      keymap.openSearch()
+      keymap.setSearch('NEEDLETOKEN')
+      const initialStatus = keymap.searchStatus()
+      const scansAfterQuery = keymap.searchScans
+      expect(scansAfterQuery).toBe(1)
+      expect(initialStatus?.index).toBe(0)
+      expect(initialStatus?.total).toBe(40)
+
+      // Stepping forward and backward 80 times performs zero full-document rescans.
+      const t0 = performance.now()
+      for (let i = 1; i <= 45; i++) {
+        keymap.stepSearch(1)
+        expect(keymap.searchStatus()?.index).toBe(i % 40)
+      }
+      for (let i = 44; i >= 10; i--) {
+        keymap.stepSearch(-1)
+        expect(keymap.searchStatus()?.index).toBe(i % 40)
+      }
+      const stepMs = performance.now() - t0
+      const scansAfterSteps = keymap.searchScans
+
+      // Editing the document invalidates the cache on the next step and refreshes totals.
+      editor.doc.replace(
+        { line: 1, col: 0 },
+        { line: 1, col: 0 },
+        '// needleToken extra\n',
+      )
+      keymap.stepSearch(1)
+      const statusAfterEdit = keymap.searchStatus()
+      const scansAfterEdit = keymap.searchScans
+
+      // Changing the query replaces the cached entry, and closing clears highlights.
+      keymap.setSearch('filler_5 =')
+      const statusNewQuery = keymap.searchStatus()
+      const scansAfterNewQuery = keymap.searchScans
+      keymap.closeSearch()
+      editor.dispose()
+
+      return {
+        scansAfterQuery,
+        scansAfterSteps,
+        stepMs,
+        statusAfterEdit,
+        scansAfterEdit,
+        statusNewQuery,
+        scansAfterNewQuery,
+      }
+    }
+
+    const small = runAtSize(1_000)
+    const large = runAtSize(100_000)
+
+    expect(small.scansAfterSteps).toBe(1)
+    expect(large.scansAfterSteps).toBe(1)
+    expect(small.scansAfterEdit).toBe(2)
+    expect(large.scansAfterEdit).toBe(2)
+    expect(small.statusAfterEdit?.total).toBe(41)
+    expect(large.statusAfterEdit?.total).toBe(41)
+    expect(small.scansAfterNewQuery).toBe(3)
+    expect(large.scansAfterNewQuery).toBe(3)
+    expect(small.statusNewQuery).toEqual({
+      query: 'filler_5 =',
+      index: 0,
+      total: 1,
+    })
+    expect(large.statusNewQuery).toEqual({
+      query: 'filler_5 =',
+      index: 0,
+      total: 1,
+    })
+    expect(large.stepMs).toBeLessThan(20)
+  })
+
+  test('PlainKeymap search cache stays bounded and accurate past the 10,000-match cap', () => {
+    const lines = Array.from({ length: 10_500 }, (_, i) => `hit_${i}`)
+    const editor = new Editor(lines.join('\n'), languages.get('txt'), true)
+    const keymap = new PlainKeymap(editor)
+    editor.keymap = keymap
+
+    keymap.openSearch()
+    keymap.setSearch('hit')
+    expect(keymap.searchScans).toBe(1)
+    expect(keymap.searchStatus()).toEqual({
+      query: 'hit',
+      index: 0,
+      total: 10_000,
+    })
+
+    // Stepping inside the first 10,000 matches reuses the cached prefix without rescanning.
+    keymap.stepSearch(1)
+    expect(keymap.searchScans).toBe(1)
+    expect(keymap.searchStatus()).toEqual({
+      query: 'hit',
+      index: 1,
+      total: 10_000,
+    })
+
+    // Jumping past the 10,000th match reports index -1 while keeping searchScans at 1.
+    editor.anchor = null
+    editor.move({ line: 10_100, col: 0 })
+    keymap.stepSearch(1)
+    expect(keymap.searchScans).toBe(1)
+    expect(keymap.searchStatus()).toEqual({
+      query: 'hit',
+      index: -1,
+      total: 10_000,
+    })
+    expect(editor.selection()).toEqual({
+      from: { line: 10_101, col: 0 },
+      to: { line: 10_101, col: 3 },
+    })
+    editor.dispose()
+  })
 })

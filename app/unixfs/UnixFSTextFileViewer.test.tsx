@@ -798,6 +798,7 @@ describe('UnixFSTextFileViewer CodeView integration', () => {
     expect(container.querySelectorAll('.cv-row i').length).toBeGreaterThan(0)
     const codeRoot = container.querySelector('.cv') as HTMLElement | null
     expect(codeRoot).not.toBeNull()
+    expect(codeRoot?.classList.contains('cv-wrap')).toBe(true)
     expect(codeRoot?.style.getPropertyValue('--cv-background')).toBe('#222222')
     const header = container.querySelector('header')
     expect(header?.style.getPropertyValue('--cv-background') ?? '').toBe('')

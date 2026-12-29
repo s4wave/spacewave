@@ -9,7 +9,7 @@ import { languages } from '../highlight/languages/index.js'
 import { tokenize } from '../highlight/lines.js'
 import { spectrum } from '../theme.js'
 import { codeBlockHtml, codeHtml } from './html.js'
-import { diffTexts, parsePatch } from './patch.js'
+import { diffTexts, parsePatch, type Hunk } from './patch.js'
 
 describe('static html and patch', () => {
   test('a patch with full context highlights each side as the whole file', () => {
@@ -157,5 +157,164 @@ describe('static html and patch', () => {
     next[14] = 'const v14 = 114'
     const split = diffTexts(base.join('\n'), next.join('\n'), ts, 2)
     expect(split).toHaveLength(2)
+  })
+
+  test('diffTexts produces minimal edit scripts that reconstruct target text across 200 random pairs', () => {
+    // Reconstruct target lines by applying hunks to beforeLines and checking context.
+    const applyHunks = (beforeLines: string[], hunks: Hunk[]): string[] => {
+      const out: string[] = []
+      let cursor = 0
+      for (const hunk of hunks) {
+        const firstBefore = hunk.lines.find((l) => l.before !== null)?.before
+        const start = firstBefore != null ? firstBefore - 1 : cursor
+        while (cursor < start) out.push(beforeLines[cursor++])
+        for (const line of hunk.lines) {
+          if (line.kind === 'same') {
+            expect(beforeLines[cursor]).toBe(line.text)
+            out.push(line.text)
+            cursor++
+          } else if (line.kind === 'removed') {
+            expect(beforeLines[cursor]).toBe(line.text)
+            cursor++
+          } else {
+            out.push(line.text)
+          }
+        }
+      }
+      while (cursor < beforeLines.length) out.push(beforeLines[cursor++])
+      return out
+    }
+
+    // Compute exact minimal edit distance via DP LCS on small arrays.
+    const exactDistance = (a: string[], b: string[]): number => {
+      const dp = Array.from(
+        { length: a.length + 1 },
+        () => new Int32Array(b.length + 1),
+      )
+      for (let i = a.length - 1; i >= 0; i--) {
+        for (let j = b.length - 1; j >= 0; j--) {
+          dp[i][j] =
+            a[i] === b[j]
+              ? dp[i + 1][j + 1] + 1
+              : Math.max(dp[i + 1][j], dp[i][j + 1])
+        }
+      }
+      return a.length + b.length - 2 * dp[0][0]
+    }
+
+    let seed = 42
+    const nextInt = (max: number) =>
+      (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % max
+    const vocab = ['a', 'b', 'c', 'd', 'e', '']
+    const txt = languages.get('txt')
+
+    for (let round = 0; round < 200; round++) {
+      const n = nextInt(25)
+      const m = nextInt(25)
+      const beforeLines = Array.from(
+        { length: n },
+        () => vocab[nextInt(vocab.length)],
+      )
+      const afterLines = Array.from(
+        { length: m },
+        () => vocab[nextInt(vocab.length)],
+      )
+      const before = n === 0 ? '' : `${beforeLines.join('\n')}\n`
+      const after = m === 0 ? '' : `${afterLines.join('\n')}\n`
+
+      const hunks = diffTexts(before, after, txt, 2)
+      expect(applyHunks(beforeLines, hunks)).toEqual(afterLines)
+
+      const edits = hunks.reduce(
+        (sum, hunk) =>
+          sum + hunk.lines.filter((line) => line.kind !== 'same').length,
+        0,
+      )
+      expect(edits).toBe(exactDistance(beforeLines, afterLines))
+    }
+  })
+
+  test('diffTexts bounds Int32Array working memory on large diverging diffs (1,000 vs 10,000 lines)', () => {
+    // Track Int32Array byte allocations made during diffTexts deterministically.
+    const measureInt32Bytes = (fn: () => Hunk[]) => {
+      const OriginalInt32Array = globalThis.Int32Array
+      let allocatedBytes = 0
+      const TrackedInt32Array = new Proxy(OriginalInt32Array, {
+        construct(target, args, newTarget) {
+          const instance = Reflect.construct(
+            target,
+            args,
+            newTarget,
+          ) as Int32Array
+          allocatedBytes += instance.byteLength
+          return instance
+        },
+      })
+      globalThis.Int32Array = TrackedInt32Array
+      try {
+        const hunks = fn()
+        return { hunks, allocatedBytes }
+      } finally {
+        globalThis.Int32Array = OriginalInt32Array
+      }
+    }
+
+    const applyHunks = (beforeLines: string[], hunks: Hunk[]): string[] => {
+      const out: string[] = []
+      let cursor = 0
+      for (const hunk of hunks) {
+        const firstBefore = hunk.lines.find((l) => l.before !== null)?.before
+        const start = firstBefore != null ? firstBefore - 1 : cursor
+        while (cursor < start) out.push(beforeLines[cursor++])
+        for (const line of hunk.lines) {
+          if (line.kind === 'same') {
+            out.push(line.text)
+            cursor++
+          } else if (line.kind === 'removed') {
+            cursor++
+          } else {
+            out.push(line.text)
+          }
+        }
+      }
+      while (cursor < beforeLines.length) out.push(beforeLines[cursor++])
+      return out
+    }
+
+    const txt = languages.get('txt')
+
+    // Case 1: 1,000-line diverging diff (D = 2,000, inside maxMyersDistance).
+    const before1k = Array.from({ length: 1_000 }, (_, i) => `old_${i}`)
+    const after1k = Array.from({ length: 1_000 }, (_, i) => `new_${i}`)
+    const res1k = measureInt32Bytes(() =>
+      diffTexts(`${before1k.join('\n')}\n`, `${after1k.join('\n')}\n`, txt, 2),
+    )
+    expect(applyHunks(before1k, res1k.hunks)).toEqual(after1k)
+    expect(res1k.allocatedBytes).toBeLessThanOrEqual(64 * 1024)
+
+    // Case 2: 4,000-line diverging diff (D = 8,000, triggers maxMyersDistance fallback).
+    const before4k = Array.from({ length: 4_000 }, (_, i) => `before_${i}`)
+    const after4k = Array.from({ length: 4_000 }, (_, i) => `after_${i}`)
+    const res4k = measureInt32Bytes(() =>
+      diffTexts(`${before4k.join('\n')}\n`, `${after4k.join('\n')}\n`, txt, 2),
+    )
+    expect(applyHunks(before4k, res4k.hunks)).toEqual(after4k)
+    expect(res4k.allocatedBytes).toBeLessThanOrEqual(64 * 1024)
+
+    // Case 3: 10,000-line file with 1,000 scattered edits (D = 2,000, deep recursion).
+    const before10k = Array.from({ length: 10_000 }, (_, i) => `line_${i}`)
+    const after10k = before10k.map((line, i) =>
+      i % 10 === 0 ? `changed_${i}` : line,
+    )
+    const res10k = measureInt32Bytes(() =>
+      diffTexts(
+        `${before10k.join('\n')}\n`,
+        `${after10k.join('\n')}\n`,
+        txt,
+        2,
+      ),
+    )
+    expect(applyHunks(before10k, res10k.hunks)).toEqual(after10k)
+    expect(res10k.allocatedBytes).toBeLessThanOrEqual(64 * 1024)
   })
 })

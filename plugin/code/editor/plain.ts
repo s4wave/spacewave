@@ -19,12 +19,65 @@ interface MatchRange {
   to: number
 }
 
+interface MatchCache {
+  rev: number
+  query: string
+  matches: MatchRange[]
+  capped: boolean
+}
+
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 function buildSearchPattern(query: string): RegExp {
   return new RegExp(escapeRegExp(query), 'giu')
+}
+
+function compareMatchToPos(match: MatchRange, pos: Pos): number {
+  return match.line - pos.line || match.from - pos.col
+}
+
+// findMatchIndexForward returns the first cached match at or after start, wrapping to 0.
+function findMatchIndexForward(matches: MatchRange[], start: Pos): number {
+  let low = 0
+  let high = matches.length
+  while (low < high) {
+    const mid = (low + high) >> 1
+    if (compareMatchToPos(matches[mid], start) < 0) low = mid + 1
+    else high = mid
+  }
+  return low < matches.length ? low : 0
+}
+
+// findMatchIndexBackward returns the last cached match strictly before start, wrapping to the end.
+function findMatchIndexBackward(matches: MatchRange[], start: Pos): number {
+  let low = 0
+  let high = matches.length
+  while (low < high) {
+    const mid = (low + high) >> 1
+    if (compareMatchToPos(matches[mid], start) < 0) low = mid + 1
+    else high = mid
+  }
+  return low > 0 ? low - 1 : matches.length - 1
+}
+
+// findExactMatchIndex locates target in the sorted match cache, or returns -1 past the cap.
+function findExactMatchIndex(
+  matches: MatchRange[],
+  target: MatchRange,
+): number {
+  let low = 0
+  let high = matches.length - 1
+  while (low <= high) {
+    const mid = (low + high) >> 1
+    const cmp =
+      matches[mid].line - target.line || matches[mid].from - target.from
+    if (cmp === 0) return mid
+    if (cmp < 0) low = mid + 1
+    else high = mid - 1
+  }
+  return -1
 }
 
 /** PlainKeymap is ordinary text editing with the platform's usual keys and Cmd/Ctrl+F search. */
@@ -35,6 +88,9 @@ export class PlainKeymap implements Keymap {
   private searchOrigin: Pos = { line: 0, col: 0 }
   private matchCount = 0
   private matchIndex = -1
+  private matchCache: MatchCache | null = null
+  /** searchScans counts full-document search scans, for tests. */
+  searchScans = 0
 
   constructor(private readonly editor: Editor) {}
 
@@ -58,6 +114,7 @@ export class PlainKeymap implements Keymap {
 
   /** openSearch opens in-viewer search, pre-filling from a single-line selection if present. */
   openSearch(): void {
+    // Capture the search origin and pre-fill from a single-line selection.
     const { editor } = this
     const range = editor.selection()
     this.searching = true
@@ -66,6 +123,8 @@ export class PlainKeymap implements Keymap {
       const selected = editor.doc.slice(range.from, range.to)
       if (selected) this.searchText = selected
     }
+
+    // Highlight and select the nearest match from the origin.
     this.applySearch(this.searchOrigin)
   }
 
@@ -78,6 +137,7 @@ export class PlainKeymap implements Keymap {
 
   /** stepSearch moves to the next (1) or previous (-1) match wrapping around the file. */
   stepSearch(step: 1 | -1): void {
+    // Resolve the search boundary from the current selection or cursor.
     if (!this.searchText) return
     const { editor } = this
     editor.query ??= buildSearchPattern(this.searchText)
@@ -90,6 +150,30 @@ export class PlainKeymap implements Keymap {
         : range
           ? { line: range.from.line, col: range.from.col }
           : { line: editor.head.line, col: editor.head.col }
+
+    // Reuse cached match positions for (doc.rev, searchText) in O(log M).
+    const cache = this.ensureMatchCache()
+    if (cache.matches.length === 0) {
+      this.matchCount = 0
+      this.matchIndex = -1
+      editor.changed()
+      return
+    }
+    if (!cache.capped) {
+      const startLine = Math.max(
+        0,
+        Math.min(start.line, editor.doc.lines.length - 1),
+      )
+      const pos: Pos = { line: startLine, col: start.col }
+      const index =
+        step > 0
+          ? findMatchIndexForward(cache.matches, pos)
+          : findMatchIndexBackward(cache.matches, pos)
+      this.selectCachedMatch(cache.matches[index], index, cache.matches.length)
+      return
+    }
+
+    // Past the 10,000-match cap, scan locally and binary search the cached prefix.
     const found = this.findMatch(start, step)
     if (!found) {
       this.matchCount = 0
@@ -97,7 +181,8 @@ export class PlainKeymap implements Keymap {
       editor.changed()
       return
     }
-    this.selectMatch(found)
+    const index = findExactMatchIndex(cache.matches, found)
+    this.selectCachedMatch(found, index, cache.matches.length)
   }
 
   /** closeSearch closes in-viewer search and clears match highlights. */
@@ -106,6 +191,7 @@ export class PlainKeymap implements Keymap {
     this.searching = false
     this.matchCount = 0
     this.matchIndex = -1
+    this.matchCache = null
     this.editor.query = null
     this.editor.changed()
   }
@@ -232,15 +318,40 @@ export class PlainKeymap implements Keymap {
   }
 
   private applySearch(from: Pos): void {
+    // Clear query highlights and cached positions when the query is empty.
     const { editor } = this
     if (!this.searchText) {
       editor.query = null
+      this.matchCache = null
       this.matchCount = 0
       this.matchIndex = -1
       editor.changed()
       return
     }
+
+    // Build or reuse the single-query match cache and select the nearest hit.
     editor.query = buildSearchPattern(this.searchText)
+    const cache = this.ensureMatchCache()
+    if (cache.matches.length === 0) {
+      this.matchCount = 0
+      this.matchIndex = -1
+      editor.changed()
+      return
+    }
+    if (!cache.capped) {
+      const startLine = Math.max(
+        0,
+        Math.min(from.line, editor.doc.lines.length - 1),
+      )
+      const index = findMatchIndexForward(cache.matches, {
+        line: startLine,
+        col: from.col,
+      })
+      this.selectCachedMatch(cache.matches[index], index, cache.matches.length)
+      return
+    }
+
+    // Past the count cap, locate the nearest hit and look up its cached index.
     const found = this.findMatch(from, 1)
     if (!found) {
       this.matchCount = 0
@@ -248,26 +359,70 @@ export class PlainKeymap implements Keymap {
       editor.changed()
       return
     }
-    this.selectMatch(found)
+    const index = findExactMatchIndex(cache.matches, found)
+    this.selectCachedMatch(found, index, cache.matches.length)
   }
 
-  private selectMatch(found: MatchRange): void {
+  private selectCachedMatch(
+    found: MatchRange,
+    index: number,
+    total: number,
+  ): void {
     const { editor } = this
-    this.countMatches(found)
+    this.matchCount = total
+    this.matchIndex = index
     editor.anchor = { line: found.line, col: found.from }
     editor.move({ line: found.line, col: found.to })
   }
 
+  private ensureMatchCache(): MatchCache {
+    // Return the cached match index when document revision and query are unchanged.
+    const { doc } = this.editor
+    if (
+      this.matchCache &&
+      this.matchCache.rev === doc.rev &&
+      this.matchCache.query === this.searchText
+    ) {
+      return this.matchCache
+    }
+
+    // Scan lines once up to maxCountedMatches and retain only the active query.
+    this.searchScans++
+    const { lines } = doc
+    const query = this.searchText
+    const lowerQuery = query.toLowerCase()
+    const pattern = this.editor.query ?? buildSearchPattern(query)
+    const matches: MatchRange[] = []
+    let capped = false
+    for (let line = 0; line < lines.length; line++) {
+      const hits = lineMatches(lines[line], query, lowerQuery, pattern)
+      for (const hit of hits) {
+        if (matches.length >= maxCountedMatches) {
+          capped = true
+          break
+        }
+        matches.push({ line, from: hit.from, to: hit.to })
+      }
+      if (capped) break
+    }
+    this.matchCache = { rev: doc.rev, query, matches, capped }
+    return this.matchCache
+  }
+
   private findMatch(start: Pos, step: 1 | -1): MatchRange | null {
+    // Prepare search bounds and lowercased query for capped fallback stepping.
     const { lines } = this.editor.doc
     const count = lines.length
     if (count === 0 || !this.searchText) return null
     const startLine = Math.max(0, Math.min(start.line, count - 1))
+    const lowerQuery = this.searchText.toLowerCase()
     const pattern = this.editor.query ?? buildSearchPattern(this.searchText)
+
+    // Scan outward from startLine wrapping once around the document.
     for (let offset = 0; offset <= count; offset++) {
       const line = (startLine + offset * step + count) % count
       const text = lines[line]
-      const matches = lineMatches(text, this.searchText, pattern)
+      const matches = lineMatches(text, this.searchText, lowerQuery, pattern)
       if (matches.length === 0) continue
       if (offset === 0) {
         if (step > 0) {
@@ -285,27 +440,6 @@ export class PlainKeymap implements Keymap {
       return { line, from: chosen.from, to: chosen.to }
     }
     return null
-  }
-
-  private countMatches(target: MatchRange): void {
-    const { lines } = this.editor.doc
-    const pattern = this.editor.query ?? buildSearchPattern(this.searchText)
-    let total = 0
-    let index = -1
-    for (
-      let line = 0;
-      line < lines.length && total < maxCountedMatches;
-      line++
-    ) {
-      const matches = lineMatches(lines[line], this.searchText, pattern)
-      for (const m of matches) {
-        if (line === target.line && m.from === target.from) index = total
-        total++
-        if (total >= maxCountedMatches) break
-      }
-    }
-    this.matchCount = total
-    this.matchIndex = index
   }
 
   private replace(text: string): void {
@@ -395,11 +529,12 @@ export class PlainKeymap implements Keymap {
 function lineMatches(
   text: string,
   query: string,
+  lowerQuery: string,
   pattern: RegExp,
 ): { from: number; to: number }[] {
+  // Use indexOf on lowercased strings when case folding preserves UTF-16 offsets.
   const out: { from: number; to: number }[] = []
   if (!query || !text) return out
-  const lowerQuery = query.toLowerCase()
   const lowerText = text.toLowerCase()
   if (lowerQuery.length === query.length && lowerText.length === text.length) {
     let at = lowerText.indexOf(lowerQuery, 0)
@@ -409,6 +544,8 @@ function lineMatches(
     }
     return out
   }
+
+  // Fall back to Unicode regex matching when case folding changes string length.
   pattern.lastIndex = 0
   for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
     if (match[0])

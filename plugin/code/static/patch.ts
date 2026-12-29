@@ -86,6 +86,13 @@ interface DiffOp {
   afterIdx: number | null
 }
 
+interface MiddleSnake {
+  x: number
+  y: number
+  u: number
+  v: number
+}
+
 /**
  * diffTexts computes unified diff hunks between before and after with full-file
  * syntax highlighting for each side and inline changed-character spans.
@@ -234,8 +241,9 @@ function formatRange(
   return `@@ -${oldPart} +${newPart} @@`
 }
 
-// myersDiff computes an O(ND) shortest edit script over midA and midB,
-// falling back to a full replace block if edit distance exceeds maxMyersDistance.
+// myersDiff computes an O(ND) shortest edit script over midA and midB in O(D)
+// working space via Myers divide-and-conquer, falling back to a full replace
+// block if edit distance exceeds maxMyersDistance.
 function myersDiff(
   midA: string[],
   midB: string[],
@@ -259,36 +267,16 @@ function myersDiff(
     }))
   }
 
-  // Advance Myers frontiers until (n, m) is reached or the distance cap trips.
+  // Allocate two reusable O(maxD) frontiers shared across recursive splits.
   const maxD = Math.min(n + m, maxMyersDistance)
-  const offset = maxD
-  const v = new Int32Array(2 * maxD + 1)
-  const trace: Int32Array[] = []
-  let foundD = -1
-
-  for (let d = 0; d <= maxD; d++) {
-    trace.push(v.slice(offset - d, offset + d + 1))
-    for (let k = -d; k <= d; k += 2) {
-      let x =
-        k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1])
-          ? v[offset + k + 1]
-          : v[offset + k - 1] + 1
-      let y = x - k
-      while (x < n && y < m && midA[x] === midB[y]) {
-        x++
-        y++
-      }
-      v[offset + k] = x
-      if (x >= n && y >= m) {
-        foundD = d
-        break
-      }
-    }
-    if (foundD >= 0) break
-  }
+  const maxHalf = Math.floor((maxD + 1) / 2)
+  const offset = maxHalf + 1
+  const vf = new Int32Array(2 * offset + 1)
+  const vb = new Int32Array(2 * offset + 1)
 
   // Fall back to delete-all then insert-all when two huge slices diverge fully.
-  if (foundD < 0) {
+  const root = findMiddleSnake(midA, 0, n, midB, 0, m, maxD, vf, vb, offset)
+  if (!root) {
     const fallback: DiffOp[] = []
     for (let i = 0; i < n; i++) {
       fallback.push({
@@ -307,52 +295,314 @@ function myersDiff(
     return fallback
   }
 
-  // Backtrack from (n, m) through saved frontiers to emit ordered edit ops.
-  const reversed: DiffOp[] = []
-  let x = n
-  let y = m
-  for (let step = foundD; step > 0; step--) {
-    const prevV = trace[step]
-    const k = x - y
-    const prevK =
-      k === -step || (k !== step && prevV[k - 1 + step] < prevV[k + 1 + step])
-        ? k + 1
-        : k - 1
-    const prevX = prevV[prevK + step]
-    const prevY = prevX - prevK
+  // Recursively build the shortest edit script and normalize change runs.
+  const ops: DiffOp[] = []
+  emitDiffSplit(
+    midA,
+    0,
+    n,
+    midB,
+    0,
+    m,
+    root,
+    baseIndex,
+    maxD,
+    vf,
+    vb,
+    offset,
+    ops,
+  )
+  normalizeChangeRuns(ops)
+  return ops
+}
 
-    while (x > prevX && y > prevY) {
-      x--
-      y--
-      reversed.push({
-        kind: 'same',
-        beforeIdx: baseIndex + x,
-        afterIdx: baseIndex + y,
-      })
+// findMiddleSnake locates a midpoint diagonal snake of a shortest edit path
+// between a[aStart..aEnd) and b[bStart..bEnd) within maxD edits. Callers must
+// trim equal prefix and suffix lines first so both ends differ.
+function findMiddleSnake(
+  a: string[],
+  aStart: number,
+  aEnd: number,
+  b: string[],
+  bStart: number,
+  bEnd: number,
+  maxD: number,
+  vf: Int32Array,
+  vb: Int32Array,
+  offset: number,
+): MiddleSnake | null {
+  // Seed d = 0 at (0, 0) and (n, m); trimmed ends ensure edit distance >= 2.
+  const n = aEnd - aStart
+  const m = bEnd - bStart
+  const delta = n - m
+  const odd = (delta & 1) !== 0
+  const limit = Math.min(n + m, maxD)
+  const maxHalf = Math.floor((limit + 1) / 2)
+  vf[offset] = 0
+  vb[offset] = n
+
+  // Alternate forward and backward frontier steps until the paths meet.
+  for (let d = 1; d <= maxHalf; d++) {
+    // Advance forward frontier one edit step on diagonals -d .. d within grid bounds.
+    for (let k = -d; k <= d; k += 2) {
+      const canDown =
+        k !== d && vf[offset + k + 1] >= 0 && vf[offset + k + 1] - k <= m
+      const canRight =
+        k !== -d && vf[offset + k - 1] >= 0 && vf[offset + k - 1] + 1 <= n
+      let x: number
+      if (canDown && canRight) {
+        x =
+          vf[offset + k - 1] < vf[offset + k + 1]
+            ? vf[offset + k + 1]
+            : vf[offset + k - 1] + 1
+      } else if (canDown) {
+        x = vf[offset + k + 1]
+      } else if (canRight) {
+        x = vf[offset + k - 1] + 1
+      } else {
+        vf[offset + k] = -1
+        continue
+      }
+      const x0 = x
+      const y0 = x - k
+      let y = y0
+      while (x < n && y < m && a[aStart + x] === b[bStart + y]) {
+        x++
+        y++
+      }
+      vf[offset + k] = x
+      if (odd && 2 * d - 1 <= limit) {
+        const c = k - delta
+        if (
+          c >= -(d - 1) &&
+          c <= d - 1 &&
+          vb[offset + c] <= n &&
+          x >= vb[offset + c]
+        ) {
+          return { x: x0, y: y0, u: x, v: y }
+        }
+      }
     }
-    if (x === prevX) {
-      y--
-      reversed.push({ kind: 'added', beforeIdx: null, afterIdx: baseIndex + y })
-    } else {
-      x--
-      reversed.push({
-        kind: 'removed',
-        beforeIdx: baseIndex + x,
-        afterIdx: null,
-      })
+
+    if (!odd && 2 * d > limit) break
+
+    // Advance backward frontier one edit step on diagonals d .. -d within grid bounds.
+    for (let c = d; c >= -d; c -= 2) {
+      const k = c + delta
+      const canLeft =
+        c !== d && vb[offset + c + 1] <= n && vb[offset + c + 1] - 1 >= 0
+      const canUp =
+        c !== -d && vb[offset + c - 1] <= n && vb[offset + c - 1] - k >= 0
+      let x: number
+      if (canLeft && canUp) {
+        x =
+          vb[offset + c - 1] < vb[offset + c + 1]
+            ? vb[offset + c - 1]
+            : vb[offset + c + 1] - 1
+      } else if (canUp) {
+        x = vb[offset + c - 1]
+      } else if (canLeft) {
+        x = vb[offset + c + 1] - 1
+      } else {
+        vb[offset + c] = n + 1
+        continue
+      }
+      const u = x
+      const v = x - k
+      let y = v
+      while (x > 0 && y > 0 && a[aStart + x - 1] === b[bStart + y - 1]) {
+        x--
+        y--
+      }
+      vb[offset + c] = x
+      if (!odd && 2 * d <= limit) {
+        if (k >= -d && k <= d && vf[offset + k] >= 0 && vf[offset + k] >= x) {
+          return { x, y, u, v }
+        }
+      }
     }
   }
-  while (x > 0 && y > 0) {
-    x--
-    y--
-    reversed.push({
+
+  return null
+}
+
+// diffRange appends the minimal edit ops for a[aStart..aEnd) vs b[bStart..bEnd).
+function diffRange(
+  a: string[],
+  aStart: number,
+  aEnd: number,
+  b: string[],
+  bStart: number,
+  bEnd: number,
+  baseIndex: number,
+  maxD: number,
+  vf: Int32Array,
+  vb: Int32Array,
+  offset: number,
+  ops: DiffOp[],
+): void {
+  // Emit equal prefix lines directly before searching the remaining middle.
+  while (aStart < aEnd && bStart < bEnd && a[aStart] === b[bStart]) {
+    ops.push({
       kind: 'same',
-      beforeIdx: baseIndex + x,
-      afterIdx: baseIndex + y,
+      beforeIdx: baseIndex + aStart,
+      afterIdx: baseIndex + bStart,
+    })
+    aStart++
+    bStart++
+  }
+
+  // Defer equal suffix lines until the middle subproblem finishes.
+  let suffixLen = 0
+  while (aStart < aEnd && bStart < bEnd && a[aEnd - 1] === b[bEnd - 1]) {
+    aEnd--
+    bEnd--
+    suffixLen++
+  }
+
+  // Emit base cases directly or split recursively around the middle snake.
+  if (aStart === aEnd) {
+    for (let j = bStart; j < bEnd; j++) {
+      ops.push({ kind: 'added', beforeIdx: null, afterIdx: baseIndex + j })
+    }
+  } else if (bStart === bEnd) {
+    for (let i = aStart; i < aEnd; i++) {
+      ops.push({ kind: 'removed', beforeIdx: baseIndex + i, afterIdx: null })
+    }
+  } else {
+    const snake = findMiddleSnake(
+      a,
+      aStart,
+      aEnd,
+      b,
+      bStart,
+      bEnd,
+      maxD,
+      vf,
+      vb,
+      offset,
+    )!
+    emitDiffSplit(
+      a,
+      aStart,
+      aEnd,
+      b,
+      bStart,
+      bEnd,
+      snake,
+      baseIndex,
+      maxD,
+      vf,
+      vb,
+      offset,
+      ops,
+    )
+  }
+
+  // Append the equal suffix lines in forward order.
+  for (let i = 0; i < suffixLen; i++) {
+    ops.push({
+      kind: 'same',
+      beforeIdx: baseIndex + aEnd + i,
+      afterIdx: baseIndex + bEnd + i,
     })
   }
-  reversed.reverse()
-  return reversed
+}
+
+// emitDiffSplit emits the left subproblem, middle snake, and right subproblem.
+function emitDiffSplit(
+  a: string[],
+  aStart: number,
+  aEnd: number,
+  b: string[],
+  bStart: number,
+  bEnd: number,
+  snake: MiddleSnake,
+  baseIndex: number,
+  maxD: number,
+  vf: Int32Array,
+  vb: Int32Array,
+  offset: number,
+  ops: DiffOp[],
+): void {
+  // Emit edits preceding the middle snake.
+  diffRange(
+    a,
+    aStart,
+    aStart + snake.x,
+    b,
+    bStart,
+    bStart + snake.y,
+    baseIndex,
+    maxD,
+    vf,
+    vb,
+    offset,
+    ops,
+  )
+
+  // Emit matching lines along the middle snake.
+  for (let i = snake.x, j = snake.y; i < snake.u; i++, j++) {
+    ops.push({
+      kind: 'same',
+      beforeIdx: baseIndex + aStart + i,
+      afterIdx: baseIndex + bStart + j,
+    })
+  }
+
+  // Emit edits following the middle snake.
+  diffRange(
+    a,
+    aStart + snake.u,
+    aEnd,
+    b,
+    bStart + snake.v,
+    bEnd,
+    baseIndex,
+    maxD,
+    vf,
+    vb,
+    offset,
+    ops,
+  )
+}
+
+// normalizeChangeRuns orders removed lines before added lines within each
+// contiguous change block so unified diffs and inline pairing stay canonical.
+function normalizeChangeRuns(ops: DiffOp[]): void {
+  let i = 0
+  while (i < ops.length) {
+    // Advance past unchanged lines to locate the next contiguous change block.
+    if (ops[i].kind === 'same') {
+      i++
+      continue
+    }
+    let end = i + 1
+    while (end < ops.length && ops[end].kind !== 'same') end++
+
+    // Reorder only when an added line precedes a removed line inside the run.
+    let hasOutOfOrder = false
+    let sawAdded = false
+    for (let j = i; j < end; j++) {
+      if (ops[j].kind === 'added') sawAdded = true
+      else if (sawAdded) {
+        hasOutOfOrder = true
+        break
+      }
+    }
+    if (hasOutOfOrder) {
+      const removed: DiffOp[] = []
+      const added: DiffOp[] = []
+      for (let j = i; j < end; j++) {
+        if (ops[j].kind === 'removed') removed.push(ops[j])
+        else added.push(ops[j])
+      }
+      let write = i
+      for (const op of removed) ops[write++] = op
+      for (const op of added) ops[write++] = op
+    }
+    i = end
+  }
 }
 
 // pair marks what changed between removed lines and the lines that replace them.

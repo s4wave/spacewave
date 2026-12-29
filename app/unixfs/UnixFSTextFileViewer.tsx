@@ -864,6 +864,7 @@ function ReadBody({
           text={view.text}
           language={language}
           readOnly
+          wrap
           highlightLine={line}
           keymap={keymap}
           onStatusChange={onStatusChange}
@@ -1005,6 +1006,7 @@ function DraftBody({
               text={theirText}
               language={language}
               readOnly
+              wrap
               ariaLabel="Their version"
               keymap={keymap}
             />
@@ -1024,6 +1026,7 @@ function DraftBody({
             text={draft.from.text}
             language={language}
             readOnly={!!draft.saving}
+            wrap
             keymap={keymap}
             onEdit={onEditorEdit}
             onStatusChange={onStatusChange}
