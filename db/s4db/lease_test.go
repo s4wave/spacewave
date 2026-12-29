@@ -270,9 +270,7 @@ func TestLeaseReleaseConcurrentStress(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for g := range 12 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := range 40 {
 				name := names[(g+i)%len(names)]
 				off := leaseOff(name)
@@ -319,7 +317,7 @@ func TestLeaseReleaseConcurrentStress(t *testing.T) {
 				}()
 				relWG.Wait()
 			}
-		}()
+		})
 	}
 	wg.Wait()
 }
