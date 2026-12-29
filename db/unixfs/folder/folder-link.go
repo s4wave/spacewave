@@ -143,7 +143,7 @@ func NewFolderLinkWithOptions(
 	// Refuse linking Spacewave's own state directory unconditionally.
 	cleanFolder := filepath.Clean(folder)
 	canonicalFolder := resolveCanonicalPath(cleanFolder)
-	forbidden := forbiddenRoots()
+	forbidden := forbiddenRootsWithOptions(opts.HomeDir, opts.ExtraForbiddenRoots)
 	if isForbiddenPath(cleanFolder, forbidden) || isForbiddenPath(canonicalFolder, forbidden) {
 		return nil, errors.Wrap(ErrForbiddenFolder, cleanFolder)
 	}
@@ -598,7 +598,7 @@ func (s *folderSync) reindex(rel []string) error {
 	dirRel, name := rel[:len(rel)-1], rel[len(rel)-1]
 	path := filepath.Join(append([]string{s.folder}, rel...)...)
 	canonicalPath := filepath.Join(append([]string{s.canonicalFolder}, rel...)...)
-	if isForbiddenPath(path, s.forbidden) || isForbiddenPath(canonicalPath, s.forbidden) {
+	if IsForbiddenPath(path, s.forbidden) || isForbiddenPath(canonicalPath, s.forbidden) {
 		return nil
 	}
 	info, err := os.Lstat(path)
@@ -754,7 +754,7 @@ func (s *folderSync) dir(path string, parent []string, all bool) error {
 		}
 		childPath := filepath.Join(path, name)
 		canonicalChild := filepath.Join(append(append([]string{s.canonicalFolder}, dirRel...), name)...)
-		if isForbiddenPath(childPath, s.forbidden) || isForbiddenPath(canonicalChild, s.forbidden) {
+		if IsForbiddenPath(childPath, s.forbidden) || isForbiddenPath(canonicalChild, s.forbidden) {
 			continue
 		}
 		info, err := d.Info()

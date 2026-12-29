@@ -1,0 +1,282 @@
+syntax = "proto3";
+package s4wave.backup;
+
+import "github.com/aperturerobotics/common/typeid/typeid.proto";
+import "github.com/s4wave/spacewave/sdk/space/space-ref.proto";
+
+option go_package = "github.com/s4wave/spacewave/sdk/backup;s4wave_backup";
+
+// FolderDisposition describes how a home-directory entry is handled by Mac backup.
+enum FolderDisposition {
+  // FOLDER_DISPOSITION_UNSPECIFIED is unset.
+  FOLDER_DISPOSITION_UNSPECIFIED = 0;
+  // FOLDER_DISPOSITION_PERSONAL_FILES captures the folder in place into the
+  // backup Space UnixFS tree with permissions, symlinks, and non-ephemeral xattrs.
+  FOLDER_DISPOSITION_PERSONAL_FILES = 1;
+  // FOLDER_DISPOSITION_CROSS_SPACE delegates a folder owned by another Space
+  // via CrossSpaceRef with zero bytes copied into the backup Space.
+  FOLDER_DISPOSITION_CROSS_SPACE = 2;
+  // FOLDER_DISPOSITION_GIT_CHECKOUT records a Git checkout by remote, branch,
+  // and pushed commit so restore clones it again.
+  FOLDER_DISPOSITION_GIT_CHECKOUT = 3;
+  // FOLDER_DISPOSITION_DOTFILES captures shell and editor setup files in place.
+  FOLDER_DISPOSITION_DOTFILES = 4;
+  // FOLDER_DISPOSITION_APP_SETTINGS exports app preferences through host adapters.
+  FOLDER_DISPOSITION_APP_SETTINGS = 5;
+  // FOLDER_DISPOSITION_APPS_AND_TOOLS captures package manager and toolchain lists.
+  FOLDER_DISPOSITION_APPS_AND_TOOLS = 6;
+  // FOLDER_DISPOSITION_SECRETS stores portable keys as spacewave/secret objects.
+  FOLDER_DISPOSITION_SECRETS = 7;
+  // FOLDER_DISPOSITION_EXCLUDE leaves the path out of backup (caches, build
+  // outputs, protected apps, or the Spacewave state directory).
+  FOLDER_DISPOSITION_EXCLUDE = 8;
+  // FOLDER_DISPOSITION_NEEDS_CHOICE holds back an ambiguous folder until the
+  // user chooses how to place it.
+  FOLDER_DISPOSITION_NEEDS_CHOICE = 9;
+}
+
+// DurabilityTargetKind identifies which off-Mac target issued a DurabilityReceipt.
+enum DurabilityTargetKind {
+  // DURABILITY_TARGET_KIND_UNSPECIFIED is unset.
+  DURABILITY_TARGET_KIND_UNSPECIFIED = 0;
+  // DURABILITY_TARGET_KIND_GOOGLE_DRIVE is a published SpaceBackup index on Google Drive.
+  DURABILITY_TARGET_KIND_GOOGLE_DRIVE = 1;
+  // DURABILITY_TARGET_KIND_SPACEWAVE_CLOUD is a Spacewave Cloud durability fence.
+  DURABILITY_TARGET_KIND_SPACEWAVE_CLOUD = 2;
+  // DURABILITY_TARGET_KIND_PEER_BACKFILL is a second personal computer with zero backfill holes.
+  DURABILITY_TARGET_KIND_PEER_BACKFILL = 3;
+}
+
+// ProtectionState summarizes whether a backup snapshot is protected off the Mac.
+enum ProtectionState {
+  // PROTECTION_STATE_UNSPECIFIED is unset.
+  PROTECTION_STATE_UNSPECIFIED = 0;
+  // PROTECTION_STATE_ONLY_ON_THIS_MAC means no complete off-Mac copy covers the snapshot yet.
+  PROTECTION_STATE_ONLY_ON_THIS_MAC = 1;
+  // PROTECTION_STATE_COPIED_NO_RECOVERY_KIT means the copy is off the Mac, but no
+  // recovery key is registered to open it without this Mac.
+  PROTECTION_STATE_COPIED_NO_RECOVERY_KIT = 2;
+  // PROTECTION_STATE_PROTECTED_EXCEPT_FOLDERS means the backup Space and recovery
+  // kit are ready, but one or more referenced Spaces lack an off-Mac receipt.
+  PROTECTION_STATE_PROTECTED_EXCEPT_FOLDERS = 3;
+  // PROTECTION_STATE_PROTECTED means the backup Space and every referenced Space
+  // hold a complete off-Mac receipt and a recovery key is registered.
+  PROTECTION_STATE_PROTECTED = 4;
+}
+
+// FolderRule states how one home-relative path is classified in MachineProfile.
+message FolderRule {
+  // Path is the slash-normalized path relative to the machine home directory.
+  string path = 1;
+  // Disposition determines how backup handles Path.
+  FolderDisposition disposition = 2;
+  // CrossSpaceRef points to the owning Space when disposition is CROSS_SPACE.
+  .s4wave.space.CrossSpaceRef cross_space_ref = 3;
+  // GitRemoteUrl records the primary Git remote URL when Path is a Git checkout.
+  string git_remote_url = 4;
+  // Reason explains why the classifier suggested or locked this row.
+  string reason = 5;
+  // UserConfirmed marks a row explicitly chosen or confirmed by the user.
+  bool user_confirmed = 6;
+  // Locked marks a non-overridable rule such as ~/.spacewave/.
+  bool locked = 7;
+}
+
+// MachineProfile describes what to back up from one Mac inside the Personal Backup Space.
+message MachineProfile {
+  option (typeid.id) = "backup/machine-profile";
+
+  // MachineId is the stable identifier of the backed-up machine.
+  string machine_id = 1;
+  // MachineName is the human-readable host name of the machine.
+  string machine_name = 2;
+  // HomeDir is the home directory path on the backed-up machine.
+  string home_dir = 3;
+  // Folders holds the classified home-folder rules sorted by path.
+  repeated FolderRule folders = 4;
+  // ExcludePatterns lists additional glob or path exclusions chosen by the user.
+  repeated string exclude_patterns = 5;
+  // SecretObjectKeys lists spacewave/secret object keys included for restore.
+  repeated string secret_object_keys = 6;
+  // ScheduleIntervalSeconds is the desired interval between automatic backups.
+  uint64 schedule_interval_seconds = 7;
+  // MaxSnapshots is the optional snapshot retention hint; zero keeps all snapshots.
+  uint32 max_snapshots = 8;
+  // UpdatedUnixMs is when the profile was last updated, in Unix milliseconds.
+  int64 updated_unix_ms = 9;
+}
+
+// CapturedFolder records one personal or dotfile folder captured into the backup Space.
+message CapturedFolder {
+  // Path is the home-relative path captured from disk.
+  string path = 1;
+  // Disposition is PERSONAL_FILES or DOTFILES.
+  FolderDisposition disposition = 2;
+  // UnixfsObjectKey is the immutable snapshot UnixFS object key in this Space.
+  string unixfs_object_key = 3;
+  // UnixfsSubpath is the subpath inside UnixfsObjectKey for Path.
+  string unixfs_subpath = 4;
+}
+
+// DelegatedFolder records a folder owned by another Space with zero bytes copied.
+message DelegatedFolder {
+  // Path is the home-relative path on the backed-up machine.
+  string path = 1;
+  // Ref identifies the object in the owning Space.
+  .s4wave.space.CrossSpaceRef ref = 2;
+  // GitBranch is the active Git branch name when the folder is a Git checkout.
+  string git_branch = 3;
+  // GitHeadCommit is the HEAD commit SHA when the folder is a Git checkout.
+  string git_head_commit = 4;
+  // GitRemoteUrl is the configured remote URL when the folder is a Git checkout.
+  string git_remote_url = 5;
+}
+
+// GitCheckoutRecord records a standalone Git checkout or submodule for clone-on-restore.
+message GitCheckoutRecord {
+  // Path is the home-relative path of the checkout.
+  string path = 1;
+  // RemoteName is the primary Git remote name such as origin.
+  string remote_name = 2;
+  // RemoteUrl is the clone URL for the remote.
+  string remote_url = 3;
+  // Branch is the checked-out branch name, or empty when detached.
+  string branch = 4;
+  // HeadCommit is the current HEAD commit SHA.
+  string head_commit = 5;
+  // PushedCommit is the latest commit SHA on HEAD known to exist on a remote.
+  string pushed_commit = 6;
+  // IsSubmodule is true when discovered from a superproject .gitmodules path entry.
+  bool is_submodule = 7;
+  // ParentPath is the home-relative path of the superproject when IsSubmodule is true.
+  string parent_path = 8;
+  // IsWorktree is true when the checkout is a linked Git worktree.
+  bool is_worktree = 9;
+}
+
+// GitWorkWarning reports uncommitted edits, untracked files, or unpushed commits.
+message GitWorkWarning {
+  // Path is the home-relative path of the checkout.
+  string path = 1;
+  // Branch is the checked-out branch name or HEAD when detached.
+  string branch = 2;
+  // UncommittedFiles is the count of modified, staged, deleted, or conflicted tracked paths.
+  uint32 uncommitted_files = 3;
+  // UntrackedFiles is the count of untracked paths reported by git status.
+  uint32 untracked_files = 4;
+  // UnpushedCommits is the count of local commits not reachable from any remote ref.
+  uint32 unpushed_commits = 5;
+  // OldestDirtyUnixMs is the Unix millisecond timestamp of the oldest unpushed
+  // commit or modified/untracked file, used for oldest-first sorting.
+  int64 oldest_dirty_unix_ms = 6;
+  // Acknowledged records whether the user chose to leave the work unpushed.
+  bool acknowledged = 7;
+  // ScanError records any timeout or error encountered while inspecting Path.
+  string scan_error = 8;
+}
+
+// SkippedEntry records a home-relative path excluded or held for user choice.
+message SkippedEntry {
+  // Path is the home-relative path that was skipped.
+  string path = 1;
+  // Disposition is EXCLUDE or NEEDS_CHOICE.
+  FolderDisposition disposition = 2;
+  // Reason explains why Path was skipped.
+  string reason = 3;
+}
+
+// BackupSnapshot is one finished, immutable capture stored under the current World root.
+message BackupSnapshot {
+  option (typeid.id) = "backup/snapshot";
+
+  // SnapshotId is the monotonic identifier of this snapshot.
+  string snapshot_id = 1;
+  // ProfileObjectKey is the MachineProfile object key that produced this snapshot.
+  string profile_object_key = 2;
+  // MachineId identifies the backed-up machine.
+  string machine_id = 3;
+  // MachineName is the host name of the backed-up machine.
+  string machine_name = 4;
+  // CreatedUnixMs is when the snapshot was finalized, in Unix milliseconds.
+  int64 created_unix_ms = 5;
+  // WorldSeqno is the backup Space World seqno recorded when the snapshot was sealed.
+  uint64 world_seqno = 6;
+  // CapturedFolders lists personal and dotfile folders captured in this Space.
+  repeated CapturedFolder captured_folders = 7;
+  // DelegatedFolders lists other-Space folders delegated by CrossSpaceRef.
+  repeated DelegatedFolder delegated_folders = 8;
+  // GitCheckouts lists non-Space Git checkouts recorded for clone-on-restore.
+  repeated GitCheckoutRecord git_checkouts = 9;
+  // GitWarnings lists checkouts with unpushed commits or dirty files, sorted oldest first.
+  repeated GitWorkWarning git_warnings = 10;
+  // Skipped lists paths left out of the snapshot, including ~/.spacewave/.
+  repeated SkippedEntry skipped = 11;
+  // SecretObjectKeys lists portable spacewave/secret keys in this Space.
+  repeated string secret_object_keys = 12;
+}
+
+// DurabilityReceipt is an off-Mac target statement that every block of one Space revision is stored.
+message DurabilityReceipt {
+  // SpaceId identifies the Space covered by this receipt.
+  string space_id = 1;
+  // TargetKind identifies which off-Mac storage target issued the receipt.
+  DurabilityTargetKind target_kind = 2;
+  // TargetId identifies the storage backend or peer that issued the receipt.
+  string target_id = 3;
+  // IndexKey is the published SpaceBackup index key such as snapshots/<seqno>-<ulid>.
+  string index_key = 4;
+  // Seqno is the Space World seqno proven complete by the target.
+  uint64 seqno = 5;
+  // PublishedUnixSeconds is when the index or receipt was published.
+  int64 published_unix_seconds = 6;
+  // RecipientFingerprint identifies the recovery key set the index is sealed to.
+  bytes recipient_fingerprint = 7;
+  // Complete is true only when zero holes remain for Seqno.
+  bool complete = 8;
+}
+
+// UnprotectedFolder identifies a delegated folder whose owning Space lacks an off-Mac receipt.
+message UnprotectedFolder {
+  // Path is the home-relative path of the delegated folder.
+  string path = 1;
+  // SpaceId is the owning Space ID lacking a sufficient DurabilityReceipt.
+  string space_id = 2;
+  // Reason explains why this folder is not yet protected off the Mac.
+  string reason = 3;
+}
+
+// DurabilityEvaluation is the computed protection status for a BackupSnapshot.
+message DurabilityEvaluation {
+  // State is the honest protection state derived from receipts and recovery-key status.
+  ProtectionState state = 1;
+  // Summary is the concise human-readable protection label.
+  string summary = 2;
+  // RecoveryKeyRegistered is true when the account has at least one registered recovery key.
+  bool recovery_key_registered = 3;
+  // BackupSpaceReceipt is the newest complete off-Mac receipt for the backup Space, if any.
+  DurabilityReceipt backup_space_receipt = 4;
+  // ReferencedSpaceReceipts lists the newest complete off-Mac receipts for referenced Spaces.
+  repeated DurabilityReceipt referenced_space_receipts = 5;
+  // UnprotectedFolders lists delegated folders whose owning Space lacks a sufficient receipt.
+  repeated UnprotectedFolder unprotected_folders = 6;
+}
+
+// SaveMachineProfileOp creates or updates a MachineProfile World object.
+message SaveMachineProfileOp {
+  option (typeid.id) = "backup/machine-profile/save";
+
+  // ObjectKey is the World object key of the MachineProfile.
+  string object_key = 1;
+  // Profile is the MachineProfile payload to persist.
+  MachineProfile profile = 2;
+}
+
+// CreateBackupSnapshotOp creates an immutable BackupSnapshot World object.
+message CreateBackupSnapshotOp {
+  option (typeid.id) = "backup/snapshot/create";
+
+  // ObjectKey is the World object key of the immutable BackupSnapshot.
+  string object_key = 1;
+  // Snapshot is the immutable BackupSnapshot payload to persist.
+  BackupSnapshot snapshot = 2;
+}

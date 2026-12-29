@@ -4834,6 +4834,18 @@
             "sdk/apt/repository.proto"
           ]
         },
+        "github.com/s4wave/spacewave/sdk/backup": {
+          "hash": "b982213d9c69e6a32baa6bff579805cad2b4c0c51a9644e41bf13e5522929427",
+          "generatedFiles": [
+            "sdk/backup/backup.pb.go",
+            "sdk/backup/backup.pb.ts",
+            "sdk/backup/backup_typeid.pb.go",
+            "sdk/backup/backup_typeid.pb.ts"
+          ],
+          "protoFiles": [
+            "sdk/backup/backup.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/sdk/block/cursor": {
           "hash": "fdb56f57aaecfb16fd76bede5913e6179389b8f6f93240c3c8bebe7f458f1207",
           "generatedFiles": [

@@ -14,6 +14,8 @@ import (
 	s4wave_alarm "github.com/s4wave/spacewave/sdk/alarm"
 	s4wave_appconnector "github.com/s4wave/spacewave/sdk/appconnector"
 	s4wave_appconnector_world "github.com/s4wave/spacewave/sdk/appconnector/world"
+	s4wave_backup "github.com/s4wave/spacewave/sdk/backup"
+	s4wave_backup_world "github.com/s4wave/spacewave/sdk/backup/world"
 	s4wave_camera "github.com/s4wave/spacewave/sdk/camera"
 	s4wave_camera_world "github.com/s4wave/spacewave/sdk/camera/world"
 	s4wave_canvas_world "github.com/s4wave/spacewave/sdk/canvas/world"
@@ -71,5 +73,7 @@ var commonObjectTypes = map[string]objecttype.ObjectType{
 	s4wave_appconnector.AppSnapshotTypeID:     s4wave_appconnector_world.AppSnapshotType,
 	s4wave_sandbox.SandboxTypeID:              s4wave_sandbox_world.SandboxType,
 	s4wave_alarm.AlarmTypeID:                  objecttype.NewObjectType(s4wave_alarm.AlarmTypeID, s4wave_forge_world.ForgeReadOnlyFactory),
+	s4wave_backup.MachineProfileTypeID:        s4wave_backup_world.MachineProfileType,
+	s4wave_backup.BackupSnapshotTypeID:        s4wave_backup_world.BackupSnapshotType,
 	bldr_manifest_world.ManifestTypeID:        objecttype.NewObjectType(bldr_manifest_world.ManifestTypeID, s4wave_forge_world.ForgeReadOnlyFactory),
 }

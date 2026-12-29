@@ -22,6 +22,7 @@ import (
 	"github.com/s4wave/spacewave/identity"
 	s4wave_alarm "github.com/s4wave/spacewave/sdk/alarm"
 	s4wave_appconnector "github.com/s4wave/spacewave/sdk/appconnector"
+	s4wave_backup "github.com/s4wave/spacewave/sdk/backup"
 	s4wave_canvas "github.com/s4wave/spacewave/sdk/canvas"
 	s4wave_kv_world "github.com/s4wave/spacewave/sdk/kv/world"
 	s4wave_layout_world "github.com/s4wave/spacewave/sdk/layout/world"
@@ -51,6 +52,7 @@ var registry = &schemaRegistry{types: world.NewSchema(
 	s4wave_kv_world.WorldTypes,
 	s4wave_alarm.AlarmTypes,
 	s4wave_appconnector.AppconnectorTypes,
+	s4wave_backup.BackupTypes,
 	s4wave_sandbox.SandboxTypes,
 	s4wave_sshhost.SshhostTypes,
 	s4wave_wizard.WizardTypes,

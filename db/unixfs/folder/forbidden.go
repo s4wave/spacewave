@@ -7,25 +7,18 @@ import (
 	"strings"
 )
 
-// forbiddenRoots returns the canonical Spacewave state directories that
-// FolderLink unconditionally refuses to capture.
-func forbiddenRoots() []string {
-	// Collect the default ~/.spacewave root and any configured state path.
-	var candidates []string
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		candidates = append(candidates, filepath.Join(home, ".spacewave"))
-	}
-	if statePath := os.Getenv("SPACEWAVE_STATE_PATH"); statePath != "" {
-		if abs, err := filepath.Abs(statePath); err == nil {
-			candidates = append(candidates, abs)
-		}
-	}
-
-	// Clean each root and include its symlink-resolved form, even when the leaf
-	// directory does not exist yet.
-	roots := make([]string, 0, len(candidates)*2)
-	seen := make(map[string]struct{}, len(candidates)*2)
+// CanonicalizeRoots returns a deduplicated slice containing both the cleaned
+// absolute path and the symlink-resolved canonical path for every non-empty
+// entry in paths.
+func CanonicalizeRoots(paths []string) []string {
+	// Deduplicate cleaned and canonicalized forms for each input path.
+	roots := make([]string, 0, len(paths)*2)
+	seen := make(map[string]struct{}, len(paths)*2)
 	add := func(p string) {
+		// Ignore empty or already-recorded roots.
+		if p == "" {
+			return
+		}
 		clean := filepath.Clean(p)
 		if _, ok := seen[clean]; ok {
 			return
@@ -33,11 +26,64 @@ func forbiddenRoots() []string {
 		seen[clean] = struct{}{}
 		roots = append(roots, clean)
 	}
-	for _, raw := range candidates {
-		add(raw)
-		add(resolveCanonicalPath(raw))
+	for _, raw := range paths {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		abs := raw
+		if resolvedAbs, err := filepath.Abs(raw); err == nil {
+			abs = resolvedAbs
+		}
+		add(abs)
+		add(resolveCanonicalPath(abs))
 	}
 	return roots
+}
+
+// ForbiddenRootsForHome returns the canonical Spacewave state directories
+// under homeDir (or os.UserHomeDir when homeDir is empty) and
+// SPACEWAVE_STATE_PATH that backup and FolderLink unconditionally refuse to
+// capture.
+func ForbiddenRootsForHome(homeDir string) []string {
+	// Collect the default ~/.spacewave root and any configured state path.
+	var candidates []string
+	if homeDir != "" {
+		candidates = append(candidates, filepath.Join(homeDir, ".spacewave"))
+	} else if home, err := os.UserHomeDir(); err == nil && home != "" {
+		candidates = append(candidates, filepath.Join(home, ".spacewave"))
+	}
+	if statePath := os.Getenv("SPACEWAVE_STATE_PATH"); statePath != "" {
+		candidates = append(candidates, statePath)
+	}
+	return CanonicalizeRoots(candidates)
+}
+
+// IsForbiddenPath reports whether candidate or its symlink-resolved canonical
+// path equals or lies inside any root in roots.
+func IsForbiddenPath(candidate string, roots []string) bool {
+	if isForbiddenPath(candidate, roots) {
+		return true
+	}
+	canonical := resolveCanonicalPath(candidate)
+	return canonical != filepath.Clean(candidate) && isForbiddenPath(canonical, roots)
+}
+
+// forbiddenRootsWithOptions merges default Spacewave state roots with an
+// optional non-default homeDir and any extra forbidden paths.
+func forbiddenRootsWithOptions(homeDir string, extra []string) []string {
+	// Combine default roots, homeDir/.spacewave, and caller-supplied exclusions.
+	var candidates []string
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		candidates = append(candidates, filepath.Join(home, ".spacewave"))
+	}
+	if strings.TrimSpace(homeDir) != "" {
+		candidates = append(candidates, filepath.Join(homeDir, ".spacewave"))
+	}
+	if statePath := os.Getenv("SPACEWAVE_STATE_PATH"); statePath != "" {
+		candidates = append(candidates, statePath)
+	}
+	candidates = append(candidates, extra...)
+	return CanonicalizeRoots(candidates)
 }
 
 // resolveCanonicalPath resolves symlinks along p, walking up to the nearest

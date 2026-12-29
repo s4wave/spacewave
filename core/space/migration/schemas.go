@@ -26,6 +26,7 @@ import (
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	s4wave_alarm "github.com/s4wave/spacewave/sdk/alarm"
 	s4wave_appconnector "github.com/s4wave/spacewave/sdk/appconnector"
+	s4wave_backup "github.com/s4wave/spacewave/sdk/backup"
 	s4wave_camera "github.com/s4wave/spacewave/sdk/camera"
 	s4wave_canvas "github.com/s4wave/spacewave/sdk/canvas"
 	s4wave_chat "github.com/s4wave/spacewave/sdk/chat"
@@ -1697,6 +1698,55 @@ func inspectAlarm(ctx context.Context, object *ObjectDescriptor) (*Inspection, e
 // rewriteAlarm carries the Alarm over unchanged.
 func rewriteAlarm(ctx context.Context, object *ObjectDescriptor, mapping *IdentityMap) (*RewriteResult, error) {
 	return rewriteForgePayload[s4wave_alarm.Alarm](ctx, object, mapping, "Alarm", nil, inspectAlarmFields)
+}
+
+// inspectMachineProfileFields discloses cross-Space and Secret references held by a MachineProfile.
+func inspectMachineProfileFields(profile *s4wave_backup.MachineProfile, addReference func(ReferenceKind, string)) error {
+	for _, rule := range profile.GetFolders() {
+		if spaceID := rule.GetCrossSpaceRef().GetSpaceId(); spaceID != "" {
+			addReference(ReferenceExternal, spaceID)
+		}
+	}
+	for _, key := range profile.GetSecretObjectKeys() {
+		addReference(ReferenceExternal, key)
+	}
+	return nil
+}
+
+func inspectMachineProfile(ctx context.Context, object *ObjectDescriptor) (*Inspection, error) {
+	return inspectForgePayload[s4wave_backup.MachineProfile](ctx, object, "MachineProfile", inspectMachineProfileFields)
+}
+
+// rewriteMachineProfile carries the MachineProfile over unchanged.
+func rewriteMachineProfile(ctx context.Context, object *ObjectDescriptor, mapping *IdentityMap) (*RewriteResult, error) {
+	return rewriteForgePayload[s4wave_backup.MachineProfile](ctx, object, mapping, "MachineProfile", nil, inspectMachineProfileFields)
+}
+
+// inspectBackupSnapshotFields discloses cross-Space and object references held by a BackupSnapshot.
+func inspectBackupSnapshotFields(snapshot *s4wave_backup.BackupSnapshot, addReference func(ReferenceKind, string)) error {
+	// Disclose profile, captured UnixFS, delegated Space, and Secret references.
+	addReference(ReferenceExternal, snapshot.GetProfileObjectKey())
+	for _, cf := range snapshot.GetCapturedFolders() {
+		addReference(ReferenceExternal, cf.GetUnixfsObjectKey())
+	}
+	for _, df := range snapshot.GetDelegatedFolders() {
+		if spaceID := df.GetRef().GetSpaceId(); spaceID != "" {
+			addReference(ReferenceExternal, spaceID)
+		}
+	}
+	for _, key := range snapshot.GetSecretObjectKeys() {
+		addReference(ReferenceExternal, key)
+	}
+	return nil
+}
+
+func inspectBackupSnapshot(ctx context.Context, object *ObjectDescriptor) (*Inspection, error) {
+	return inspectForgePayload[s4wave_backup.BackupSnapshot](ctx, object, "BackupSnapshot", inspectBackupSnapshotFields)
+}
+
+// rewriteBackupSnapshot carries the BackupSnapshot over unchanged.
+func rewriteBackupSnapshot(ctx context.Context, object *ObjectDescriptor, mapping *IdentityMap) (*RewriteResult, error) {
+	return rewriteForgePayload[s4wave_backup.BackupSnapshot](ctx, object, mapping, "BackupSnapshot", nil, inspectBackupSnapshotFields)
 }
 
 func rewriteForgeCluster(ctx context.Context, object *ObjectDescriptor, mapping *IdentityMap) (*RewriteResult, error) {

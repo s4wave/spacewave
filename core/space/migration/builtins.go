@@ -15,6 +15,8 @@ import (
 	s4wave_alarm "github.com/s4wave/spacewave/sdk/alarm"
 	s4wave_appconnector "github.com/s4wave/spacewave/sdk/appconnector"
 	s4wave_appconnector_world "github.com/s4wave/spacewave/sdk/appconnector/world"
+	s4wave_backup "github.com/s4wave/spacewave/sdk/backup"
+	s4wave_backup_world "github.com/s4wave/spacewave/sdk/backup/world"
 	s4wave_camera "github.com/s4wave/spacewave/sdk/camera"
 	s4wave_camera_world "github.com/s4wave/spacewave/sdk/camera/world"
 	s4wave_canvas_world "github.com/s4wave/spacewave/sdk/canvas/world"
@@ -88,6 +90,8 @@ func BuiltInRegistry() (*Registry, error) {
 		NewSchemaRefusalHandler(forge_sandbox_checkpoint.SandboxCheckpointTypeID, ClassificationNonMigratable, "sandbox checkpoint state is non-migratable"),
 		NewSchemaRefusalHandler(s4wave_org.OrgStateTypeID, ClassificationNonMigratable, "organization state is non-migratable"),
 		NewSchemaHandler(s4wave_alarm.AlarmTypeID, ClassificationRewrite, false, false, false, true, false, inspectAlarm, rewriteAlarm),
+		NewSchemaHandler(s4wave_backup.MachineProfileTypeID, ClassificationRewrite, false, false, false, false, false, inspectMachineProfile, rewriteMachineProfile),
+		NewSchemaHandler(s4wave_backup.BackupSnapshotTypeID, ClassificationRewrite, false, false, false, false, false, inspectBackupSnapshot, rewriteBackupSnapshot),
 		NewSchemaHandler(s4wave_secret_world.SecretTypeID, ClassificationRewrite, false, true, false, false, true, inspectSecret, rewriteSecret),
 		NewSchemaRefusalHandler(bldr_manifest_world.ManifestTypeID, ClassificationExternalRef, "manifest payload is external and not admitted for rewrite"),
 	}
@@ -110,6 +114,8 @@ var (
 	_ = s4wave_display_world.DisplayType
 	_ = s4wave_sshhost_world.SshHostType
 	_ = s4wave_appconnector_world.AppConnectorType
+	_ = s4wave_backup_world.MachineProfileType
+	_ = s4wave_backup_world.BackupSnapshotType
 	_ = s4wave_vm_world.VmV86Type
 	_ = spacewave_chat_world.ChatChannelType
 )
