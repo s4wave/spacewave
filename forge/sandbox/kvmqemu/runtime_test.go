@@ -20,12 +20,12 @@ import (
 
 	"github.com/aperturerobotics/fastjson"
 	"github.com/pkg/errors"
-	"github.com/s4wave/spacewave/core/frametrack"
 	"github.com/s4wave/spacewave/db/unixfs/plan9fs"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	sandbox_kvmqemu "github.com/s4wave/spacewave/forge/sandbox/kvmqemu"
 	sandbox_mountpolicy "github.com/s4wave/spacewave/forge/sandbox/mountpolicy"
 	"github.com/s4wave/spacewave/forge/sandbox/sandboxtest"
+	"github.com/s4wave/spacewave/media/frametrack"
 	"github.com/s4wave/spacewave/os/guestbridge"
 	"github.com/s4wave/spacewave/os/guestbridge/guest"
 )

@@ -14,9 +14,9 @@ import (
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
 	json "github.com/aperturerobotics/protobuf-go-lite/json"
 	timestamppb "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
-	track "github.com/s4wave/spacewave/core/track"
 	block "github.com/s4wave/spacewave/db/block"
 	target "github.com/s4wave/spacewave/forge/target"
+	track "github.com/s4wave/spacewave/media/track"
 	device "github.com/s4wave/spacewave/sdk/device"
 )
 

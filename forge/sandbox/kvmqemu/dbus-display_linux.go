@@ -20,10 +20,10 @@ import (
 	"github.com/godbus/dbus/v5/introspect"
 	"github.com/godbus/dbus/v5/prop"
 	"github.com/pkg/errors"
-	"github.com/s4wave/spacewave/core/display/vaapiwire"
-	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
-	"github.com/s4wave/spacewave/core/frametrack"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	"github.com/s4wave/spacewave/media/display/vaapiwire"
+	display_virtual "github.com/s4wave/spacewave/media/display/virtual"
+	"github.com/s4wave/spacewave/media/frametrack"
 	"golang.org/x/sys/unix"
 )
 

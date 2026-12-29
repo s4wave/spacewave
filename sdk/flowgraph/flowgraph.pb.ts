@@ -13,7 +13,7 @@ import {
 } from '../device/device.pb.js'
 import { Target } from '../../forge/target/target.pb.js'
 import { Timestamp } from '@aptre/protobuf-es-lite/google/protobuf/timestamp'
-import { Frame, Opened } from '../../core/track/track.pb.js'
+import { Frame, Opened } from '../../media/track/track.pb.js'
 import { BlockRef } from '../../db/block/block.pb.js'
 
 /**

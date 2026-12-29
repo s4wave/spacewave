@@ -8,8 +8,8 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/pkg/errors"
-	"github.com/s4wave/spacewave/core/track"
-	track_client "github.com/s4wave/spacewave/core/track/client"
+	"github.com/s4wave/spacewave/media/track"
+	track_client "github.com/s4wave/spacewave/media/track/client"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/protocol"
 	"github.com/s4wave/spacewave/net/stream"

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { Codec } from '@s4wave/core/frametrack/frametrack.pb.js'
+import { Codec } from '@s4wave/media/frametrack/frametrack.pb.js'
 
 import { AvcDecoder } from './avc-decoder.js'
 

@@ -4,8 +4,8 @@ import (
 	"context"
 
 	"github.com/aperturerobotics/controllerbus/config"
-	camera_service "github.com/s4wave/spacewave/core/camera"
 	"github.com/s4wave/spacewave/db/world"
+	camera_service "github.com/s4wave/spacewave/media/camera"
 	"github.com/s4wave/spacewave/net/protocol"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"

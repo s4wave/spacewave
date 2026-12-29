@@ -65,7 +65,7 @@ jobs:
       # 1.27's promoted keyed-field syntax. The purego build is the one CI tests.
       #
       # One fix can expose another (run 48713975282: a second pass rewrote
-      # core/display/virtual/pacer.go again), so run go fix until a pass changes
+      # media/display/virtual/pacer.go again), so run go fix until a pass changes
       # nothing. Each pass checks the whole tree; fail only if the tree is still
       # changing after the last allowed pass.
       - name: Run go fix to a fixed point

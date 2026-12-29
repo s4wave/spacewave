@@ -15,7 +15,7 @@ import {
   NetworkMode,
 } from '@go/github.com/s4wave/spacewave/forge/sandbox/sandbox.pb.js'
 import { SandboxCheckpoint } from '@go/github.com/s4wave/spacewave/forge/sandbox/checkpoint/checkpoint.pb.js'
-import type { Input } from '@s4wave/core/frametrack/frametrack.pb.js'
+import type { Input } from '@s4wave/media/frametrack/frametrack.pb.js'
 import { DeviceHandle } from '@s4wave/sdk/device/device.js'
 import { DeviceTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
 import { DisplayHandle, DisplayTypeID } from '@s4wave/sdk/display/display.js'

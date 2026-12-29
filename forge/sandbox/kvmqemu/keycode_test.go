@@ -3,11 +3,11 @@ package sandbox_kvmqemu
 import (
 	"testing"
 
-	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
+	display_virtual "github.com/s4wave/spacewave/media/display/virtual"
 )
 
 // TestEvdevToQNumCoversAllVirtualKeys verifies that every DOM key supported by
-// core/display/virtual maps to a non-zero QEMU Display1.Keyboard QNum.
+// media/display/virtual maps to a non-zero QEMU Display1.Keyboard QNum.
 func TestEvdevToQNumCoversAllVirtualKeys(t *testing.T) {
 	// Verify representative standard and extended keys map accurately.
 	cases := []struct {

@@ -12,6 +12,7 @@ import (
 	unixfs_access "github.com/s4wave/spacewave/db/unixfs/access"
 	"github.com/s4wave/spacewave/db/volume"
 	"github.com/s4wave/spacewave/db/world"
+	"github.com/s4wave/spacewave/media/track"
 	"github.com/s4wave/spacewave/net/peer"
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 	s4wave_objecttype_registry "github.com/s4wave/spacewave/sdk/objecttype/registry"
@@ -64,6 +65,8 @@ func bridgeDirective(dir directive.Directive, engineID, sessionPeerID string, vo
 		return sessionPeerID != "" && d.SignWithPeerID().String() == sessionPeerID
 	case transport.LookupSessionTransport:
 		return sessionPeerID != "" && d.SessionPeerID().String() == sessionPeerID
+	case track.LookupSession:
+		return sessionPeerID != "" && d.LookupTrackSessionPeerID().String() == sessionPeerID
 	case objecttype.LookupObjectType, s4wave_objecttype_registry.LookupObjectTypeMetadata, plugin_host_root.LookupRoot:
 		// A process binding derives a bound node's state and ports from the
 		// metadata, so it resolves where the type does.

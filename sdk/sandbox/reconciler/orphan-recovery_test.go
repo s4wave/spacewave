@@ -10,12 +10,12 @@ import (
 	"time"
 
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
-	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	display_virtual "github.com/s4wave/spacewave/media/display/virtual"
 	"github.com/s4wave/spacewave/net/peer"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_sandbox "github.com/s4wave/spacewave/sdk/sandbox"

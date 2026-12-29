@@ -20,11 +20,11 @@ import (
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/aperturerobotics/util/csync"
 	"github.com/pkg/errors"
-	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	display_virtual "github.com/s4wave/spacewave/media/display/virtual"
 	"github.com/s4wave/spacewave/net/peer"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_display "github.com/s4wave/spacewave/sdk/display"
@@ -34,7 +34,7 @@ import (
 
 // sharedVirtualDisplayRegistry stores the host's SessionRegistry injected by
 // the native composition root so Forge Workers can publish SOURCE_SANDBOX_VIRTUAL
-// streams directly into core/display.
+// streams directly into media/display.
 var sharedVirtualDisplayRegistry atomic.Pointer[display_virtual.SessionRegistry]
 
 // SetVirtualDisplayRegistry binds the process-shared virtual display registry
@@ -119,7 +119,7 @@ type Reconciler struct {
 	registry *forge_sandbox.Registry
 	// consent enforces local DevicePolicy consent on Start and Restore.
 	consent forge_sandbox.PolicyConsent
-	// virtualSessions publishes live virtual display sessions for core/display.
+	// virtualSessions publishes live virtual display sessions for media/display.
 	virtualSessions *display_virtual.SessionRegistry
 	// displayAttachTimeout bounds how long attachDisplay waits for GuestBridge
 	// to finish booting and accept ATTACHMENT_KIND_DISPLAY.
@@ -1073,7 +1073,7 @@ func (r *Reconciler) newGuestAttacher(objKey string, rt forge_sandbox.SandboxRun
 }
 
 // attachDisplay opens ATTACHMENT_KIND_DISPLAY on rt, binds its DisplaySession
-// into SessionRegistry, starts the core/display controller, and ensures a
+// into SessionRegistry, starts the media/display controller, and ensures a
 // spacewave/display World object exists. It retries transient dial failures
 // while a freshly booted VM finishes bringing up GuestBridge.
 func (r *Reconciler) attachDisplay(

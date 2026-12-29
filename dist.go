@@ -50,7 +50,6 @@ import "embed"
 //go:embed core/space/world/world.pb.ts
 //go:embed core/space/world/world.ts
 //go:embed core/space/world/world_typeid.pb.ts
-//go:embed core/track/track.pb.ts
 //go:embed db/block/blob/blob.pb.ts
 //go:embed db/block/block.pb.ts
 //go:embed db/block/quad/quad.pb.ts
@@ -77,6 +76,7 @@ import "embed"
 //go:embed forge/target/target.pb.ts
 //go:embed forge/value/value.pb.ts
 //go:embed forge/worker/worker.pb.ts
+//go:embed media/track/track.pb.ts
 //go:embed net/crypto/crypto.pb.ts
 //go:embed net/hash/hash.pb.ts
 //go:embed net/peer/base58.ts

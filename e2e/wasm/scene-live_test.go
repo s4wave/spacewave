@@ -13,8 +13,8 @@ import (
 
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	playwright "github.com/mxschmitt/playwright-go"
-	"github.com/s4wave/spacewave/core/testpattern"
 	"github.com/s4wave/spacewave/db/world"
+	"github.com/s4wave/spacewave/media/testpattern"
 	"github.com/s4wave/spacewave/net/peer"
 	s4wave_device_world "github.com/s4wave/spacewave/sdk/device/world"
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"

@@ -1,12 +1,12 @@
 import { expect, test } from 'vitest'
 
-import { Codec } from '@s4wave/core/frametrack/frametrack.pb.js'
+import { Codec } from '@s4wave/media/frametrack/frametrack.pb.js'
 
 import { AvcDecoder } from './avc-decoder.js'
 
 /** readClipParts extracts the AVC description and the first two access units. */
 async function readClipParts() {
-  const clip = new URL('../../core/testpattern/bars.flv', import.meta.url)
+  const clip = new URL('../../media/testpattern/bars.flv', import.meta.url)
   const data = new Uint8Array(await (await fetch(clip)).arrayBuffer())
   let offset = 13
   const readTag = () => {

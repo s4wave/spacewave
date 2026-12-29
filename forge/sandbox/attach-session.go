@@ -4,9 +4,9 @@ import (
 	"io"
 
 	"github.com/aperturerobotics/starpc/srpc"
-	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
-	"github.com/s4wave/spacewave/core/frametrack"
 	sandbox_command "github.com/s4wave/spacewave/forge/sandbox/command"
+	display_virtual "github.com/s4wave/spacewave/media/display/virtual"
+	"github.com/s4wave/spacewave/media/frametrack"
 )
 
 // AttachSession represents an active terminal, virtual display or command
@@ -27,7 +27,7 @@ type AttachSession struct {
 	// holder must not close anything.
 	GuestClient srpc.Client
 	// DisplaySession is the underlying virtual display session when Kind is
-	// ATTACHMENT_KIND_DISPLAY, suitable for core/display SessionRegistry lookup.
+	// ATTACHMENT_KIND_DISPLAY, suitable for media/display SessionRegistry lookup.
 	DisplaySession *display_virtual.Session
 	// DisplaySource streams encoded pictures for display attachments.
 	DisplaySource frametrack.Source

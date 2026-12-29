@@ -1,6 +1,6 @@
 import type { ClientResourceRef } from '@aptre/bldr-sdk/resource/client.js'
 import { Resource } from '@aptre/bldr-sdk/resource/resource.js'
-import type { FrameEvent } from '@s4wave/core/frametrack/frametrack.pb.js'
+import type { FrameEvent } from '@s4wave/media/frametrack/frametrack.pb.js'
 
 import { CameraResourceServiceClient } from './camera_srpc.pb.js'
 import type { WatchCameraResponse } from './camera.pb.js'

@@ -1,7 +1,7 @@
 import {
   Codec,
   type FrameEvent,
-} from '@s4wave/core/frametrack/frametrack.pb.js'
+} from '@s4wave/media/frametrack/frametrack.pb.js'
 import type { Device } from '@s4wave/sdk/device/device.pb.js'
 import { useParams } from '@s4wave/web/router/router-context.js'
 

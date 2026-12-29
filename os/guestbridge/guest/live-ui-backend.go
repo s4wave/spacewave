@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/fastjson"
-	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
+	display_virtual "github.com/s4wave/spacewave/media/display/virtual"
 	"github.com/s4wave/spacewave/os/guestbridge"
 )
 

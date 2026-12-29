@@ -5,9 +5,9 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/pkg/errors"
-	display_service "github.com/s4wave/spacewave/core/display"
-	"github.com/s4wave/spacewave/core/frametrack"
 	"github.com/s4wave/spacewave/db/world"
+	display_service "github.com/s4wave/spacewave/media/display"
+	"github.com/s4wave/spacewave/media/frametrack"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 )

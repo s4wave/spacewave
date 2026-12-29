@@ -24,7 +24,7 @@ import (
 	"unsafe"
 
 	"github.com/pkg/errors"
-	"github.com/s4wave/spacewave/core/display/vaapiwire"
+	"github.com/s4wave/spacewave/media/display/vaapiwire"
 	"golang.org/x/sys/unix"
 )
 

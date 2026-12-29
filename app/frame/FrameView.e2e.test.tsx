@@ -5,7 +5,7 @@ import {
   Codec,
   type FrameEvent,
   type Input,
-} from '@s4wave/core/frametrack/frametrack.pb.js'
+} from '@s4wave/media/frametrack/frametrack.pb.js'
 
 import { FrameView } from './FrameView.js'
 import type { FrameSource } from './play-frames.js'

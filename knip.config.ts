@@ -83,6 +83,7 @@ const config: KnipConfig = {
     'app/**/*.{ts,tsx}',
     'web/**/*.{ts,tsx}',
     'core/**/*.{ts,tsx}',
+    'media/**/*.{ts,tsx}',
     'sdk/**/*.{ts,tsx}',
     'plugin/**/*.{ts,tsx}',
     'scripts/**/*.{ts,tsx}',

@@ -1,4 +1,4 @@
-import type { AudioFrame } from '@s4wave/core/frametrack/frametrack.pb.js'
+import type { AudioFrame } from '@s4wave/media/frametrack/frametrack.pb.js'
 
 /** AudioDebugSnapshot reports live PCM audio reception and scheduling counts. */
 interface AudioDebugSnapshot {

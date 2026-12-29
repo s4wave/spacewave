@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { CursorImage } from '../../core/frametrack/frametrack.pb.js'
+import type { CursorImage } from '../../media/frametrack/frametrack.pb.js'
 import { clearCursorCssCache, cursorImageToCss } from './cursor-plane.js'
 
 describe('cursor-plane LRU cache', () => {

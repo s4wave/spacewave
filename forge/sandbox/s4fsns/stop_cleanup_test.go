@@ -15,11 +15,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/s4wave/spacewave/core/frametrack"
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_tar "github.com/s4wave/spacewave/db/unixfs/tar"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	sandbox_mountpolicy "github.com/s4wave/spacewave/forge/sandbox/mountpolicy"
+	"github.com/s4wave/spacewave/media/frametrack"
 	os_container "github.com/s4wave/spacewave/os/container"
 	"github.com/s4wave/spacewave/os/guestbridge"
 	"github.com/s4wave/spacewave/os/guestbridge/guest"

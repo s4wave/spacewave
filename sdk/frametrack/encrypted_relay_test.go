@@ -18,15 +18,15 @@ import (
 	cbc "github.com/aperturerobotics/controllerbus/core"
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/util/ccontainer"
-	"github.com/s4wave/spacewave/core/camera"
-	core_frametrack "github.com/s4wave/spacewave/core/frametrack"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/space"
-	"github.com/s4wave/spacewave/core/track"
-	track_relay "github.com/s4wave/spacewave/core/track/relay"
-	track_server "github.com/s4wave/spacewave/core/track/server"
-	track_spacekeys "github.com/s4wave/spacewave/core/track/spacekeys"
+	track_spacekeys "github.com/s4wave/spacewave/core/space/trackkeys"
 	"github.com/s4wave/spacewave/core/transport"
+	"github.com/s4wave/spacewave/media/camera"
+	core_frametrack "github.com/s4wave/spacewave/media/frametrack"
+	"github.com/s4wave/spacewave/media/track"
+	track_relay "github.com/s4wave/spacewave/media/track/relay"
+	track_server "github.com/s4wave/spacewave/media/track/server"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/link"
 	"github.com/s4wave/spacewave/net/peer"
@@ -95,7 +95,7 @@ func TestEncryptedCameraBlindRelay(t *testing.T) {
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	ctrl, err := camera.NewFactory(camST.GetChildBus()).Construct(ctx, cfg, controller.ConstructOpts{Logger: le})
+	ctrl, err := camera.NewFactory(camST.GetChildBus(), camera.WithKeyMounter(track_spacekeys.MountSpace)).Construct(ctx, cfg, controller.ConstructOpts{Logger: le})
 	if err != nil {
 		t.Fatal(err)
 	}

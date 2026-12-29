@@ -25,6 +25,7 @@ import (
 	unixfs_access "github.com/s4wave/spacewave/db/unixfs/access"
 	"github.com/s4wave/spacewave/db/volume"
 	"github.com/s4wave/spacewave/db/world"
+	"github.com/s4wave/spacewave/media/track"
 	"github.com/s4wave/spacewave/net/hash"
 	"github.com/s4wave/spacewave/net/peer"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
@@ -80,6 +81,7 @@ func testAppBridge(t *testing.T, plugins []string) {
 		plugin_host_root.NewLookupRoot([]string{"desktop/darwin/arm64"}),
 		peer.NewSignWithPeer(session, "test context", []byte("data")),
 		transport.NewLookupSessionTransport(session),
+		track.NewLookupSession(session),
 		s4wave_flowgraph.NewObserveFlowgraphNodeType("engine", "test/node"),
 	}
 	for _, id := range plugins {
@@ -102,6 +104,7 @@ func testAppBridge(t *testing.T, plugins []string) {
 		volume.NewBuildObjectStoreAPI("store", "other-volume"),
 		peer.NewSignWithPeer(other, "test context", []byte("data")),
 		transport.NewLookupSessionTransport(other),
+		track.NewLookupSession(other),
 		s4wave_flowgraph.NewObserveFlowgraphNodeType("other-engine", "test/node"),
 		s4wave_flowgraph.NewLookupFlowgraphNodeType("engine", "test/node"),
 		plugin_host.NewLookupPluginHost(nil),

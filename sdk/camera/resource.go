@@ -7,9 +7,9 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/core/space"
-	"github.com/s4wave/spacewave/core/track"
-	track_spacekeys "github.com/s4wave/spacewave/core/track/spacekeys"
+	track_spacekeys "github.com/s4wave/spacewave/core/space/trackkeys"
 	"github.com/s4wave/spacewave/db/world"
+	"github.com/s4wave/spacewave/media/track"
 	"github.com/s4wave/spacewave/net/peer"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_frametrack "github.com/s4wave/spacewave/sdk/frametrack"
@@ -50,11 +50,7 @@ func NewCameraResource(b bus.Bus, ws world.WorldState, sessionPeer peer.ID, engi
 // spaceFrameKeys resolves the key epochs of the Space behind engineID.
 func spaceFrameKeys(b bus.Bus, engineID string) s4wave_frametrack.FrameKeys {
 	return func(ctx context.Context) (string, track.KeyProvider, func(), error) {
-		spaceID, ring, release, err := track_spacekeys.MountSpace(ctx, b, engineID)
-		if err != nil {
-			return "", nil, nil, err
-		}
-		return spaceID, ring, release, nil
+		return track_spacekeys.MountSpace(ctx, b, engineID)
 	}
 }
 

@@ -13,11 +13,8 @@ import (
 	"github.com/s4wave/spacewave/bldr/entrypoint/compose"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	spacewave_cli "github.com/s4wave/spacewave/cmd/spacewave/cli"
-	"github.com/s4wave/spacewave/core/camera"
 	"github.com/s4wave/spacewave/core/checkoutroot"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
-	"github.com/s4wave/spacewave/core/display"
-	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
 	oshost_controller "github.com/s4wave/spacewave/core/oshost/controller"
 	core_poserecorder "github.com/s4wave/spacewave/core/poserecorder"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
@@ -26,6 +23,7 @@ import (
 	"github.com/s4wave/spacewave/core/resource/desktop/statusprojector"
 	resource_listener "github.com/s4wave/spacewave/core/resource/listener"
 	resource_root_controller "github.com/s4wave/spacewave/core/resource/root/controller"
+	track_spacekeys "github.com/s4wave/spacewave/core/space/trackkeys"
 	space_world_optypes "github.com/s4wave/spacewave/core/space/world/optypes"
 	_ "github.com/s4wave/spacewave/core/space/world/optypes/git"
 	space_world_replica_controller "github.com/s4wave/spacewave/core/space/world/replica/controller"
@@ -33,11 +31,14 @@ import (
 	terminal_remoteshell "github.com/s4wave/spacewave/core/terminal/remoteshell"
 	terminal_sshdelegate "github.com/s4wave/spacewave/core/terminal/sshdelegate"
 	core_timelinerunner "github.com/s4wave/spacewave/core/timelinerunner"
-	track_relay "github.com/s4wave/spacewave/core/track/relay"
 	"github.com/s4wave/spacewave/core/transport"
 	forge_skiffos "github.com/s4wave/spacewave/forge/lib/skiffos"
 	forge_skiffos_audit "github.com/s4wave/spacewave/forge/lib/skiffos/audit"
 	forge_skiffos_update "github.com/s4wave/spacewave/forge/lib/skiffos/update"
+	"github.com/s4wave/spacewave/media/camera"
+	"github.com/s4wave/spacewave/media/display"
+	display_virtual "github.com/s4wave/spacewave/media/display/virtual"
+	track_relay "github.com/s4wave/spacewave/media/track/relay"
 	os_devimage_build "github.com/s4wave/spacewave/os/devimage/build"
 	os_image_build "github.com/s4wave/spacewave/os/image/build"
 	os_image_name "github.com/s4wave/spacewave/os/image/name"
@@ -84,7 +85,9 @@ func composeNative(composition *compose.Composition) {
 	virtualDisplaySessions := display_virtual.NewSessionRegistry()
 	sandbox_reconciler.SetVirtualDisplayRegistry(virtualDisplaySessions)
 	transportOptions := []transport.SessionTransportOption{transport.WithChildFactories(
-		func(b bus.Bus) controller.Factory { return camera.NewFactory(b) },
+		func(b bus.Bus) controller.Factory {
+			return camera.NewFactory(b, camera.WithKeyMounter(track_spacekeys.MountSpace))
+		},
 		func(b bus.Bus) controller.Factory { return track_relay.NewFactory(b) },
 		func(b bus.Bus) controller.Factory {
 			return checkoutroot.NewFactory(b, bldr_plugin.PluginVolumeID, &checkoutPublications)

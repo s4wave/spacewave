@@ -2,7 +2,7 @@ package core_tagdetector
 
 import (
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
-	"github.com/s4wave/spacewave/core/apriltag"
+	"github.com/s4wave/spacewave/media/apriltag"
 	s4wave_scene "github.com/s4wave/spacewave/sdk/scene"
 	posetrack "github.com/s4wave/spacewave/sdk/scene/posetrack"
 )

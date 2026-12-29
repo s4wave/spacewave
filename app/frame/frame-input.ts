@@ -1,4 +1,4 @@
-import type { Input } from '@s4wave/core/frametrack/frametrack.pb.js'
+import type { Input } from '@s4wave/media/frametrack/frametrack.pb.js'
 
 /**
  * maxPendingInputs bounds keyboard and button transitions waiting to be sent.

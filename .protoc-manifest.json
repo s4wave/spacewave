@@ -1771,16 +1771,6 @@
             "core/bstore/world/world.proto"
           ]
         },
-        "github.com/s4wave/spacewave/core/camera": {
-          "hash": "b14a7b4b4544e4764e14ce2fd24616680e341a788a6c9dbb3d838fefeea3f116",
-          "generatedFiles": [
-            "core/camera/camera.pb.go",
-            "core/camera/camera.pb.ts"
-          ],
-          "protoFiles": [
-            "core/camera/camera.proto"
-          ]
-        },
         "github.com/s4wave/spacewave/core/cdn": {
           "hash": "8aa77a93586fb2d9af4bd6b93d72655decf3d67fcad31346b649e511e3d61b83",
           "generatedFiles": [
@@ -1889,26 +1879,6 @@
             "core/device/policy/policy.proto"
           ]
         },
-        "github.com/s4wave/spacewave/core/display": {
-          "hash": "23fb5fb9e3c7485701c04a928990402ad2304a10ca6a81ea4cc1d3adb8bf031e",
-          "generatedFiles": [
-            "core/display/display.pb.go",
-            "core/display/display.pb.ts"
-          ],
-          "protoFiles": [
-            "core/display/display.proto"
-          ]
-        },
-        "github.com/s4wave/spacewave/core/display/gstencoder": {
-          "hash": "6668105c45c40e57a1482a40afefe2c2629459976aa1cda6af446eb05c361b9e",
-          "generatedFiles": [
-            "core/display/gstencoder/gstencoder.pb.go",
-            "core/display/gstencoder/gstencoder.pb.ts"
-          ],
-          "protoFiles": [
-            "core/display/gstencoder/gstencoder.proto"
-          ]
-        },
         "github.com/s4wave/spacewave/core/forge/dashboard": {
           "hash": "a27fd73e5f4db4ae8b95e98446751710f0f401832485c7923b0753de6dd86636",
           "generatedFiles": [
@@ -1955,16 +1925,6 @@
           ],
           "protoFiles": [
             "core/forge/task/task.proto"
-          ]
-        },
-        "github.com/s4wave/spacewave/core/frametrack": {
-          "hash": "9f55674acf815c5af23a65ab1208f1dce89d565a0406306460e51044e6b39f14",
-          "generatedFiles": [
-            "core/frametrack/frametrack.pb.go",
-            "core/frametrack/frametrack.pb.ts"
-          ],
-          "protoFiles": [
-            "core/frametrack/frametrack.proto"
           ]
         },
         "github.com/s4wave/spacewave/core/git": {
@@ -2493,26 +2453,6 @@
           ],
           "protoFiles": [
             "core/trace/service/config.proto"
-          ]
-        },
-        "github.com/s4wave/spacewave/core/track": {
-          "hash": "ea7b44554dc7a80834aa05786ea8e6ac620f4432f0fd61b6c8f9ac16dffe1884",
-          "generatedFiles": [
-            "core/track/track.pb.go",
-            "core/track/track.pb.ts"
-          ],
-          "protoFiles": [
-            "core/track/track.proto"
-          ]
-        },
-        "github.com/s4wave/spacewave/core/track/relay": {
-          "hash": "1773aedc04aa3534d675958773fe35b265470024d483426bc643bb4edb6056b3",
-          "generatedFiles": [
-            "core/track/relay/relay.pb.go",
-            "core/track/relay/relay.pb.ts"
-          ],
-          "protoFiles": [
-            "core/track/relay/relay.proto"
           ]
         },
         "github.com/s4wave/spacewave/db/background": {
@@ -4037,6 +3977,66 @@
             "identity/world/world.proto"
           ]
         },
+        "github.com/s4wave/spacewave/media/camera": {
+          "hash": "845d23192ba753e0cd6bfe74c9880baf2ab478b5caf711247d5625dcf05b49df",
+          "generatedFiles": [
+            "media/camera/camera.pb.go",
+            "media/camera/camera.pb.ts"
+          ],
+          "protoFiles": [
+            "media/camera/camera.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/media/display": {
+          "hash": "76ea17b27c99dfc45d7d5ce300813410657dadc85ea558b010476b4d1ce633ba",
+          "generatedFiles": [
+            "media/display/display.pb.go",
+            "media/display/display.pb.ts"
+          ],
+          "protoFiles": [
+            "media/display/display.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/media/display/gstencoder": {
+          "hash": "18eb78fbebc2f7fffc8ddf8ca02cb836e3bbedeaa6bef22e639d7f0449473b85",
+          "generatedFiles": [
+            "media/display/gstencoder/gstencoder.pb.go",
+            "media/display/gstencoder/gstencoder.pb.ts"
+          ],
+          "protoFiles": [
+            "media/display/gstencoder/gstencoder.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/media/frametrack": {
+          "hash": "751aaffa0af1b704ba81746c685caf146cfaf7873cce05849bbbdf0c116d51d8",
+          "generatedFiles": [
+            "media/frametrack/frametrack.pb.go",
+            "media/frametrack/frametrack.pb.ts"
+          ],
+          "protoFiles": [
+            "media/frametrack/frametrack.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/media/track": {
+          "hash": "05a9d256b0011e2bb5e00181b03b18bf7d5429c9c0e35008034f110e2f672a29",
+          "generatedFiles": [
+            "media/track/track.pb.go",
+            "media/track/track.pb.ts"
+          ],
+          "protoFiles": [
+            "media/track/track.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/media/track/relay": {
+          "hash": "2a38e7938b976a0591553dd861035196f2093d87bb9497b6d89d7dc4210d51cb",
+          "generatedFiles": [
+            "media/track/relay/relay.pb.go",
+            "media/track/relay/relay.pb.ts"
+          ],
+          "protoFiles": [
+            "media/track/relay/relay.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/net/crypto": {
           "hash": "57116df66f320b6c853cb16898a067be58c1856218ad4b389ea4f50b93a639c8",
           "generatedFiles": [
@@ -4926,7 +4926,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/camera": {
-          "hash": "adce7e3f7348e01294895b5867e67e64891d0f1c30e3b20b63ebb29e8e8a049f",
+          "hash": "3e8762bd9fa29f737fe691e71dbbdf50237e49beedb4df9c4f0dca42e33e8206",
           "generatedFiles": [
             "sdk/camera/camera.pb.go",
             "sdk/camera/camera.pb.ts",
@@ -5107,7 +5107,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/display": {
-          "hash": "fbdb51c296adfcf57c09fc384a1a6992aa3d3cedb515a62558ca7023be97ed0d",
+          "hash": "ee67590234eb0ba00461b51136da569a33fa89fce61ff93f01de5c9218f6dc55",
           "generatedFiles": [
             "sdk/display/display.pb.go",
             "sdk/display/display.pb.ts",
@@ -5133,7 +5133,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/flowgraph": {
-          "hash": "80718f3d5cde570114b3d40876392bbd31b882523b01af89ca2211c8b683c278",
+          "hash": "9af89edfafacfba73af5e4903e89e84b602f83e25736cc56bbae4e6e8a05ff71",
           "generatedFiles": [
             "sdk/flowgraph/flowgraph.pb.go",
             "sdk/flowgraph/flowgraph.pb.ts",

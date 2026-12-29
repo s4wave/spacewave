@@ -4,7 +4,7 @@ import (
 	"slices"
 
 	"github.com/pkg/errors"
-	"github.com/s4wave/spacewave/core/track"
+	"github.com/s4wave/spacewave/media/track"
 )
 
 // View holds a viewer's newest observations and separate estimates from a pose

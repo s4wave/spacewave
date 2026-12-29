@@ -8,7 +8,7 @@ import {
   WatchFramesRequest,
 } from './camera.pb.js'
 import { MethodKind } from '@aptre/protobuf-es-lite'
-import { FrameEvent } from '../../core/frametrack/frametrack.pb.js'
+import { FrameEvent } from '../../media/frametrack/frametrack.pb.js'
 import {
   buildDecodeMessageTransform,
   MessageStream,

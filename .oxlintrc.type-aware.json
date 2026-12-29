@@ -190,6 +190,7 @@
         "app/**/*.{js,mjs,ts,tsx}",
         "web/**/*.{js,mjs,ts,tsx}",
         "core/**/*.{js,mjs,ts,tsx}",
+        "media/**/*.{js,mjs,ts,tsx}",
         "sdk/**/*.{js,mjs,ts,tsx}",
         "plugin/**/*.{js,mjs,ts,tsx}",
         "cmd/**/*.{js,mjs,ts,tsx}"

@@ -4,7 +4,7 @@
 
 import { WatchDisplayRequest, WatchDisplayResponse } from './display.pb.js'
 import { MethodKind } from '@aptre/protobuf-es-lite'
-import { FrameEvent, Input } from '../../core/frametrack/frametrack.pb.js'
+import { FrameEvent, Input } from '../../media/frametrack/frametrack.pb.js'
 import {
   buildDecodeMessageTransform,
   buildEncodeMessageTransform,

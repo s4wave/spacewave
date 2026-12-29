@@ -19,9 +19,9 @@ import (
 
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
-	"github.com/s4wave/spacewave/core/display/gstencoder"
-	"github.com/s4wave/spacewave/core/frametrack"
-	"github.com/s4wave/spacewave/core/track"
+	"github.com/s4wave/spacewave/media/display/gstencoder"
+	"github.com/s4wave/spacewave/media/frametrack"
+	"github.com/s4wave/spacewave/media/track"
 	stream_packet "github.com/s4wave/spacewave/net/stream/packet"
 	"golang.org/x/sys/unix"
 )

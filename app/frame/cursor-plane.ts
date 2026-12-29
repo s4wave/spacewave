@@ -1,7 +1,7 @@
 import type {
   CursorImage,
   DisplayResize,
-} from '@s4wave/core/frametrack/frametrack.pb.js'
+} from '@s4wave/media/frametrack/frametrack.pb.js'
 
 const maxCursorDimension = 256
 const maxCursorCacheEntries = 16

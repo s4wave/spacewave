@@ -5,8 +5,8 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/pkg/errors"
-	track_relay "github.com/s4wave/spacewave/core/track/relay"
 	"github.com/s4wave/spacewave/db/world"
+	track_relay "github.com/s4wave/spacewave/media/track/relay"
 	"github.com/s4wave/spacewave/net/protocol"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"

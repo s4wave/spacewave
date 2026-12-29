@@ -3,7 +3,7 @@ import { Resource } from '@aptre/bldr-sdk/resource/resource.js'
 import type {
   FrameEvent,
   Input,
-} from '@s4wave/core/frametrack/frametrack.pb.js'
+} from '@s4wave/media/frametrack/frametrack.pb.js'
 
 import type { WatchDisplayResponse } from './display.pb.js'
 import { DisplayResourceServiceClient } from './display_srpc.pb.js'

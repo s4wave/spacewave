@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
-	"github.com/s4wave/spacewave/core/frametrack"
+	display_virtual "github.com/s4wave/spacewave/media/display/virtual"
+	"github.com/s4wave/spacewave/media/frametrack"
 	"github.com/s4wave/spacewave/os/guestbridge"
 )
 
@@ -105,7 +105,7 @@ func (a *DisplayAttachment) Source() frametrack.Source {
 }
 
 // Session returns the underlying virtual display session for registration with
-// core/display's SOURCE_SANDBOX_VIRTUAL registry.
+// media/display's SOURCE_SANDBOX_VIRTUAL registry.
 func (a *DisplayAttachment) Session() *display_virtual.Session {
 	return a.session
 }

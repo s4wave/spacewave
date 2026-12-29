@@ -16,8 +16,8 @@ import (
 
 	websocket "github.com/aperturerobotics/go-websocket"
 	"github.com/pkg/errors"
-	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
-	"github.com/s4wave/spacewave/core/frametrack"
+	display_virtual "github.com/s4wave/spacewave/media/display/virtual"
+	"github.com/s4wave/spacewave/media/frametrack"
 	"github.com/s4wave/spacewave/os/guestbridge"
 )
 

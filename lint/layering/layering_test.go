@@ -55,6 +55,17 @@ import _ "github.com/s4wave/spacewave/bldr/util/runtimeenv"
 	writeFile(t, root, "db/outer/outer.go", `package outer
 import _ "github.com/s4wave/spacewave/db/inner"
 `)
+	writeFile(t, root, "media/ok/ok.go", "package ok\n")
+	writeFile(t, root, "media/badcore/bad.go", `package badcore
+import _ "github.com/s4wave/spacewave/core/helper"
+`)
+	writeFile(t, root, "media/badbldr/bad.go", `package badbldr
+import _ "github.com/s4wave/spacewave/bldr/resource/client"
+`)
+	writeFile(t, root, "media/badtest/ok.go", "package badtest\n")
+	writeFile(t, root, "media/badtest/bad_test.go", `package badtest_test
+import _ "github.com/s4wave/spacewave/core/helper"
+`)
 
 	// Run CheckModule over the synthetic repository.
 	violations, err := CheckModule(root)
@@ -62,7 +73,7 @@ import _ "github.com/s4wave/spacewave/db/inner"
 		t.Fatalf("check synthetic module: %v", err)
 	}
 
-	// Verify exactly the four expected violations are reported and sdk/okclient passes.
+	// Verify exactly the seven expected violations are reported and sdk/okclient and media/ok pass.
 	got := make(map[string]string, len(violations))
 	for _, v := range violations {
 		got[v.Source] = v.String()
@@ -72,6 +83,9 @@ import _ "github.com/s4wave/spacewave/db/inner"
 		"sdk/transitivebad": "sdk-no-build-tool: sdk/transitivebad reaches bldr/plugin/compiler/js via sdk/transitivebad -> core/helper -> bldr/plugin/compiler/js",
 		"db/inner":          "db-no-bldr: db/inner reaches bldr/util/runtimeenv via db/inner -> bldr/util/runtimeenv",
 		"db/outer":          "db-no-bldr: db/outer reaches bldr/util/runtimeenv via db/outer -> db/inner -> bldr/util/runtimeenv",
+		"media/badcore":     "media-no-core-or-bldr: media/badcore reaches core/helper via media/badcore -> core/helper",
+		"media/badbldr":     "media-no-core-or-bldr: media/badbldr reaches bldr/resource/client via media/badbldr -> bldr/resource/client",
+		"media/badtest":     "media-no-core-or-bldr: media/badtest reaches core/helper via media/badtest -> core/helper",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("violation count = %d (%v), want %d (%v)", len(got), got, len(want), want)

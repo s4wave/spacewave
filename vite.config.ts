@@ -125,6 +125,10 @@ export default defineConfig({
         replacement: resolve(__dirname, './core/$1'),
       },
       {
+        find: /^@s4wave\/media\/(.*)$/,
+        replacement: resolve(__dirname, './media/$1'),
+      },
+      {
         find: /^@s4wave\/sdk\/(.*)$/,
         replacement: resolve(__dirname, './sdk/$1'),
       },

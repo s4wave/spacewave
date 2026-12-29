@@ -9,7 +9,7 @@ import (
 
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/pkg/errors"
-	"github.com/s4wave/spacewave/core/track"
+	"github.com/s4wave/spacewave/media/track"
 )
 
 // KeyframeInterval is how often a source opens a new group when no viewer asks.

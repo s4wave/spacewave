@@ -1,5 +1,5 @@
-import type { PictureFormat } from '@s4wave/core/frametrack/frametrack.pb.js'
-import type { Frame } from '@s4wave/core/track/track.pb.js'
+import type { PictureFormat } from '@s4wave/media/frametrack/frametrack.pb.js'
+import type { Frame } from '@s4wave/media/track/track.pb.js'
 
 /** PictureGroup is the group a keyframe opened: its sequence and format. */
 export interface PictureGroup {

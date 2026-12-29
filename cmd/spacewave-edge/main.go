@@ -29,7 +29,6 @@ import (
 	entrypoint_state "github.com/s4wave/spacewave/bldr/entrypoint/state"
 	default_storage "github.com/s4wave/spacewave/bldr/storage/default"
 	storage_volume "github.com/s4wave/spacewave/bldr/storage/volume"
-	"github.com/s4wave/spacewave/core/camera"
 	device_flowgraph "github.com/s4wave/spacewave/core/device/flowgraph"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
 	device_reclaim "github.com/s4wave/spacewave/core/device/reclaim"
@@ -40,6 +39,7 @@ import (
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/space"
 	space_sobject "github.com/s4wave/spacewave/core/space/sobject"
+	track_spacekeys "github.com/s4wave/spacewave/core/space/trackkeys"
 	space_world_engine "github.com/s4wave/spacewave/core/space/world/engine"
 	terminal_remoteshell "github.com/s4wave/spacewave/core/terminal/remoteshell"
 	"github.com/s4wave/spacewave/core/transport"
@@ -49,6 +49,7 @@ import (
 	node_controller "github.com/s4wave/spacewave/db/node/controller"
 	"github.com/s4wave/spacewave/db/world"
 	world_block_engine "github.com/s4wave/spacewave/db/world/block/engine"
+	"github.com/s4wave/spacewave/media/camera"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/keypem"
 	"github.com/s4wave/spacewave/net/peer"
@@ -167,7 +168,9 @@ func runEdge(ctx context.Context, le *logrus.Entry, cfg edgeConfig) error {
 	sr.AddFactory(space_sobject.NewFactory(b))
 	sr.AddFactory(space_world_engine.NewFactory(b))
 	sessionOpts := []transport.SessionTransportOption{transport.WithChildFactories(
-		func(sb bus.Bus) controller.Factory { return camera.NewFactory(sb) },
+		func(sb bus.Bus) controller.Factory {
+			return camera.NewFactory(sb, camera.WithKeyMounter(track_spacekeys.MountSpace))
+		},
 		func(sb bus.Bus) controller.Factory { return terminal_remoteshell.NewFactory(sb) },
 		func(_ bus.Bus) controller.Factory { return os_system_controller.NewFactory(b) },
 	)}

@@ -17,7 +17,7 @@ import {
   type CursorImage,
   type FrameEvent,
   type Input,
-} from '@s4wave/core/frametrack/frametrack.pb.js'
+} from '@s4wave/media/frametrack/frametrack.pb.js'
 import { Button } from '@s4wave/web/ui/button.js'
 import {
   SegmentedControl,

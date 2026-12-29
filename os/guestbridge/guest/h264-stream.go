@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
-	"github.com/s4wave/spacewave/core/display/vaapiwire"
+	"github.com/s4wave/spacewave/media/display/vaapiwire"
 	"github.com/s4wave/spacewave/os/guestbridge"
 )
 

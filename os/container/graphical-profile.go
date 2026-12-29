@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
+	display_virtual "github.com/s4wave/spacewave/media/display/virtual"
 )
 
 // GraphicalProfile declares the optional headless Wayland compositor layer for

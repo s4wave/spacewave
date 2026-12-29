@@ -32,6 +32,7 @@
       "spacewave/app": ["./sdk/app/index.ts"],
       "spacewave/view": ["./web/app-view/index.ts"],
       "@s4wave/core/*": ["./core/*"],
+      "@s4wave/media/*": ["./media/*"],
       "@s4wave/net/*": ["./net/*"],
       "@s4wave/net": ["./net"],
       "web/*": ["./bldr/web/*"]

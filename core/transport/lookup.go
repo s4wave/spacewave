@@ -6,6 +6,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/media/track"
 	"github.com/s4wave/spacewave/net/link"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/stream"
@@ -56,7 +57,7 @@ func ResolveSessionTransport(ctx context.Context, parent bus.Bus, id peer.ID, in
 // Use and close the returned stream. The transport closes an admitted stream
 // if it later refuses the peer. On error the returned stream can carry the
 // protocol's refusal before the caller closes it.
-type StreamAdmission func(ctx context.Context, b bus.Bus, ms link.MountedStream) (stream.Stream, error)
+type StreamAdmission = track.StreamAdmission
 
 // AuthorizeAccountSessionPeer is the StreamAdmission whose transport's
 // account authorizer admits only active Sessions of that account. A missing
@@ -146,6 +147,10 @@ func (t *SessionTransport) publishSessionTransport() (func(), error) {
 			if dir.SessionPeerID() == t.peerID {
 				return directive.R(directive.NewValueResolver([]*SessionTransport{t}), nil)
 			}
+		case track.LookupSession:
+			if dir.LookupTrackSessionPeerID() == t.peerID {
+				return directive.R(directive.NewValueResolver([]track.Session{t}), nil)
+			}
 		case peer.SignWithPeer:
 			// The running Session signs for its peer. The key stays here.
 			if res := peer.NewSignWithPeerResolver(dir, t.sessionKey); res != nil {
@@ -185,4 +190,7 @@ func (d *lookupSessionTransport) GetDebugVals() directive.DebugValues {
 }
 
 // _ is a type assertion
-var _ LookupSessionTransport = (*lookupSessionTransport)(nil)
+var (
+	_ LookupSessionTransport = (*lookupSessionTransport)(nil)
+	_ track.Session          = (*SessionTransport)(nil)
+)

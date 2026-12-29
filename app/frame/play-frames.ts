@@ -4,7 +4,7 @@ import {
   type CursorImage,
   type FrameEvent,
   type Input,
-} from '@s4wave/core/frametrack/frametrack.pb.js'
+} from '@s4wave/media/frametrack/frametrack.pb.js'
 
 import { AvcDecoder, type PictureGroup } from './avc-decoder.js'
 import { FrameLatencyRing, unixNowUs } from './latency-stats.js'

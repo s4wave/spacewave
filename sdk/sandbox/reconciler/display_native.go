@@ -7,15 +7,15 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
-	"github.com/s4wave/spacewave/core/display"
-	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
-	"github.com/s4wave/spacewave/core/frametrack"
 	"github.com/s4wave/spacewave/core/transport"
+	"github.com/s4wave/spacewave/media/display"
+	display_virtual "github.com/s4wave/spacewave/media/display/virtual"
+	"github.com/s4wave/spacewave/media/frametrack"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/sirupsen/logrus"
 )
 
-// startVirtualDisplayController starts a core/display SOURCE_SANDBOX_VIRTUAL
+// startVirtualDisplayController starts a media/display SOURCE_SANDBOX_VIRTUAL
 // controller on the Session transport bus for peerID and returns its control
 // protocol ID and release function.
 func startVirtualDisplayController(

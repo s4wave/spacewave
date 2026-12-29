@@ -143,7 +143,7 @@ const members: Member[] = [
   })),
 ]
 
-const alphaRoots = ['cmd', 'core', 'plugin', 'sdk']
+const alphaRoots = ['cmd', 'core', 'media', 'plugin', 'sdk']
 const dbRoots = ['db', 'runtimeenv']
 const startupTraceRoots = ['bldr', 'db']
 
