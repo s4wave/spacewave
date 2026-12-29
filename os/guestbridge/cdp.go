@@ -32,7 +32,12 @@ func CDPTargetURL(port uint32, wsPath string) (string, error) {
 		return "", errors.Errorf("guestbridge: cdp port %d out of range 1..65535", port)
 	}
 
-	// Normalize and validate the WebSocket path before building the URL.
+	// Reject ASCII control bytes before trimming and validating the WebSocket path.
+	for _, r := range wsPath {
+		if r < 0x20 || r == 0x7f {
+			return "", errors.New("guestbridge: cdp path contains control characters")
+		}
+	}
 	wsPath = strings.TrimSpace(wsPath)
 	if wsPath == "" {
 		wsPath = "/devtools/browser"
@@ -51,15 +56,15 @@ func CDPTargetURL(port uint32, wsPath string) (string, error) {
 // loopback WebSocket or HTTP CDP endpoint with an explicit port in 1..65535
 // and no embedded credentials.
 func ValidateCDPTargetURL(raw string) (*url.URL, error) {
-	// Reject empty URLs and ASCII control characters before parsing.
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return nil, errors.New("guestbridge: cdp target_url is required")
-	}
-	for _, r := range trimmed {
+	// Reject ASCII control bytes on the raw URL before trimming or parsing.
+	for _, r := range raw {
 		if r < 0x20 || r == 0x7f {
 			return nil, errors.New("guestbridge: cdp target_url contains control characters")
 		}
+	}
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, errors.New("guestbridge: cdp target_url is required")
 	}
 	parsed, err := url.Parse(trimmed)
 	if err != nil {

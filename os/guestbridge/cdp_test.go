@@ -40,6 +40,11 @@ func TestCDPTargetURLAndBounds(t *testing.T) {
 	if _, err := guestbridge.CDPTargetURL(9222, "relative/path"); err == nil {
 		t.Fatal("CDPTargetURL(relative/path) succeeded, want leading-slash error")
 	}
+	for _, badPath := range []string{"\r/devtools/browser", "/devtools/browser\r", "\n/devtools/browser", "/devtools/browser\n", "\t/devtools/browser", "/devtools/browser\t"} {
+		if _, err := guestbridge.CDPTargetURL(9222, badPath); err == nil {
+			t.Errorf("CDPTargetURL(9222, %q) succeeded, want control-byte error", badPath)
+		}
+	}
 
 	// Reject non-loopback hosts, invalid/missing ports, userinfo, and bad schemes.
 	invalidURLs := []string{
@@ -54,6 +59,14 @@ func TestCDPTargetURLAndBounds(t *testing.T) {
 		"http://169.254.169.254:80/latest/meta-data",
 		"ftp://127.0.0.1:9222/devtools/browser",
 		"ws://127.0.0.1:9222/devtools\nbrowser",
+		"\rws://127.0.0.1:9222/devtools/browser",
+		"ws://127.0.0.1:9222/devtools/browser\r",
+		"\nws://127.0.0.1:9222/devtools/browser",
+		"ws://127.0.0.1:9222/devtools/browser\n",
+		"\tws://127.0.0.1:9222/devtools/browser",
+		"ws://127.0.0.1:9222/devtools/browser\t",
+		"\x00ws://127.0.0.1:9222/devtools/browser",
+		"ws://127.0.0.1:9222/devtools/browser\x7f",
 	}
 	for _, raw := range invalidURLs {
 		if _, err := guestbridge.ValidateCDPTargetURL(raw); err == nil {
@@ -183,8 +196,37 @@ func TestGuestTunnelCDPPortAndChunkBounds(t *testing.T) {
 		t.Fatalf("bad port response = (%v, %v), want ERROR or stream error", resp.GetKind(), recvErr)
 	}
 	_ = rawBadPort.Close()
+	// Reject leading and trailing control bytes directly in Server.TunnelCDP before dialing.
+	validURLForCtrl, err := guestbridge.CDPTargetURL(uint32(cdpPort), "/devtools/browser/ctrl")
+	if err != nil {
+		t.Fatalf("CDPTargetURL(ctrl): %v", err)
+	}
+	for _, badTarget := range []string{
+		"\r" + validURLForCtrl,
+		validURLForCtrl + "\r",
+		"\n" + validURLForCtrl,
+		validURLForCtrl + "\n",
+		"\t" + validURLForCtrl,
+		validURLForCtrl + "\t",
+	} {
+		rawBadCtrl, err := rawClient.TunnelCDP(ctx)
+		if err != nil {
+			t.Fatalf("raw TunnelCDP(ctrl %q): %v", badTarget, err)
+		}
+		if err := rawBadCtrl.Send(&guestbridge.CDPFrame{
+			Kind:      guestbridge.CDPFrameKind_CDP_FRAME_KIND_OPEN,
+			TargetUrl: badTarget,
+		}); err != nil {
+			t.Fatalf("send control-byte OPEN %q: %v", badTarget, err)
+		}
+		ctrlResp, ctrlErr := rawBadCtrl.Recv()
+		if ctrlErr == nil && ctrlResp.GetKind() != guestbridge.CDPFrameKind_CDP_FRAME_KIND_ERROR {
+			t.Fatalf("control-byte target %q got (%v, %v), want ERROR or stream error", badTarget, ctrlResp.GetKind(), ctrlErr)
+		}
+		_ = rawBadCtrl.Close()
+	}
 	if gotDials := dialCount.Load(); gotDials != 1 {
-		t.Fatalf("dialCount = %d, want 1 (invalid ports must not dial)", gotDials)
+		t.Fatalf("dialCount = %d, want 1 (invalid ports and control-byte URLs must not dial)", gotDials)
 	}
 
 	// Reject an oversized DATA frame sent directly over a raw StarPC stream.

@@ -292,8 +292,8 @@ func (s *Server) TunnelCDP(stream guestbridge.SRPCGuestUIInspectionService_Tunne
 	if first.GetKind() != guestbridge.CDPFrameKind_CDP_FRAME_KIND_OPEN {
 		return errors.New("guestbridge: first cdp frame must be OPEN")
 	}
-	targetURL := strings.TrimSpace(first.GetTargetUrl())
-	if _, err := guestbridge.ValidateCDPTargetURL(targetURL); err != nil {
+	parsedTarget, err := guestbridge.ValidateCDPTargetURL(first.GetTargetUrl())
+	if err != nil {
 		_ = stream.Send(&guestbridge.CDPFrame{
 			Kind:         guestbridge.CDPFrameKind_CDP_FRAME_KIND_ERROR,
 			ErrorMessage: err.Error(),
@@ -306,7 +306,7 @@ func (s *Server) TunnelCDP(stream guestbridge.SRPCGuestUIInspectionService_Tunne
 	if dialFn == nil {
 		dialFn = DefaultDialCDP
 	}
-	conn, err := dialFn(ctx, targetURL)
+	conn, err := dialFn(ctx, parsedTarget.String())
 	if err != nil {
 		_ = stream.Send(&guestbridge.CDPFrame{
 			Kind:         guestbridge.CDPFrameKind_CDP_FRAME_KIND_ERROR,
