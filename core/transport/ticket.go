@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"path"
 	"strconv"
+	"time"
 
 	"github.com/pkg/errors"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
@@ -15,6 +16,9 @@ import (
 	bifrost_crypto "github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 )
+
+// signalTicketTimeout bounds one signaling ticket HTTP exchange.
+const signalTicketTimeout = 15 * time.Second
 
 // errSignalTicketUnauthorized matches a ticket refusal the peer gives up on.
 var errSignalTicketUnauthorized = errors.New("signal ticket unauthorized")
@@ -86,7 +90,7 @@ func acquireSignalTicket(
 	clock *serverClock,
 	uploads *reqsig.KeyUploader,
 ) (string, error) {
-	// Construct the binary signal ticket request at the configured endpoint.
+	// Resolve the signal ticket and key upload endpoints.
 	ticketURL, err := signalURL(baseURL, "/api/signal/ticket")
 	if err != nil {
 		return "", err
@@ -95,8 +99,12 @@ func acquireSignalTicket(
 	if err != nil {
 		return "", err
 	}
+
+	// Bound the ticket HTTP exchange so a stalled connection cannot block reconnect.
+	reqCtx, reqCancel := context.WithTimeout(ctx, signalTicketTimeout)
+	defer reqCancel()
 	post := func() (*http.Response, error) {
-		return postSignalTicket(ctx, ticketURL.String(), keyURL.String(), priv, pid, envPfx, clock, uploads)
+		return postSignalTicket(reqCtx, ticketURL.String(), keyURL.String(), priv, pid, envPfx, clock, uploads)
 	}
 	resp, err := post()
 	if err != nil {

@@ -137,6 +137,12 @@ type SessionTransport struct {
 	wifiAwarePacketOpts *pconn.Opts
 	// wifiAwareDialCooldown optionally overrides discovery dial cooldown for tests.
 	wifiAwareDialCooldown time.Duration
+	// signalingPingInterval optionally overrides the signaling WS ping interval for tests.
+	signalingPingInterval time.Duration
+	// signalingPingTimeout optionally overrides the signaling WS ping timeout for tests.
+	signalingPingTimeout time.Duration
+	// signalingRetryDelay optionally overrides the signaling WS initial retry delay for tests.
+	signalingRetryDelay time.Duration
 }
 
 // transportPhase is one lifecycle state of a SessionTransport.

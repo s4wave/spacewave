@@ -63,6 +63,9 @@ func (t *SessionTransport) startWebRTCControllers(
 		}
 		return signalWebSocketURL(t.signalingURL, ticket)
 	}, t.sessionKey, "webrtc", t.peerID)
+	sigCtrl.pingInterval = t.signalingPingInterval
+	sigCtrl.pingTimeout = t.signalingPingTimeout
+	sigCtrl.retryDelay = t.signalingRetryDelay
 	if _, err := b.AddController(ctx, sigCtrl, nil); err != nil {
 		return nil, nil, err
 	}

@@ -20,10 +20,16 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// signalingWebSocketPingInterval is the liveness interval for signaling WS.
 const (
-	signalingWebSocketPingInterval  = 15 * time.Second
-	signalingWebSocketRetryDelay    = 250 * time.Millisecond
+	// signalingWebSocketPingInterval is the liveness interval for signaling WS.
+	signalingWebSocketPingInterval = 15 * time.Second
+	// signalingWebSocketPingTimeout bounds the wait for one pong on signaling WS.
+	signalingWebSocketPingTimeout = 10 * time.Second
+	// signalingWebSocketDialTimeout bounds one signaling WS handshake.
+	signalingWebSocketDialTimeout = 15 * time.Second
+	// signalingWebSocketRetryDelay is the initial delay before reconnecting signaling WS.
+	signalingWebSocketRetryDelay = 250 * time.Millisecond
+	// signalingWebSocketMaxRetryDelay caps reconnect backoff for signaling WS.
 	signalingWebSocketMaxRetryDelay = 5 * time.Second
 )
 
@@ -38,9 +44,15 @@ func dialSignalingClient(
 	le *logrus.Entry,
 	url string,
 	priv bifrost_crypto.PrivKey,
+	dialTimeout time.Duration,
 ) (*signaling_rpc_client.Client, *ws.Conn, *signaling_rpc_frame.Conn, error) {
-	// Dial the signaling WebSocket endpoint.
-	conn, _, err := ws.Dial(ctx, url, nil)
+	// Bound the WebSocket handshake without limiting the opened socket lifetime.
+	if dialTimeout <= 0 {
+		dialTimeout = signalingWebSocketDialTimeout
+	}
+	dialCtx, dialCancel := context.WithTimeout(ctx, dialTimeout)
+	conn, _, err := ws.Dial(dialCtx, url, nil)
+	dialCancel()
 	if err != nil {
 		return nil, nil, nil, errors.Wrap(err, "dial signaling websocket")
 	}
@@ -71,9 +83,16 @@ type wsSignalingCtrl struct {
 	mtx   sync.Mutex
 	ready chan struct{}
 	// done is closed when the current connection generation ends.
-	done       chan struct{}
-	refs       map[string]listenRef
+	done chan struct{}
+	refs map[string]listenRef
+	// retryDelay overrides signalingWebSocketRetryDelay when positive.
 	retryDelay time.Duration
+	// pingInterval overrides signalingWebSocketPingInterval when positive.
+	pingInterval time.Duration
+	// pingTimeout overrides signalingWebSocketPingTimeout when positive.
+	pingTimeout time.Duration
+	// dialTimeout overrides signalingWebSocketDialTimeout when positive.
+	dialTimeout time.Duration
 }
 
 // listenRef holds references for an incoming signaling session.
@@ -115,14 +134,22 @@ func (c *wsSignalingCtrl) GetControllerInfo() *controller.Info {
 // Execute keeps signaling attached for the session transport lifetime. A
 // failed dial or broken WebSocket starts a fresh generation after backoff.
 func (c *wsSignalingCtrl) Execute(ctx context.Context) error {
-	delay := c.retryDelay
-	if delay <= 0 {
-		delay = signalingWebSocketRetryDelay
+	// Resolve the initial reconnect delay.
+	initialDelay := c.retryDelay
+	if initialDelay <= 0 {
+		initialDelay = signalingWebSocketRetryDelay
 	}
+	delay := initialDelay
+
+	// Run signaling generations until ctx ends, resetting backoff only after
+	// a generation stayed connected long enough to be considered healthy.
 	for {
-		err := c.executeGeneration(ctx)
+		healthy, err := c.executeGeneration(ctx)
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
+		}
+		if healthy {
+			delay = initialDelay
 		}
 		c.le.WithError(err).Warn("signaling websocket generation failed; reconnecting")
 		timer := time.NewTimer(delay)
@@ -134,23 +161,30 @@ func (c *wsSignalingCtrl) Execute(ctx context.Context) error {
 			return ctx.Err()
 		case <-timer.C:
 		}
-		if delay < signalingWebSocketMaxRetryDelay {
+		if !healthy && delay < signalingWebSocketMaxRetryDelay {
 			delay = min(delay*2, signalingWebSocketMaxRetryDelay)
 		}
 	}
 }
 
-// executeGeneration acquires fresh authorization and owns one connection lifetime.
-func (c *wsSignalingCtrl) executeGeneration(ctx context.Context) error {
+// executeGeneration acquires fresh authorization and owns one connection
+// lifetime. It reports whether the WebSocket stayed up for at least one ping
+// interval before ending.
+func (c *wsSignalingCtrl) executeGeneration(ctx context.Context) (bool, error) {
 	// Acquire authorization immediately before opening this generation.
 	url, err := c.url(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
-	client, conn, frames, err := dialSignalingClient(ctx, c.le, url, c.priv)
+
+	// Dial the generation on its own cancelable context and record when it connected.
+	genCtx, genCancel := context.WithCancel(ctx)
+	defer genCancel()
+	client, conn, frames, err := dialSignalingClient(genCtx, c.le, url, c.priv, c.dialTimeout)
 	if err != nil {
-		return err
+		return false, err
 	}
+	connectedAt := time.Now()
 	defer conn.CloseNow()
 	defer client.ClearContext()
 
@@ -207,25 +241,33 @@ func (c *wsSignalingCtrl) executeGeneration(ctx context.Context) error {
 		}
 		c.refs[pid] = listenRef{peerRef: peerRef, dirRef: ref}
 	})
-	client.SetContext(ctx)
+	client.SetContext(genCtx)
 
-	// Detect a broken socket and return the error to the controller retry loop.
+	// Detect a broken or half-open socket and return the error to the retry loop.
 	// Protocol pings do not wake a hibernated server.
+	pingInterval := c.pingInterval
+	if pingInterval <= 0 {
+		pingInterval = signalingWebSocketPingInterval
+	}
+	pingTimeout := c.pingTimeout
+	if pingTimeout <= 0 {
+		pingTimeout = signalingWebSocketPingTimeout
+	}
 	connErr := make(chan error, 2)
 	go func() {
 		connErr <- frames.ReadPump(nil)
 	}()
 	go func() {
-		connErr <- runWebSocketPing(ctx, conn, signalingWebSocketPingInterval)
+		connErr <- runWebSocketPing(genCtx, conn, pingInterval, pingTimeout)
 	}()
 	select {
 	case <-ctx.Done():
-		return ctx.Err()
+		return time.Since(connectedAt) >= pingInterval, ctx.Err()
 	case err := <-connErr:
 		if err == nil {
 			err = errors.New("signaling websocket stopped")
 		}
-		return err
+		return time.Since(connectedAt) >= pingInterval, err
 	}
 }
 
@@ -239,9 +281,13 @@ func (c *wsSignalingCtrl) releaseAllRefsLocked() {
 	}
 }
 
-// runWebSocketPing pings the websocket until the context is canceled.
-func runWebSocketPing(ctx context.Context, conn *ws.Conn, interval time.Duration) error {
+// runWebSocketPing pings conn every interval until ctx is canceled.
+//
+// A ping that fails or receives no pong within timeout closes conn so the read
+// pump fails and the controller reconnects.
+func runWebSocketPing(ctx context.Context, conn *ws.Conn, interval, timeout time.Duration) error {
 	for {
+		// Wait for the next ping interval or cancellation.
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -249,10 +295,15 @@ func runWebSocketPing(ctx context.Context, conn *ws.Conn, interval time.Duration
 		case <-time.After(interval):
 		}
 
-		if err := conn.Ping(ctx); err != nil {
+		// Bound the pong wait so a half-open socket reconnects promptly.
+		pingCtx, pingCancel := context.WithTimeout(ctx, timeout)
+		err := conn.Ping(pingCtx)
+		pingCancel()
+		if err != nil {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			_ = conn.CloseNow()
 			return errors.Wrap(err, "ping websocket")
 		}
 	}

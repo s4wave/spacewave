@@ -1,6 +1,7 @@
 package signaling_rpc_client
 
 import (
+	"bytes"
 	"context"
 
 	"github.com/aperturerobotics/util/keyed"
@@ -33,10 +34,11 @@ func (r *ClientPeerRef) GetRemotePeerID() peer.ID {
 // transmits the message, and waits for the remote peer to acknowledge it.
 // If context is canceled the message will also be canceled.
 func (r *ClientPeerRef) Send(ctx context.Context, msg []byte) (_ *signaling_rpc.SessionMsg, outErr error) {
-	// Sign the outgoing signaling message with a unique peer sequence number.
+	// Clone msg so the tracker goroutine cannot race with a caller that scrubs
+	// or reuses its slice after Send returns on cancellation.
 	tkr := r.tkr
 	seqno := tkr.txNonce.Add(1)
-	sessMsg, err := signaling_rpc.NewSessionMsg(r.c.privKey, hash.RecommendedHashType, msg, seqno)
+	sessMsg, err := signaling_rpc.NewSessionMsg(r.c.privKey, hash.RecommendedHashType, bytes.Clone(msg), seqno)
 	if err != nil {
 		return nil, err
 	}

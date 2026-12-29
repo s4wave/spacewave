@@ -322,7 +322,7 @@ func TestWSSignalingGenerationEndsOnCloseFrame(t *testing.T) {
 
 	// Run one signaling generation against the rejecting server.
 	start := time.Now()
-	err = ctrl.executeGeneration(ctx)
+	_, err = ctrl.executeGeneration(ctx)
 
 	// Verify that the close frame ends the generation before its ping interval.
 	if elapsed := time.Since(start); elapsed > signalingWebSocketPingInterval/3 {
@@ -330,5 +330,182 @@ func TestWSSignalingGenerationEndsOnCloseFrame(t *testing.T) {
 	}
 	if err == nil || ctx.Err() != nil {
 		t.Fatalf("generation error = %v, want the close frame error", err)
+	}
+}
+
+// TestWSSignalingPingTimeoutClosesSilentSocket verifies that a signaling
+// WebSocket that stops answering pings times out and reconnects instead of
+// blocking until the kernel TCP retransmission timeout.
+func TestWSSignalingPingTimeoutClosesSilentSocket(t *testing.T) {
+	// Generate the peer identity for the signaling controller.
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	t.Cleanup(cancel)
+	priv, _, err := crypto.GenerateEd25519Key(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := peer.IDFromPrivateKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Accept the first socket without reading so it never answers pings, then
+	// end the test once the controller dials its replacement generation.
+	var mtx sync.Mutex
+	attempts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := ws.Accept(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.CloseNow()
+		mtx.Lock()
+		attempts++
+		attempt := attempts
+		mtx.Unlock()
+		if attempt == 2 {
+			cancel()
+			return
+		}
+		<-ctx.Done()
+	}))
+	t.Cleanup(server.Close)
+
+	// Run the signaling controller with short ping intervals against the silent peer.
+	ctrl := &wsSignalingCtrl{
+		le:           logrus.NewEntry(logrus.New()),
+		ready:        make(chan struct{}),
+		priv:         priv,
+		sigID:        "webrtc",
+		pid:          pid,
+		retryDelay:   5 * time.Millisecond,
+		pingInterval: 20 * time.Millisecond,
+		pingTimeout:  60 * time.Millisecond,
+		url: func(context.Context) (string, error) {
+			return "ws" + strings.TrimPrefix(server.URL, "http"), nil
+		},
+	}
+	err = ctrl.Execute(ctx)
+
+	// Verify the controller timed out the silent socket and dialed a second generation.
+	mtx.Lock()
+	gotAttempts := attempts
+	mtx.Unlock()
+	if gotAttempts < 2 {
+		t.Fatalf("signaling attempts = %d (err = %v), want >= 2 after ping timeout", gotAttempts, err)
+	}
+}
+
+// TestWSSignalingDialTimeoutBoundsStalledHandshake verifies that a stalled
+// signaling WebSocket handshake fails at dialTimeout instead of hanging.
+func TestWSSignalingDialTimeoutBoundsStalledHandshake(t *testing.T) {
+	// Generate the peer identity for the signaling controller.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	t.Cleanup(cancel)
+	priv, _, err := crypto.GenerateEd25519Key(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := peer.IDFromPrivateKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Hold every upgrade request until the client cancels or the test ends.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	t.Cleanup(server.Close)
+
+	// Verify executeGeneration returns promptly when dialTimeout expires.
+	ctrl := &wsSignalingCtrl{
+		le:          logrus.NewEntry(logrus.New()),
+		ready:       make(chan struct{}),
+		priv:        priv,
+		sigID:       "webrtc",
+		pid:         pid,
+		dialTimeout: 50 * time.Millisecond,
+		url: func(context.Context) (string, error) {
+			return "ws" + strings.TrimPrefix(server.URL, "http"), nil
+		},
+	}
+	start := time.Now()
+	connected, err := ctrl.executeGeneration(ctx)
+	if connected {
+		t.Fatal("stalled handshake reported connected")
+	}
+	if err == nil || ctx.Err() != nil {
+		t.Fatalf("generation error = %v, want dial timeout before parent context ends", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("stalled handshake returned after %v, want bounded by dialTimeout", elapsed)
+	}
+}
+
+// TestWSSignalingBackoffEscalatesOnImmediateClose verifies that an immediate
+// server close after upgrade does not reset reconnect backoff into a tight spin.
+func TestWSSignalingBackoffEscalatesOnImmediateClose(t *testing.T) {
+	// Generate the peer identity for the signaling controller.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	t.Cleanup(cancel)
+	priv, _, err := crypto.GenerateEd25519Key(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := peer.IDFromPrivateKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Accept each WebSocket and close it immediately while recording arrival times.
+	var mtx sync.Mutex
+	var attempts []time.Time
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := ws.Accept(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.CloseNow()
+		mtx.Lock()
+		attempts = append(attempts, time.Now())
+		count := len(attempts)
+		mtx.Unlock()
+		if count >= 4 {
+			cancel()
+			return
+		}
+		_ = conn.Close(ws.StatusNormalClosure, "immediate close")
+	}))
+	t.Cleanup(server.Close)
+
+	// Run Execute with a 20ms initial delay and verify delays double across closes.
+	ctrl := &wsSignalingCtrl{
+		le:         logrus.NewEntry(logrus.New()),
+		ready:      make(chan struct{}),
+		priv:       priv,
+		sigID:      "webrtc",
+		pid:        pid,
+		retryDelay: 20 * time.Millisecond,
+		url: func(context.Context) (string, error) {
+			return "ws" + strings.TrimPrefix(server.URL, "http"), nil
+		},
+	}
+	_ = ctrl.Execute(ctx)
+
+	// Confirm the fourth attempt waited for escalated backoff (20 + 40 + 80 = 140ms)
+	// rather than spinning at 20ms per attempt (60ms total).
+	mtx.Lock()
+	got := slices.Clone(attempts)
+	mtx.Unlock()
+	if len(got) < 4 {
+		t.Fatalf("signaling attempts = %d, want 4", len(got))
+	}
+	gap1 := got[1].Sub(got[0])
+	gap3 := got[3].Sub(got[2])
+	total := got[3].Sub(got[0])
+	if gap3 <= gap1 || gap3 < 60*time.Millisecond || total < 110*time.Millisecond {
+		t.Fatalf("reconnect gaps did not escalate: gap1=%v gap2=%v gap3=%v total=%v", gap1, got[2].Sub(got[1]), gap3, total)
 	}
 }
