@@ -1,6 +1,6 @@
 //go:build !tinygo && !js && !wasip1
 
-package s4wave_forge_world
+package forge_worker_runtime
 
 import (
 	"context"

@@ -1,6 +1,6 @@
 # Gitea application proof
 
-`TestGiteaQEMUFlowgraph` in `sdk/forge/world` runs an unmodified Gitea 1.25.5
+`TestGiteaQEMUFlowgraph` in `forge/worker/runtime` runs an unmodified Gitea 1.25.5
 inside the static-init guest. An existing Forge Worker admits a Docker container
 that owns QEMU. The graph also contains a separate build Step, triggered through
 `DeliverEvents` after a real Git push. The build clones the public fixture
@@ -68,7 +68,7 @@ endpoint lives across both VM executions. No external MySQL service is used.
 Build the test binary on the build host if the execution host lacks a Go cache:
 
 ```sh
-go test -p=4 -c -ldflags='-s -w' -o gitea-qemu.test ./sdk/forge/world
+go test -p=4 -c -ldflags='-s -w' -o gitea-qemu.test ./forge/worker/runtime
 SPACEWAVE_QEMU_FIXTURE=/absolute/new-fixture \
 SPACEWAVE_DOCKER=/absolute/docker \
 SPACEWAVE_QEMU_IMAGE=sha256:the-built-image-id \

@@ -11,6 +11,7 @@ import (
 	forge_pass "github.com/s4wave/spacewave/forge/pass"
 	forge_task "github.com/s4wave/spacewave/forge/task"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
+	forge_worker_runtime "github.com/s4wave/spacewave/forge/worker/runtime"
 	s4wave_alarm "github.com/s4wave/spacewave/sdk/alarm"
 	s4wave_appconnector "github.com/s4wave/spacewave/sdk/appconnector"
 	s4wave_appconnector_world "github.com/s4wave/spacewave/sdk/appconnector/world"
@@ -55,7 +56,7 @@ var commonObjectTypes = map[string]objecttype.ObjectType{
 	forge_task.TaskTypeID:                     s4wave_forge_world.TaskType,
 	forge_pass.PassTypeID:                     s4wave_forge_world.PassType,
 	forge_execution.ExecutionTypeID:           s4wave_forge_world.ExecutionType,
-	forge_worker.WorkerTypeID:                 s4wave_forge_world.WorkerType,
+	forge_worker.WorkerTypeID:                 forge_worker_runtime.WorkerType,
 	forge_dashboard.ForgeDashboardTypeID:      s4wave_forge_world.DashboardType,
 	spacewave_chat.ChatChannelTypeID:          spacewave_chat_world.ChatChannelType,
 	spacewave_chat.ChatMessageTypeID:          spacewave_chat_world.ChatMessageType,

@@ -13,7 +13,6 @@ import (
 	forge_job "github.com/s4wave/spacewave/forge/job"
 	forge_pass "github.com/s4wave/spacewave/forge/pass"
 	forge_task "github.com/s4wave/spacewave/forge/task"
-	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	"github.com/s4wave/spacewave/sdk/world/objecttype"
 	"github.com/sirupsen/logrus"
 )
@@ -32,12 +31,6 @@ var PassType = objecttype.NewObjectType(forge_pass.PassTypeID, ForgeReadOnlyFact
 
 // ExecutionType is the ObjectType for forge/execution objects.
 var ExecutionType = objecttype.NewObjectType(forge_execution.ExecutionTypeID, ForgeReadOnlyFactory)
-
-// WorkerType is the ObjectType for forge/worker objects.
-// WorkerType uses forgeWorkerFactory, which returns a
-// PersistentExecutionService invoker when the session peer ID matches the
-// Worker's linked keypair.
-var WorkerType = objecttype.NewObjectType(forge_worker.WorkerTypeID, forgeWorkerFactory)
 
 // DashboardType is the ObjectType for spacewave/forge/dashboard objects.
 var DashboardType = objecttype.NewObjectType(forge_dashboard.ForgeDashboardTypeID, ForgeReadOnlyFactory)

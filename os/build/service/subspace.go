@@ -24,6 +24,7 @@ import (
 	task_controller "github.com/s4wave/spacewave/forge/task/controller"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	worker_controller "github.com/s4wave/spacewave/forge/worker/controller"
+	forge_worker_runtime "github.com/s4wave/spacewave/forge/worker/runtime"
 	forge_world "github.com/s4wave/spacewave/forge/world"
 	"github.com/s4wave/spacewave/identity"
 	"github.com/s4wave/spacewave/net/peer"
@@ -31,7 +32,6 @@ import (
 	os_build "github.com/s4wave/spacewave/os/build"
 	os_space "github.com/s4wave/spacewave/os/space"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
-	s4wave_forge_world "github.com/s4wave/spacewave/sdk/forge/world"
 	"github.com/sirupsen/logrus"
 )
 
@@ -409,7 +409,7 @@ func StartLocalSandboxWorker(
 	return workerPeer.GetPeerID().String(), stop, workerLostCh, nil
 }
 
-// startChildWorkerAdmission constructs the official sdk/forge/world WorkerAdmission,
+// startChildWorkerAdmission constructs the official forge/worker/runtime WorkerAdmission,
 // applies the approved Device's bounded capacity declaration, and keeps the owner
 // claim renewing until the returned stop callback runs.
 func startChildWorkerAdmission(
@@ -420,10 +420,10 @@ func startChildWorkerAdmission(
 	workerPeerID peer.ID,
 	reg *forge_sandbox.Registry,
 	device *os_space.ApprovedDevice,
-) (*s4wave_forge_world.WorkerAdmission, func(), error) {
+) (*forge_worker_runtime.WorkerAdmission, func(), error) {
 	// Construct the official WorkerAdmission bound to this child Worker peer and bwrap stopper.
 	milliCPU, memBytes := effectiveWorkerCapacity(device)
-	workerAdm := s4wave_forge_world.NewWorkerAdmission(
+	workerAdm := forge_worker_runtime.NewWorkerAdmission(
 		childEngine,
 		device.WorkerKey,
 		workerPeerID,

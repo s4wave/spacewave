@@ -1,6 +1,6 @@
 //go:build linux && !tinygo
 
-package s4wave_forge_world
+package forge_worker_runtime
 
 import (
 	"bytes"
