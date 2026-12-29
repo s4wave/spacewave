@@ -142,6 +142,8 @@ type restoredSandbox struct {
 	reservation *forge_runtime.Reservation
 	// result is the restore's result.
 	result *forge_sandbox.StartResult
+	// duration records how long rt.Restore took for this sandbox.
+	duration time.Duration
 }
 
 // restoreAll restores restoreCount sandboxes at once, each under its own
@@ -181,9 +183,11 @@ func (f *restoreFixture) restoreAll(
 		wg.Go(func() {
 			req := f.start
 			req.RuntimeID = s.id
+			startedAt := time.Now()
 			s.result, errs[i] = rt.Restore(ctx, &forge_sandbox.RestoreRequest{
 				CheckpointKey: f.checkpointKey, ExpectedAbiVersion: abiVersion, Start: &req,
 			})
+			s.duration = time.Since(startedAt)
 		})
 	}
 	wg.Wait()
@@ -263,6 +267,10 @@ func TestRestoreThreeIsolated(t *testing.T) {
 	t.Logf("restored %d sandboxes of %d KiB RAM in %s; daemon heap grew by %d KiB, allocated %d KiB in all",
 		restoreCount, testMockRAMSize>>10, elapsed.Round(time.Millisecond),
 		(int64(after.HeapAlloc)-int64(before.HeapAlloc))>>10, (after.TotalAlloc-before.TotalAlloc)>>10)
+	for _, s := range sandboxes {
+		t.Logf("sandbox %s: restore_duration=%s reserved_memory_bytes=%d checkpoint_ram_bytes=%d",
+			s.id, s.duration.Round(time.Millisecond), f.spec.GetMemoryBytes(), testMockRAMSize)
+	}
 
 	// Each holds its own capacity, and a fourth finds none left.
 	if cpu, memory, runtimes := f.reserved(t); cpu != restoreCount*1000 || memory != restoreCount*256<<20 || runtimes != restoreCount {

@@ -302,8 +302,14 @@ func (r *Reconciler) stopSandbox(ctx context.Context, objKey string, sb *s4wave_
 		backendID = inst.backendID
 	}
 	if inst == nil && r.isOrphanedLocalObservation(sb, sb.GetObservedState()) {
-		if err := r.stopUntrackedRuntime(ctx, objKey, backendID, sb.GetRunGeneration()); err != nil {
+		gen := sb.GetRunGeneration()
+		if err := r.stopUntrackedRuntime(ctx, objKey, backendID, gen); err != nil {
 			return err
+		}
+		if gen > 1 {
+			if err := r.stopUntrackedRuntime(ctx, objKey, backendID, gen-1); err != nil {
+				return err
+			}
 		}
 		if deviceKey := r.currentDeviceKey(); deviceKey != "" {
 			r.unpublishDeviceDisplayCapability(ctx, deviceKey, sandboxDisplayCapabilityID(objKey))

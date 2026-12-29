@@ -360,6 +360,9 @@ func buildLaunchPlan(
 	case forge_sandbox.NetworkMode_NETWORK_MODE_SPACE_ONLY:
 		// Zero host network interfaces: Space access flows strictly over
 		// GuestBridge ForwardSpaceRPC scoped to one designated Space.
+		if allowedSpaceID == "" {
+			return nil, errors.New("kvm-qemu: allowed_space_id or space_id is required for NETWORK_MODE_SPACE_ONLY")
+		}
 		args = append(args, "-nic", "none")
 	case forge_sandbox.NetworkMode_NETWORK_MODE_INTERNET:
 		// User-mode NAT accepts no inbound ports, but it reaches the host's

@@ -125,6 +125,15 @@ func TestBuildLaunchPlanSpacewaveOSAndPlan9FS(t *testing.T) {
 		t.Fatalf("NET_SPACE_ONLY must not expose host netdev:\n%s", p9Joined)
 	}
 
+	// Verify NETWORK_MODE_SPACE_ONLY fails closed without an allowed Space ID.
+	unscopedReq := *p9Req
+	unscopedReq.SpaceID = ""
+	unscopedReq.Spec = p9Req.Spec.CloneVT()
+	unscopedReq.Spec.GetKvmQemu().AllowedSpaceId = ""
+	if _, err := sandbox_kvmqemu.BuildLaunchPlan(&unscopedReq, dir, hostReady); err == nil {
+		t.Fatal("BuildLaunchPlan(NETWORK_MODE_SPACE_ONLY without space id) succeeded, want error")
+	}
+
 	// Verify a Git worktree is refused instead of left out.
 	gitReq := *p9Req
 	gitReq.Spec = p9Req.Spec.CloneVT()

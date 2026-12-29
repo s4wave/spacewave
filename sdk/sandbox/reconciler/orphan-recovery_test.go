@@ -5,6 +5,7 @@ package s4wave_sandbox_reconciler
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -246,12 +247,13 @@ func TestDisplayAttachAbortsOnDeadVMAndNeverCyclesStaleCIDs(t *testing.T) {
 		time.Sleep(30 * time.Millisecond)
 		rt.exit <- 1
 	}()
-	startedAt := time.Now()
-	if _, err := r.ReconcilePass(ctx); err != nil {
+	passCtx, cancelPass := context.WithTimeout(ctx, 2*time.Second)
+	defer cancelPass()
+	if _, err := r.ReconcilePass(passCtx); err != nil {
 		t.Fatalf("ReconcilePass(dead boot): %v", err)
 	}
-	if elapsed := time.Since(startedAt); elapsed >= 2*time.Second {
-		t.Fatalf("ReconcilePass waited %s after VM exit, want immediate abort", elapsed)
+	if passCtx.Err() != nil {
+		t.Fatalf("ReconcilePass did not abort before 2s deadline: %v", passCtx.Err())
 	}
 
 	// Wait for watchExit to commit FAILED, then run repeated passes and verify
@@ -327,5 +329,94 @@ func seedDeviceWithCapability(
 	}
 	if err := world_types.SetObjectType(ctx, ws, deviceKey, s4wave_device.DeviceTypeID); err != nil {
 		t.Fatalf("SetObjectType(%s): %v", deviceKey, err)
+	}
+}
+
+// TestCrashRestartReapsOrphanedRestoringAndCanceledRunningSandboxes verifies
+// that a restarted Reconciler reaps a sandbox interrupted mid-RESTORING and
+// stops the pre-DORMANT generation runtime when a caller cancels a sandbox
+// while the previous daemon is dead.
+func TestCrashRestartReapsOrphanedRestoringAndCanceledRunningSandboxes(t *testing.T) {
+	// Seed a World with one sandbox left RESTORING and one RUNNING sandbox
+	// whose desired state switched to DORMANT while the previous daemon was dead.
+	ctx := t.Context()
+	le := logrus.NewEntry(logrus.New())
+	tb := world_testbed.MustDefault(t, ctx)
+	const deviceKey = "device/forge"
+	const restoringKey = "sandbox/orphaned-restoring"
+	const canceledKey = "sandbox/orphaned-canceled"
+	seedDeviceWithCapability(t, ctx, tb.WorldState, deviceKey, nil)
+	spec := &forge_sandbox.SandboxSpec{
+		IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_NATIVE_KVM,
+		NetworkMode:    forge_sandbox.NetworkMode_NETWORK_MODE_NONE,
+		Entrypoint:     []string{"/init"},
+		MilliCpu:       1000,
+		MemoryBytes:    256 << 20,
+	}
+	now := time.Now().UTC()
+	applyOp := func(op world.Operation) {
+		t.Helper()
+		if _, _, err := tb.WorldState.ApplyWorldOp(ctx, op, ""); err != nil {
+			t.Fatalf("ApplyWorldOp(%s): %v", op.TypeID(), err)
+		}
+	}
+
+	// Seed the mid-RESTORING orphan at generation 2.
+	stateRestoring := s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RESTORING
+	applyOp(s4wave_sandbox.NewCreateSandboxOp(restoringKey, "Orphan Restoring", spec, "sandbox-checkpoint/cp-1", now))
+	applyOp(s4wave_sandbox.NewSetSandboxStateOp(restoringKey, stateRestoring, "sandbox-checkpoint/cp-1", false, now))
+	restoreObs := s4wave_sandbox.NewRecordSandboxObservationOp(restoringKey, 2, stateRestoring, now)
+	restoreObs.BackendId = forge_sandbox.BackendKvmQemu
+	restoreObs.DeviceKey = deviceKey
+	applyOp(restoreObs)
+
+	// Seed the RUNNING sandbox at generation 2, then cancel it to DORMANT (gen 3).
+	applyOp(s4wave_sandbox.NewCreateSandboxOp(canceledKey, "Orphan Canceled", spec, "", now))
+	applyOp(s4wave_sandbox.NewSetSandboxStateOp(canceledKey, stateBooting, "", false, now))
+	runObs := s4wave_sandbox.NewRecordSandboxObservationOp(canceledKey, 2, stateRunning, now)
+	runObs.BackendId = forge_sandbox.BackendKvmQemu
+	runObs.DeviceKey = deviceKey
+	applyOp(runObs)
+	applyOp(s4wave_sandbox.NewSetSandboxStateOp(canceledKey, stateDormant, "", false, now.Add(time.Second)))
+
+	// Run one reconcile pass on a fresh Reconciler simulating daemon restart.
+	rt := &fakeSandboxRuntime{}
+	reg, err := forge_sandbox.NewRegistry(ctx, rt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted := New(le, nil, tb.Engine, tb.WorldState, peer.ID("worker-peer"), "forge/worker/1", deviceKey, reg, nil)
+	t.Cleanup(func() { restarted.Close(context.Background()) })
+	if _, err := restarted.ReconcilePass(ctx); err != nil {
+		t.Fatalf("ReconcilePass: %v", err)
+	}
+
+	// Confirm the mid-RESTORING orphan transitioned to FAILED and stopped gen 2.
+	rt.mtx.Lock()
+	stoppedIDs := slices.Clone(rt.stoppedIDs)
+	rt.mtx.Unlock()
+	restoringSB, err := world.LookupObjectBody[s4wave_sandbox.Sandbox](ctx, tb.WorldState, restoringKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restoringSB.GetObservedState() != stateFailed {
+		t.Fatalf("%s observed_state = %s, want FAILED", restoringKey, restoringSB.GetObservedState())
+	}
+	wantRestoringID := sanitizeSandboxRuntimeID(restoringKey, 2)
+	if !slices.Contains(stoppedIDs, wantRestoringID) {
+		t.Fatalf("stoppedIDs = %v, missing %s", stoppedIDs, wantRestoringID)
+	}
+
+	// Confirm the canceled orphan transitioned to DORMANT and stopped gen 2.
+	canceledSB, err := world.LookupObjectBody[s4wave_sandbox.Sandbox](ctx, tb.WorldState, canceledKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if canceledSB.GetObservedState() != stateDormant {
+		t.Fatalf("%s observed_state = %s, want DORMANT", canceledKey, canceledSB.GetObservedState())
+	}
+	wantCanceledID := sanitizeSandboxRuntimeID(canceledKey, 2)
+	if !slices.Contains(stoppedIDs, wantCanceledID) {
+		t.Fatalf("stoppedIDs = %v, missing pre-DORMANT generation %s", stoppedIDs, wantCanceledID)
 	}
 }

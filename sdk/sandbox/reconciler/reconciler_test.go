@@ -59,6 +59,8 @@ type fakeSandboxRuntime struct {
 	lostWrites string
 	// stopping receives a value as each Stop begins, when non-nil.
 	stopping chan struct{}
+	// stoppedIDs records each runtimeID passed to Stop.
+	stoppedIDs []string
 }
 
 // Capabilities advertises kvm-qemu with GUI and snapshot/restore support.
@@ -96,7 +98,7 @@ func (f *fakeSandboxRuntime) Start(_ context.Context, req *forge_sandbox.StartRe
 }
 
 // Stop records the stop and returns a clean CleanupReceipt.
-func (f *fakeSandboxRuntime) Stop(ctx context.Context, _ string) (*forge_runtime.CleanupReceipt, error) {
+func (f *fakeSandboxRuntime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.CleanupReceipt, error) {
 	// Tell the test.
 	if f.stopping != nil {
 		f.stopping <- struct{}{}
@@ -105,6 +107,7 @@ func (f *fakeSandboxRuntime) Stop(ctx context.Context, _ string) (*forge_runtime
 	// Fail when asked to, or when ctx ends before the runtime stops.
 	f.mtx.Lock()
 	f.stops++
+	f.stoppedIDs = append(f.stoppedIDs, runtimeID)
 	shouldFail := f.stopFail > 0 || ctx.Err() != nil
 	if f.stopFail > 0 {
 		f.stopFail--

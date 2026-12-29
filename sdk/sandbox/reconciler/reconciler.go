@@ -6,6 +6,7 @@
 package s4wave_sandbox_reconciler
 
 import (
+	"cmp"
 	"context"
 	stderrors "errors"
 	"maps"
@@ -637,7 +638,12 @@ func (r *Reconciler) reconcileSandbox(ctx context.Context, objKey string, sb *s4
 			r.snapshotSandbox(ctx, objKey, sb, inst)
 		}
 	case s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RESTORING:
-		return r.restoreSandbox(ctx, objKey, sb, inst)
+		if inst != nil ||
+			(!r.isHostedByOtherDevice(sb, observed) &&
+				!r.isFailedGeneration(objKey, observed, sb.GetRunGeneration()) &&
+				!r.isEndedGeneration(objKey, sb.GetRunGeneration())) {
+			return r.restoreSandbox(ctx, objKey, sb, inst)
+		}
 	}
 	return nil
 }
@@ -789,22 +795,33 @@ func (r *Reconciler) isHostedByOtherDevice(
 	// Only defer when another Device is explicitly recorded as hosting the live run.
 	owner := sb.GetDeviceKey()
 	self := r.currentDeviceKey()
-	live := observed == s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_BOOTING ||
-		observed == s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING
-	return live && owner != "" && self != "" && owner != self
+	return isLiveObservedState(observed) && owner != "" && self != "" && owner != self
 }
 
-// isOrphanedLocalObservation reports whether sb claims a BOOTING or RUNNING run
-// on this Device while this Reconciler tracks no active instance for it.
+// isOrphanedLocalObservation reports whether sb claims an active runtime phase
+// (BOOTING, RUNNING, SNAPSHOTTING, or RESTORING) on this Device while this
+// Reconciler tracks no active instance for it.
 func (r *Reconciler) isOrphanedLocalObservation(
 	sb *s4wave_sandbox.Sandbox,
 	observed s4wave_sandbox.SandboxLifecycleState,
 ) bool {
 	owner := sb.GetDeviceKey()
 	self := r.currentDeviceKey()
-	live := observed == s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_BOOTING ||
-		observed == s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING
-	return live && owner != "" && self != "" && owner == self
+	return isLiveObservedState(observed) && owner != "" && self != "" && owner == self
+}
+
+// isLiveObservedState reports whether observed represents a lifecycle phase
+// where a backend runtime may be live on its hosting Device.
+func isLiveObservedState(observed s4wave_sandbox.SandboxLifecycleState) bool {
+	switch observed {
+	case s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_BOOTING,
+		s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING,
+		s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_SNAPSHOTTING,
+		s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RESTORING:
+		return true
+	default:
+		return false
+	}
 }
 
 // consumeSuspendedKey reports whether objKey was stopped by Suspend on this
@@ -865,12 +882,13 @@ func (r *Reconciler) restoreSandbox(ctx context.Context, objKey string, sb *s4wa
 		return err
 	}
 
-	// Select a matching backend and invoke Restore with strict ABI checking.
+	// Select a matching backend and resolve the checkpoint key to restore.
 	rt, caps, err := r.registry.Select(ctx, sb.GetSpec(), r.consent, "")
 	if err != nil {
 		if r.isUnsupportedHostBackend(sb, err) {
 			return nil
 		}
+		r.recordFailedGeneration(objKey, sb.GetRunGeneration())
 		r.commitObservation(
 			ctx, objKey, sb.GetRunGeneration(),
 			s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED,
@@ -881,6 +899,7 @@ func (r *Reconciler) restoreSandbox(ctx context.Context, objKey string, sb *s4wa
 	gen := sb.GetRunGeneration() + 1
 	backendID := caps.GetBackendId()
 	runtimeID := sanitizeSandboxRuntimeID(objKey, gen)
+	checkpointKey := cmp.Or(strings.TrimSpace(sb.GetActiveCheckpointKey()), strings.TrimSpace(sb.GetSpec().GetCheckpointBase()))
 
 	// Open the root and UnixFS mount cursors this run reads, and its caches.
 	cursors, err := r.resolveCursors(ctx, sb.GetSpec())
@@ -889,13 +908,24 @@ func (r *Reconciler) restoreSandbox(ctx context.Context, objKey string, sb *s4wa
 			r.logRefusedMounts(objKey, sb.GetRunGeneration(), err)
 			return nil
 		}
+		r.recordFailedGeneration(objKey, gen)
 		r.commitObservation(
 			ctx, objKey, gen,
 			s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED,
-			backendID, sb.GetActiveCheckpointKey(), "", err.Error(),
+			backendID, checkpointKey, "", err.Error(),
 		)
 		return nil
 	}
+
+	// Claim the restoring run generation in the World before launching so a
+	// mid-restore daemon crash leaves durable ownership for orphan recovery.
+	r.commitObservation(
+		ctx, objKey, gen,
+		s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RESTORING,
+		backendID, checkpointKey, "", "",
+	)
+
+	// Restore the runtime from checkpoint with strict ABI checking.
 	startReq := &forge_sandbox.StartRequest{
 		RuntimeID:  runtimeID,
 		Generation: gen,
@@ -905,18 +935,23 @@ func (r *Reconciler) restoreSandbox(ctx context.Context, objKey string, sb *s4wa
 	cursors.apply(startReq)
 	res, err := rt.Restore(ctx, &forge_sandbox.RestoreRequest{
 		Start:         startReq,
-		CheckpointKey: sb.GetActiveCheckpointKey(),
+		CheckpointKey: checkpointKey,
 	})
 	if err != nil {
 		cursors.release()
+		r.recordFailedGeneration(objKey, gen)
 		state := s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED
 		if errors.Is(err, forge_sandbox.ErrAbiMismatch) {
 			state = s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_ABI_MISMATCH
 		}
-		r.commitObservation(ctx, objKey, gen, state, backendID, sb.GetActiveCheckpointKey(), "", err.Error())
+		r.commitObservation(ctx, objKey, gen, state, backendID, checkpointKey, "", err.Error())
 		return nil
 	}
-	r.registerRunningInstance(ctx, objKey, sb, rt, backendID, runtimeID, gen, sb.GetActiveCheckpointKey(), res, cursors)
+
+	// Clear prior failure markers and register the restored running instance.
+	r.clearFailedGeneration(objKey)
+	r.clearEndedGeneration(objKey)
+	r.registerRunningInstance(ctx, objKey, sb, rt, backendID, runtimeID, gen, checkpointKey, res, cursors)
 	return nil
 }
 

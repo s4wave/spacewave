@@ -66,6 +66,9 @@ type instance struct {
 	overlay *checkpoint.OverlayCheckpoint
 	// specDigest records the SandboxSpec digest for committed checkpoints.
 	specDigest string
+	// vsockCID is the immutable virtio-vsock guest CID assigned to this VM, or 0
+	// when GuestBridge uses a private Unix socket.
+	vsockCID uint32
 	// bridgeAddr is the persistent GuestBridge endpoint (vsock or Unix socket),
 	// guarded by mtx once the instance starts.
 	bridgeAddr *guestbridge.Address
@@ -127,8 +130,9 @@ type Runtime struct {
 	mtx sync.Mutex
 	// checkpointStore holds optional Hydra/World handles for Snapshot/Restore.
 	checkpointStore *checkpoint.Store
-	// starting holds the runtime directories with a launch in progress.
-	starting map[string]struct{}
+	// starting maps in-flight launch runtime directories to their reserved
+	// virtio-vsock guest CID (or 0 before reservation or when using Unix sockets).
+	starting map[string]uint32
 	// instances maps runtime IDs to running or adopted VM instances.
 	instances map[string]*instance
 	// crashLogs retains serial log paths after Stop so crash logs remain
@@ -164,7 +168,7 @@ func NewRuntimeWithConfig(cfg Config) *Runtime {
 		probeHost:       probe,
 		renderNode:      cfg.RenderNode,
 		checkpointStore: cfg.CheckpointStore,
-		starting:        make(map[string]struct{}),
+		starting:        make(map[string]uint32),
 		instances:       make(map[string]*instance),
 		crashLogs:       make(map[string]string),
 	}
@@ -306,8 +310,10 @@ func (r *Runtime) startInstance(
 	}
 	defer releaseDir()
 
-	// Build the launch plan and tag the VM with the daemon that owns it.
-	plan, err := buildLaunchPlan(launchReq, runtimeDir, hostCaps, vsockCIDsInUse(table))
+	// Reserve a collision-free vsock CID across /proc, live instances, and
+	// concurrent launches before building the launch plan.
+	cidsInUse := r.reserveLaunchCIDs(req.RuntimeID, runtimeDir, launchReq.Spec, table)
+	plan, err := buildLaunchPlan(launchReq, runtimeDir, hostCaps, cidsInUse)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -399,6 +405,7 @@ func (r *Runtime) startInstance(
 		plan9:               p9,
 		overlay:             overlay,
 		specDigest:          checkpoint.SpecDigest(req.Spec),
+		vsockCID:            plan.GuestBridgeAddr.CID,
 		bridgeAddr:          plan.GuestBridgeAddr,
 		stopTimeout:         stopTimeout,
 		gpuCardReserved:     req.Spec.GetCapabilities().GetGpuCards().GetCount() > 0,
@@ -497,7 +504,7 @@ func (r *Runtime) claimRuntimeDir(ctx context.Context, runtimeID, runtimeDir str
 		r.mtx.Unlock()
 		return nil, nil, errors.Errorf("kvm-qemu: runtime %q is already running", runtimeID)
 	}
-	r.starting[runtimeDir] = struct{}{}
+	r.starting[runtimeDir] = 0
 	r.mtx.Unlock()
 	release = func() {
 		r.mtx.Lock()
@@ -528,6 +535,42 @@ func (r *Runtime) claimRuntimeDir(ctx context.Context, runtimeID, runtimeDir str
 		}
 	}
 	return table, release, nil
+}
+
+// reserveLaunchCIDs returns the set of vsock CIDs already held by host QEMU
+// processes, tracked instances, or concurrent launches, and atomically records
+// the CID that buildLaunchPlan will assign to runtimeDir under r.mtx.
+func (r *Runtime) reserveLaunchCIDs(
+	runtimeID string,
+	runtimeDir string,
+	spec *forge_sandbox.SandboxSpec,
+	table map[int]hostProcess,
+) map[uint32]struct{} {
+	// Start from host /proc CIDs, then merge in-memory instances and launches.
+	inUse := vsockCIDsInUse(table)
+	r.mtx.Lock()
+	defer r.mtx.Unlock()
+	for _, inst := range r.instances {
+		if inst != nil && inst.vsockCID != 0 {
+			inUse[inst.vsockCID] = struct{}{}
+		}
+	}
+	for dir, cid := range r.starting {
+		if dir != runtimeDir && cid != 0 {
+			inUse[cid] = struct{}{}
+		}
+	}
+
+	// Reserve the deterministic or explicit CID when this VM uses virtio-vsock.
+	cfg := spec.GetKvmQemu()
+	if strings.TrimSpace(cfg.GetGuestBridgeSocket()) == "" {
+		cid := cfg.GetVsockCid()
+		if cid == 0 {
+			cid = chooseVsockCID(runtimeID, inUse)
+		}
+		r.starting[runtimeDir] = cid
+	}
+	return inUse
 }
 
 // Stop attempts graceful QMP system_powerdown and quit, escalates to SIGTERM
