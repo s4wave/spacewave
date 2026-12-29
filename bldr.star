@@ -535,12 +535,12 @@ manifest("spacewave-web",
     },
 )
 
-# spacewave-code provides syntax highlighting: Shiki with its grammars and
-# themes, the @pierre/diffs diff view, and the @s4wave/code components. A
-# plugin that excludes these packages depends on spacewave-code.
+# spacewave-code provides syntax highlighting, code viewing, and diff rendering
+# via the @s4wave/code components and language grammars. A plugin that excludes
+# @s4wave/code depends on spacewave-code.
 manifest("spacewave-code",
     builder="bldr/plugin/compiler/js",
-    rev=7,
+    rev=8,
     config={
         "webPluginId": "web",
         "modules": [
@@ -551,13 +551,6 @@ manifest("spacewave-code",
                 "./CodeBlock", "./markdown",
                 "./CodeView", "./DiffView", "./languages", "./html", "./vim",
             ]),
-            # The app's git diff viewer imports the React bindings.
-            web_pkg("@pierre/diffs", entrypoints=["./react"]),
-            web_pkg("@shikijs/core"),
-            web_pkg("@shikijs/engine-javascript"),
-            # @lexical/code-shiki imports the grammar and theme registries, and
-            # the @pierre/diffs theme module imports the core highlighter.
-            web_pkg("shiki", entrypoints=["./core", "./langs", "./themes"]),
         ],
     },
 )
@@ -565,10 +558,6 @@ manifest("spacewave-code",
 # Web packages excluded by JS plugins that highlight code.
 CODE_WEB_PKGS = [
     web_pkg("@s4wave/code", exclude=True),
-    web_pkg("@pierre/diffs", exclude=True),
-    web_pkg("@shikijs/core", exclude=True),
-    web_pkg("@shikijs/engine-javascript", exclude=True),
-    web_pkg("shiki", exclude=True),
 ]
 
 # JS plugins sharing the same exclusion pattern.
@@ -583,14 +572,14 @@ def js_plugin(name, rev, modules, extra_web_pkgs=None):
         },
     )
 
-js_plugin("spacewave-app", rev=229, modules=[
+js_plugin("spacewave-app", rev=230, modules=[
     js_module("JS_MODULE_KIND_FRONTEND", "./app/App.tsx",
               entrypoint=True,
               webViewParentId={"empty": True}),
     js_module("JS_MODULE_KIND_FRONTEND", "./app/render-bound-app.tsx"),
 ], extra_web_pkgs=CODE_WEB_PKGS)
 
-js_plugin("spacewave-notes", rev=3, modules=[
+js_plugin("spacewave-notes", rev=4, modules=[
     js_module("JS_MODULE_KIND_BACKEND", "./plugin/notes/backend.ts",
               entrypoint=True),
     js_module("JS_MODULE_KIND_FRONTEND", "./plugin/notes/NotebookViewer.tsx"),

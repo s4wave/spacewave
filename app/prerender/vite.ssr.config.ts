@@ -42,9 +42,8 @@ export default defineConfig({
   ssr: {
     // Bundle everything into a single file for portability.
     noExternal: true,
-    // Keep node builtins external. Also externalize heavy blog deps
-    // (shiki, gray-matter) so bun resolves them from node_modules at
-    // runtime, keeping the SSR bundle small.
+    // Keep node builtins external. Also externalize gray-matter so bun
+    // resolves it from node_modules at runtime, keeping the SSR bundle small.
     external: [
       'fs',
       'path',
@@ -56,7 +55,6 @@ export default defineConfig({
       'events',
       'buffer',
       'process',
-      'shiki',
       'gray-matter',
     ],
   },

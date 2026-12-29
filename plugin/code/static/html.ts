@@ -10,6 +10,19 @@ const escapes: Record<string, string> = {
   '>': '&gt;',
 }
 
+const attrEscapes: Record<string, string> = {
+  ...escapes,
+  '"': '&quot;',
+  "'": '&#39;',
+}
+
+// escapeAttr escapes HTML characters and quotes for inline attribute values.
+function escapeAttr(value: string): string {
+  return /[&<>"']/.test(value)
+    ? value.replace(/[&<>"']/g, (c) => attrEscapes[c])
+    : value
+}
+
 /** codeHtml renders code as the inside of a <pre>. It needs no DOM, so a build script can call it. */
 export function codeHtml(
   code: string,
@@ -54,7 +67,9 @@ export function codeBlockHtml(
       if (kind === Kind.Open || kind === Kind.Close) {
         if (kind === Kind.Close) depth = Math.max(0, depth - 1)
         const color = theme.depths[depth % theme.depths.length]
-        out += color ? `<span style="color:${color}">${safe}</span>` : safe
+        out += color
+          ? `<span style="color:${escapeAttr(color)}">${safe}</span>`
+          : safe
         if (kind === Kind.Open) depth++
       } else if (kind === Kind.Text) {
         out += safe
@@ -63,7 +78,7 @@ export function codeBlockHtml(
         const css = style
           ? `color:${style.color}${style.bold ? ';font-weight:700' : ''}`
           : ''
-        out += css ? `<span style="${css}">${safe}</span>` : safe
+        out += css ? `<span style="${escapeAttr(css)}">${safe}</span>` : safe
       }
       from = end
     }
@@ -71,5 +86,5 @@ export function codeBlockHtml(
   })
 
   // Wrap lines in a scrollable cv-code frame with the theme surface colors.
-  return `<pre class="cv-code" style="background-color:${theme.background};color:${theme.foreground}" tabindex="0"><code>${lines.join('\n')}</code></pre>`
+  return `<pre class="cv-code" style="background-color:${escapeAttr(theme.background)};color:${escapeAttr(theme.foreground)}" tabindex="0"><code>${lines.join('\n')}</code></pre>`
 }

@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 
 import { CodeBlock } from './CodeBlock.js'
+import { languages } from './highlight/languages/index.js'
+import { codeBlockHtml } from './static/html.js'
 import { spectrum } from './theme.js'
 
 describe('CodeBlock', () => {
@@ -46,5 +48,25 @@ describe('CodeBlock', () => {
 
     fireEvent.click(getByTitle('Copy code'))
     expect(writeText).toHaveBeenCalledWith(code)
+  })
+
+  it('escapes quotes inside inline style attributes for custom themes', () => {
+    // Render with theme colors containing quotes and confirm attribute escaping.
+    const unsafeTheme = {
+      ...spectrum,
+      background: '#222222" onmouseover="alert(1)',
+      foreground: "#f7f1ff'",
+      depths: ['#fc618d" data-x="1'],
+    }
+    const html = codeBlockHtml(
+      'const x = (1)',
+      languages.get('ts'),
+      unsafeTheme,
+    )
+
+    expect(html).toContain('&quot; onmouseover=&quot;alert(1)')
+    expect(html).toContain('&#39;')
+    expect(html).not.toContain('" onmouseover="')
+    expect(html).not.toContain('" data-x="')
   })
 })

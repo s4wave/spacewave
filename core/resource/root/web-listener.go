@@ -62,7 +62,7 @@ const webAppPluginID = "spacewave-app"
 const webPkgPluginID = "spacewave-web"
 
 // webCodePluginID is the plugin whose assets hold the code highlighting and
-// diff packages, such as @pierre/diffs, that the other plugins exclude.
+// diff packages, such as @s4wave/code, that the other plugins exclude.
 const webCodePluginID = "spacewave-code"
 
 // webPkgPluginIDs are the plugins that serve web packages, in precedence
