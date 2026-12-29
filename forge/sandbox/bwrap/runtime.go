@@ -134,8 +134,21 @@ func (r *Runtime) Start(ctx context.Context, req *forge_sandbox.StartRequest) (*
 		return nil, errors.Wrap(forge_sandbox.ErrBackendUnavailable, "bwrap requires Linux")
 	}
 
-	// Build the bwrap command line and verify the executable exists.
-	binPath, args, err := BuildArgs(r.bwrapPath, req.MountedSpec(), req.Devices)
+	// Build the bwrap command line, applying any Worker-staged Space socket.
+	mountedSpec := req.MountedSpec()
+	if sockPath := strings.TrimSpace(req.SpaceSocketPath); sockPath != "" {
+		mountedSpec = mountedSpec.CloneVT()
+		bcfg := mountedSpec.GetBwrap().CloneVT()
+		if bcfg == nil {
+			bcfg = &forge_sandbox.BwrapBackendConfig{DieWithParent: true}
+		}
+		bcfg.SpaceSocketPath = sockPath
+		if sockTarget := strings.TrimSpace(req.SpaceSocketTarget); sockTarget != "" {
+			bcfg.SpaceSocketTarget = sockTarget
+		}
+		mountedSpec.Backend = &forge_sandbox.SandboxSpec_Bwrap{Bwrap: bcfg}
+	}
+	binPath, args, err := BuildArgs(r.bwrapPath, mountedSpec, req.Devices)
 	if err != nil {
 		return nil, err
 	}

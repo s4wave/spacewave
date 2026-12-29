@@ -198,9 +198,12 @@ func (h *buildPluginHandler) Execute(ctx context.Context) error {
 		}
 	}
 
-	// Run immutable non-block builds inside the configured sandbox runtime.
+	// Run non-block builds and live Vite frontends inside the configured sandbox runtime.
 	live := h.config.GetFrontendId() != ""
-	if !live && h.sandbox != nil {
+	if h.sandbox != nil {
+		if live {
+			return h.executeSandboxedFrontend(ctx)
+		}
 		return h.executeSandboxed(ctx)
 	}
 

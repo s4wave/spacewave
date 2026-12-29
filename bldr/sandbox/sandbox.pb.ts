@@ -2,10 +2,49 @@
 // @generated from file github.com/s4wave/spacewave/bldr/sandbox/sandbox.proto (package bldr.sandbox, syntax proto3)
 /* eslint-disable */
 
+import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
 import { ManifestMeta, WebPkgAssets } from '../manifest/manifest.pb.js'
 import { InputManifest } from '../manifest/builder/builder.pb.js'
+
+/**
+ * SandboxSourceChangeKind classifies one workspace file edit pushed from the
+ * trusted Forge Worker into a sandboxed live frontend session.
+ *
+ * @generated from enum bldr.sandbox.SandboxSourceChangeKind
+ */
+export enum SandboxSourceChangeKind {
+  /**
+   * SANDBOX_SOURCE_CHANGE_KIND_UNKNOWN indicates an unset change kind.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * SANDBOX_SOURCE_CHANGE_KIND_ADD creates a new regular file in /workspace.
+   */
+  ADD = 1,
+
+  /**
+   * SANDBOX_SOURCE_CHANGE_KIND_CHANGE updates an existing file in /workspace.
+   */
+  CHANGE = 2,
+
+  /**
+   * SANDBOX_SOURCE_CHANGE_KIND_UNLINK removes a file from /workspace.
+   */
+  UNLINK = 3,
+}
+
+export const SandboxSourceChangeKind_Enum = /* @__PURE__ */ createEnumType(
+  'bldr.sandbox.SandboxSourceChangeKind',
+  [
+    [0, 'SANDBOX_SOURCE_CHANGE_KIND_UNKNOWN'],
+    [1, 'SANDBOX_SOURCE_CHANGE_KIND_ADD'],
+    [2, 'SANDBOX_SOURCE_CHANGE_KIND_CHANGE'],
+    [3, 'SANDBOX_SOURCE_CHANGE_KIND_UNLINK'],
+  ],
+)
 
 /**
  * SandboxBuildEntry records one regular file inside a sandbox build output
@@ -139,4 +178,72 @@ export const SandboxBuildBundle: MessageType<SandboxBuildBundle> =
       [9, 'manifest_digest', 12],
       [10, 'logs', 11, 1, SandboxBuildLog.codec],
     ],
+  )
+
+/**
+ * SandboxSourceChange carries one validated workspace-relative file edit from
+ * the accepted Space root into the sandbox ephemeral CoW /workspace.
+ *
+ * @generated from message bldr.sandbox.SandboxSourceChange
+ */
+export interface SandboxSourceChange {
+  /**
+   * Path is the canonical relative slash-separated path beneath /workspace.
+   */
+  path?: string
+  /**
+   * Kind selects add, change, or unlink.
+   */
+  kind?: SandboxSourceChangeKind
+  /**
+   * Content holds the regular-file bytes for ADD and CHANGE edits.
+   */
+  content?: Uint8Array
+  /**
+   * Mode holds the Unix permission bits masked to 0777.
+   */
+  mode?: number
+}
+
+export const SandboxSourceChange: MessageType<SandboxSourceChange> =
+  /* @__PURE__ */ createMessageType<SandboxSourceChange>(
+    'bldr.sandbox.SandboxSourceChange',
+    () => [
+      [1, 'path', 9],
+      [2, 'kind', 14, 0, SandboxSourceChangeKind_Enum],
+      [3, 'content', 12],
+      [4, 'mode', 13],
+    ],
+  )
+
+/**
+ * ApplySourceChangesRequest delivers one accepted Space revision's file edits
+ * to bldr frontend-socket over the per-build Unix socket.
+ *
+ * @generated from message bldr.sandbox.ApplySourceChangesRequest
+ */
+export interface ApplySourceChangesRequest {
+  /**
+   * Changes lists the file creates, updates, and deletes in order.
+   */
+  changes?: SandboxSourceChange[]
+}
+
+export const ApplySourceChangesRequest: MessageType<ApplySourceChangesRequest> =
+  /* @__PURE__ */ createMessageType<ApplySourceChangesRequest>(
+    'bldr.sandbox.ApplySourceChangesRequest',
+    () => [[1, 'changes', 11, 1, SandboxSourceChange.codec]],
+  )
+
+/**
+ * ApplySourceChangesResponse acknowledges workspace update and compiler notice.
+ *
+ * @generated from message bldr.sandbox.ApplySourceChangesResponse
+ */
+export interface ApplySourceChangesResponse {}
+
+export const ApplySourceChangesResponse: MessageType<ApplySourceChangesResponse> =
+  /* @__PURE__ */ createMessageType<ApplySourceChangesResponse>(
+    'bldr.sandbox.ApplySourceChangesResponse',
+    () => [],
   )

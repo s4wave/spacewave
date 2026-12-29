@@ -350,6 +350,7 @@ func (a *DevtoolArgs) BuildSubCommands() []*cli.Command {
 		a.BuildStaticHttpCommand(),
 		a.BuildBuildCommand(),
 		BuildSandboxCommand(),
+		FrontendSocketCommand(),
 		a.BuildPublishCommand(),
 		a.BuildProfileAccessOrderCommand(),
 		a.BuildTargetsCommand(),

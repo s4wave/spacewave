@@ -262,10 +262,23 @@ func (r *Runtime) startInstance(
 
 	// Own a host directory for the GuestBridge socket outside the s4fs root and
 	// bind it at GuestBridgeRunDir, so the host dials a host inode. The Git
-	// socket lives there too. The workload writes to it, so its files get no
-	// special rights.
+	// socket lives there too. Prepend the mount so child paths such as
+	// /run/spacewave/space.sock bind on top instead of being shadowed, and avoid
+	// clobbering a Space-only mount that already owns GuestBridgeRunDir directly.
+	var existingRunSource string
+	for _, m := range containerSpec.Mounts {
+		if filepath.Clean(m.Target) == GuestBridgeRunDir {
+			existingRunSource = m.Source
+			break
+		}
+	}
 	var runDir string
-	if bridgeSocket == "" || req.GitRPC != nil {
+	switch {
+	case existingRunSource != "" && req.GitRPC == nil:
+		if bridgeSocket == "" {
+			bridgeSocket = filepath.Join(existingRunSource, GuestBridgeSocketName)
+		}
+	case bridgeSocket == "" || req.GitRPC != nil:
 		runDir = mountDir + ".run"
 		if err := os.Mkdir(runDir, 0o700); err != nil {
 			removeInstanceDirs(mountDir, "")
@@ -274,12 +287,20 @@ func (r *Runtime) startInstance(
 		if bridgeSocket == "" {
 			bridgeSocket = filepath.Join(runDir, GuestBridgeSocketName)
 		}
-		containerSpec.Mounts = append(containerSpec.Mounts, os_container.MountSpec{
+		runMount := os_container.MountSpec{
 			Source:      runDir,
 			Target:      GuestBridgeRunDir,
 			Mode:        boot.DataMountDirect,
 			NoSuidNoDev: true,
-		})
+		}
+		insertAt := len(containerSpec.Mounts)
+		for idx, m := range containerSpec.Mounts {
+			if strings.HasPrefix(filepath.Clean(m.Target), GuestBridgeRunDir+"/") {
+				insertAt = idx
+				break
+			}
+		}
+		containerSpec.Mounts = slices.Insert(containerSpec.Mounts, insertAt, runMount)
 	}
 
 	// Attach a Hydra CoW OverlayCheckpoint when configured and writable.
@@ -908,14 +929,21 @@ func BuildContainerSpec(req *forge_sandbox.StartRequest, hostPaths *sandbox_moun
 	case forge_sandbox.NetworkMode_NETWORK_MODE_ALLOWLIST:
 		egressAllowlist = slices.Clone(spec.GetNetworkAllowlist())
 	case forge_sandbox.NetworkMode_NETWORK_MODE_SPACE_ONLY:
-		if cfg == nil || strings.TrimSpace(cfg.GetSpaceSocketPath()) == "" {
+		rawSocketPath := strings.TrimSpace(req.SpaceSocketPath)
+		if rawSocketPath == "" && cfg != nil {
+			rawSocketPath = strings.TrimSpace(cfg.GetSpaceSocketPath())
+		}
+		if rawSocketPath == "" {
 			return nil, errors.New("s4fs-ns: space_socket_path is required for NETWORK_MODE_SPACE_ONLY")
 		}
-		socketPath, err := hostPaths.Resolve(cfg.GetSpaceSocketPath(), req.StagedRoots)
+		socketPath, err := hostPaths.Resolve(rawSocketPath, req.StagedRoots)
 		if err != nil {
 			return nil, errors.Wrap(err, "s4fs-ns: space_socket_path")
 		}
-		target := cfg.GetSpaceSocketTarget()
+		target := strings.TrimSpace(req.SpaceSocketTarget)
+		if target == "" && cfg != nil {
+			target = strings.TrimSpace(cfg.GetSpaceSocketTarget())
+		}
 		if target == "" {
 			target = "/run/spacewave/space.sock"
 		}

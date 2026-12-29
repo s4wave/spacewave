@@ -306,6 +306,7 @@ func (u *unpacker) configure() error {
 		"out",
 		"proc",
 		"run",
+		"run/spacewave",
 		"sdk",
 		"sys",
 		"tmp",

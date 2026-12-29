@@ -8,12 +8,58 @@ import (
 	fmt "fmt"
 	io "io"
 	slices "slices"
+	strconv "strconv"
 
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
 	json "github.com/aperturerobotics/protobuf-go-lite/json"
 	manifest "github.com/s4wave/spacewave/bldr/manifest"
 	builder "github.com/s4wave/spacewave/bldr/manifest/builder"
 )
+
+// SandboxSourceChangeKind classifies one workspace file edit pushed from the
+// trusted Forge Worker into a sandboxed live frontend session.
+type SandboxSourceChangeKind int32
+
+const (
+	// SANDBOX_SOURCE_CHANGE_KIND_UNKNOWN indicates an unset change kind.
+	SandboxSourceChangeKind_SANDBOX_SOURCE_CHANGE_KIND_UNKNOWN SandboxSourceChangeKind = 0
+	// SANDBOX_SOURCE_CHANGE_KIND_ADD creates a new regular file in /workspace.
+	SandboxSourceChangeKind_SANDBOX_SOURCE_CHANGE_KIND_ADD SandboxSourceChangeKind = 1
+	// SANDBOX_SOURCE_CHANGE_KIND_CHANGE updates an existing file in /workspace.
+	SandboxSourceChangeKind_SANDBOX_SOURCE_CHANGE_KIND_CHANGE SandboxSourceChangeKind = 2
+	// SANDBOX_SOURCE_CHANGE_KIND_UNLINK removes a file from /workspace.
+	SandboxSourceChangeKind_SANDBOX_SOURCE_CHANGE_KIND_UNLINK SandboxSourceChangeKind = 3
+)
+
+// Enum value maps for SandboxSourceChangeKind.
+var (
+	SandboxSourceChangeKind_name = map[int32]string{
+		0: "SANDBOX_SOURCE_CHANGE_KIND_UNKNOWN",
+		1: "SANDBOX_SOURCE_CHANGE_KIND_ADD",
+		2: "SANDBOX_SOURCE_CHANGE_KIND_CHANGE",
+		3: "SANDBOX_SOURCE_CHANGE_KIND_UNLINK",
+	}
+	SandboxSourceChangeKind_value = map[string]int32{
+		"SANDBOX_SOURCE_CHANGE_KIND_UNKNOWN": 0,
+		"SANDBOX_SOURCE_CHANGE_KIND_ADD":     1,
+		"SANDBOX_SOURCE_CHANGE_KIND_CHANGE":  2,
+		"SANDBOX_SOURCE_CHANGE_KIND_UNLINK":  3,
+	}
+)
+
+func (x SandboxSourceChangeKind) Enum() *SandboxSourceChangeKind {
+	p := new(SandboxSourceChangeKind)
+	*p = x
+	return p
+}
+
+func (x SandboxSourceChangeKind) String() string {
+	name, valid := SandboxSourceChangeKind_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
 
 // SandboxBuildEntry records one regular file inside a sandbox build output
 // tree (dist or assets) together with its normalized permission bits, size,
@@ -201,6 +247,86 @@ func (x *SandboxBuildBundle) GetLogs() []*SandboxBuildLog {
 	return nil
 }
 
+// SandboxSourceChange carries one validated workspace-relative file edit from
+// the accepted Space root into the sandbox ephemeral CoW /workspace.
+type SandboxSourceChange struct {
+	unknownFields []byte
+	// Path is the canonical relative slash-separated path beneath /workspace.
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// Kind selects add, change, or unlink.
+	Kind SandboxSourceChangeKind `protobuf:"varint,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	// Content holds the regular-file bytes for ADD and CHANGE edits.
+	Content []byte `protobuf:"bytes,3,opt,name=content,proto3" json:"content,omitempty"`
+	// Mode holds the Unix permission bits masked to 0777.
+	Mode uint32 `protobuf:"varint,4,opt,name=mode,proto3" json:"mode,omitempty"`
+}
+
+func (x *SandboxSourceChange) Reset() {
+	*x = SandboxSourceChange{}
+}
+
+func (*SandboxSourceChange) ProtoMessage() {}
+
+func (x *SandboxSourceChange) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *SandboxSourceChange) GetKind() SandboxSourceChangeKind {
+	if x != nil {
+		return x.Kind
+	}
+	return SandboxSourceChangeKind_SANDBOX_SOURCE_CHANGE_KIND_UNKNOWN
+}
+
+func (x *SandboxSourceChange) GetContent() []byte {
+	if x != nil {
+		return x.Content
+	}
+	return nil
+}
+
+func (x *SandboxSourceChange) GetMode() uint32 {
+	if x != nil {
+		return x.Mode
+	}
+	return 0
+}
+
+// ApplySourceChangesRequest delivers one accepted Space revision's file edits
+// to bldr frontend-socket over the per-build Unix socket.
+type ApplySourceChangesRequest struct {
+	unknownFields []byte
+	// Changes lists the file creates, updates, and deletes in order.
+	Changes []*SandboxSourceChange `protobuf:"bytes,1,rep,name=changes,proto3" json:"changes,omitempty"`
+}
+
+func (x *ApplySourceChangesRequest) Reset() {
+	*x = ApplySourceChangesRequest{}
+}
+
+func (*ApplySourceChangesRequest) ProtoMessage() {}
+
+func (x *ApplySourceChangesRequest) GetChanges() []*SandboxSourceChange {
+	if x != nil {
+		return x.Changes
+	}
+	return nil
+}
+
+// ApplySourceChangesResponse acknowledges workspace update and compiler notice.
+type ApplySourceChangesResponse struct {
+	unknownFields []byte
+}
+
+func (x *ApplySourceChangesResponse) Reset() {
+	*x = ApplySourceChangesResponse{}
+}
+
+func (*ApplySourceChangesResponse) ProtoMessage() {}
+
 func (m *SandboxBuildEntry) CloneVT() *SandboxBuildEntry {
 	if m == nil {
 		return (*SandboxBuildEntry)(nil)
@@ -259,6 +385,56 @@ func (m *SandboxBuildBundle) CloneVT() *SandboxBuildBundle {
 }
 
 func (m *SandboxBuildBundle) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SandboxSourceChange) CloneVT() *SandboxSourceChange {
+	if m == nil {
+		return (*SandboxSourceChange)(nil)
+	}
+	r := new(SandboxSourceChange)
+	r.Path = m.Path
+	r.Kind = m.Kind
+	r.Mode = m.Mode
+	r.Content = protobuf_go_lite.CloneBytes(m.Content)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SandboxSourceChange) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ApplySourceChangesRequest) CloneVT() *ApplySourceChangesRequest {
+	if m == nil {
+		return (*ApplySourceChangesRequest)(nil)
+	}
+	r := new(ApplySourceChangesRequest)
+	r.Changes = protobuf_go_lite.CloneVTSlice(m.Changes)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ApplySourceChangesRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ApplySourceChangesResponse) CloneVT() *ApplySourceChangesResponse {
+	if m == nil {
+		return (*ApplySourceChangesResponse)(nil)
+	}
+	r := new(ApplySourceChangesResponse)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ApplySourceChangesResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -359,6 +535,112 @@ func (this *SandboxBuildBundle) EqualMessageVT(thatMsg any) bool {
 		return false
 	}
 	return this.EqualVT(that)
+}
+
+func (this *SandboxSourceChange) EqualVT(that *SandboxSourceChange) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Path != that.Path {
+		return false
+	}
+	if this.Kind != that.Kind {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Content, that.Content) {
+		return false
+	}
+	if this.Mode != that.Mode {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SandboxSourceChange) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SandboxSourceChange)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ApplySourceChangesRequest) EqualVT(that *ApplySourceChangesRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Changes, that.Changes, func() *SandboxSourceChange { return &SandboxSourceChange{} }) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ApplySourceChangesRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ApplySourceChangesRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ApplySourceChangesResponse) EqualVT(that *ApplySourceChangesResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ApplySourceChangesResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ApplySourceChangesResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+// MarshalProtoJSON marshals the SandboxSourceChangeKind to JSON.
+func (x SandboxSourceChangeKind) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), SandboxSourceChangeKind_name)
+}
+
+// MarshalText marshals the SandboxSourceChangeKind to text.
+func (x SandboxSourceChangeKind) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), SandboxSourceChangeKind_name)), nil
+}
+
+// MarshalJSON marshals the SandboxSourceChangeKind to JSON.
+func (x SandboxSourceChangeKind) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SandboxSourceChangeKind from JSON.
+func (x *SandboxSourceChangeKind) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(SandboxSourceChangeKind_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read SandboxSourceChangeKind enum: %v", err)
+		return
+	}
+	*x = SandboxSourceChangeKind(v)
+}
+
+// UnmarshalText unmarshals the SandboxSourceChangeKind from text.
+func (x *SandboxSourceChangeKind) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), SandboxSourceChangeKind_value)
+	if err != nil {
+		return err
+	}
+	*x = SandboxSourceChangeKind(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the SandboxSourceChangeKind from JSON.
+func (x *SandboxSourceChangeKind) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
 // MarshalProtoJSON marshals the SandboxBuildEntry message to JSON.
@@ -687,6 +969,165 @@ func (x *SandboxBuildBundle) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the SandboxSourceChange message to JSON.
+func (x *SandboxSourceChange) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Path != "" || s.HasField("path") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("path")
+		s.WriteString(x.Path)
+	}
+	if x.Kind != 0 || s.HasField("kind") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("kind")
+		x.Kind.MarshalProtoJSON(s)
+	}
+	if len(x.Content) > 0 || s.HasField("content") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("content")
+		s.WriteBytes(x.Content)
+	}
+	if x.Mode != 0 || s.HasField("mode") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("mode")
+		s.WriteUint32(x.Mode)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SandboxSourceChange to JSON.
+func (x *SandboxSourceChange) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SandboxSourceChange message from JSON.
+func (x *SandboxSourceChange) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "path":
+			s.AddField("path")
+			x.Path = s.ReadString()
+		case "kind":
+			s.AddField("kind")
+			x.Kind.UnmarshalProtoJSON(s)
+		case "content":
+			s.AddField("content")
+			x.Content = s.ReadBytes()
+		case "mode":
+			s.AddField("mode")
+			x.Mode = s.ReadUint32()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SandboxSourceChange from JSON.
+func (x *SandboxSourceChange) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ApplySourceChangesRequest message to JSON.
+func (x *ApplySourceChangesRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Changes) > 0 || s.HasField("changes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("changes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Changes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("changes"))
+		}
+		s.WriteArrayEnd()
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ApplySourceChangesRequest to JSON.
+func (x *ApplySourceChangesRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ApplySourceChangesRequest message from JSON.
+func (x *ApplySourceChangesRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "changes":
+			s.AddField("changes")
+			if s.ReadNil() {
+				x.Changes = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Changes = append(x.Changes, nil)
+					return
+				}
+				v := &SandboxSourceChange{}
+				v.UnmarshalProtoJSON(s.WithField("changes", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Changes = append(x.Changes, v)
+			})
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ApplySourceChangesRequest from JSON.
+func (x *ApplySourceChangesRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ApplySourceChangesResponse message to JSON.
+func (x *ApplySourceChangesResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ApplySourceChangesResponse to JSON.
+func (x *ApplySourceChangesResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ApplySourceChangesResponse message from JSON.
+func (x *ApplySourceChangesResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		// no fields
+	})
+}
+
+// UnmarshalJSON unmarshals the ApplySourceChangesResponse from JSON.
+func (x *ApplySourceChangesResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 func (m *SandboxBuildEntry) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -903,6 +1344,134 @@ func (m *SandboxBuildBundle) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *SandboxSourceChange) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SandboxSourceChange) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SandboxSourceChange) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Mode != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Mode))
+		i--
+		dAtA[i] = 0x20
+	}
+	if len(m.Content) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Content)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.Kind != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Kind))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.Path) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Path)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ApplySourceChangesRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ApplySourceChangesRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ApplySourceChangesRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Changes) > 0 {
+		for iNdEx := len(m.Changes) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Changes[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0xa
+		}
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ApplySourceChangesResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ApplySourceChangesResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ApplySourceChangesResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *SandboxBuildEntry) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -965,6 +1534,48 @@ func (m *SandboxBuildBundle) SizeVT() (n int) {
 	}
 	n += len(m.unknownFields)
 	return n
+}
+
+func (m *SandboxSourceChange) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Path)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Kind)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Content)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Mode)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ApplySourceChangesRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	for _, e := range m.Changes {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ApplySourceChangesResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += len(m.unknownFields)
+	return n
+}
+
+func (x SandboxSourceChangeKind) MarshalProtoText() string {
+	return x.String()
 }
 
 func (x *SandboxBuildEntry) MarshalProtoText() string {
@@ -1103,6 +1714,73 @@ func (x *SandboxBuildBundle) MarshalProtoText() string {
 }
 
 func (x *SandboxBuildBundle) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SandboxSourceChange) MarshalProtoText() string {
+	if x == nil {
+		return "SandboxSourceChange {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SandboxSourceChange")
+	if x.Path != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "path")
+		protobuf_go_lite.TextWriteString(&sb, x.Path)
+	}
+	if x.Kind != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "kind")
+		protobuf_go_lite.TextWriteStringer(&sb, SandboxSourceChangeKind(x.Kind))
+	}
+	if len(x.Content) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "content")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Content)
+	}
+	if x.Mode != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "mode")
+		protobuf_go_lite.TextWriteUint(&sb, x.Mode)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SandboxSourceChange) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ApplySourceChangesRequest) MarshalProtoText() string {
+	if x == nil {
+		return "ApplySourceChangesRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ApplySourceChangesRequest")
+	if len(x.Changes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "changes")
+		for i, v := range x.Changes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &SandboxSourceChange{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ApplySourceChangesRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ApplySourceChangesResponse) MarshalProtoText() string {
+	if x == nil {
+		return "ApplySourceChangesResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	protobuf_go_lite.TextStartMessage(&sb, "ApplySourceChangesResponse")
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ApplySourceChangesResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -1387,6 +2065,186 @@ func (m *SandboxBuildBundle) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SandboxSourceChange) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SandboxSourceChange: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SandboxSourceChange: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Path", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Path = v
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Kind", wireType)
+			}
+			m.Kind = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.Kind = SandboxSourceChangeKind(_v)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Content", wireType)
+			}
+			m.Content, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Content, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Mode", wireType)
+			}
+			m.Mode = 0
+			m.Mode, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ApplySourceChangesRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ApplySourceChangesRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ApplySourceChangesRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Changes", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Changes = append(m.Changes, &SandboxSourceChange{})
+			if err := m.Changes[len(m.Changes)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ApplySourceChangesResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ApplySourceChangesResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ApplySourceChangesResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

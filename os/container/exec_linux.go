@@ -277,12 +277,10 @@ func runInPrivateNamespace(
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 
-	// Configure Linux namespace isolation: mount, PID, UTS, and by default
-	// network isolation (NET_NONE), plus an optional cgroup namespace.
+	// Configure Linux namespace isolation: mount, PID, UTS, and an optional
+	// cgroup namespace. Network isolation unshares CLONE_NEWNET below so the
+	// container receives its own private loopback with zero host routes.
 	cloneFlags := uintptr(unix.CLONE_NEWNS | unix.CLONE_NEWPID | unix.CLONE_NEWUTS)
-	if !spec.ShareHostNetwork && len(spec.EgressAllowlist) == 0 {
-		cloneFlags |= unix.CLONE_NEWNET
-	}
 	sysProc := &syscall.SysProcAttr{
 		Cloneflags: cloneFlags,
 		Chroot:     mountDir,
@@ -308,9 +306,10 @@ func runInPrivateNamespace(
 	}
 	cmd.SysProcAttr = sysProc
 
-	// Give a container with an egress allowlist a network that holds only its
-	// proxy. The process inherits it from this thread.
-	if len(spec.EgressAllowlist) != 0 {
+	// Give an isolated container its own private network namespace on this locked
+	// thread, either with an egress proxy or with only a private loopback device.
+	switch {
+	case len(spec.EgressAllowlist) != 0:
 		allow, err := egress.ParseAllowlist(spec.EgressAllowlist)
 		if err != nil {
 			return res, err
@@ -320,6 +319,13 @@ func runInPrivateNamespace(
 			return res, err
 		}
 		defer stopEgress()
+	case !spec.ShareHostNetwork:
+		if err := unix.Unshare(unix.CLONE_NEWNET); err != nil {
+			return res, errors.Join(errors.New("container: unshare network namespace"), err)
+		}
+		if err := setLoopbackUp(); err != nil {
+			return res, errors.Join(errors.New("container: start loopback interface"), err)
+		}
 	}
 
 	// Run the isolated container process and record its exit status and confirmed

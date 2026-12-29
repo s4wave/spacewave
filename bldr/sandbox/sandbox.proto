@@ -58,3 +58,48 @@ message SandboxBuildBundle {
   // Logs carries bounded structured build logs emitted during compilation.
   repeated SandboxBuildLog logs = 10;
 }
+
+// SandboxSourceChangeKind classifies one workspace file edit pushed from the
+// trusted Forge Worker into a sandboxed live frontend session.
+enum SandboxSourceChangeKind {
+  // SANDBOX_SOURCE_CHANGE_KIND_UNKNOWN indicates an unset change kind.
+  SANDBOX_SOURCE_CHANGE_KIND_UNKNOWN = 0;
+  // SANDBOX_SOURCE_CHANGE_KIND_ADD creates a new regular file in /workspace.
+  SANDBOX_SOURCE_CHANGE_KIND_ADD = 1;
+  // SANDBOX_SOURCE_CHANGE_KIND_CHANGE updates an existing file in /workspace.
+  SANDBOX_SOURCE_CHANGE_KIND_CHANGE = 2;
+  // SANDBOX_SOURCE_CHANGE_KIND_UNLINK removes a file from /workspace.
+  SANDBOX_SOURCE_CHANGE_KIND_UNLINK = 3;
+}
+
+// SandboxSourceChange carries one validated workspace-relative file edit from
+// the accepted Space root into the sandbox ephemeral CoW /workspace.
+message SandboxSourceChange {
+  // Path is the canonical relative slash-separated path beneath /workspace.
+  string path = 1;
+  // Kind selects add, change, or unlink.
+  SandboxSourceChangeKind kind = 2;
+  // Content holds the regular-file bytes for ADD and CHANGE edits.
+  bytes content = 3;
+  // Mode holds the Unix permission bits masked to 0777.
+  uint32 mode = 4;
+}
+
+// ApplySourceChangesRequest delivers one accepted Space revision's file edits
+// to bldr frontend-socket over the per-build Unix socket.
+message ApplySourceChangesRequest {
+  // Changes lists the file creates, updates, and deletes in order.
+  repeated SandboxSourceChange changes = 1;
+}
+
+// ApplySourceChangesResponse acknowledges workspace update and compiler notice.
+message ApplySourceChangesResponse {}
+
+// SandboxFrontendSync pushes accepted Space source edits from the trusted
+// Forge Worker into bldr frontend-socket over the single per-build Unix socket
+// so the sandbox holds zero Space World credentials or world.Engine authority.
+service SandboxFrontendSync {
+  // ApplySourceChanges writes changed regular files into /workspace and
+  // notifies the sandboxed FrontendService so Vite emits live HMR updates.
+  rpc ApplySourceChanges(ApplySourceChangesRequest) returns (ApplySourceChangesResponse);
+}

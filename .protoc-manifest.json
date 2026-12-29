@@ -1239,10 +1239,12 @@
           ]
         },
         "github.com/s4wave/spacewave/bldr/sandbox": {
-          "hash": "24942fb3a17723f4ae36e2119f7c2ad77b9ca9161b2795a1055feb8b1e8641c4",
+          "hash": "a84b3cce582a1af70d25ccf2b456036f989b62e405bf365fb754bfe913e32289",
           "generatedFiles": [
             "bldr/sandbox/sandbox.pb.go",
-            "bldr/sandbox/sandbox.pb.ts"
+            "bldr/sandbox/sandbox.pb.ts",
+            "bldr/sandbox/sandbox_srpc.pb.go",
+            "bldr/sandbox/sandbox_srpc.pb.ts"
           ],
           "protoFiles": [
             "bldr/sandbox/sandbox.proto"
@@ -6269,10 +6271,12 @@
       "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
       "packages": {
         "github.com/s4wave/spacewave/bldr/sandbox": {
-          "hash": "24942fb3a17723f4ae36e2119f7c2ad77b9ca9161b2795a1055feb8b1e8641c4",
+          "hash": "a84b3cce582a1af70d25ccf2b456036f989b62e405bf365fb754bfe913e32289",
           "generatedFiles": [
             "bldr/sandbox/sandbox.pb.go",
-            "bldr/sandbox/sandbox.pb.ts"
+            "bldr/sandbox/sandbox.pb.ts",
+            "bldr/sandbox/sandbox_srpc.pb.go",
+            "bldr/sandbox/sandbox_srpc.pb.ts"
           ],
           "protoFiles": [
             "bldr/sandbox/sandbox.proto"

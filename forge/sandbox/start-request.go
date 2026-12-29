@@ -45,6 +45,15 @@ type StartRequest struct {
 	// such as checked-out inputs. A host bind inside one needs no entry in the
 	// Device's host path allowlist. A SandboxSpec cannot set this.
 	StagedRoots []string
+	// SpaceSocketPath is an optional host Unix socket or private socket directory
+	// created by the Worker itself for NETWORK_MODE_SPACE_ONLY. Because only
+	// trusted Worker code populates StartRequest, PolicyConsent does not treat it
+	// as a job-supplied host path; backends still validate it against StagedRoots
+	// or the host-path allowlist.
+	SpaceSocketPath string
+	// SpaceSocketTarget is the container mountpoint for SpaceSocketPath when
+	// NETWORK_MODE_SPACE_ONLY is active. Defaults to /run/spacewave/space.sock.
+	SpaceSocketTarget string
 	// UpperCursor optionally supplies a writable copy-on-write upper cursor for
 	// backends that support OverlayFSCursor.
 	UpperCursor unixfs.FSCursor

@@ -119,8 +119,8 @@ func (r *namespaceBuildRuntime) Start(ctx context.Context, req *forge_sandbox.St
 	}
 	wsCursor := req.MountCursors["/workspace"]
 	outCursor := req.MountCursors["/out"]
-	if wsCursor == nil || outCursor == nil {
-		return nil, errors.New("test runtime requires /workspace and /out cursors")
+	if wsCursor == nil {
+		return nil, errors.New("test runtime requires /workspace cursor")
 	}
 
 	// Prepare an isolated read-only root template with pre-created mountpoints
@@ -144,12 +144,15 @@ func (r *namespaceBuildRuntime) Start(ctx context.Context, req *forge_sandbox.St
 	wsDir := filepath.Join(stageDir, "workspace")
 	outDir := filepath.Join(stageDir, "out")
 	cacheOverlayMounts := make(map[string]string)
+	directBindMounts := make(map[string]os_container.MountSpec)
 	for _, m := range cspec.Mounts {
 		if m.CopyOnWrite && m.Cursor == nil && m.Source != "" {
 			cacheOverlayMounts[m.Target] = m.Source
+		} else if !m.CopyOnWrite && !m.Tmpfs && m.Cursor == nil && m.Source != "" {
+			directBindMounts[m.Target] = m
 		}
 	}
-	if err := prepareReadOnlyRootTemplate(rootTemplate, wsDir, outDir, r.extraROBindings, cacheOverlayMounts); err != nil {
+	if err := prepareReadOnlyRootTemplate(rootTemplate, wsDir, outDir, r.extraROBindings, cacheOverlayMounts, directBindMounts); err != nil {
 		_ = os.RemoveAll(stageDir)
 		return nil, err
 	}
@@ -196,7 +199,11 @@ func (r *namespaceBuildRuntime) Start(ctx context.Context, req *forge_sandbox.St
 	// Build bwrap arguments enforcing kernel network, PID, UTS, IPC isolation,
 	// read-only root, CoW devcache overlays, clean environment, and zero host
 	// $HOME or /tmp visibility.
-	bwrapArgs := buildTestBwrapArgs(rootTemplate, wsDir, outDir, r.bldrBinDir, effectiveSDKDir, sdkIsOverlay, r.extraROBindings, cacheOverlayMounts, req.Spec)
+	bwrapOutDir := ""
+	if outCursor != nil {
+		bwrapOutDir = outDir
+	}
+	bwrapArgs := buildTestBwrapArgs(rootTemplate, wsDir, bwrapOutDir, r.bldrBinDir, effectiveSDKDir, sdkIsOverlay, r.extraROBindings, cacheOverlayMounts, directBindMounts, req.Spec)
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	inst := &namespaceBuildInstance{
 		cancel:   cancel,
@@ -229,8 +236,10 @@ func (r *namespaceBuildRuntime) Start(ctx context.Context, req *forge_sandbox.St
 				runErr = nil
 			}
 		}
-		if copyErr := copyHostDirToCursor(runCtx, outDir, outCursor); copyErr != nil && runErr == nil {
-			runErr = copyErr
+		if outCursor != nil {
+			if copyErr := copyHostDirToCursor(runCtx, outDir, outCursor); copyErr != nil && runErr == nil {
+				runErr = copyErr
+			}
 		}
 		inst.mtx.Lock()
 		inst.exitCode = exitCode
@@ -324,7 +333,7 @@ func (r *namespaceBuildRuntime) containerSpec() *os_container.ContainerSpec {
 
 // prepareReadOnlyRootTemplate pre-creates every directory and file mountpoint
 // inside rootTemplate before bwrap binds it read-only at /.
-func prepareReadOnlyRootTemplate(rootTemplate, wsDir, outDir string, extraROBindings, cacheOverlayMounts map[string]string) error {
+func prepareReadOnlyRootTemplate(rootTemplate, wsDir, outDir string, extraROBindings, cacheOverlayMounts map[string]string, directBindMounts map[string]os_container.MountSpec) error {
 	// Create base mountpoint directories and ephemeral staging directories.
 	dirs := []string{
 		rootTemplate, wsDir, outDir,
@@ -341,6 +350,8 @@ func prepareReadOnlyRootTemplate(rootTemplate, wsDir, outDir string, extraROBind
 		filepath.Join(rootTemplate, "proc"),
 		filepath.Join(rootTemplate, "tmp"),
 		filepath.Join(rootTemplate, "workspace"),
+		filepath.Join(rootTemplate, "run"),
+		filepath.Join(rootTemplate, "run", "spacewave"),
 		filepath.Join(rootTemplate, "sdk"),
 		filepath.Join(rootTemplate, "out"),
 	}
@@ -350,9 +361,27 @@ func prepareReadOnlyRootTemplate(rootTemplate, wsDir, outDir string, extraROBind
 		}
 	}
 
-	// Pre-create file mountpoints and extra read-only toolchain mountpoints.
+	// Pre-create file mountpoints, loopback /etc/hosts, and extra mountpoints.
 	if err := os.WriteFile(filepath.Join(rootTemplate, "etc", "ld.so.cache"), nil, 0o644); err != nil {
 		return err
+	}
+	if err := os.WriteFile(filepath.Join(rootTemplate, "etc", "hosts"), []byte("127.0.0.1 localhost\n::1 localhost\n"), 0o644); err != nil {
+		return err
+	}
+	for target, m := range directBindMounts {
+		mountPath := filepath.Join(rootTemplate, strings.TrimPrefix(target, "/"))
+		if info, err := os.Stat(m.Source); err == nil && !info.IsDir() {
+			if err := os.MkdirAll(filepath.Dir(mountPath), 0o755); err != nil {
+				return err
+			}
+			if err := os.WriteFile(mountPath, nil, 0o600); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := os.MkdirAll(mountPath, 0o755); err != nil {
+			return err
+		}
 	}
 	for target := range extraROBindings {
 		if err := os.MkdirAll(filepath.Join(rootTemplate, strings.TrimPrefix(target, "/")), 0o755); err != nil {
@@ -379,6 +408,7 @@ func buildTestBwrapArgs(
 	sdkIsOverlay bool,
 	extraROBindings map[string]string,
 	cacheOverlayMounts map[string]string,
+	directBindMounts map[string]os_container.MountSpec,
 	spec *forge_sandbox.SandboxSpec,
 ) []string {
 	// Bind an empty read-only root template so writes outside /workspace, /out,
@@ -424,11 +454,23 @@ func buildTestBwrapArgs(
 		args = append(args, "--overlay-src", cacheOverlayMounts[target], "--tmp-overlay", target)
 	}
 
-	// Bind ephemeral CoW /workspace and dedicated writable /out, clear host env,
+	// Bind validated direct mounts (such as the NETWORK_MODE_SPACE_ONLY socket dir).
+	for _, target := range slices.Sorted(maps.Keys(directBindMounts)) {
+		m := directBindMounts[target]
+		if m.ReadOnly {
+			args = append(args, "--ro-bind", m.Source, target)
+		} else {
+			args = append(args, "--bind", m.Source, target)
+		}
+	}
+
+	// Bind ephemeral CoW /workspace and optional writable /out, clear host env,
 	// and append only spec.Env and the requested command.
+	args = append(args, "--bind", wsDir, "/workspace")
+	if outDir != "" {
+		args = append(args, "--bind", outDir, "/out")
+	}
 	args = append(args,
-		"--bind", wsDir, "/workspace",
-		"--bind", outDir, "/out",
 		"--chdir", spec.GetWorkdir(),
 		"--clearenv",
 	)

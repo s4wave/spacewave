@@ -202,3 +202,53 @@ func TestS4fsNsUnreadyHostIsUnavailable(t *testing.T) {
 		t.Fatalf("Select on an unready host = %v, want ErrBackendUnavailable", err)
 	}
 }
+
+// TestS4fsNsBuildContainerSpecWorkerStagedSpaceSocket verifies that a
+// Worker-staged SpaceSocketPath in StartRequest.StagedRoots works without any
+// operator host-path allowlist, while failing closed when omitted from StagedRoots.
+func TestS4fsNsBuildContainerSpecWorkerStagedSpaceSocket(t *testing.T) {
+	// Stage a private per-build socket directory outside any operator allowlist.
+	sockDir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := &forge_sandbox.SandboxSpec{
+		IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_LINUX_NAMESPACE,
+		NetworkMode:    forge_sandbox.NetworkMode_NETWORK_MODE_SPACE_ONLY,
+		Entrypoint:     []string{"/usr/bin/bldr"},
+		Args:           []string{"frontend-socket"},
+		Workdir:        "/workspace",
+		MilliCpu:       500,
+		MemoryBytes:    256 << 20,
+		Backend: &forge_sandbox.SandboxSpec_S4FsNs{
+			S4FsNs: &forge_sandbox.S4FsNsBackendConfig{ReadOnlyRoot: true},
+		},
+	}
+
+	// Refuse when StagedRoots does not authorize SpaceSocketPath and hostPaths is nil.
+	unauthReq := &forge_sandbox.StartRequest{
+		RuntimeID:         "fe-unauth",
+		Spec:              spec,
+		SpaceSocketPath:   sockDir,
+		SpaceSocketTarget: "/run/spacewave",
+	}
+	if _, err := sandbox_s4fsns.BuildContainerSpec(unauthReq, nil); !errors.Is(err, forge_sandbox.ErrPolicyDenied) {
+		t.Fatalf("BuildContainerSpec without StagedRoots = %v, want ErrPolicyDenied", err)
+	}
+
+	// Accept when the Worker explicitly stages sockDir via StartRequest.StagedRoots.
+	stagedReq := &forge_sandbox.StartRequest{
+		RuntimeID:         "fe-staged",
+		Spec:              spec,
+		StagedRoots:       []string{sockDir},
+		SpaceSocketPath:   sockDir,
+		SpaceSocketTarget: "/run/spacewave",
+	}
+	cspec, err := sandbox_s4fsns.BuildContainerSpec(stagedReq, nil)
+	if err != nil {
+		t.Fatalf("BuildContainerSpec with StagedRoots failed: %v", err)
+	}
+	if len(cspec.Mounts) != 1 || cspec.Mounts[0].Target != "/run/spacewave" || cspec.Mounts[0].Source != sockDir || !cspec.Mounts[0].NoSuidNoDev {
+		t.Fatalf("unexpected mounts: %+v", cspec.Mounts)
+	}
+}
