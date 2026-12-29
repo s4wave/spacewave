@@ -96,7 +96,7 @@ func sharedInstallDir(hash string) (string, bool) {
 // ensureBunInstallAt runs the cached bun install for the hashed package
 // manifest into targetDir.
 func ensureBunInstallAt(ctx context.Context, le *logrus.Entry, stateDir, targetDir, hash string, packageJSON, bunLock []byte, lockFound bool) error {
-	return withInstallLock(ctx, targetDir, func() error {
+	err := withInstallLock(ctx, targetDir, func() error {
 		// Skip the install when the hash sentinel already matches.
 		if installCurrent(targetDir, hash) {
 			le.Debug("bun install cached, skipping")
@@ -125,6 +125,11 @@ func ensureBunInstallAt(ctx context.Context, le *logrus.Entry, stateDir, targetD
 		// Record the hash so a later install can skip this directory.
 		return writeInstallHash(targetDir, hash)
 	})
+	if err != nil && isReadOnlyCacheError(err) && installCurrent(targetDir, hash) {
+		le.Debug("bun install cached on read-only cache, skipping")
+		return nil
+	}
+	return err
 }
 
 // seedInstallDir recreates targetDir with the package manifest and, when
@@ -274,10 +279,37 @@ func installCurrent(targetDir, hash string) bool {
 	return err == nil && info.IsDir()
 }
 
-// writeInstallHash writes the install hash sentinel file.
+// writeInstallHash writes the install hash sentinel file atomically so
+// readers never observe a truncated hash file.
 func writeInstallHash(targetDir, hash string) error {
+	// Write the hash to a temporary sibling file inside targetDir.
+	tmpFile, err := os.CreateTemp(targetDir, installHashFile+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmpFile.Name()
+	if _, err := tmpFile.Write([]byte(hash)); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmpFile.Chmod(0o644); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+
+	// Publish the completed hash sentinel atomically into place.
 	// #nosec G703 -- targetDir is a managed cache directory created by the caller.
-	return os.WriteFile(filepath.Join(targetDir, installHashFile), []byte(hash), 0o644)
+	if err := os.Rename(tmpPath, filepath.Join(targetDir, installHashFile)); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
 }
 
 // sha256Hex returns the hex-encoded SHA-256 of data.

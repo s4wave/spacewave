@@ -235,3 +235,48 @@ func TestWithInstallLockSerializesTargetMutation(t *testing.T) {
 		t.Fatal("canceled lock returned no error")
 	}
 }
+
+// TestEnsureSharedBunInstallReadOnlyCacheFallback verifies that a read-only
+// shared cache directory falls back to installCurrent only when lock creation
+// fails with a permission/read-only error, and still fails on cache misses.
+func TestEnsureSharedBunInstallReadOnlyCacheFallback(t *testing.T) {
+	// Populate a shared install cache entry while the directory is writable.
+	le := logrus.NewEntry(logrus.New())
+	pkgDir := t.TempDir()
+	srcPackageJSON := filepath.Join(pkgDir, "package.json")
+	if err := os.WriteFile(srcPackageJSON, []byte(`{"dependencies":{}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cacheRoot := filepath.Join(t.TempDir(), "ro-cache")
+	t.Setenv("BLDR_SHARED_INSTALL_CACHE", cacheRoot)
+	dirA, err := EnsureSharedBunInstall(t.Context(), le, pkgDir, srcPackageJSON, filepath.Join(t.TempDir(), "fb-a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Make the shared cache root read-only so creating a sibling .lock file fails.
+	if err := os.Chmod(cacheRoot, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = os.Chmod(cacheRoot, 0o755)
+	})
+
+	// A cache hit under the read-only root succeeds via installCurrent fallback.
+	dirB, err := EnsureSharedBunInstall(t.Context(), le, pkgDir, srcPackageJSON, filepath.Join(t.TempDir(), "fb-b"))
+	if err != nil {
+		t.Fatalf("read-only cache hit failed: %v", err)
+	}
+	if dirB != dirA {
+		t.Fatalf("read-only cache hit dir = %q, want %q", dirB, dirA)
+	}
+
+	// A cache miss under the read-only root fails instead of falsely succeeding.
+	missJSON := filepath.Join(pkgDir, "miss.json")
+	if err := os.WriteFile(missJSON, []byte(`{"name":"uncached","dependencies":{}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := EnsureSharedBunInstall(t.Context(), le, pkgDir, missJSON, filepath.Join(t.TempDir(), "fb-miss")); err == nil {
+		t.Fatal("expected read-only cache miss to fail, got nil")
+	}
+}

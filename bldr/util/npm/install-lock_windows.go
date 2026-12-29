@@ -65,3 +65,9 @@ func (l *installLock) Unlock() error {
 	l.file = nil
 	return closeErr
 }
+
+// isReadOnlyCacheError reports whether err indicates a permission refusal when
+// creating an install lock file.
+func isReadOnlyCacheError(err error) bool {
+	return errors.Is(err, os.ErrPermission)
+}

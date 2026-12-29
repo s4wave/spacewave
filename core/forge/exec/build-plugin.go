@@ -93,6 +93,8 @@ type buildPluginHandler struct {
 	loadRepositoryCompiler RepositoryCompilerLoader
 	// httpClient fetches verified npm tarballs when bun.lock is present.
 	httpClient *http.Client
+	// sandbox routes non-block immutable builds through forge_sandbox when configured.
+	sandbox *SandboxBuildConfig
 }
 
 // NewBuildPluginHandlerWithBus binds the build to the execution's World capability.
@@ -207,8 +209,13 @@ func (h *buildPluginHandler) Execute(ctx context.Context) error {
 		}
 	}
 
-	// Create the disposable checkout directory.
+	// Run immutable non-block builds inside the configured sandbox runtime.
 	live := h.config.GetFrontendId() != ""
+	if !live && h.sandbox != nil {
+		return h.executeSandboxed(ctx)
+	}
+
+	// Create the disposable checkout directory.
 	working, err := os.MkdirTemp("", "spacewave-plugin-build-")
 	if err != nil {
 		return err

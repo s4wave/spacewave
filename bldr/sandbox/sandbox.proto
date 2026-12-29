@@ -1,0 +1,60 @@
+syntax = "proto3";
+package bldr.sandbox;
+
+option go_package = "github.com/s4wave/spacewave/bldr/sandbox;bldr_sandbox";
+
+import "github.com/s4wave/spacewave/bldr/manifest/manifest.proto";
+import "github.com/s4wave/spacewave/bldr/manifest/builder/builder.proto";
+
+// SandboxBuildEntry records one regular file inside a sandbox build output
+// tree (dist or assets) together with its normalized permission bits, size,
+// and SHA-256 content digest.
+message SandboxBuildEntry {
+  // Path is the clean relative slash-separated path beneath dist or assets.
+  string path = 1;
+  // Mode holds the Unix permission bits masked to 0777.
+  uint32 mode = 2;
+  // Size is the exact byte length of the regular file.
+  uint64 size = 3;
+  // Sha256 is the 32-byte SHA-256 digest of the file bytes.
+  bytes sha256 = 4;
+}
+
+// SandboxBuildLog records one structured log line emitted during a sandboxed
+// build for forwarding to the Forge execution log.
+message SandboxBuildLog {
+  // Level is the log severity (debug, info, warn, error).
+  string level = 1;
+  // Message is the single log entry text.
+  string message = 2;
+}
+
+// SandboxBuildBundle is the deterministic output manifest written by
+// `bldr build-sandbox` to /out/bundle.pb and validated as untrusted input by
+// the trusted Forge Worker before committing the artifact to the Space World.
+message SandboxBuildBundle {
+  // FormatVersion identifies the sandbox bundle schema version. Must be 1.
+  uint32 format_version = 1;
+  // ManifestMeta carries the built plugin identity, build type, platform ID,
+  // revision, and host hints.
+  .bldr.manifest.ManifestMeta manifest_meta = 2;
+  // Entrypoint is the relative path inside dist to the plugin entrypoint.
+  string entrypoint = 3;
+  // Deps lists the sorted plugin IDs this plugin depends on.
+  repeated string deps = 4;
+  // WebPkgs declares static web packages served from assets without executing
+  // the plugin.
+  repeated .bldr.manifest.WebPkgAssets web_pkgs = 5;
+  // InputManifest records the source files consumed to produce this artifact.
+  .bldr.manifest.builder.InputManifest input_manifest = 6;
+  // DistEntries lists every regular file under /out/dist, sorted by path.
+  repeated SandboxBuildEntry dist_entries = 7;
+  // AssetsEntries lists every regular file under /out/assets, sorted by path.
+  repeated SandboxBuildEntry assets_entries = 8;
+  // ManifestDigest is the 32-byte canonical SHA-256 digest covering format
+  // version, manifest metadata, entrypoint, deps, web_pkgs, dist_entries, and
+  // assets_entries.
+  bytes manifest_digest = 9;
+  // Logs carries bounded structured build logs emitted during compilation.
+  repeated SandboxBuildLog logs = 10;
+}

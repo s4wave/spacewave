@@ -55,3 +55,9 @@ func (l *installLock) Unlock() error {
 	l.file = nil
 	return err
 }
+
+// isReadOnlyCacheError reports whether err indicates a read-only filesystem or
+// permission refusal when creating an install lock file.
+func isReadOnlyCacheError(err error) bool {
+	return errors.Is(err, unix.EROFS) || errors.Is(err, os.ErrPermission)
+}
