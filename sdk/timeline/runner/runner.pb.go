@@ -160,6 +160,55 @@ func (x OutputReportStatus) String() string {
 	return strconv.Itoa(int(x))
 }
 
+// GateHoldReason explains why a TimelineRun is holding at a gate.
+type GateHoldReason int32
+
+const (
+	// GATE_HOLD_REASON_UNKNOWN is the unset hold reason.
+	GateHoldReason_GATE_HOLD_REASON_UNKNOWN GateHoldReason = 0
+	// GATE_HOLD_REASON_OPERATOR means the run is waiting for an operator GO.
+	GateHoldReason_GATE_HOLD_REASON_OPERATOR GateHoldReason = 1
+	// GATE_HOLD_REASON_CONDITION_FALSE means a fresh, connected signal reported
+	// false.
+	GateHoldReason_GATE_HOLD_REASON_CONDITION_FALSE GateHoldReason = 2
+	// GATE_HOLD_REASON_SIGNAL_STALE means the signal exceeded its max_age_ns.
+	GateHoldReason_GATE_HOLD_REASON_SIGNAL_STALE GateHoldReason = 3
+	// GATE_HOLD_REASON_SOURCE_LOST means no connected signal source is reporting.
+	GateHoldReason_GATE_HOLD_REASON_SOURCE_LOST GateHoldReason = 4
+)
+
+// Enum value maps for GateHoldReason.
+var (
+	GateHoldReason_name = map[int32]string{
+		0: "GATE_HOLD_REASON_UNKNOWN",
+		1: "GATE_HOLD_REASON_OPERATOR",
+		2: "GATE_HOLD_REASON_CONDITION_FALSE",
+		3: "GATE_HOLD_REASON_SIGNAL_STALE",
+		4: "GATE_HOLD_REASON_SOURCE_LOST",
+	}
+	GateHoldReason_value = map[string]int32{
+		"GATE_HOLD_REASON_UNKNOWN":         0,
+		"GATE_HOLD_REASON_OPERATOR":        1,
+		"GATE_HOLD_REASON_CONDITION_FALSE": 2,
+		"GATE_HOLD_REASON_SIGNAL_STALE":    3,
+		"GATE_HOLD_REASON_SOURCE_LOST":     4,
+	}
+)
+
+func (x GateHoldReason) Enum() *GateHoldReason {
+	p := new(GateHoldReason)
+	*p = x
+	return p
+}
+
+func (x GateHoldReason) String() string {
+	name, valid := GateHoldReason_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
+
 // RunCommandKind selects one state transition requested against a TimelineRun.
 type RunCommandKind int32
 
@@ -186,7 +235,7 @@ const (
 	RunCommandKind_RUN_COMMAND_KIND_CLEAR_ESTOP RunCommandKind = 9
 	// RUN_COMMAND_KIND_SEEK moves the playhead while STOPPED or SIMULATING.
 	RunCommandKind_RUN_COMMAND_KIND_SEEK RunCommandKind = 10
-	// RUN_COMMAND_KIND_SET_LOOP configures or clears non-live preview looping.
+	// RUN_COMMAND_KIND_SET_LOOP configures or clears preview or live interval looping.
 	RunCommandKind_RUN_COMMAND_KIND_SET_LOOP RunCommandKind = 11
 	// RUN_COMMAND_KIND_REPLAY starts non-live recording replay without outputs.
 	RunCommandKind_RUN_COMMAND_KIND_REPLAY RunCommandKind = 12
@@ -608,6 +657,54 @@ func (x *OutputStatus) GetReportedAtUnixMs() int64 {
 	return 0
 }
 
+// ConditionSignal is the latest reading received on one condition gate port.
+type ConditionSignal struct {
+	unknownFields []byte
+	// PortName identifies the signal port carrying this reading.
+	PortName string `protobuf:"bytes,1,opt,name=port_name,json=portName,proto3" json:"portName,omitempty"`
+	// Value is the boolean condition value when source_connected is true.
+	Value bool `protobuf:"varint,2,opt,name=value,proto3" json:"value,omitempty"`
+	// ObservedAtUnixMs is the Unix millisecond timestamp when the reading was
+	// observed.
+	ObservedAtUnixMs int64 `protobuf:"varint,3,opt,name=observed_at_unix_ms,json=observedAtUnixMs,proto3" json:"observedAtUnixMs,omitempty"`
+	// SourceConnected reports whether the signal source is currently connected.
+	SourceConnected bool `protobuf:"varint,4,opt,name=source_connected,json=sourceConnected,proto3" json:"sourceConnected,omitempty"`
+}
+
+func (x *ConditionSignal) Reset() {
+	*x = ConditionSignal{}
+}
+
+func (*ConditionSignal) ProtoMessage() {}
+
+func (x *ConditionSignal) GetPortName() string {
+	if x != nil {
+		return x.PortName
+	}
+	return ""
+}
+
+func (x *ConditionSignal) GetValue() bool {
+	if x != nil {
+		return x.Value
+	}
+	return false
+}
+
+func (x *ConditionSignal) GetObservedAtUnixMs() int64 {
+	if x != nil {
+		return x.ObservedAtUnixMs
+	}
+	return 0
+}
+
+func (x *ConditionSignal) GetSourceConnected() bool {
+	if x != nil {
+		return x.SourceConnected
+	}
+	return false
+}
+
 // RunCheckpoint persists the minimal durable state required to preserve a
 // HOLDING gate across a daemon restart and safely disarm a live ARMED or
 // RUNNING run on restart with zero unconfirmed live motion.
@@ -795,12 +892,19 @@ type RunSnapshot struct {
 	ReadinessRequired bool `protobuf:"varint,20,opt,name=readiness_required,json=readinessRequired,proto3" json:"readinessRequired,omitempty"`
 	// ReplayMode is true while running non-live replay preview.
 	ReplayMode bool `protobuf:"varint,21,opt,name=replay_mode,json=replayMode,proto3" json:"replayMode,omitempty"`
-	// LoopEnabled is true while non-live simulation or replay loops a range.
+	// LoopEnabled is true while simulation, replay, or live playback loops a range.
 	LoopEnabled bool `protobuf:"varint,22,opt,name=loop_enabled,json=loopEnabled,proto3" json:"loopEnabled,omitempty"`
-	// LoopStartNs is the inclusive start offset of the non-live loop range.
+	// LoopStartNs is the inclusive start offset of the loop range.
 	LoopStartNs uint64 `protobuf:"varint,23,opt,name=loop_start_ns,json=loopStartNs,proto3" json:"loopStartNs,omitempty"`
-	// LoopEndNs is the exclusive end offset of the non-live loop range.
+	// LoopEndNs is the exclusive end offset of the loop range.
 	LoopEndNs uint64 `protobuf:"varint,24,opt,name=loop_end_ns,json=loopEndNs,proto3" json:"loopEndNs,omitempty"`
+	// HoldingReason explains why the run is holding at a gate, when held.
+	HoldingReason GateHoldReason `protobuf:"varint,25,opt,name=holding_reason,json=holdingReason,proto3" json:"holdingReason,omitempty"`
+	// HoldingPortName identifies the condition gate port when holding on a
+	// WAIT_CONDITION gate.
+	HoldingPortName string `protobuf:"bytes,26,opt,name=holding_port_name,json=holdingPortName,proto3" json:"holdingPortName,omitempty"`
+	// LoopCount counts how many times the playhead has wrapped around the loop.
+	LoopCount uint64 `protobuf:"varint,27,opt,name=loop_count,json=loopCount,proto3" json:"loopCount,omitempty"`
 }
 
 func (x *RunSnapshot) Reset() {
@@ -977,6 +1081,27 @@ func (x *RunSnapshot) GetLoopEndNs() uint64 {
 	return 0
 }
 
+func (x *RunSnapshot) GetHoldingReason() GateHoldReason {
+	if x != nil {
+		return x.HoldingReason
+	}
+	return GateHoldReason_GATE_HOLD_REASON_UNKNOWN
+}
+
+func (x *RunSnapshot) GetHoldingPortName() string {
+	if x != nil {
+		return x.HoldingPortName
+	}
+	return ""
+}
+
+func (x *RunSnapshot) GetLoopCount() uint64 {
+	if x != nil {
+		return x.LoopCount
+	}
+	return 0
+}
+
 // AcquireControlRequest requests or renews the exclusive control lease.
 type AcquireControlRequest struct {
 	unknownFields []byte
@@ -1141,11 +1266,11 @@ type SendCommandRequest struct {
 	Reason string `protobuf:"bytes,7,opt,name=reason,proto3" json:"reason,omitempty"`
 	// OutputIds optionally names the target outputs for ARM or CHECK_READINESS.
 	OutputIds []string `protobuf:"bytes,8,rep,name=output_ids,json=outputIds,proto3" json:"outputIds,omitempty"`
-	// LoopEnabled enables or disables non-live preview looping on SET_LOOP or REPLAY.
+	// LoopEnabled enables or disables preview or live interval looping on SET_LOOP or REPLAY.
 	LoopEnabled bool `protobuf:"varint,9,opt,name=loop_enabled,json=loopEnabled,proto3" json:"loopEnabled,omitempty"`
-	// LoopStartNs sets the inclusive start offset of the non-live loop range.
+	// LoopStartNs sets the inclusive start offset of the loop range.
 	LoopStartNs uint64 `protobuf:"varint,10,opt,name=loop_start_ns,json=loopStartNs,proto3" json:"loopStartNs,omitempty"`
-	// LoopEndNs sets the exclusive end offset of the non-live loop range.
+	// LoopEndNs sets the exclusive end offset of the loop range.
 	LoopEndNs uint64 `protobuf:"varint,11,opt,name=loop_end_ns,json=loopEndNs,proto3" json:"loopEndNs,omitempty"`
 }
 
@@ -1666,6 +1791,25 @@ func (m *OutputStatus) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
+func (m *ConditionSignal) CloneVT() *ConditionSignal {
+	if m == nil {
+		return (*ConditionSignal)(nil)
+	}
+	r := new(ConditionSignal)
+	r.PortName = m.PortName
+	r.Value = m.Value
+	r.ObservedAtUnixMs = m.ObservedAtUnixMs
+	r.SourceConnected = m.SourceConnected
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ConditionSignal) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *RunCheckpoint) CloneVT() *RunCheckpoint {
 	if m == nil {
 		return (*RunCheckpoint)(nil)
@@ -1720,6 +1864,9 @@ func (m *RunSnapshot) CloneVT() *RunSnapshot {
 	r.LoopEnabled = m.LoopEnabled
 	r.LoopStartNs = m.LoopStartNs
 	r.LoopEndNs = m.LoopEndNs
+	r.HoldingReason = m.HoldingReason
+	r.HoldingPortName = m.HoldingPortName
+	r.LoopCount = m.LoopCount
 	r.ReleasedGateIds = protobuf_go_lite.CloneSlice(m.ReleasedGateIds)
 	r.Lease = protobuf_go_lite.CloneVTValue(m.Lease)
 	r.Outputs = protobuf_go_lite.CloneVTSlice(m.Outputs)
@@ -2202,6 +2349,35 @@ func (this *OutputStatus) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+func (this *ConditionSignal) EqualVT(that *ConditionSignal) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.PortName != that.PortName {
+		return false
+	}
+	if this.Value != that.Value {
+		return false
+	}
+	if this.ObservedAtUnixMs != that.ObservedAtUnixMs {
+		return false
+	}
+	if this.SourceConnected != that.SourceConnected {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ConditionSignal) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ConditionSignal)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
 func (this *RunCheckpoint) EqualVT(that *RunCheckpoint) bool {
 	if this == that {
 		return true
@@ -2337,6 +2513,15 @@ func (this *RunSnapshot) EqualVT(that *RunSnapshot) bool {
 		return false
 	}
 	if this.LoopEndNs != that.LoopEndNs {
+		return false
+	}
+	if this.HoldingReason != that.HoldingReason {
+		return false
+	}
+	if this.HoldingPortName != that.HoldingPortName {
+		return false
+	}
+	if this.LoopCount != that.LoopCount {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -2874,6 +3059,46 @@ func (x *OutputReportStatus) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the GateHoldReason to JSON.
+func (x GateHoldReason) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), GateHoldReason_name)
+}
+
+// MarshalText marshals the GateHoldReason to text.
+func (x GateHoldReason) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), GateHoldReason_name)), nil
+}
+
+// MarshalJSON marshals the GateHoldReason to JSON.
+func (x GateHoldReason) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the GateHoldReason from JSON.
+func (x *GateHoldReason) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(GateHoldReason_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read GateHoldReason enum: %v", err)
+		return
+	}
+	*x = GateHoldReason(v)
+}
+
+// UnmarshalText unmarshals the GateHoldReason from text.
+func (x *GateHoldReason) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), GateHoldReason_value)
+	if err != nil {
+		return err
+	}
+	*x = GateHoldReason(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the GateHoldReason from JSON.
+func (x *GateHoldReason) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the RunCommandKind to JSON.
 func (x RunCommandKind) MarshalProtoJSON(s *json.MarshalState) {
 	s.WriteEnum(int32(x), RunCommandKind_name)
@@ -3348,6 +3573,72 @@ func (x *OutputStatus) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the ConditionSignal message to JSON.
+func (x *ConditionSignal) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.PortName != "" || s.HasField("portName") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("portName")
+		s.WriteString(x.PortName)
+	}
+	if x.Value || s.HasField("value") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("value")
+		s.WriteBool(x.Value)
+	}
+	if x.ObservedAtUnixMs != 0 || s.HasField("observedAtUnixMs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("observedAtUnixMs")
+		s.WriteInt64(x.ObservedAtUnixMs)
+	}
+	if x.SourceConnected || s.HasField("sourceConnected") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sourceConnected")
+		s.WriteBool(x.SourceConnected)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ConditionSignal to JSON.
+func (x *ConditionSignal) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ConditionSignal message from JSON.
+func (x *ConditionSignal) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "port_name", "portName":
+			s.AddField("port_name")
+			x.PortName = s.ReadString()
+		case "value":
+			s.AddField("value")
+			x.Value = s.ReadBool()
+		case "observed_at_unix_ms", "observedAtUnixMs":
+			s.AddField("observed_at_unix_ms")
+			x.ObservedAtUnixMs = s.ReadInt64()
+		case "source_connected", "sourceConnected":
+			s.AddField("source_connected")
+			x.SourceConnected = s.ReadBool()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ConditionSignal from JSON.
+func (x *ConditionSignal) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the RunCheckpoint message to JSON.
 func (x *RunCheckpoint) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -3657,6 +3948,21 @@ func (x *RunSnapshot) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("loopEndNs")
 		s.WriteUint64(x.LoopEndNs)
 	}
+	if x.HoldingReason != 0 || s.HasField("holdingReason") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("holdingReason")
+		x.HoldingReason.MarshalProtoJSON(s)
+	}
+	if x.HoldingPortName != "" || s.HasField("holdingPortName") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("holdingPortName")
+		s.WriteString(x.HoldingPortName)
+	}
+	if x.LoopCount != 0 || s.HasField("loopCount") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("loopCount")
+		s.WriteUint64(x.LoopCount)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -3773,6 +4079,15 @@ func (x *RunSnapshot) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "loop_end_ns", "loopEndNs":
 			s.AddField("loop_end_ns")
 			x.LoopEndNs = s.ReadUint64()
+		case "holding_reason", "holdingReason":
+			s.AddField("holding_reason")
+			x.HoldingReason.UnmarshalProtoJSON(s)
+		case "holding_port_name", "holdingPortName":
+			s.AddField("holding_port_name")
+			x.HoldingPortName = s.ReadString()
+		case "loop_count", "loopCount":
+			s.AddField("loop_count")
+			x.LoopCount = s.ReadUint64()
 		}
 	})
 }
@@ -5035,6 +5350,58 @@ func (m *OutputStatus) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *ConditionSignal) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ConditionSignal) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ConditionSignal) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.SourceConnected {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.SourceConnected)
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.ObservedAtUnixMs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ObservedAtUnixMs))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.Value {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Value)
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.PortName) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.PortName)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *RunCheckpoint) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -5176,6 +5543,27 @@ func (m *RunSnapshot) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.LoopCount != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.LoopCount))
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0xd8
+	}
+	if len(m.HoldingPortName) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.HoldingPortName)
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0xd2
+	}
+	if m.HoldingReason != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.HoldingReason))
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0xc8
 	}
 	if m.LoopEndNs != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.LoopEndNs))
@@ -6193,6 +6581,20 @@ func (m *OutputStatus) SizeVT() (n int) {
 	return n
 }
 
+func (m *ConditionSignal) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PortName)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Value)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ObservedAtUnixMs)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.SourceConnected)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *RunCheckpoint) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -6256,6 +6658,9 @@ func (m *RunSnapshot) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeBoolNonZero(2, m.LoopEnabled)
 	n += protobuf_go_lite.SizeVarintNonZero(2, m.LoopStartNs)
 	n += protobuf_go_lite.SizeVarintNonZero(2, m.LoopEndNs)
+	n += protobuf_go_lite.SizeVarintNonZero(2, m.HoldingReason)
+	n += protobuf_go_lite.SizeStringNonEmpty(2, m.HoldingPortName)
+	n += protobuf_go_lite.SizeVarintNonZero(2, m.LoopCount)
 	n += len(m.unknownFields)
 	return n
 }
@@ -6500,6 +6905,10 @@ func (x OutputReportStatus) MarshalProtoText() string {
 	return x.String()
 }
 
+func (x GateHoldReason) MarshalProtoText() string {
+	return x.String()
+}
+
 func (x RunCommandKind) MarshalProtoText() string {
 	return x.String()
 }
@@ -6698,6 +7107,35 @@ func (x *OutputStatus) MarshalProtoText() string {
 }
 
 func (x *OutputStatus) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ConditionSignal) MarshalProtoText() string {
+	if x == nil {
+		return "ConditionSignal {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ConditionSignal")
+	if x.PortName != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "port_name")
+		protobuf_go_lite.TextWriteString(&sb, x.PortName)
+	}
+	if x.Value != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "value")
+		protobuf_go_lite.TextWriteBool(&sb, x.Value)
+	}
+	if x.ObservedAtUnixMs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "observed_at_unix_ms")
+		protobuf_go_lite.TextWriteInt(&sb, x.ObservedAtUnixMs)
+	}
+	if x.SourceConnected != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "source_connected")
+		protobuf_go_lite.TextWriteBool(&sb, x.SourceConnected)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ConditionSignal) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -6903,6 +7341,18 @@ func (x *RunSnapshot) MarshalProtoText() string {
 	if x.LoopEndNs != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "loop_end_ns")
 		protobuf_go_lite.TextWriteUint(&sb, x.LoopEndNs)
+	}
+	if x.HoldingReason != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "holding_reason")
+		protobuf_go_lite.TextWriteStringer(&sb, GateHoldReason(x.HoldingReason))
+	}
+	if x.HoldingPortName != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "holding_port_name")
+		protobuf_go_lite.TextWriteString(&sb, x.HoldingPortName)
+	}
+	if x.LoopCount != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "loop_count")
+		protobuf_go_lite.TextWriteUint(&sb, x.LoopCount)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -7840,6 +8290,88 @@ func (m *OutputStatus) UnmarshalVT(dAtA []byte) error {
 	return nil
 }
 
+func (m *ConditionSignal) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ConditionSignal: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ConditionSignal: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PortName", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PortName = v
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Value", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Value = bool(v)
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ObservedAtUnixMs", wireType)
+			}
+			m.ObservedAtUnixMs = 0
+			m.ObservedAtUnixMs, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SourceConnected", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SourceConnected = bool(v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
 func (m *RunCheckpoint) UnmarshalVT(dAtA []byte) error {
 	l := len(dAtA)
 	iNdEx := 0
@@ -8284,6 +8816,36 @@ func (m *RunSnapshot) UnmarshalVT(dAtA []byte) error {
 			}
 			m.LoopEndNs = 0
 			m.LoopEndNs, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 25:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HoldingReason", wireType)
+			}
+			m.HoldingReason = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.HoldingReason = GateHoldReason(_v)
+			if err != nil {
+				return err
+			}
+		case 26:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HoldingPortName", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.HoldingPortName = v
+		case 27:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field LoopCount", wireType)
+			}
+			m.LoopCount = 0
+			m.LoopCount, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
 			if err != nil {
 				return err
 			}

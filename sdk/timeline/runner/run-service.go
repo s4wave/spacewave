@@ -172,8 +172,10 @@ type RunService struct {
 	loopEnabled bool
 	// loopStartNs is the inclusive start of the non-live preview loop range.
 	loopStartNs uint64
-	// loopEndNs is the exclusive end of the non-live preview loop range.
+	// loopEndNs is the exclusive end of the loop range.
 	loopEndNs uint64
+	// loopCount counts completed loop wraps.
+	loopCount uint64
 	// simHolding reports whether a simulation run is paused at a gate or hold.
 	simHolding bool
 	// simHoldSegmentID is the WAIT_OPERATOR segment ID held during simulation.
@@ -182,6 +184,10 @@ type RunService struct {
 	simHoldLabel string
 	// simHoldAtNs is the timeline position where simulation is holding.
 	simHoldAtNs uint64
+	// simHoldReason explains why simulation is holding at a gate.
+	simHoldReason GateHoldReason
+	// simHoldPortName identifies the condition gate port during simulation hold.
+	simHoldPortName string
 	// lease holds the current exclusive control lease state.
 	lease ControlLease
 	// outputs records each tracked output confirmation status by output ID.
@@ -278,6 +284,62 @@ func (s *RunService) Recover(ctx context.Context) error {
 	return nil
 }
 
+// UpdateConditionSignal records the latest reading on a condition gate port,
+// re-evaluates any active live or simulation condition hold on that port under
+// the strict opMtx -> bcast lock order, and dispatches live resume or broadcasts.
+func (s *RunService) UpdateConditionSignal(sig *ConditionSignal) {
+	// Ignore empty signals without a port name.
+	if sig.SizeVT() == 0 || sig.GetPortName() == "" {
+		return
+	}
+
+	// Serialize condition-gate transitions with live commands under s.opMtx.
+	unlock, err := s.opMtx.Lock(context.Background())
+	if err != nil {
+		return
+	}
+	defer unlock()
+
+	// Record the signal and re-evaluate active live or simulation holds under s.bcast.
+	var eff *pendingSideEffect
+	s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		// Evaluate live condition holds first and schedule live play if released.
+		now := s.now()
+		prevState := s.run.State()
+		changed := s.run.SetConditionSignal(sig, now.UnixMilli())
+		if changed && prevState == TimelineRunState_TIMELINE_RUN_STATE_HOLDING &&
+			s.run.State() == TimelineRunState_TIMELINE_RUN_STATE_RUNNING {
+			s.playheadStartedAt = now
+			s.playheadRunning = true
+			eff = &pendingSideEffect{
+				kind:       OutputCommandPlay,
+				targets:    slices.Clone(s.armedOutputIDs),
+				timelineNs: s.playheadBaseNs,
+				checkpoint: s.checkpointLocked(now),
+			}
+			return
+		}
+
+		// Re-evaluate simulation holds on the same port without touching outputs.
+		if s.run.State() == TimelineRunState_TIMELINE_RUN_STATE_SIMULATING &&
+			s.simHolding &&
+			s.simHoldPortName == sig.GetPortName() {
+			if s.refreshSimConditionHoldLocked(now) {
+				changed = true
+			}
+		}
+		if changed {
+			s.revision++
+			broadcast()
+		}
+	})
+
+	// Run any live OutputCommandPlay and RunCheckpoint persistence outside s.bcast.
+	if eff != nil {
+		s.execSideEffectOp(context.Background(), eff)
+	}
+}
+
 // UpdateTimeline refreshes the Timeline definition, duration, and tracked
 // outputs when the run is STOPPED or SIMULATING without ever calling outputs.
 func (s *RunService) UpdateTimeline(tl *s4wave_timeline.Timeline) {
@@ -311,6 +373,8 @@ func (s *RunService) ClockSnapshot() TimelineRunSnapshot {
 		TimelineNs:       snap.GetTimelineNs(),
 		HoldingSegmentID: snap.GetHoldingSegmentId(),
 		HoldingGateLabel: snap.GetHoldingGateLabel(),
+		HoldingReason:    snap.GetHoldingReason(),
+		HoldingPortName:  snap.GetHoldingPortName(),
 		EStopLatched:     snap.GetEstopLatched(),
 		EStopReason:      snap.GetEstopReason(),
 	}
@@ -1165,13 +1229,11 @@ func (s *RunService) handleArmCommand(ctx context.Context, req *SendCommandReque
 	// Every named output armed cleanly; now transition STOPPED -> ARMED and checkpoint.
 	var cp *RunCheckpoint
 	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		// Transition the state machine into ARMED and clear preview loop state.
+		// Transition the state machine into ARMED and clear replay mode.
 		now := s.now()
 		_ = s.run.Arm()
 		s.replayMode = false
-		s.loopEnabled = false
-		s.loopStartNs = 0
-		s.loopEndNs = 0
+		s.loopCount = 0
 
 		// Clear simulation hold state and reset the playhead at zero.
 		s.clearSimHoldLocked()
@@ -1365,14 +1427,13 @@ func (s *RunService) applyReplayLocked(now time.Time, req *SendCommandRequest) (
 	return true, ""
 }
 
-// applySetLoopLocked configures or clears the non-live preview loop range while
-// STOPPED or SIMULATING without ever touching any output.
+// applySetLoopLocked configures or clears the preview or live loop range
+// without touching outputs; refused only while ESTOP is latched.
 func (s *RunService) applySetLoopLocked(now time.Time, req *SendCommandRequest) (bool, string) {
-	// Refuse loop changes during live runs or latched ESTOP.
+	// Refuse loop changes while ESTOP is latched.
 	state := s.run.State()
-	if state != TimelineRunState_TIMELINE_RUN_STATE_STOPPED &&
-		state != TimelineRunState_TIMELINE_RUN_STATE_SIMULATING {
-		return false, "looping is only allowed while stopped, simulating, or replaying"
+	if state == TimelineRunState_TIMELINE_RUN_STATE_ESTOP {
+		return false, "cannot configure loop while E-stop is latched"
 	}
 	if err := s.setLoopRangeLocked(req.GetLoopEnabled(), req.GetLoopStartNs(), req.GetLoopEndNs()); err != nil {
 		return false, err.Error()
@@ -1406,20 +1467,24 @@ func (s *RunService) validateLoopRangeLocked(startNs, endNs uint64) (uint64, uin
 	return startNs, endNs, nil
 }
 
-// setLoopRangeLocked validates and stores the non-live loop range under s.bcast.
+// setLoopRangeLocked validates and stores the loop range under s.bcast.
 func (s *RunService) setLoopRangeLocked(enabled bool, startNs, endNs uint64) error {
-	// Clear the loop range when disabling preview looping.
+	// Clear the loop range when disabling looping.
 	if !enabled {
 		s.loopEnabled = false
 		s.loopStartNs = 0
 		s.loopEndNs = 0
+		s.loopCount = 0
 		return nil
 	}
 
-	// Validate and store the active preview loop window.
+	// Validate and store the active loop window.
 	validStart, validEnd, err := s.validateLoopRangeLocked(startNs, endNs)
 	if err != nil {
 		return err
+	}
+	if s.loopStartNs != validStart || s.loopEndNs != validEnd {
+		s.loopCount = 0
 	}
 	s.loopEnabled = true
 	s.loopStartNs = validStart
@@ -1656,8 +1721,9 @@ func (s *RunService) hasDueDeadlineLocked(now time.Time) bool {
 	return has && !now.Before(nextAt)
 }
 
-// checkDeadlinesLocked enforces control lease expiry and advances a running
-// playhead across any reached WAIT_OPERATOR gate, preview loop, or timeline end.
+// checkDeadlinesLocked enforces control lease expiry, refreshes condition-gate
+// staleness even while paused, and advances a running playhead across any
+// reached gate, loop end, or timeline end.
 func (s *RunService) checkDeadlinesLocked(now time.Time) (bool, *pendingSideEffect) {
 	// Expire an overdue control lease first: stops commands and marks outputs unknown.
 	if s.lease.Status == ControlLeaseStatus_CONTROL_LEASE_STATUS_HELD &&
@@ -1665,11 +1731,57 @@ func (s *RunService) checkDeadlinesLocked(now time.Time) (bool, *pendingSideEffe
 		return true, s.expireLeaseLocked(now)
 	}
 
-	// Advance a running playhead to any reached gate, preview loop, or timeline end.
+	// Refresh active WAIT_CONDITION holds even while the playhead is paused so
+	// fresh-false readings transition to SIGNAL_STALE once max_age_ns elapses.
+	if s.run.RefreshConditionHold(now.UnixMilli()) {
+		if s.run.State() == TimelineRunState_TIMELINE_RUN_STATE_RUNNING {
+			s.playheadStartedAt = now
+			s.playheadRunning = true
+			return true, &pendingSideEffect{
+				kind:       OutputCommandPlay,
+				targets:    slices.Clone(s.armedOutputIDs),
+				timelineNs: s.playheadBaseNs,
+				checkpoint: s.checkpointLocked(now),
+			}
+		}
+		s.revision++
+		return true, nil
+	}
+	if s.run.State() == TimelineRunState_TIMELINE_RUN_STATE_SIMULATING &&
+		s.simHolding &&
+		s.simHoldPortName != "" &&
+		s.refreshSimConditionHoldLocked(now) {
+		s.revision++
+		return true, nil
+	}
+
+	// Advance a running playhead to any reached gate, loop end, or timeline end.
 	if !s.playheadRunning {
 		return false, nil
 	}
 	return s.advancePlayheadDeadlinesLocked(now)
+}
+
+// refreshSimConditionHoldLocked re-evaluates an active SIMULATING condition
+// hold against the latest stored signal at now under s.bcast.
+func (s *RunService) refreshSimConditionHoldLocked(now time.Time) bool {
+	// Look up the held simulation condition gate and re-evaluate it against the latest signal.
+	cg := s.run.ConditionGateBySegmentID(s.simHoldSegmentID)
+	if cg == nil {
+		return false
+	}
+	ok, reason, msg := EvaluateConditionGate(cg, s.run.ConditionSignal(s.simHoldPortName), now.UnixMilli())
+	if ok {
+		s.run.MarkGateReleased(s.simHoldSegmentID)
+		s.clearSimHoldLocked()
+		s.playheadStartedAt = now
+		s.playheadRunning = true
+		return true
+	}
+	changed := s.simHoldReason != reason || s.simHoldLabel != msg
+	s.simHoldReason = reason
+	s.simHoldLabel = msg
+	return changed
 }
 
 // expireLeaseLocked transitions an expired lease into LOST.
@@ -1751,48 +1863,76 @@ func (s *RunService) advancePlayheadDeadlinesLocked(now time.Time) (bool, *pendi
 	}
 	rawPosNs := s.rawTimelineNsLocked(now)
 
-	// Check for the next unreleased WAIT_OPERATOR gate unless in recording replay
-	// or outside an active non-live preview loop window.
+	// Check for the next unreleased gate unless in recording replay or at/past
+	// the exclusive loopEndNs boundary.
 	if state != TimelineRunState_TIMELINE_RUN_STATE_SIMULATING || !s.replayMode {
 		nextGate := s.run.NextUnreleasedGate(s.playheadBaseNs)
-		loopSkipsGate := state == TimelineRunState_TIMELINE_RUN_STATE_SIMULATING &&
-			s.loopEnabled && s.loopEndNs > s.loopStartNs &&
-			nextGate != nil && nextGate.GetStartNs() >= s.loopEndNs
-		if nextGate != nil && !loopSkipsGate && rawPosNs >= nextGate.GetStartNs() {
+		if nextGate != nil && rawPosNs >= nextGate.GetStartNs() &&
+			(!s.loopEnabled || nextGate.GetStartNs() < s.loopEndNs) {
 			gateNs := nextGate.GetStartNs()
 			gateLabel := cmp.Or(nextGate.GetGateLabel(), nextGate.GetName(), "Gate")
 			if state == TimelineRunState_TIMELINE_RUN_STATE_SIMULATING {
+				reason := GateHoldReason_GATE_HOLD_REASON_OPERATOR
+				port := ""
+				if nextGate.GetGateMode() == s4wave_timeline.SegmentGateMode_SEGMENT_GATE_MODE_WAIT_CONDITION {
+					cg := nextGate.GetConditionGate()
+					port = cg.GetPortName()
+					ok, rsn, msg := EvaluateConditionGate(cg, s.run.ConditionSignal(port), now.UnixMilli())
+					if ok {
+						s.run.MarkGateReleased(nextGate.GetId())
+						s.revision++
+						return true, nil
+					}
+					reason = rsn
+					gateLabel = msg
+				}
 				s.playheadBaseNs = gateNs
 				s.playheadRunning = false
 				s.simHolding = true
 				s.simHoldSegmentID = nextGate.GetId()
 				s.simHoldLabel = gateLabel
 				s.simHoldAtNs = gateNs
+				s.simHoldReason = reason
+				s.simHoldPortName = port
 				_ = s.run.Seek(gateNs)
 				s.revision++
 				return true, nil
 			}
-			_, _ = s.run.Advance(gateNs)
-			s.playheadBaseNs = gateNs
-			s.playheadRunning = false
-			return true, &pendingSideEffect{
-				kind:       OutputCommandHold,
-				targets:    slices.Clone(s.armedOutputIDs),
-				timelineNs: gateNs,
-				segmentID:  nextGate.GetId(),
-				checkpoint: s.checkpointLocked(now),
+			snap, _ := s.run.AdvanceAt(gateNs, now.UnixMilli())
+			if snap.State == TimelineRunState_TIMELINE_RUN_STATE_HOLDING {
+				s.playheadBaseNs = gateNs
+				s.playheadRunning = false
+				return true, &pendingSideEffect{
+					kind:       OutputCommandHold,
+					targets:    slices.Clone(s.armedOutputIDs),
+					timelineNs: gateNs,
+					segmentID:  nextGate.GetId(),
+					checkpoint: s.checkpointLocked(now),
+				}
 			}
+			s.revision++
+			return true, nil
 		}
 	}
 
-	// Wrap non-live simulation or replay loops without ever calling any output.
-	if state == TimelineRunState_TIMELINE_RUN_STATE_SIMULATING &&
-		s.loopEnabled && s.loopEndNs > s.loopStartNs && rawPosNs >= s.loopEndNs {
-		span := s.loopEndNs - s.loopStartNs
-		wrapped := s.loopStartNs + (rawPosNs-s.loopStartNs)%span
-		s.playheadBaseNs = wrapped
+	// Wrap simulation/replay or live playback loops across [loopStartNs, loopEndNs).
+	if s.loopEnabled && s.loopEndNs > s.loopStartNs && rawPosNs >= s.loopEndNs {
+		if state == TimelineRunState_TIMELINE_RUN_STATE_SIMULATING {
+			span := s.loopEndNs - s.loopStartNs
+			laps := (rawPosNs - s.loopStartNs) / span
+			wrapped := s.loopStartNs + (rawPosNs-s.loopStartNs)%span
+			s.playheadBaseNs = wrapped
+			s.playheadStartedAt = now
+			s.loopCount += laps
+			s.run.WrapTo(wrapped, s.loopStartNs)
+			s.revision++
+			return true, nil
+		}
+		s.playheadBaseNs = s.loopStartNs
 		s.playheadStartedAt = now
-		_ = s.run.Seek(wrapped)
+		s.playheadRunning = true
+		s.loopCount++
+		s.run.WrapTo(s.loopStartNs, s.loopStartNs)
 		s.revision++
 		return true, nil
 	}
@@ -1838,6 +1978,9 @@ func (s *RunService) nextDeadlineLocked(now time.Time) (time.Time, bool) {
 	if s.lease.Status == ControlLeaseStatus_CONTROL_LEASE_STATUS_HELD && s.lease.ExpiresAtUnixMs > 0 {
 		consider(time.UnixMilli(s.lease.ExpiresAtUnixMs))
 	}
+	if staleAt, ok := s.conditionStaleDeadlineLocked(); ok {
+		consider(staleAt)
+	}
 
 	// Consider the next gate, loop wrap, or end-of-timeline when running.
 	if s.playheadRunning {
@@ -1846,17 +1989,15 @@ func (s *RunService) nextDeadlineLocked(now time.Time) (time.Time, bool) {
 		var stopNs uint64
 		hasStop := false
 		if state != TimelineRunState_TIMELINE_RUN_STATE_SIMULATING || !s.replayMode {
-			if gate := s.run.NextUnreleasedGate(s.playheadBaseNs); gate != nil {
+			if gate := s.run.NextUnreleasedGate(s.playheadBaseNs); gate != nil &&
+				(!s.loopEnabled || gate.GetStartNs() < s.loopEndNs) {
 				stopNs = gate.GetStartNs()
 				hasStop = true
 			}
 		}
-		if state == TimelineRunState_TIMELINE_RUN_STATE_SIMULATING &&
-			s.loopEnabled && s.loopEndNs > s.loopStartNs {
-			if !hasStop || s.loopEndNs < stopNs {
-				stopNs = s.loopEndNs
-				hasStop = true
-			}
+		if !hasStop && s.loopEnabled && s.loopEndNs > s.loopStartNs {
+			stopNs = s.loopEndNs
+			hasStop = true
 		} else if !hasStop && s.durationNs > 0 {
 			stopNs = s.durationNs
 			hasStop = true
@@ -1871,6 +2012,36 @@ func (s *RunService) nextDeadlineLocked(now time.Time) (time.Time, bool) {
 		}
 	}
 	return earliest, has
+}
+
+// conditionStaleDeadlineLocked returns the wall time when an active fresh-false
+// WAIT_CONDITION hold transitions to SIGNAL_STALE under s.bcast.
+func (s *RunService) conditionStaleDeadlineLocked() (time.Time, bool) {
+	// Identify the held WAIT_CONDITION segment and port for live or sim holds.
+	core := s.run.Snapshot()
+	var segID, port string
+	if core.State == TimelineRunState_TIMELINE_RUN_STATE_HOLDING &&
+		core.HoldingReason == GateHoldReason_GATE_HOLD_REASON_CONDITION_FALSE {
+		segID = core.HoldingSegmentID
+		port = core.HoldingPortName
+	} else if core.State == TimelineRunState_TIMELINE_RUN_STATE_SIMULATING &&
+		s.simHolding &&
+		s.simHoldReason == GateHoldReason_GATE_HOLD_REASON_CONDITION_FALSE {
+		segID = s.simHoldSegmentID
+		port = s.simHoldPortName
+	}
+	if segID == "" || port == "" {
+		return time.Time{}, false
+	}
+
+	// Compute the first millisecond where nowUnixMs - observedAt > maxAgeMs.
+	cg := s.run.ConditionGateBySegmentID(segID)
+	sig := s.run.ConditionSignal(port)
+	if cg == nil || sig.SizeVT() == 0 || sig.GetObservedAtUnixMs() <= 0 {
+		return time.Time{}, false
+	}
+	maxAgeMs := cg.GetMaxAgeNs() / nsPerMs
+	return time.UnixMilli(sig.GetObservedAtUnixMs() + maxAgeMs + 1), true
 }
 
 // rawTimelineNsLocked computes the unclamped advancing playhead offset at now.
@@ -2025,6 +2196,7 @@ func (s *RunService) applyRecoveryLocked(now time.Time, cp *RunCheckpoint) *RunC
 	s.loopEnabled = false
 	s.loopStartNs = 0
 	s.loopEndNs = 0
+	s.loopCount = 0
 	s.clearSimHoldLocked()
 
 	// Restore any previously recorded per-output status entries.
@@ -2222,10 +2394,13 @@ func (s *RunService) haltLiveRunLocked(now time.Time, reason string) *pendingSid
 
 // clearSimHoldLocked resets simulation rehearsal gate state under s.bcast.
 func (s *RunService) clearSimHoldLocked() {
+	// Clear active simulation hold flags, label, reason, and port.
 	s.simHolding = false
 	s.simHoldSegmentID = ""
 	s.simHoldLabel = ""
 	s.simHoldAtNs = 0
+	s.simHoldReason = GateHoldReason_GATE_HOLD_REASON_UNKNOWN
+	s.simHoldPortName = ""
 }
 
 // checkpointLocked builds the minimal durable RunCheckpoint under s.bcast.
@@ -2266,12 +2441,18 @@ func (s *RunService) snapshotLocked(now time.Time) *RunSnapshot {
 	hasGateHold := core.State == TimelineRunState_TIMELINE_RUN_STATE_HOLDING
 	holdingSegID := core.HoldingSegmentID
 	holdingLabel := core.HoldingGateLabel
+
+	// Overlay simulation hold metadata when rehearsal is paused at a gate.
 	holdingAtNs := posNs
+	holdingReason := core.HoldingReason
+	holdingPortName := core.HoldingPortName
 	if core.State == TimelineRunState_TIMELINE_RUN_STATE_SIMULATING && s.simHolding {
 		hasGateHold = true
 		holdingSegID = s.simHoldSegmentID
 		holdingLabel = s.simHoldLabel
 		holdingAtNs = s.simHoldAtNs
+		holdingReason = s.simHoldReason
+		holdingPortName = s.simHoldPortName
 	}
 
 	// Copy tracked outputs in deterministic ID order.
@@ -2307,6 +2488,9 @@ func (s *RunService) snapshotLocked(now time.Time) *RunSnapshot {
 		LoopEnabled:       s.loopEnabled,
 		LoopStartNs:       s.loopStartNs,
 		LoopEndNs:         s.loopEndNs,
+		HoldingReason:     holdingReason,
+		HoldingPortName:   holdingPortName,
+		LoopCount:         s.loopCount,
 	}
 }
 

@@ -3,6 +3,7 @@ import { LuFlag, LuUndo2 } from 'react-icons/lu'
 
 import {
   CurveInterpolation,
+  SegmentGateMode,
   type Clip,
   type ControlKeyframe,
   type SmpteTimebase,
@@ -16,6 +17,8 @@ import {
   type LaneEditorState,
 } from './lane-editor.js'
 import type { PlayheadClock } from './playhead-clock.js'
+import { PoseGapReplayBand } from './PoseGapReplayBand.js'
+import type { PoseReplaySeries } from './pose-gap-replay.js'
 import {
   sampleControlKeyframes,
   type RecordingComparisonView,
@@ -23,6 +26,7 @@ import {
 import { formatTimecode } from './smpte.js'
 import {
   LANE_LABELS,
+  type GateView,
   type LaneKind,
   type LaneView,
   type TimelineModel,
@@ -417,6 +421,93 @@ function RecordingOverlay({
   )
 }
 
+// LaneToolbar renders curve interpolation buttons, undo, and save notices.
+function LaneToolbar({
+  editor,
+  onChangeInterpolation,
+  onUndo,
+}: {
+  editor?: LaneEditorState
+  onChangeInterpolation?: (mode: CurveInterpolation) => void
+  onUndo?: () => void
+}) {
+  const show =
+    Boolean(onChangeInterpolation || onUndo) ||
+    Boolean(editor?.selected) ||
+    Boolean(editor?.notice)
+  if (!show) return null
+  return (
+    <div className="border-border bg-background-secondary flex flex-wrap items-center gap-2 border-b px-2 py-1">
+      {editor?.selected && onChangeInterpolation && (
+        <div
+          className="flex items-center gap-1"
+          role="group"
+          aria-label="Curve interpolation"
+        >
+          {CURVE_OPTIONS.map((opt) => (
+            <button
+              key={opt.mode}
+              type="button"
+              disabled={editor.saving}
+              className="border-border bg-background text-foreground hover:bg-background-deep rounded border px-2 py-0.5 disabled:opacity-50"
+              onClick={() => onChangeInterpolation(opt.mode)}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {onUndo && (
+        <button
+          type="button"
+          disabled={!editor || editor.undoStack.length === 0 || editor.saving}
+          className="border-border bg-background text-foreground hover:bg-background-deep inline-flex items-center gap-1 rounded border px-2 py-0.5 disabled:opacity-50"
+          onClick={onUndo}
+        >
+          <LuUndo2 className="h-3 w-3" />
+          Undo
+        </button>
+      )}
+      {editor?.notice && (
+        <div role="alert" className="text-danger text-xs font-medium">
+          {editor.notice}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// GateFlag renders one operator or condition gate marker in the segment band.
+function GateFlag({
+  gate,
+  timebase,
+  left,
+}: {
+  gate: GateView
+  timebase: SmpteTimebase | undefined
+  left: string
+}) {
+  const isCondition = gate.mode === SegmentGateMode.WAIT_CONDITION
+  const detail =
+    isCondition && gate.portName
+      ? `${gate.label} (${gate.portName})`
+      : gate.label
+  return (
+    <span
+      data-gate={gate.segmentId}
+      data-gate-mode={isCondition ? 'condition' : 'operator'}
+      className={cn(
+        'absolute inset-y-0 left-(--gate-at) z-10 flex -translate-x-1/2 items-center',
+        isCondition ? 'text-warning' : 'text-brand',
+      )}
+      style={{ '--gate-at': left }}
+      title={`${detail} at ${formatTimecode(timebase, gate.atNs)}`}
+    >
+      <LuFlag aria-label={`Gate: ${detail}`} />
+    </span>
+  )
+}
+
 // TrackLanes draws a Timeline's body: optional editing toolbar, the ruler, the
 // segment band with its operator gates, one lane per track with its clips,
 // inline curves, recording overlays, the beat grid, and the playhead across all
@@ -435,6 +526,8 @@ export function TrackLanes({
   onDragCancel,
   onChangeInterpolation,
   onUndo,
+  loopRange,
+  poseReplay,
 }: {
   model: TimelineModel
   timebase: SmpteTimebase | undefined
@@ -448,14 +541,14 @@ export function TrackLanes({
   onDragCancel?: () => void
   onChangeInterpolation?: (mode: CurveInterpolation) => void
   onUndo?: () => void
+  loopRange?: { startNs: bigint; endNs: bigint } | null
+  poseReplay?: PoseReplaySeries
 }) {
   const body = useRef<HTMLDivElement>(null)
   const span = model.durationNs
   const at = (ns: number) => `${span > 0 ? (100 * ns) / span : 0}%`
   const shownBeats = beats ? model.beats : null
   const editable = Boolean(onDragEnd || onChangeInterpolation || onUndo)
-  const showToolbar =
-    editable || Boolean(editor?.selected) || Boolean(editor?.notice)
 
   // Move the playhead on every clock tick outside React, and after each
   // render so it matches the clock again.
@@ -473,47 +566,11 @@ export function TrackLanes({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col text-xs">
-      {showToolbar && (
-        <div className="border-border bg-background-secondary flex flex-wrap items-center gap-2 border-b px-2 py-1">
-          {editor?.selected && onChangeInterpolation && (
-            <div
-              className="flex items-center gap-1"
-              role="group"
-              aria-label="Curve interpolation"
-            >
-              {CURVE_OPTIONS.map((opt) => (
-                <button
-                  key={opt.mode}
-                  type="button"
-                  disabled={editor.saving}
-                  className="border-border bg-background text-foreground hover:bg-background-deep rounded border px-2 py-0.5 disabled:opacity-50"
-                  onClick={() => onChangeInterpolation(opt.mode)}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          )}
-          {onUndo && (
-            <button
-              type="button"
-              disabled={
-                !editor || editor.undoStack.length === 0 || editor.saving
-              }
-              className="border-border bg-background text-foreground hover:bg-background-deep inline-flex items-center gap-1 rounded border px-2 py-0.5 disabled:opacity-50"
-              onClick={onUndo}
-            >
-              <LuUndo2 className="h-3 w-3" />
-              Undo
-            </button>
-          )}
-          {editor?.notice && (
-            <div role="alert" className="text-danger text-xs font-medium">
-              {editor.notice}
-            </div>
-          )}
-        </div>
-      )}
+      <LaneToolbar
+        editor={editor}
+        onChangeInterpolation={onChangeInterpolation}
+        onUndo={onUndo}
+      />
       <div className="flex min-h-0 flex-1 overflow-auto">
         <div className="border-border bg-background-secondary sticky left-0 z-30 w-32 shrink-0 border-r">
           <div className="border-border h-8 border-b" />
@@ -561,15 +618,12 @@ export function TrackLanes({
               </div>
             ))}
             {model.gates.map((gate) => (
-              <span
+              <GateFlag
                 key={gate.segmentId}
-                data-gate={gate.segmentId}
-                className="text-brand absolute inset-y-0 left-(--gate-at) z-10 flex -translate-x-1/2 items-center"
-                style={{ '--gate-at': at(gate.atNs) }}
-                title={`${gate.label} at ${formatTimecode(timebase, gate.atNs)}`}
-              >
-                <LuFlag aria-label={`Gate: ${gate.label}`} />
-              </span>
+                gate={gate}
+                timebase={timebase}
+                left={at(gate.atNs)}
+              />
             ))}
           </div>
           {model.lanes.map((lane) => {
@@ -660,6 +714,17 @@ export function TrackLanes({
               />
             ) : null,
           )}
+          {loopRange && loopRange.endNs > loopRange.startNs && span > 0 && (
+            <span
+              data-testid="loop-interval"
+              aria-label="Loop interval"
+              className="border-brand/60 bg-brand/10 pointer-events-none absolute top-8 bottom-0 left-(--loop-from) w-(--loop-width) border-x"
+              style={{
+                '--loop-from': at(Number(loopRange.startNs)),
+                '--loop-width': at(Number(loopRange.endNs - loopRange.startNs)),
+              }}
+            />
+          )}
           <span
             aria-hidden
             data-playhead
@@ -667,6 +732,13 @@ export function TrackLanes({
           />
         </div>
       </div>
+      {poseReplay && (
+        <PoseGapReplayBand
+          series={poseReplay}
+          durationNs={span}
+          clock={clock}
+        />
+      )}
     </div>
   )
 }

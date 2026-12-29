@@ -54,21 +54,27 @@ export interface LaneView {
   recordingComparison?: RecordingComparisonView | null
 }
 
-// SegmentView is one segment band. gate is set for a WAIT_OPERATOR segment,
-// whose start holds the run until an operator presses GO.
+// SegmentView is one segment band. gate is set for WAIT_OPERATOR and
+// WAIT_CONDITION segments.
 export interface SegmentView {
   id: string
   name: string
   startNs: number
   durationNs: number
-  gate: { label: string } | null
+  gate: {
+    label: string
+    mode: SegmentGateMode
+    portName?: string
+  } | null
 }
 
-// GateView is one WAIT_OPERATOR gate, at its segment's start.
+// GateView is one WAIT_OPERATOR or WAIT_CONDITION gate, at its segment's start.
 export interface GateView {
   segmentId: string
   label: string
   atNs: number
+  mode: SegmentGateMode
+  portName?: string
 }
 
 // BeatView is one beat marker. downbeat is set on the first beat of a bar.
@@ -131,8 +137,20 @@ export function buildTimelineModel(timeline: Timeline): TimelineModel {
       durationNs: Number(segment.durationNs ?? 0n),
       gate:
         segment.gateMode === SegmentGateMode.WAIT_OPERATOR
-          ? { label: segment.gateLabel || 'Press GO' }
-          : null,
+          ? {
+              label: segment.gateLabel || 'Press GO',
+              mode: SegmentGateMode.WAIT_OPERATOR,
+            }
+          : segment.gateMode === SegmentGateMode.WAIT_CONDITION
+            ? {
+                label:
+                  segment.gateLabel ||
+                  segment.conditionGate?.portName ||
+                  'Condition gate',
+                mode: SegmentGateMode.WAIT_CONDITION,
+                portName: segment.conditionGate?.portName || undefined,
+              }
+            : null,
     }))
     .sort((a, b) => a.startNs - b.startNs || a.id.localeCompare(b.id))
   const gates = segments.flatMap((segment) =>
@@ -142,6 +160,8 @@ export function buildTimelineModel(timeline: Timeline): TimelineModel {
             segmentId: segment.id,
             label: segment.gate.label,
             atNs: segment.startNs,
+            mode: segment.gate.mode,
+            ...(segment.gate.portName ? { portName: segment.gate.portName } : {}),
           },
         ]
       : [],

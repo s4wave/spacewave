@@ -29,6 +29,12 @@ export enum SegmentGateMode {
    * operator issues GO.
    */
   WAIT_OPERATOR = 2,
+
+  /**
+   * SEGMENT_GATE_MODE_WAIT_CONDITION holds at the segment start until a fresh,
+   * connected condition signal on condition_gate.port_name reports true.
+   */
+  WAIT_CONDITION = 3,
 }
 
 export const SegmentGateMode_Enum = /* @__PURE__ */ createEnumType(
@@ -37,6 +43,7 @@ export const SegmentGateMode_Enum = /* @__PURE__ */ createEnumType(
     [0, 'SEGMENT_GATE_MODE_UNKNOWN'],
     [1, 'SEGMENT_GATE_MODE_AUTO'],
     [2, 'SEGMENT_GATE_MODE_WAIT_OPERATOR'],
+    [3, 'SEGMENT_GATE_MODE_WAIT_CONDITION'],
   ],
 )
 
@@ -305,6 +312,33 @@ export const SmpteTimebase: MessageType<SmpteTimebase> =
   )
 
 /**
+ * ConditionGate holds playback until a fresh, connected signal on port_name
+ * reports true.
+ *
+ * @generated from message s4wave.timeline.ConditionGate
+ */
+export interface ConditionGate {
+  /**
+   * PortName identifies the signal port evaluated by the gate.
+   */
+  portName?: string
+  /**
+   * MaxAgeNs is the maximum allowed signal age in nanoseconds before the gate
+   * holds with a stale-signal reason.
+   */
+  maxAgeNs?: bigint
+}
+
+export const ConditionGate: MessageType<ConditionGate> =
+  /* @__PURE__ */ createMessageType<ConditionGate>(
+    's4wave.timeline.ConditionGate',
+    () => [
+      [1, 'port_name', 9],
+      [2, 'max_age_ns', 3],
+    ],
+  )
+
+/**
  * Segment is a named section of the timeline with an optional operator gate.
  *
  * @generated from message s4wave.timeline.Segment
@@ -328,13 +362,18 @@ export interface Segment {
   durationNs?: bigint
   /**
    * GateMode decides whether playback continues automatically or holds for an
-   * operator GO at start_ns.
+   * operator GO or condition signal at start_ns.
    */
   gateMode?: SegmentGateMode
   /**
    * GateLabel is the optional operator prompt shown while holding at the gate.
    */
   gateLabel?: string
+  /**
+   * ConditionGate configures the port and freshness limit when gate_mode is
+   * SEGMENT_GATE_MODE_WAIT_CONDITION.
+   */
+  conditionGate?: ConditionGate
 }
 
 export const Segment: MessageType<Segment> =
@@ -345,6 +384,7 @@ export const Segment: MessageType<Segment> =
     [4, 'duration_ns', 4],
     [5, 'gate_mode', 14, 0, SegmentGateMode_Enum],
     [6, 'gate_label', 9],
+    [7, 'condition_gate', 11, 0, ConditionGate.codec],
   ])
 
 /**

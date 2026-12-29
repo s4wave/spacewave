@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import { SegmentGateMode } from '@s4wave/sdk/timeline/timeline.pb.js'
+
 import { sampleTimeline } from './sample-timeline.js'
 import { buildTimelineModel, nextStop } from './timeline-model.js'
 
@@ -38,8 +40,18 @@ describe('buildTimelineModel', () => {
       'seg/finale',
     ])
     expect(model.gates).toEqual([
-      { segmentId: 'seg/dancers', label: 'Cue dancers', atNs: 4e9 },
-      { segmentId: 'seg/finale', label: 'Press GO', atNs: 10e9 },
+      {
+        segmentId: 'seg/dancers',
+        label: 'Cue dancers',
+        atNs: 4e9,
+        mode: SegmentGateMode.WAIT_OPERATOR,
+      },
+      {
+        segmentId: 'seg/finale',
+        label: 'Press GO',
+        atNs: 10e9,
+        mode: SegmentGateMode.WAIT_OPERATOR,
+      },
     ])
   })
 

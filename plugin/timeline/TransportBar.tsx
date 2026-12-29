@@ -175,6 +175,8 @@ export function TransportBar({
   scene,
   onScene,
   onConsole,
+  durationNs,
+  onSetLoop,
 }: {
   clock: PlayheadClock
   run: RunState
@@ -192,6 +194,8 @@ export function TransportBar({
   scene: boolean | null
   onScene: () => void
   onConsole?: () => void
+  durationNs?: bigint
+  onSetLoop?: (enabled: boolean, startNs: bigint, endNs: bigint) => void
 }) {
   const readout = useRef<HTMLSpanElement>(null)
   const presses = transportPresses(run)
@@ -264,6 +268,25 @@ export function TransportBar({
         notice={notice}
         hint={firstHint}
       />
+      {onSetLoop && (
+        <Button
+          size="sm"
+          variant={run.loopEnabled ? 'default' : 'outline'}
+          data-testid="loop-toggle"
+          aria-pressed={run.loopEnabled}
+          disabled={!connected || (durationNs ?? 0n) <= 0n}
+          onClick={() => {
+            const start = run.loopEndNs > run.loopStartNs ? run.loopStartNs : 0n
+            const end =
+              run.loopEndNs > run.loopStartNs
+                ? run.loopEndNs
+                : (durationNs ?? 0n)
+            onSetLoop(!run.loopEnabled, start, end)
+          }}
+        >
+          Loop
+        </Button>
+      )}
       <ViewToggles
         beats={beats}
         onBeats={onBeats}

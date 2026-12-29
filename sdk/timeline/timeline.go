@@ -277,6 +277,22 @@ func (s *Segment) Validate() error {
 	if _, ok := SegmentGateMode_name[int32(s.GetGateMode())]; !ok || s.GetGateMode() == SegmentGateMode_SEGMENT_GATE_MODE_UNKNOWN {
 		return errors.Errorf("segment %q: unknown gate mode %v", s.GetId(), s.GetGateMode())
 	}
+
+	// Validate condition_gate presence and fields against the selected gate mode.
+	cg := s.GetConditionGate()
+	if s.GetGateMode() == SegmentGateMode_SEGMENT_GATE_MODE_WAIT_CONDITION {
+		if cg.SizeVT() == 0 {
+			return errors.Errorf("segment %q: condition_gate is required for WAIT_CONDITION", s.GetId())
+		}
+		if strings.TrimSpace(cg.GetPortName()) == "" {
+			return errors.Errorf("segment %q: condition_gate port_name is empty", s.GetId())
+		}
+		if cg.GetMaxAgeNs() <= 0 {
+			return errors.Errorf("segment %q: condition_gate max_age_ns must be positive", s.GetId())
+		}
+	} else if cg.SizeVT() != 0 {
+		return errors.Errorf("segment %q: condition_gate requires WAIT_CONDITION gate mode", s.GetId())
+	}
 	return nil
 }
 

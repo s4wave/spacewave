@@ -4,6 +4,7 @@
 // allowed transport presses, and outbound SendCommandRequest payloads.
 import {
   ControlLeaseStatus,
+  GateHoldReason,
   OutputReportStatus,
   RunCommandKind,
   TimelineRunState,
@@ -54,6 +55,8 @@ export interface GateHold {
   segmentId: string
   label: string
   atNs: number
+  reason?: GateHoldReason
+  portName?: string
 }
 
 // RunState is the viewer's read-only display state projected from the standing
@@ -76,8 +79,9 @@ export interface RunState {
   readinessRequired: boolean
   replayMode: boolean
   loopEnabled: boolean
-  loopStartNs: number
-  loopEndNs: number
+  loopStartNs: bigint
+  loopEndNs: bigint
+  loopCount: bigint
   revision: bigint
   updatedAtUnixMs: number
 }
@@ -112,8 +116,9 @@ export const initialRun: RunState = {
   readinessRequired: false,
   replayMode: false,
   loopEnabled: false,
-  loopStartNs: 0,
-  loopEndNs: 0,
+  loopStartNs: 0n,
+  loopEndNs: 0n,
+  loopCount: 0n,
   revision: 0n,
   updatedAtUnixMs: 0,
 }
@@ -186,6 +191,8 @@ export function runStateFromSnapshot(snapshot: RunSnapshot): RunState {
           segmentId: snapshot.holdingSegmentId ?? '',
           label: snapshot.holdingGateLabel || 'Gate',
           atNs: Number(snapshot.holdingAtNs ?? snapshot.timelineNs ?? 0n),
+          reason: snapshot.holdingReason,
+          portName: snapshot.holdingPortName || undefined,
         }
       : null
 
@@ -214,8 +221,9 @@ export function runStateFromSnapshot(snapshot: RunSnapshot): RunState {
     readinessRequired,
     replayMode: !!snapshot.replayMode,
     loopEnabled: !!snapshot.loopEnabled,
-    loopStartNs: Number(snapshot.loopStartNs ?? 0n),
-    loopEndNs: Number(snapshot.loopEndNs ?? 0n),
+    loopStartNs: snapshot.loopStartNs ?? 0n,
+    loopEndNs: snapshot.loopEndNs ?? 0n,
+    loopCount: snapshot.loopCount ?? 0n,
     revision: snapshot.revision ?? 0n,
     updatedAtUnixMs: Number(snapshot.updatedAtUnixMs ?? 0n),
   }
@@ -509,6 +517,21 @@ const phaseTones: Record<RunPhase, RunTone> = {
   estop: 'fault',
 }
 
+// formatGateHoldReason returns explicit wording explaining why a gate holds.
+export function formatGateHoldReason(hold: GateHold): string {
+  const port = hold.portName || 'condition'
+  switch (hold.reason) {
+    case GateHoldReason.CONDITION_FALSE:
+      return `Condition false on ${port}`
+    case GateHoldReason.SIGNAL_STALE:
+      return `Signal stale on ${port}`
+    case GateHoldReason.SOURCE_LOST:
+      return `Source lost on ${port}`
+    default:
+      return hold.label || 'Waiting for operator'
+  }
+}
+
 // runLabel returns the words the transport bar shows for a run's state.
 export function runLabel(run: RunState): string {
   switch (run.phase) {
@@ -518,13 +541,15 @@ export function runLabel(run: RunState): string {
         : 'Stopped'
     case 'simulate':
       if (run.replayMode) return 'Replaying'
-      return run.gate ? `Simulating: ${run.gate.label}` : 'Simulating'
+      return run.gate
+        ? `Simulating: ${formatGateHoldReason(run.gate)}`
+        : 'Simulating'
     case 'armed':
       return 'Armed'
     case 'playing':
       return 'Playing live'
     case 'holding':
-      return `Holding: ${run.gate?.label ?? 'gate'}`
+      return `Holding: ${run.gate ? formatGateHoldReason(run.gate) : 'gate'}`
     case 'estop':
       return 'E-stop latched'
   }
@@ -571,7 +596,7 @@ export function operatorBanner(run: RunState): OperatorBanner {
         cue: 'SIMULATE',
         title: 'SIMULATE',
         detail: run.gate
-          ? `Rehearsal waiting: ${run.gate.label}`
+          ? `Rehearsal waiting: ${formatGateHoldReason(run.gate)}`
           : 'Rehearsal, hardware disarmed',
       }
     case 'armed':
@@ -582,7 +607,7 @@ export function operatorBanner(run: RunState): OperatorBanner {
       return {
         cue: 'HOLDING',
         title: 'HOLDING AT GATE',
-        detail: run.gate?.label ?? 'Gate',
+        detail: run.gate ? formatGateHoldReason(run.gate) : 'Gate',
       }
     case 'estop':
       return {

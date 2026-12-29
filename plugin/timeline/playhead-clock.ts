@@ -27,6 +27,7 @@ export class PlayheadClock {
   private running = false
   private limit = Infinity
   private onLimit: (() => void) | null = null
+  private loop: { startNs: number; endNs: number } | null = null
   private frame = 0
   private readonly tickListeners = new Set<() => void>()
 
@@ -42,11 +43,24 @@ export class PlayheadClock {
     }
   }
 
-  // time returns the playhead in nanoseconds, never past the limit.
+  // time returns the playhead in nanoseconds, wrapping inside the active loop
+  // interval or stopping at the limit.
   time(): number {
     if (!this.running) return this.origin
     const elapsed = (this.frames.now() - this.since) * NS_PER_MS
-    return Math.min(this.limit, this.origin + elapsed)
+    const pos = this.origin + elapsed
+    if (pos >= this.limit) {
+      return this.limit
+    }
+    if (
+      this.loop &&
+      this.loop.endNs > this.loop.startNs &&
+      pos >= this.loop.endNs
+    ) {
+      const span = this.loop.endNs - this.loop.startNs
+      return this.loop.startNs + ((pos - this.loop.startNs) % span)
+    }
+    return pos
   }
 
   // isRunning reports whether the playhead advances.
@@ -88,6 +102,19 @@ export class PlayheadClock {
     this.onLimit = onReach
   }
 
+  // setLoop configures a live wraparound interval [startNs, endNs) or clears
+  // it when null.
+  setLoop(range: { startNs: bigint; endNs: bigint } | null): void {
+    if (!range || range.endNs <= range.startNs) {
+      this.loop = null
+      return
+    }
+    this.loop = {
+      startNs: Number(range.startNs),
+      endNs: Number(range.endNs),
+    }
+  }
+
   // dispose stops the frame loop and drops every listener.
   dispose() {
     this.cancel()
@@ -101,14 +128,28 @@ export class PlayheadClock {
     // Stop exactly at the limit and report it after the last tick.
     this.frame = 0
     if (!this.running) return
-    const elapsed = (this.frames.now() - this.since) * NS_PER_MS
-    if (this.origin + elapsed >= this.limit) {
+    const now = this.frames.now()
+    const elapsed = (now - this.since) * NS_PER_MS
+    const pos = this.origin + elapsed
+    if (pos >= this.limit) {
       this.origin = this.limit
       this.running = false
       this.notify()
       const reach = this.onLimit
       this.onLimit = null
       reach?.()
+      return
+    }
+    if (
+      this.loop &&
+      this.loop.endNs > this.loop.startNs &&
+      pos >= this.loop.endNs
+    ) {
+      const span = this.loop.endNs - this.loop.startNs
+      this.origin = this.loop.startNs + ((pos - this.loop.startNs) % span)
+      this.since = now
+      this.schedule()
+      this.notify()
       return
     }
 

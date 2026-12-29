@@ -28,6 +28,7 @@ import {
 } from './lane-editor.js'
 import { OperatorConsole } from './OperatorConsole.js'
 import { PlayheadClock, type FrameScheduler } from './playhead-clock.js'
+import type { PoseReplaySeries } from './pose-gap-replay.js'
 import { buildTimelineModel, type TimelineModel } from './timeline-model.js'
 import { controlBlockedReasons, type TransportPress } from './timeline-run.js'
 import {
@@ -218,6 +219,7 @@ export function TimelineWorkspace({
   serviceNotice = null,
   scenePane,
   frames,
+  poseReplay,
 }: {
   timeline: Timeline
   timelineRevision?: bigint
@@ -228,6 +230,7 @@ export function TimelineWorkspace({
   serviceNotice?: string | null
   scenePane?: ReactNode
   frames?: FrameScheduler
+  poseReplay?: PoseReplaySeries
 }) {
   const model = useMemo(() => buildTimelineModel(timeline), [timeline])
   const transport = useMemo(
@@ -293,6 +296,16 @@ export function TimelineWorkspace({
   const onCheckReadiness = useCallback(() => {
     void transport.checkReadiness()
   }, [transport])
+  const onSetLoop = useCallback(
+    (enabled: boolean, startNs: bigint, endNs: bigint) => {
+      void transport.setLoop(enabled, startNs, endNs)
+    },
+    [transport],
+  )
+  const loopRange =
+    run.loopEnabled && run.loopEndNs > run.loopStartNs
+      ? { startNs: run.loopStartNs, endNs: run.loopEndNs }
+      : null
   const now = useMemo(() => (frames ? () => frames.now() : undefined), [frames])
   const notice = transportNotice ?? serviceNotice
   const showScene = scenePane !== undefined && scene
@@ -339,6 +352,8 @@ export function TimelineWorkspace({
         scene={scenePane !== undefined ? scene : null}
         onScene={() => setScene(!scene)}
         onConsole={() => setPicked('console')}
+        durationNs={BigInt(Math.round(model.durationNs))}
+        onSetLoop={connected ? onSetLoop : undefined}
       />
       <div className="flex min-h-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -355,6 +370,8 @@ export function TimelineWorkspace({
             onDragCancel={lane.onDragCancel}
             onChangeInterpolation={lane.onChangeInterpolation}
             onUndo={lane.onUndo}
+            loopRange={loopRange}
+            poseReplay={poseReplay}
           />
         </div>
         {showScene && (

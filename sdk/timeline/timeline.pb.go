@@ -28,6 +28,9 @@ const (
 	// SEGMENT_GATE_MODE_WAIT_OPERATOR holds at the segment start until an
 	// operator issues GO.
 	SegmentGateMode_SEGMENT_GATE_MODE_WAIT_OPERATOR SegmentGateMode = 2
+	// SEGMENT_GATE_MODE_WAIT_CONDITION holds at the segment start until a fresh,
+	// connected condition signal on condition_gate.port_name reports true.
+	SegmentGateMode_SEGMENT_GATE_MODE_WAIT_CONDITION SegmentGateMode = 3
 )
 
 // Enum value maps for SegmentGateMode.
@@ -36,11 +39,13 @@ var (
 		0: "SEGMENT_GATE_MODE_UNKNOWN",
 		1: "SEGMENT_GATE_MODE_AUTO",
 		2: "SEGMENT_GATE_MODE_WAIT_OPERATOR",
+		3: "SEGMENT_GATE_MODE_WAIT_CONDITION",
 	}
 	SegmentGateMode_value = map[string]int32{
-		"SEGMENT_GATE_MODE_UNKNOWN":       0,
-		"SEGMENT_GATE_MODE_AUTO":          1,
-		"SEGMENT_GATE_MODE_WAIT_OPERATOR": 2,
+		"SEGMENT_GATE_MODE_UNKNOWN":        0,
+		"SEGMENT_GATE_MODE_AUTO":           1,
+		"SEGMENT_GATE_MODE_WAIT_OPERATOR":  2,
+		"SEGMENT_GATE_MODE_WAIT_CONDITION": 3,
 	}
 )
 
@@ -384,6 +389,37 @@ func (x *SmpteTimebase) GetEpochNs() uint64 {
 	return 0
 }
 
+// ConditionGate holds playback until a fresh, connected signal on port_name
+// reports true.
+type ConditionGate struct {
+	unknownFields []byte
+	// PortName identifies the signal port evaluated by the gate.
+	PortName string `protobuf:"bytes,1,opt,name=port_name,json=portName,proto3" json:"portName,omitempty"`
+	// MaxAgeNs is the maximum allowed signal age in nanoseconds before the gate
+	// holds with a stale-signal reason.
+	MaxAgeNs int64 `protobuf:"varint,2,opt,name=max_age_ns,json=maxAgeNs,proto3" json:"maxAgeNs,omitempty"`
+}
+
+func (x *ConditionGate) Reset() {
+	*x = ConditionGate{}
+}
+
+func (*ConditionGate) ProtoMessage() {}
+
+func (x *ConditionGate) GetPortName() string {
+	if x != nil {
+		return x.PortName
+	}
+	return ""
+}
+
+func (x *ConditionGate) GetMaxAgeNs() int64 {
+	if x != nil {
+		return x.MaxAgeNs
+	}
+	return 0
+}
+
 // Segment is a named section of the timeline with an optional operator gate.
 type Segment struct {
 	unknownFields []byte
@@ -396,10 +432,13 @@ type Segment struct {
 	// DurationNs is the segment length in nanoseconds.
 	DurationNs uint64 `protobuf:"varint,4,opt,name=duration_ns,json=durationNs,proto3" json:"durationNs,omitempty"`
 	// GateMode decides whether playback continues automatically or holds for an
-	// operator GO at start_ns.
+	// operator GO or condition signal at start_ns.
 	GateMode SegmentGateMode `protobuf:"varint,5,opt,name=gate_mode,json=gateMode,proto3" json:"gateMode,omitempty"`
 	// GateLabel is the optional operator prompt shown while holding at the gate.
 	GateLabel string `protobuf:"bytes,6,opt,name=gate_label,json=gateLabel,proto3" json:"gateLabel,omitempty"`
+	// ConditionGate configures the port and freshness limit when gate_mode is
+	// SEGMENT_GATE_MODE_WAIT_CONDITION.
+	ConditionGate *ConditionGate `protobuf:"bytes,7,opt,name=condition_gate,json=conditionGate,proto3" json:"conditionGate,omitempty"`
 }
 
 func (x *Segment) Reset() {
@@ -448,6 +487,13 @@ func (x *Segment) GetGateLabel() string {
 		return x.GateLabel
 	}
 	return ""
+}
+
+func (x *Segment) GetConditionGate() *ConditionGate {
+	if x != nil {
+		return x.ConditionGate
+	}
+	return nil
 }
 
 // RecordingSample is one recorded scalar sample aligned to a recording clock.
@@ -1838,6 +1884,23 @@ func (m *SmpteTimebase) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
+func (m *ConditionGate) CloneVT() *ConditionGate {
+	if m == nil {
+		return (*ConditionGate)(nil)
+	}
+	r := new(ConditionGate)
+	r.PortName = m.PortName
+	r.MaxAgeNs = m.MaxAgeNs
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ConditionGate) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *Segment) CloneVT() *Segment {
 	if m == nil {
 		return (*Segment)(nil)
@@ -1849,6 +1912,7 @@ func (m *Segment) CloneVT() *Segment {
 	r.DurationNs = m.DurationNs
 	r.GateMode = m.GateMode
 	r.GateLabel = m.GateLabel
+	r.ConditionGate = protobuf_go_lite.CloneVTValue(m.ConditionGate)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -2530,6 +2594,29 @@ func (this *SmpteTimebase) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+func (this *ConditionGate) EqualVT(that *ConditionGate) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.PortName != that.PortName {
+		return false
+	}
+	if this.MaxAgeNs != that.MaxAgeNs {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ConditionGate) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ConditionGate)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
 func (this *Segment) EqualVT(that *Segment) bool {
 	if this == that {
 		return true
@@ -2552,6 +2639,9 @@ func (this *Segment) EqualVT(that *Segment) bool {
 		return false
 	}
 	if this.GateLabel != that.GateLabel {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.ConditionGate, that.ConditionGate) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -3905,6 +3995,56 @@ func (x *SmpteTimebase) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the ConditionGate message to JSON.
+func (x *ConditionGate) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.PortName != "" || s.HasField("portName") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("portName")
+		s.WriteString(x.PortName)
+	}
+	if x.MaxAgeNs != 0 || s.HasField("maxAgeNs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("maxAgeNs")
+		s.WriteInt64(x.MaxAgeNs)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ConditionGate to JSON.
+func (x *ConditionGate) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ConditionGate message from JSON.
+func (x *ConditionGate) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "port_name", "portName":
+			s.AddField("port_name")
+			x.PortName = s.ReadString()
+		case "max_age_ns", "maxAgeNs":
+			s.AddField("max_age_ns")
+			x.MaxAgeNs = s.ReadInt64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ConditionGate from JSON.
+func (x *ConditionGate) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the Segment message to JSON.
 func (x *Segment) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -3943,6 +4083,11 @@ func (x *Segment) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("gateLabel")
 		s.WriteString(x.GateLabel)
 	}
+	if x.ConditionGate != nil || s.HasField("conditionGate") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("conditionGate")
+		x.ConditionGate.MarshalProtoJSON(s.WithField("conditionGate"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -3978,6 +4123,13 @@ func (x *Segment) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "gate_label", "gateLabel":
 			s.AddField("gate_label")
 			x.GateLabel = s.ReadString()
+		case "condition_gate", "conditionGate":
+			if s.ReadNil() {
+				x.ConditionGate = nil
+				return
+			}
+			x.ConditionGate = &ConditionGate{}
+			x.ConditionGate.UnmarshalProtoJSON(s.WithField("condition_gate", true))
 		}
 	})
 }
@@ -6158,6 +6310,48 @@ func (m *SmpteTimebase) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *ConditionGate) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ConditionGate) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ConditionGate) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.MaxAgeNs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.MaxAgeNs))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.PortName) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.PortName)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *Segment) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -6186,6 +6380,16 @@ func (m *Segment) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.ConditionGate != nil {
+		size, err := m.ConditionGate.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x3a
 	}
 	if len(m.GateLabel) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.GateLabel)
@@ -7968,6 +8172,18 @@ func (m *SmpteTimebase) SizeVT() (n int) {
 	return n
 }
 
+func (m *ConditionGate) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PortName)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.MaxAgeNs)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *Segment) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -7980,6 +8196,10 @@ func (m *Segment) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.DurationNs)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.GateMode)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.GateLabel)
+	if m.ConditionGate != nil {
+		l = m.ConditionGate.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -8666,6 +8886,27 @@ func (x *SmpteTimebase) String() string {
 	return x.MarshalProtoText()
 }
 
+func (x *ConditionGate) MarshalProtoText() string {
+	if x == nil {
+		return "ConditionGate {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ConditionGate")
+	if x.PortName != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "port_name")
+		protobuf_go_lite.TextWriteString(&sb, x.PortName)
+	}
+	if x.MaxAgeNs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "max_age_ns")
+		protobuf_go_lite.TextWriteInt(&sb, x.MaxAgeNs)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ConditionGate) String() string {
+	return x.MarshalProtoText()
+}
+
 func (x *Segment) MarshalProtoText() string {
 	if x == nil {
 		return "Segment {}"
@@ -8695,6 +8936,10 @@ func (x *Segment) MarshalProtoText() string {
 	if x.GateLabel != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "gate_label")
 		protobuf_go_lite.TextWriteString(&sb, x.GateLabel)
+	}
+	if x.ConditionGate != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "condition_gate")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.ConditionGate)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -9775,6 +10020,68 @@ func (m *SmpteTimebase) UnmarshalVT(dAtA []byte) error {
 	return nil
 }
 
+func (m *ConditionGate) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ConditionGate: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ConditionGate: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PortName", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PortName = v
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field MaxAgeNs", wireType)
+			}
+			m.MaxAgeNs = 0
+			m.MaxAgeNs, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
 func (m *Segment) UnmarshalVT(dAtA []byte) error {
 	l := len(dAtA)
 	iNdEx := 0
@@ -9854,6 +10161,21 @@ func (m *Segment) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.GateLabel = v
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ConditionGate", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.ConditionGate == nil {
+				m.ConditionGate = &ConditionGate{}
+			}
+			if err := m.ConditionGate.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

@@ -136,6 +136,50 @@ export const OutputReportStatus_Enum = /* @__PURE__ */ createEnumType(
 )
 
 /**
+ * GateHoldReason explains why a TimelineRun is holding at a gate.
+ *
+ * @generated from enum s4wave.timeline.runner.GateHoldReason
+ */
+export enum GateHoldReason {
+  /**
+   * GATE_HOLD_REASON_UNKNOWN is the unset hold reason.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * GATE_HOLD_REASON_OPERATOR means the run is waiting for an operator GO.
+   */
+  OPERATOR = 1,
+
+  /**
+   * GATE_HOLD_REASON_CONDITION_FALSE means a fresh, connected signal reported
+   * false.
+   */
+  CONDITION_FALSE = 2,
+
+  /**
+   * GATE_HOLD_REASON_SIGNAL_STALE means the signal exceeded its max_age_ns.
+   */
+  SIGNAL_STALE = 3,
+
+  /**
+   * GATE_HOLD_REASON_SOURCE_LOST means no connected signal source is reporting.
+   */
+  SOURCE_LOST = 4,
+}
+
+export const GateHoldReason_Enum = /* @__PURE__ */ createEnumType(
+  's4wave.timeline.runner.GateHoldReason',
+  [
+    [0, 'GATE_HOLD_REASON_UNKNOWN'],
+    [1, 'GATE_HOLD_REASON_OPERATOR'],
+    [2, 'GATE_HOLD_REASON_CONDITION_FALSE'],
+    [3, 'GATE_HOLD_REASON_SIGNAL_STALE'],
+    [4, 'GATE_HOLD_REASON_SOURCE_LOST'],
+  ],
+)
+
+/**
  * RunCommandKind selects one state transition requested against a TimelineRun.
  *
  * @generated from enum s4wave.timeline.runner.RunCommandKind
@@ -197,7 +241,7 @@ export enum RunCommandKind {
   SEEK = 10,
 
   /**
-   * RUN_COMMAND_KIND_SET_LOOP configures or clears non-live preview looping.
+   * RUN_COMMAND_KIND_SET_LOOP configures or clears preview or live interval looping.
    */
   SET_LOOP = 11,
 
@@ -485,6 +529,42 @@ export const OutputStatus: MessageType<OutputStatus> =
   )
 
 /**
+ * ConditionSignal is the latest reading received on one condition gate port.
+ *
+ * @generated from message s4wave.timeline.runner.ConditionSignal
+ */
+export interface ConditionSignal {
+  /**
+   * PortName identifies the signal port carrying this reading.
+   */
+  portName?: string
+  /**
+   * Value is the boolean condition value when source_connected is true.
+   */
+  value?: boolean
+  /**
+   * ObservedAtUnixMs is the Unix millisecond timestamp when the reading was
+   * observed.
+   */
+  observedAtUnixMs?: bigint
+  /**
+   * SourceConnected reports whether the signal source is currently connected.
+   */
+  sourceConnected?: boolean
+}
+
+export const ConditionSignal: MessageType<ConditionSignal> =
+  /* @__PURE__ */ createMessageType<ConditionSignal>(
+    's4wave.timeline.runner.ConditionSignal',
+    () => [
+      [1, 'port_name', 9],
+      [2, 'value', 8],
+      [3, 'observed_at_unix_ms', 3],
+      [4, 'source_connected', 8],
+    ],
+  )
+
+/**
  * RunCheckpoint persists the minimal durable state required to preserve a
  * HOLDING gate across a daemon restart and safely disarm a live ARMED or
  * RUNNING run on restart with zero unconfirmed live motion.
@@ -665,17 +745,30 @@ export interface RunSnapshot {
    */
   replayMode?: boolean
   /**
-   * LoopEnabled is true while non-live simulation or replay loops a range.
+   * LoopEnabled is true while simulation, replay, or live playback loops a range.
    */
   loopEnabled?: boolean
   /**
-   * LoopStartNs is the inclusive start offset of the non-live loop range.
+   * LoopStartNs is the inclusive start offset of the loop range.
    */
   loopStartNs?: bigint
   /**
-   * LoopEndNs is the exclusive end offset of the non-live loop range.
+   * LoopEndNs is the exclusive end offset of the loop range.
    */
   loopEndNs?: bigint
+  /**
+   * HoldingReason explains why the run is holding at a gate, when held.
+   */
+  holdingReason?: GateHoldReason
+  /**
+   * HoldingPortName identifies the condition gate port when holding on a
+   * WAIT_CONDITION gate.
+   */
+  holdingPortName?: string
+  /**
+   * LoopCount counts how many times the playhead has wrapped around the loop.
+   */
+  loopCount?: bigint
 }
 
 export const RunSnapshot: MessageType<RunSnapshot> =
@@ -706,6 +799,9 @@ export const RunSnapshot: MessageType<RunSnapshot> =
       [22, 'loop_enabled', 8],
       [23, 'loop_start_ns', 4],
       [24, 'loop_end_ns', 4],
+      [25, 'holding_reason', 14, 0, GateHoldReason_Enum],
+      [26, 'holding_port_name', 9],
+      [27, 'loop_count', 4],
     ],
   )
 
@@ -865,15 +961,15 @@ export interface SendCommandRequest {
    */
   outputIds?: string[]
   /**
-   * LoopEnabled enables or disables non-live preview looping on SET_LOOP or REPLAY.
+   * LoopEnabled enables or disables preview or live interval looping on SET_LOOP or REPLAY.
    */
   loopEnabled?: boolean
   /**
-   * LoopStartNs sets the inclusive start offset of the non-live loop range.
+   * LoopStartNs sets the inclusive start offset of the loop range.
    */
   loopStartNs?: bigint
   /**
-   * LoopEndNs sets the exclusive end offset of the non-live loop range.
+   * LoopEndNs sets the exclusive end offset of the loop range.
    */
   loopEndNs?: bigint
 }

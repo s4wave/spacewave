@@ -53,6 +53,7 @@ function presses() {
     .filter(
       (label) =>
         ![
+          'Loop',
           'Beats',
           'Scene',
           'Console',

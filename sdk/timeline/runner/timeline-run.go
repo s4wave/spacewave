@@ -20,6 +20,9 @@ type TimelineRun struct {
 	releasedGates    map[string]struct{}
 	holdingSegmentID string
 	holdingGateLabel string
+	holdingReason    GateHoldReason
+	holdingPortName  string
+	signals          map[string]*ConditionSignal
 	estopLatched     bool
 	estopReason      string
 }

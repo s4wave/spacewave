@@ -1,5 +1,6 @@
 import {
   ControlLeaseStatus,
+  GateHoldReason,
   OutputReportStatus,
   RunCommandKind,
   TimelineRunState,
@@ -65,9 +66,12 @@ export class FakeTimelineRunService implements TimelineRunClient {
   private loopEnabled = false
   private loopStartNs = 0
   private loopEndNs = 0
+  private loopCount = 0n
   private holdingSegmentId = ''
   private holdingGateLabel = ''
   private holdingAtNs = 0
+  private holdingReason: GateHoldReason = GateHoldReason.UNKNOWN
+  private holdingPortName = ''
   private hasGateHold = false
   private readonly released = new Set<string>()
   private lease: ControlLease = { status: ControlLeaseStatus.AVAILABLE }
@@ -145,6 +149,7 @@ export class FakeTimelineRunService implements TimelineRunClient {
     this.loopEnabled = false
     this.loopStartNs = 0
     this.loopEndNs = 0
+    this.loopCount = 0n
 
     if (this.state === TimelineRunState.HOLDING) {
       this.revision++
@@ -195,6 +200,27 @@ export class FakeTimelineRunService implements TimelineRunClient {
     if (this.checkDeadlines()) {
       this.broadcast()
     }
+  }
+
+  // setConditionHold places the fake run in HOLDING with a condition reason.
+  setConditionHold(
+    segmentId: string,
+    portName: string,
+    reason: GateHoldReason,
+    label: string,
+    atNs: number,
+  ) {
+    this.state = TimelineRunState.HOLDING
+    this.playheadRunning = false
+    this.timelineNs = atNs
+    this.hasGateHold = true
+    this.holdingSegmentId = segmentId
+    this.holdingGateLabel = label
+    this.holdingAtNs = atNs
+    this.holdingReason = reason
+    this.holdingPortName = portName
+    this.revision++
+    this.broadcast()
   }
 
   // snapshot returns the current authoritative RunSnapshot.
@@ -573,14 +599,8 @@ export class FakeTimelineRunService implements TimelineRunClient {
       }
 
       case RunCommandKind.SET_LOOP: {
-        if (
-          this.state !== TimelineRunState.STOPPED &&
-          this.state !== TimelineRunState.SIMULATING
-        ) {
-          return [
-            false,
-            'looping is only allowed while stopped, simulating, or replaying',
-          ]
+        if (this.state === TimelineRunState.ESTOP) {
+          return [false, 'cannot configure loop while E-stop is latched']
         }
         const loopErr = this.setLoopRange(
           !!request.loopEnabled,
@@ -621,9 +641,7 @@ export class FakeTimelineRunService implements TimelineRunClient {
         this.boundsLoaded = true
         this.safetyVerified = true
         this.replayMode = false
-        this.loopEnabled = false
-        this.loopStartNs = 0
-        this.loopEndNs = 0
+        this.loopCount = 0n
         this.armedOutputIds = targets
         this.dispatchLive(targets, 'arm', 0)
         return [true, '']
@@ -852,6 +870,7 @@ export class FakeTimelineRunService implements TimelineRunClient {
       this.loopEnabled = false
       this.loopStartNs = 0
       this.loopEndNs = 0
+      this.loopCount = 0n
       return ''
     }
     let resolvedEnd = endNs
@@ -863,6 +882,9 @@ export class FakeTimelineRunService implements TimelineRunClient {
     }
     if (resolvedEnd <= startNs) {
       return 'loop_end_ns must be greater than loop_start_ns'
+    }
+    if (this.loopStartNs !== startNs || this.loopEndNs !== resolvedEnd) {
+      this.loopCount = 0n
     }
     this.loopEnabled = true
     this.loopStartNs = startNs
@@ -908,19 +930,19 @@ export class FakeTimelineRunService implements TimelineRunClient {
     const rawPos = this.rawTimelineNs()
     if (!(this.state === TimelineRunState.SIMULATING && this.replayMode)) {
       const stop = nextStop(this.model, [...this.released], this.timelineNs)
-      const loopSkipsGate =
-        this.state === TimelineRunState.SIMULATING &&
-        this.loopEnabled &&
-        this.loopEndNs > this.loopStartNs &&
-        stop.gate !== null &&
-        stop.atNs >= this.loopEndNs
-      if (stop.gate && !loopSkipsGate && rawPos >= stop.atNs) {
+      if (
+        stop.gate &&
+        rawPos >= stop.atNs &&
+        (!this.loopEnabled || stop.atNs < this.loopEndNs)
+      ) {
         this.timelineNs = stop.atNs
         this.playheadRunning = false
         this.hasGateHold = true
         this.holdingSegmentId = stop.gate.segmentId
         this.holdingGateLabel = stop.gate.label
         this.holdingAtNs = stop.atNs
+        this.holdingReason = GateHoldReason.OPERATOR
+        this.holdingPortName = ''
         if (this.state === TimelineRunState.RUNNING) {
           this.state = TimelineRunState.HOLDING
           this.dispatchLive(this.armedOutputIds, 'hold', stop.atNs)
@@ -930,14 +952,27 @@ export class FakeTimelineRunService implements TimelineRunClient {
       }
     }
     if (
-      this.state === TimelineRunState.SIMULATING &&
       this.loopEnabled &&
       this.loopEndNs > this.loopStartNs &&
       rawPos >= this.loopEndNs
     ) {
       const span = this.loopEndNs - this.loopStartNs
-      this.timelineNs = this.loopStartNs + ((rawPos - this.loopStartNs) % span)
-      this.playheadStartedMs = this.nowMs
+      if (this.state === TimelineRunState.SIMULATING) {
+        const laps = BigInt(Math.floor((rawPos - this.loopStartNs) / span))
+        this.timelineNs = this.loopStartNs + ((rawPos - this.loopStartNs) % span)
+        this.playheadStartedMs = this.nowMs
+        this.loopCount += laps
+      } else {
+        this.timelineNs = this.loopStartNs
+        this.playheadStartedMs = this.nowMs
+        this.playheadRunning = true
+        this.loopCount += 1n
+      }
+      for (const gate of this.model.gates) {
+        if (gate.atNs >= this.loopStartNs) {
+          this.released.delete(gate.segmentId)
+        }
+      }
       this.revision++
       return true
     }
@@ -1006,6 +1041,8 @@ export class FakeTimelineRunService implements TimelineRunClient {
     this.holdingSegmentId = ''
     this.holdingGateLabel = ''
     this.holdingAtNs = 0
+    this.holdingReason = GateHoldReason.UNKNOWN
+    this.holdingPortName = ''
   }
 
   private resetPlayhead() {
@@ -1044,6 +1081,9 @@ export class FakeTimelineRunService implements TimelineRunClient {
       loopEnabled: this.loopEnabled,
       loopStartNs: BigInt(Math.round(this.loopStartNs)),
       loopEndNs: BigInt(Math.round(this.loopEndNs)),
+      holdingReason: this.holdingReason,
+      holdingPortName: this.holdingPortName,
+      loopCount: this.loopCount,
     }
   }
 

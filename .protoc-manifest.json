@@ -5704,7 +5704,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/timeline": {
-          "hash": "a67d8fd19b485c56b5a7df8c836ae3d3e567639849ade7ec8344a1d690903bbc",
+          "hash": "bd7787caf8330893120e01df30134686c6aeaea23ca174bf13708dca427aff02",
           "generatedFiles": [
             "sdk/timeline/timeline.pb.go",
             "sdk/timeline/timeline.pb.ts",
@@ -5756,7 +5756,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/timeline/runner": {
-          "hash": "a4804754dfe546833c1bd088358ad844f868e73add1e3caa39c28b4a0feb0a5e",
+          "hash": "0bc801b29609eb71471f3ddae0efe4cfaeb0930ea8278bfcfd9f424edfc8e7fe",
           "generatedFiles": [
             "sdk/timeline/runner/runner.pb.go",
             "sdk/timeline/runner/runner.pb.ts",

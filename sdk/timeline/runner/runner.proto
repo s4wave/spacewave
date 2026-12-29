@@ -147,6 +147,34 @@ message OutputStatus {
   int64 reported_at_unix_ms = 5;
 }
 
+// GateHoldReason explains why a TimelineRun is holding at a gate.
+enum GateHoldReason {
+  // GATE_HOLD_REASON_UNKNOWN is the unset hold reason.
+  GATE_HOLD_REASON_UNKNOWN = 0;
+  // GATE_HOLD_REASON_OPERATOR means the run is waiting for an operator GO.
+  GATE_HOLD_REASON_OPERATOR = 1;
+  // GATE_HOLD_REASON_CONDITION_FALSE means a fresh, connected signal reported
+  // false.
+  GATE_HOLD_REASON_CONDITION_FALSE = 2;
+  // GATE_HOLD_REASON_SIGNAL_STALE means the signal exceeded its max_age_ns.
+  GATE_HOLD_REASON_SIGNAL_STALE = 3;
+  // GATE_HOLD_REASON_SOURCE_LOST means no connected signal source is reporting.
+  GATE_HOLD_REASON_SOURCE_LOST = 4;
+}
+
+// ConditionSignal is the latest reading received on one condition gate port.
+message ConditionSignal {
+  // PortName identifies the signal port carrying this reading.
+  string port_name = 1;
+  // Value is the boolean condition value when source_connected is true.
+  bool value = 2;
+  // ObservedAtUnixMs is the Unix millisecond timestamp when the reading was
+  // observed.
+  int64 observed_at_unix_ms = 3;
+  // SourceConnected reports whether the signal source is currently connected.
+  bool source_connected = 4;
+}
+
 // RunCheckpoint persists the minimal durable state required to preserve a
 // HOLDING gate across a daemon restart and safely disarm a live ARMED or
 // RUNNING run on restart with zero unconfirmed live motion.
@@ -228,12 +256,19 @@ message RunSnapshot {
   bool readiness_required = 20;
   // ReplayMode is true while running non-live replay preview.
   bool replay_mode = 21;
-  // LoopEnabled is true while non-live simulation or replay loops a range.
+  // LoopEnabled is true while simulation, replay, or live playback loops a range.
   bool loop_enabled = 22;
-  // LoopStartNs is the inclusive start offset of the non-live loop range.
+  // LoopStartNs is the inclusive start offset of the loop range.
   uint64 loop_start_ns = 23;
-  // LoopEndNs is the exclusive end offset of the non-live loop range.
+  // LoopEndNs is the exclusive end offset of the loop range.
   uint64 loop_end_ns = 24;
+  // HoldingReason explains why the run is holding at a gate, when held.
+  GateHoldReason holding_reason = 25;
+  // HoldingPortName identifies the condition gate port when holding on a
+  // WAIT_CONDITION gate.
+  string holding_port_name = 26;
+  // LoopCount counts how many times the playhead has wrapped around the loop.
+  uint64 loop_count = 27;
 }
 
 // RunCommandKind selects one state transition requested against a TimelineRun.
@@ -260,7 +295,7 @@ enum RunCommandKind {
   RUN_COMMAND_KIND_CLEAR_ESTOP = 9;
   // RUN_COMMAND_KIND_SEEK moves the playhead while STOPPED or SIMULATING.
   RUN_COMMAND_KIND_SEEK = 10;
-  // RUN_COMMAND_KIND_SET_LOOP configures or clears non-live preview looping.
+  // RUN_COMMAND_KIND_SET_LOOP configures or clears preview or live interval looping.
   RUN_COMMAND_KIND_SET_LOOP = 11;
   // RUN_COMMAND_KIND_REPLAY starts non-live recording replay without outputs.
   RUN_COMMAND_KIND_REPLAY = 12;
@@ -326,11 +361,11 @@ message SendCommandRequest {
   string reason = 7;
   // OutputIds optionally names the target outputs for ARM or CHECK_READINESS.
   repeated string output_ids = 8;
-  // LoopEnabled enables or disables non-live preview looping on SET_LOOP or REPLAY.
+  // LoopEnabled enables or disables preview or live interval looping on SET_LOOP or REPLAY.
   bool loop_enabled = 9;
-  // LoopStartNs sets the inclusive start offset of the non-live loop range.
+  // LoopStartNs sets the inclusive start offset of the loop range.
   uint64 loop_start_ns = 10;
-  // LoopEndNs sets the exclusive end offset of the non-live loop range.
+  // LoopEndNs sets the exclusive end offset of the loop range.
   uint64 loop_end_ns = 11;
 }
 

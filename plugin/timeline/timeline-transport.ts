@@ -325,13 +325,22 @@ export class TimelineTransport {
     }
   }
 
-  // setLoop configures or disables non-live simulation/replay looping without
-  // touching any output.
-  async setLoop(enabled: boolean, startNs = 0, endNs = 0): Promise<boolean> {
+  // setLoop configures or disables preview or live interval looping.
+  async setLoop(
+    enabled: boolean,
+    startNs: number | bigint = 0,
+    endNs: number | bigint = 0,
+  ): Promise<boolean> {
     if (!this.client) {
       this.setNotice('No timeline-runner service is attached to this Timeline')
       return false
     }
+    const toNs = (value: number | bigint) =>
+      typeof value === 'bigint'
+        ? value < 0n
+          ? 0n
+          : value
+        : BigInt(Math.max(0, Math.round(value)))
     try {
       const resp = await this.client.SendCommand(
         {
@@ -339,8 +348,8 @@ export class TimelineTransport {
           leaseId: this.run.lease.leaseId,
           command: RunCommandKind.SET_LOOP,
           loopEnabled: enabled,
-          loopStartNs: BigInt(Math.max(0, Math.round(startNs))),
-          loopEndNs: BigInt(Math.max(0, Math.round(endNs))),
+          loopStartNs: toNs(startNs),
+          loopEndNs: toNs(endNs),
         },
         this.watchAbort.signal,
       )
@@ -498,6 +507,11 @@ export class TimelineTransport {
   // smoothly while the service reports the playhead advancing. The clock never
   // mutates service run state when reaching a gate or the end.
   private syncClock() {
+    const loopRange =
+      this.run.loopEnabled && this.run.loopEndNs > this.run.loopStartNs
+        ? { startNs: this.run.loopStartNs, endNs: this.run.loopEndNs }
+        : null
+    this.clock.setLoop(loopRange)
     if (!isClockRunning(this.run)) {
       this.clock.setLimit(Infinity, null)
       this.clock.pause()
@@ -505,10 +519,21 @@ export class TimelineTransport {
     }
 
     const stop = nextStop(this.model, this.run.released, this.clock.time())
-    this.clock.setLimit(stop.atNs, () => {
-      // Stop local display interpolation at the gate/end; the service owns the
-      // authoritative transition and pushes the next RunSnapshot on WatchRunState.
-    })
+    if (
+      loopRange &&
+      (this.run.replayMode || !stop.gate || stop.atNs >= Number(loopRange.endNs))
+    ) {
+      this.clock.setLimit(Infinity, null)
+    } else if (this.run.replayMode) {
+      this.clock.setLimit(this.model.durationNs, () => {
+        // Stop local display interpolation at the end of replay.
+      })
+    } else {
+      this.clock.setLimit(stop.atNs, () => {
+        // Stop local display interpolation at the gate/end; the service owns the
+        // authoritative transition and pushes the next RunSnapshot on WatchRunState.
+      })
+    }
     this.clock.play()
   }
 
