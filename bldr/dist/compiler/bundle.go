@@ -444,10 +444,7 @@ func BuildDistBundle(
 		// entrypoint is located under /entrypoint/{hash}/pkgs/@aptre/bldr
 		entrypointToRootPrefix := "../../../../../"
 
-		// TinyGo release bundles use the conservative MessagePort transport.
-		// The SAB/OPFS worker transport can strand startup RPCs after the
-		// quickstart frame is ready, leaving the browser stuck before content.
-		forceMessagePortWorkerComms := enableTinygo
+		forceMessagePortWorkerComms := false
 
 		runtimeWorkerName := "runtime-wasm.mjs"
 		if useGoScript {
@@ -557,7 +554,6 @@ func BuildDistBundle(
 				outEntryDir,
 				jsMinify,
 				jsSourcemaps,
-				enableTinygo,
 				outWasmRelPath,
 			)
 			if err != nil {

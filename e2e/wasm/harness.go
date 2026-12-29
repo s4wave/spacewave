@@ -1,7 +1,7 @@
 //go:build !js
 
 // Package wasm provides a Go test harness that boots the real bldr
-// start:web:wasm lifecycle and exposes the running app for e2e testing.
+// start:web lifecycle and exposes the running app for e2e testing.
 package wasm
 
 import (
@@ -42,7 +42,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Harness boots and manages the bldr start:web:wasm lifecycle for e2e testing.
+// Harness boots and manages the bldr start:web lifecycle for e2e testing.
 // One harness is intended per test package. The harness boots the devtool
 // bus, compiles plugins, and starts the HTTP server once. Individual tests
 // choose NewClean* or NewRetainedState* helpers at the call site.

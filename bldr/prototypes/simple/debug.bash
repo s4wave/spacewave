@@ -13,5 +13,5 @@ dlv debug \
     --state-path ./prototypes/simple/.bldr \
     -c ./prototypes/simple/bldr.yaml \
     start \
-    web --wasm
+    web
 

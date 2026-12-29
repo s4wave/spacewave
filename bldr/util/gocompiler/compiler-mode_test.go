@@ -24,8 +24,20 @@ func TestResolveGoCompiler(t *testing.T) {
 			expected:   GoCompilerGo,
 		},
 		{
-			name:       "explicit tinygo overrides browser default",
-			platformID: "web/js/wasm",
+			name:        "explicit tinygo refused for browser wasm",
+			platformID:  "web/js/wasm",
+			goCompiler:  GoCompilerTinyGo,
+			expectError: true,
+		},
+		{
+			name:        "explicit tinygo refused for cloudflare workers",
+			platformID:  "cloudflare-workers",
+			goCompiler:  GoCompilerTinyGo,
+			expectError: true,
+		},
+		{
+			name:       "explicit tinygo allowed for non-browser wasi",
+			platformID: "desktop/wasi/wasm",
 			goCompiler: GoCompilerTinyGo,
 			expected:   GoCompilerTinyGo,
 		},

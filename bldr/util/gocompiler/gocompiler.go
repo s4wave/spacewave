@@ -14,9 +14,6 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// BldrTinyGoJSImportBuildTag selects Bldr's direct TinyGo JavaScript import ABI.
-const BldrTinyGoJSImportBuildTag = "bldr_tinygo_js_imports"
-
 // GoScriptBuildTag selects source meant for GoScript compilation.
 const GoScriptBuildTag = "goscript"
 
@@ -100,15 +97,10 @@ func NewBuildTags(buildType bldr_manifest.BuildType) []string {
 	return []string{"build_type_" + buildType.String()}
 }
 
-// GetWasmExecPath gets the path to wasm_exec.js and ensures it exists.
-func GetWasmExecPath(ctx context.Context, le *logrus.Entry, useTinygo bool) (string, error) {
-	// Query the selected compiler's installation root.
-	var goc *exec.Cmd
-	if useTinygo {
-		goc = NewGoCompilerCmd(ctx, "tinygo", "env", "TINYGOROOT")
-	} else {
-		goc = NewGoCompilerCmd(ctx, "go", "env", "GOROOT")
-	}
+// GetWasmExecPath gets the path to Go's wasm_exec.js and ensures it exists.
+func GetWasmExecPath(ctx context.Context, le *logrus.Entry) (string, error) {
+	// Query Go's installation root.
+	goc := NewGoCompilerCmd(ctx, "go", "env", "GOROOT")
 	var gocBuf bytes.Buffer
 	goc.Stdout = &gocBuf
 	if err := uexec.ExecCmd(le, goc); err != nil {
@@ -116,13 +108,8 @@ func GetWasmExecPath(ctx context.Context, le *logrus.Entry, useTinygo bool) (str
 	}
 	goRootDir, _, _ := strings.Cut(gocBuf.String(), "\n")
 
-	// Resolve the runtime adapter and require it to exist in that installation.
-	var wasmExecFile string
-	if useTinygo {
-		wasmExecFile = filepath.Join(goRootDir, "targets/wasm_exec.js")
-	} else {
-		wasmExecFile = filepath.Join(goRootDir, "lib/wasm/wasm_exec.js")
-	}
+	// Resolve the runtime adapter and require it to exist in GOROOT.
+	wasmExecFile := filepath.Join(goRootDir, "lib/wasm/wasm_exec.js")
 	if _, err := os.Stat(wasmExecFile); err != nil {
 		return wasmExecFile, errors.Wrapf(err, "cannot find wasm_exec.js in goroot: %s", wasmExecFile)
 	}

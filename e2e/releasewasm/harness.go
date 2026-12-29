@@ -394,12 +394,6 @@ func buildReleaseWeb(ctx context.Context, repoRoot string) error {
 	if compiler == releaseWasmCompilerGoScript {
 		return runBun(ctx, repoRoot, "run", "build:release:web:e2e:goscript")
 	}
-	if err := applyReleaseWasmTinyGoCompilerEnv(); err != nil {
-		return errors.Wrap(err, "apply release wasm TinyGo compiler env")
-	}
-	if compiler == releaseWasmCompilerTinyGo {
-		return runBun(ctx, repoRoot, "run", "build:release:web:e2e:tinygo")
-	}
 	return runBun(ctx, repoRoot, "run", releaseWasmBuildScript())
 }
 

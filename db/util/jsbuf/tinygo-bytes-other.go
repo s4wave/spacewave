@@ -1,4 +1,4 @@
-//go:build js && !tinygo
+//go:build js
 
 package jsbuf
 
@@ -19,9 +19,4 @@ func CopyBytesToJS(bytes []byte) (js.Value, error) {
 		js.CopyBytesToJS(arr, bytes)
 	}
 	return arr, nil
-}
-
-// CopyStoredBytes is unavailable outside TinyGo helper mode.
-func CopyStoredBytes(_ int, _ []byte) (int, bool) {
-	return 0, false
 }

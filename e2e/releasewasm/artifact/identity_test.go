@@ -104,14 +104,13 @@ func newIdentityTestRepo(t *testing.T) string {
 
 func testBuildInputs() *BuildInputs {
 	return &BuildInputs{
-		Compiler: "tinygo",
+		Compiler: "goscript",
 		Mode:     "release/web/e2e",
 		Environment: map[string]string{
 			"BLDR_GO_WASM_OPTIMIZE": "true",
 		},
 		Tools: map[string]string{
-			"bun":    "1.2.0",
-			"tinygo": "0.41.1",
+			"bun": "1.2.0",
 		},
 	}
 }

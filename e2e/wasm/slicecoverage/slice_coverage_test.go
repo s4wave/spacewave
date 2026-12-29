@@ -50,7 +50,6 @@ var notEnrolledInAnySlice = []string{
 	"TestGoScriptManifestStartupTrace",
 	"TestGoScriptVolumeWorkloadTraces",
 	"TestGoScriptSharedWorkerOPFSProbe",
-	"TestQuickstartDriveLargeUploadBudgetReport",
 	"TestQuickstartDriveNavigateTrace",
 	"TestQuickstartDriveTrace",
 	"TestQuickstartDriveUploadTrace",

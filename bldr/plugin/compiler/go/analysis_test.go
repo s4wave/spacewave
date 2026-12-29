@@ -470,7 +470,6 @@ func TestNewBuildTagsForAnalyzeIncludesTinyGoTag(t *testing.T) {
 		"build_type_release",
 		"purego",
 		"tinygo",
-		gocompiler.BldrTinyGoJSImportBuildTag,
 		gocompiler.SQLLiteBuildTag,
 	} {
 		if !slices.Contains(tags, want) {

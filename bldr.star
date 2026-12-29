@@ -775,7 +775,6 @@ def browser_e2e_embed_manifests(go_platform_id):
 
 
 BROWSER_RELEASE_EMBED_MANIFESTS = browser_release_embed_manifests("js")
-BROWSER_RELEASE_WASM_EMBED_MANIFESTS = browser_release_embed_manifests("web/js/wasm")
 BROWSER_RELEASE_E2E_EMBED_MANIFESTS = browser_e2e_embed_manifests("web/js/wasm")
 BROWSER_RELEASE_E2E_GOSCRIPT_EMBED_MANIFESTS = browser_e2e_embed_manifests("js")
 
@@ -846,51 +845,6 @@ build("release-web-e2e-dist",
         ),
     },
 )
-build("release-web-e2e-tinygo-core",
-    manifests=["spacewave-core"],
-    targets=["browser"],
-    manifestOverrides={
-        "spacewave-core": e2e_browser_spacewave_core_config("GO_COMPILER_TINYGO"),
-    },
-)
-build("release-web-e2e-tinygo-assets",
-    manifests=[
-        "spacewave-launcher",
-        "spacewave-core", "spacewave-web", "spacewave-code", "spacewave-app", "spacewave-notes", "spacewave-sql", "spacewave-cli-plugin", "web",
-    ],
-    targets=["browser"],
-    manifestOverrides={
-        "spacewave-core": e2e_browser_spacewave_core_config("GO_COMPILER_TINYGO"),
-        "spacewave-launcher": e2e_release_wasm_launcher_config(),
-    },
-)
-build("release-web-tinygo",
-    manifests=BROWSER_RELEASE_MANIFESTS,
-    platformIds=["web/js/wasm"],
-    manifestOverrides={
-        "spacewave-launcher": browser_release_launcher_config(web_go_compiler="GO_COMPILER_TINYGO"),
-        "spacewave-core": browser_spacewave_core_config("GO_COMPILER_TINYGO"),
-        "spacewave-browser": browser_dist_release_config(
-            BROWSER_RELEASE_WASM_EMBED_MANIFESTS,
-            BROWSER_RELEASE_LOAD_PLUGINS,
-            go_compiler="GO_COMPILER_TINYGO",
-        ),
-    },
-)
-build("release-web-e2e-tinygo",
-    manifests=BROWSER_RELEASE_E2E_MANIFESTS,
-    targets=["browser"],
-    manifestOverrides={
-        "spacewave-core": e2e_browser_spacewave_core_config("GO_COMPILER_TINYGO"),
-        "spacewave-launcher": e2e_release_wasm_launcher_config(),
-        "spacewave-browser": dist_release_config(
-            BROWSER_RELEASE_E2E_EMBED_MANIFESTS,
-            BROWSER_RELEASE_E2E_LOAD_PLUGINS,
-            entrypoint_role="browser",
-            go_compiler="GO_COMPILER_TINYGO",
-        ),
-    },
-)
 build("release-web-e2e-goscript",
     manifests=BROWSER_RELEASE_E2E_MANIFESTS,
     targets=["browser"],
@@ -950,13 +904,6 @@ build("plugin-release-browser",
     manifestOverrides=PLUGIN_RELEASE_BROWSER_MANIFEST_OVERRIDES,
 )
 
-build("plugin-release-browser-tinygo",
-    manifests=PLUGIN_RELEASE_BROWSER_MANIFESTS,
-    targets=["browser"],
-    manifestOverrides={
-        "spacewave-core": browser_spacewave_core_config("GO_COMPILER_TINYGO"),
-    },
-)
 
 # Per-host release builds. Each (host_key, platform_id) pair drives one
 # `release-<host_key>` build target that release.go invokes via

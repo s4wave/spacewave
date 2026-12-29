@@ -1,6 +1,6 @@
 // worker-comms.spec.ts: Full-stack worker communication integration tests.
 //
-// Runs against the full bldr dev server (bun run start:web:wasm).
+// Runs against the full bldr dev server (bun run bldr:start:web).
 // Verifies the complete plugin lifecycle: WASM runtime boot, worker
 // creation, plugin startup, and absence of eager SAB bus registration.
 

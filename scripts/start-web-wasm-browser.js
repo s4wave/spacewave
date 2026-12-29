@@ -12,7 +12,7 @@ import { chromium } from 'playwright'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const rootDir = join(__dirname, '..')
-const startScript = process.env.SPACEWAVE_WEB_START_SCRIPT || 'start:web:wasm'
+const startScript = process.env.SPACEWAVE_WEB_START_SCRIPT || 'start:web'
 const browserProfile = process.env.SPACEWAVE_WEB_BROWSER_PROFILE || 'playwright'
 const userDataDir = join(rootDir, '.bldr', 'browser-state', browserProfile)
 const serverUrl =

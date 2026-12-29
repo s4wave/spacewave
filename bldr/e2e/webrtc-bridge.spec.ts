@@ -1,6 +1,6 @@
 // webrtc-bridge.spec.ts: WebRTC bridge bootstrap verification.
 //
-// Runs against the full bldr dev server (bun run start:web:wasm).
+// Runs against the full bldr dev server (bun run bldr:start:web).
 // Verifies that:
 //   1. The WebDocument creates a bridge endpoint for the worker.
 //   2. No bridge-related errors during startup.

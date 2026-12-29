@@ -272,10 +272,6 @@ func AwaitPromise(promise js.Value) (js.Value, error) {
 }
 
 func yieldMicrotask() error {
-	if jsutil.UseTinyGoHelpers() {
-		return yieldMicrotaskWithTinyGoImport()
-	}
-
 	var cb js.Func
 	exec := js.FuncOf(func(this js.Value, args []js.Value) any {
 		resolve := args[0]
@@ -328,9 +324,6 @@ func (d BrowserDriver) GetRoot() (js.Value, error) {
 }
 
 func (BrowserDriver) getRootUncached() (js.Value, error) {
-	if jsutil.UseTinyGoHelpers() {
-		return getRootWithTinyGoImport()
-	}
 	storage := js.Global().Get("navigator").Get("storage")
 	promise := jsutil.Call(storage, "getDirectory")
 	return AwaitPromise(promise)
@@ -345,10 +338,6 @@ func GetDirectory(parent js.Value, name string, create bool) (js.Value, error) {
 // GetDirectory returns a subdirectory handle within parent.
 // If create is true, the directory is created if it does not exist.
 func (d BrowserDriver) GetDirectory(parent js.Value, name string, create bool) (js.Value, error) {
-	if jsutil.UseTinyGoHelpers() {
-		return getDirectoryWithTinyGoImport(parent, name, create)
-	}
-
 	opts := jsutil.NewObject()
 	opts.Set("create", create)
 	promise := jsutil.Call(parent, "getDirectoryHandle", name, opts)
@@ -386,10 +375,6 @@ func OpenAsyncFile(dir js.Value, name string) (*AsyncFile, error) {
 // OpenAsyncFile opens an existing file with async OPFS APIs.
 // Works in any context (SharedWorker, DedicatedWorker, main thread).
 func (d BrowserDriver) OpenAsyncFile(dir js.Value, name string) (*AsyncFile, error) {
-	if jsutil.UseTinyGoHelpers() {
-		return openAsyncFileWithTinyGoImport(dir, name, false)
-	}
-
 	fileHandle, err := AwaitPromise(jsutil.Call(dir, "getFileHandle", name))
 	if err != nil {
 		return nil, err
@@ -406,10 +391,6 @@ func CreateAsyncFile(dir js.Value, name string) (*AsyncFile, error) {
 // CreateAsyncFile opens or creates a file with async OPFS APIs.
 // Works in any context (SharedWorker, DedicatedWorker, main thread).
 func (d BrowserDriver) CreateAsyncFile(dir js.Value, name string) (*AsyncFile, error) {
-	if jsutil.UseTinyGoHelpers() {
-		return openAsyncFileWithTinyGoImport(dir, name, true)
-	}
-
 	opts := jsutil.NewObject()
 	opts.Set("create", true)
 	fileHandle, err := AwaitPromise(jsutil.Call(dir, "getFileHandle", name, opts))
@@ -434,7 +415,6 @@ type WriteStream struct {
 	driver   writeStreamDriver
 	name     string
 	writable js.Value
-	tinyGoID int
 	pos      int64
 }
 
@@ -466,10 +446,6 @@ func (f *AsyncFile) ReadAt(p []byte, off int64) (int, error) {
 }
 
 func (BrowserDriver) readAsyncFileAt(f *AsyncFile, p []byte, off int64) (int, error) {
-	if jsutil.UseTinyGoHelpers() {
-		return f.readAtWithTinyGoImport(p, off)
-	}
-
 	file, err := AwaitPromise(jsutil.Call(f.handle, "getFile"))
 	if err != nil {
 		return 0, errors.Wrap(err, "getFile")
@@ -523,10 +499,6 @@ func (f *AsyncFile) WriteAtContext(ctx context.Context, p []byte, off int64) (in
 func (BrowserDriver) writeAsyncFileAt(ctx context.Context, f *AsyncFile, p []byte, off int64) (int, error) {
 	ctx, task := trace.NewTask(ctx, "hydra/opfs/async-file/write-at")
 	defer task.End()
-
-	if jsutil.UseTinyGoHelpers() {
-		return f.writeAtWithTinyGoImport(p, off, true)
-	}
 
 	writeCtx, writeTask := trace.NewTask(ctx, "hydra/opfs/async-file/write-at/create-writable")
 	writable, err := openWritable(f.handle, true)
@@ -657,10 +629,6 @@ func (f *AsyncFile) Size() (int64, error) {
 }
 
 func (BrowserDriver) sizeAsyncFile(f *AsyncFile) (int64, error) {
-	if jsutil.UseTinyGoHelpers() {
-		return f.sizeWithTinyGoImport()
-	}
-
 	file, err := AwaitPromise(jsutil.Call(f.handle, "getFile"))
 	if err != nil {
 		return 0, errors.Wrap(err, "getFile")
@@ -678,10 +646,6 @@ func (f *AsyncFile) Truncate(size int64) error {
 }
 
 func (BrowserDriver) truncateAsyncFile(f *AsyncFile, size int64) error {
-	if jsutil.UseTinyGoHelpers() {
-		return f.truncateWithTinyGoImport(size)
-	}
-
 	writable, err := openWritable(f.handle, true)
 	if err != nil {
 		return err
@@ -719,25 +683,17 @@ func (BrowserDriver) closeAsyncFile(f *AsyncFile) error {
 
 // WriteFile creates or overwrites a file in the given directory.
 //
-// Small non-TinyGo writes perform the truncate, write, and close in a single
+// Small writes perform the truncate, write, and close in a single
 // createWritable session with keepExistingData=false: the draft starts empty,
 // the write at offset 0 produces the new contents, and close() commits a file
 // of exactly len(data) bytes (any prior file content is replaced). Large
-// non-TinyGo writes use chunked commits to avoid holding a large Blob.
-//
-// TinyGo uses one JS helper promise for the full overwrite. The helper copies
-// Go bytes before async work starts and owns the FileSystemWritableFileStream
-// through close, so Go does not carry a writable session across scheduler
-// resumptions while callers may be holding blockshard or GC Web Locks.
+// writes use chunked commits to avoid holding a large Blob.
 func WriteFile(dir js.Value, name string, data []byte) error {
 	return DefaultDriver.WriteFile(dir, name, data)
 }
 
 // WriteFile creates or overwrites a file in the given directory.
 func (d BrowserDriver) WriteFile(dir js.Value, name string, data []byte) error {
-	if jsutil.UseTinyGoHelpers() {
-		return writeFileWithTinyGoImport(dir, name, data)
-	}
 	if len(data) > browserDriverFileChunkSize {
 		return d.writeFileChunked(dir, name, data)
 	}
@@ -778,10 +734,6 @@ func CreateWriteStream(dir js.Value, name string) (*WriteStream, error) {
 
 // CreateWriteStream creates or replaces a file and opens one streaming writer.
 func (d BrowserDriver) CreateWriteStream(dir js.Value, name string) (*WriteStream, error) {
-	if jsutil.UseTinyGoHelpers() {
-		return createWriteStreamWithTinyGoImport(dir, name)
-	}
-
 	opts := jsutil.NewObject()
 	opts.Set("create", true)
 	fileHandle, err := AwaitPromise(jsutil.Call(dir, "getFileHandle", name, opts))
@@ -801,10 +753,6 @@ func (w *WriteStream) Write(p []byte) (int, error) {
 }
 
 func (BrowserDriver) writeStream(w *WriteStream, p []byte) (int, error) {
-	if jsutil.UseTinyGoHelpers() {
-		return w.writeWithTinyGoImport(p)
-	}
-
 	arr := jsutil.NewUint8Array(len(p))
 	js.CopyBytesToJS(arr, p)
 	if _, err := AwaitPromise(jsutil.Call(w.writable, "write", arr)); err != nil {
@@ -820,9 +768,6 @@ func (w *WriteStream) Close() error {
 }
 
 func (BrowserDriver) closeWriteStream(w *WriteStream) error {
-	if jsutil.UseTinyGoHelpers() {
-		return w.closeWithTinyGoImport()
-	}
 	if _, err := AwaitPromise(jsutil.Call(w.writable, "close")); err != nil {
 		return errors.Wrap(err, "close writable")
 	}
@@ -835,9 +780,6 @@ func (w *WriteStream) Abort() error {
 }
 
 func (BrowserDriver) abortWriteStream(w *WriteStream) error {
-	if jsutil.UseTinyGoHelpers() {
-		return w.abortWithTinyGoImport()
-	}
 	_, err := AwaitPromise(jsutil.Call(w.writable, "abort"))
 	return err
 }
@@ -906,24 +848,6 @@ func DeleteEntry(dir js.Value, name string, recursive bool) error {
 // DeleteEntry removes a file or directory entry from the parent directory.
 // Returns a "not found" JSError if the entry does not exist.
 func (d BrowserDriver) DeleteEntry(dir js.Value, name string, recursive bool) error {
-	if jsutil.UseTinyGoHelpers() {
-		var lastErr error
-		for range syncAccessHandleRetries {
-			err := deleteEntryWithTinyGoImport(dir, name, recursive)
-			if err == nil {
-				return nil
-			}
-			if d.ClassifyError(err) != ErrorKindNoModificationAllowed {
-				return err
-			}
-			lastErr = err
-			if err := yieldMicrotask(); err != nil {
-				return err
-			}
-		}
-		return lastErr
-	}
-
 	opts := jsutil.NewObject()
 	opts.Set("recursive", recursive)
 	var lastErr error
@@ -978,10 +902,6 @@ func ListDirectory(dir js.Value) ([]string, error) {
 
 // ListDirectory returns sorted entry names in the given directory.
 func (BrowserDriver) ListDirectory(dir js.Value) ([]string, error) {
-	if jsutil.UseTinyGoHelpers() {
-		return listDirectoryWithTinyGoImport(dir)
-	}
-
 	// OPFS directories expose an async iterator via values().
 	// We iterate it by calling .next() repeatedly.
 	iter := jsutil.Call(dir, "entries")
@@ -1036,10 +956,6 @@ func FileExists(dir js.Value, name string) (bool, error) {
 
 // FileExists checks if a file exists in the given directory without reading it.
 func (d BrowserDriver) FileExists(dir js.Value, name string) (bool, error) {
-	if jsutil.UseTinyGoHelpers() {
-		return fileExistsWithTinyGoImport(dir, name)
-	}
-
 	_, err := AwaitPromise(jsutil.Call(dir, "getFileHandle", name))
 	if err != nil {
 		if d.ClassifyError(err) == ErrorKindNotFound {
@@ -1094,19 +1010,15 @@ func (BrowserDriver) SyncAvailable() bool {
 }
 
 // PreferSyncAccessHandles reports whether writes should take the sync access
-// handle path, which needs both SyncAvailable and a build that does not use
-// the TinyGo helpers. A TinyGo DedicatedWorker exposing createSyncAccessHandle
-// reports false, and its writes go through the async path.
+// handle path.
 func PreferSyncAccessHandles() bool {
 	return DefaultDriver.PreferSyncAccessHandles()
 }
 
 // PreferSyncAccessHandles reports whether writes should take the sync access
-// handle path, which needs both SyncAvailable and a build that does not use
-// the TinyGo helpers. A TinyGo DedicatedWorker exposing createSyncAccessHandle
-// reports false, and its writes go through the async path.
+// handle path.
 func (d BrowserDriver) PreferSyncAccessHandles() bool {
-	return d.SyncAvailable() && !jsutil.UseTinyGoHelpers()
+	return d.SyncAvailable()
 }
 
 // OpenSyncFile opens an existing file with a sync access handle.

@@ -5,11 +5,9 @@ package web_runtime_wasm
 import (
 	"context"
 	"io"
-	"runtime"
 	"strings"
 	"sync"
 	"syscall/js"
-	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
@@ -145,6 +143,7 @@ func openPushableStream(
 
 	// jsThen resolves the pending writer with the stream sink.
 	jsThen := js.FuncOf(func(this js.Value, args []js.Value) any {
+		// Convert panics across the JS callback boundary into stream closure.
 		defer recoverJSCallback("resolve stream sink", func(err error) {
 			promiseCallbacks.Release()
 			packetWriter.fail(err)
@@ -155,14 +154,14 @@ func openPushableStream(
 		sink := args[0]
 		promiseCallbacks.Release()
 
-		deferTinyGoCallbackTask(func() {
-			packetWriter.resolve(sink)
-		})
+		// Hand the resolved sink to the deferred packet writer.
+		packetWriter.resolve(sink)
 		return nil
 	})
 
 	// jsCatch fails the pending writer with the rejection error.
 	jsCatch := js.FuncOf(func(this js.Value, args []js.Value) any {
+		// Convert panics across the JS callback boundary into stream closure.
 		defer recoverJSCallback("reject stream sink", func(err error) {
 			promiseCallbacks.Release()
 			packetWriter.fail(err)
@@ -180,10 +179,9 @@ func openPushableStream(
 			err = errors.Errorf("open stream rejected: %v", args[0])
 		}
 
-		deferTinyGoCallbackTask(func() {
-			packetWriter.fail(err)
-			closeHandler(err)
-		})
+		// Fail the deferred packet writer and notify the close handler.
+		packetWriter.fail(err)
+		closeHandler(err)
 		return nil
 	})
 
@@ -199,29 +197,9 @@ func openPushableStream(
 	openStreamFunc.Invoke(jsOnMessage, jsOnClose, jsThen, jsCatch)
 }
 
-// releaseJSFunc releases a js.Func, deferring the release on TinyGo so the
-// callback frame has returned to the JS runtime first.
+// releaseJSFunc releases a js.Func callback.
 func releaseJSFunc(fn js.Func) {
-	if runtime.Compiler != "tinygo" {
-		fn.Release()
-		return
-	}
-	// TinyGo's syscall/js callback frame is still live while the callback is
-	// running. Release from a later scheduler task so the callback has returned
-	// to the JS runtime before TinyGo mutates its function table.
-	deferTinyGoCallbackTask(func() {
-		fn.Release()
-	})
-}
-
-// deferTinyGoCallbackTask runs fn on a later scheduler task on TinyGo and
-// immediately otherwise.
-func deferTinyGoCallbackTask(fn func()) {
-	if runtime.Compiler != "tinygo" {
-		fn()
-		return
-	}
-	time.AfterFunc(0, fn)
+	fn.Release()
 }
 
 // jsStreamCallbacks releases a callback pair once when its caller requests
@@ -292,9 +270,7 @@ func recoverJSCallback(label string, onErr func(error)) {
 }
 
 // serialPacketDataHandler owns srpc.OpenStreamFunc's non-concurrent msgHandler
-// contract. TinyGo can re-enter js.FuncOf from later JS tasks while an earlier
-// callback goroutine is blocked, so callbacks enqueue packets and one Go
-// goroutine drains them.
+// contract. Callbacks enqueue packets and one Go goroutine drains them.
 type serialPacketDataHandler struct {
 	// msgHandler handles each packet in delivery order.
 	msgHandler srpc.PacketDataHandler
@@ -315,8 +291,6 @@ type serialPacketDataHandler struct {
 	closeErr error
 	// finished selects the caller responsible for closeHandler and releaseFn.
 	finished bool
-	// scheduled indicates whether a TinyGo drain task is pending.
-	scheduled bool
 }
 
 // serialPacketData carries one queued packet and its delivery acknowledgement.
@@ -457,23 +431,9 @@ func (h *serialPacketDataHandler) signalLocked() {
 	}
 }
 
-// scheduleLocked wakes the drain goroutine, deferring the wake through a
-// scheduler task on TinyGo so callbacks never block.
+// scheduleLocked wakes the drain goroutine without blocking the caller.
 func (h *serialPacketDataHandler) scheduleLocked() {
-	if runtime.Compiler != "tinygo" {
-		h.signalLocked()
-		return
-	}
-	if h.scheduled {
-		return
-	}
-	h.scheduled = true
-	time.AfterFunc(0, func() {
-		h.mtx.Lock()
-		h.scheduled = false
-		h.signalLocked()
-		h.mtx.Unlock()
-	})
+	h.signalLocked()
 }
 
 // deferredPushablePacketWriter queues packets until the JS stream resolves
@@ -657,9 +617,6 @@ func (p *WasmPluginIo) OpenStream(
 	msgHandler srpc.PacketDataHandler,
 	closeHandler srpc.CloseHandler,
 ) (srpc.PacketWriter, error) {
-	if runtime.Compiler == "tinygo" {
-		return newTinyGoPluginOpenStream(ctx, msgHandler, closeHandler)
-	}
 	openStreamFunc, err := getGlobalFunc(p.openStreamName)
 	if err != nil {
 		return nil, err
@@ -674,11 +631,6 @@ func (p *WasmPluginIo) BuildClient() srpc.Client {
 
 // SetAcceptStreams sets the function to call to accept incoming streams.
 func (p *WasmPluginIo) SetAcceptStreams(ctx context.Context, invoker srpc.Invoker) {
-	if runtime.Compiler == "tinygo" {
-		setTinyGoPluginAcceptStreams(ctx, invoker)
-		return
-	}
-
 	var activeMtx sync.Mutex
 	activeStreams := map[*message_port.MessagePort]struct{}{}
 	addActiveStream := func(stream *message_port.MessagePort) {

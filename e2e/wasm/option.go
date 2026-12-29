@@ -12,7 +12,6 @@ import (
 	manifest_build "github.com/s4wave/spacewave/bldr/manifest/build"
 	bldr_plugin_compiler_go "github.com/s4wave/spacewave/bldr/plugin/compiler/go"
 	bldr_project "github.com/s4wave/spacewave/bldr/project"
-	"github.com/s4wave/spacewave/bldr/util/gocompiler"
 	"github.com/s4wave/spacewave/e2e/wasm/internal/configjson"
 	e2e_wasm_session "github.com/s4wave/spacewave/e2e/wasm/session"
 )
@@ -22,20 +21,6 @@ const (
 	E2EWasmCompilerEnv = "E2E_WASM_COMPILER"
 	// E2EWasmWorkerModeEnv selects the browser worker topology for local tests.
 	E2EWasmWorkerModeEnv = "E2E_WASM_WORKER_MODE"
-	// E2EWasmTinyGoProfileEnv selects the local TinyGo build profile.
-	E2EWasmTinyGoProfileEnv = "E2E_WASM_TINYGO_PROFILE"
-	// E2EWasmTinyGoOptEnv overrides the local TinyGo optimization level.
-	E2EWasmTinyGoOptEnv = "E2E_WASM_TINYGO_OPT"
-	// E2EWasmTinyGoPanicEnv overrides the local TinyGo panic strategy.
-	E2EWasmTinyGoPanicEnv = "E2E_WASM_TINYGO_PANIC"
-	// E2EWasmTinyGoGCEnv overrides the local TinyGo garbage collector.
-	E2EWasmTinyGoGCEnv = "E2E_WASM_TINYGO_GC"
-	// E2EWasmTinyGoSchedulerEnv overrides the local TinyGo scheduler.
-	E2EWasmTinyGoSchedulerEnv = "E2E_WASM_TINYGO_SCHEDULER"
-	// E2EWasmTinyGoLLVMFeaturesEnv overrides the local TinyGo LLVM feature set.
-	E2EWasmTinyGoLLVMFeaturesEnv = "E2E_WASM_TINYGO_LLVM_FEATURES"
-	// E2EWasmTinyGoInterpTimeoutEnv overrides TinyGo's interp timeout locally.
-	E2EWasmTinyGoInterpTimeoutEnv = "E2E_WASM_TINYGO_INTERP_TIMEOUT"
 	// E2EWasmManifestBuildTimeoutEnv overrides the local startup Manifest build wait.
 	E2EWasmManifestBuildTimeoutEnv = "E2E_WASM_MANIFEST_BUILD_TIMEOUT"
 	// E2EWasmJSSourcemapsEnv opts browser bundles into source-map emission.
@@ -75,8 +60,6 @@ type E2EWasmCompiler string
 const (
 	// E2EWasmCompilerGo keeps the default Bldr browser Go compiler.
 	E2EWasmCompilerGo E2EWasmCompiler = "go"
-	// E2EWasmCompilerTinyGo selects TinyGo for spacewave-core.
-	E2EWasmCompilerTinyGo E2EWasmCompiler = "tinygo"
 	// E2EWasmCompilerGoScript selects GoScript for browser launcher/core.
 	E2EWasmCompilerGoScript E2EWasmCompiler = "goscript"
 )
@@ -177,12 +160,12 @@ func ResolveE2EWasmCompiler() (E2EWasmCompiler, error) {
 		return E2EWasmCompilerGoScript, nil
 	case string(E2EWasmCompilerGo):
 		return E2EWasmCompilerGo, nil
-	case string(E2EWasmCompilerTinyGo):
-		return E2EWasmCompilerTinyGo, nil
+	case "tinygo":
+		return "", errors.Errorf("unsupported %s value %q: TinyGo browser builds are removed; use goscript", E2EWasmCompilerEnv, raw)
 	case string(E2EWasmCompilerGoScript):
 		return E2EWasmCompilerGoScript, nil
 	default:
-		return "", errors.Errorf("unsupported %s value %q, expected go, tinygo, or goscript", E2EWasmCompilerEnv, raw)
+		return "", errors.Errorf("unsupported %s value %q, expected go or goscript", E2EWasmCompilerEnv, raw)
 	}
 }
 
@@ -193,7 +176,7 @@ func e2eWasmBrowserWebRTCEnabled(compiler E2EWasmCompiler) bool {
 // E2EWasmTraceServiceEnabled reports whether the trace service should be
 // injected into the app harness config. Native Go always carries it. GoScript
 // opts in via E2E_WASM_GOSCRIPT_RUNTIME_TRACE so routine GoScript e2e does not
-// pay the trace-service compile cost. TinyGo never carries it.
+// pay the trace-service compile cost.
 func E2EWasmTraceServiceEnabled(compiler E2EWasmCompiler) bool {
 	switch compiler {
 	case E2EWasmCompilerGo:
@@ -272,53 +255,6 @@ func ResolveE2EWasmManifestBuildTimeout(defaultTimeout time.Duration) (time.Dura
 	return timeout, nil
 }
 
-// ApplyE2EWasmTinyGoCompilerEnv applies the local TinyGo profile to Bldr's
-// TinyGo compiler env before the startup Manifest builder runs.
-func ApplyE2EWasmTinyGoCompilerEnv() error {
-	// Choose the TinyGo profile and publish it to the compiler.
-	profile := strings.TrimSpace(os.Getenv(E2EWasmTinyGoProfileEnv))
-	if profile == "" {
-		profile = strings.TrimSpace(os.Getenv(gocompiler.TinyGoProfileEnv))
-	}
-	if profile == "" {
-		profile = gocompiler.TinyGoProfileFast
-	}
-	if err := os.Setenv(gocompiler.TinyGoProfileEnv, profile); err != nil {
-		return errors.Wrap(err, "set TinyGo profile")
-	}
-
-	// Copy optional TinyGo flags and validate the resulting arguments.
-	if err := copyOptionalTinyGoEnv(E2EWasmTinyGoOptEnv, gocompiler.TinyGoOptEnv); err != nil {
-		return err
-	}
-	if err := copyOptionalTinyGoEnv(E2EWasmTinyGoPanicEnv, gocompiler.TinyGoPanicStrategyEnv); err != nil {
-		return err
-	}
-	if err := copyOptionalTinyGoEnv(E2EWasmTinyGoGCEnv, gocompiler.TinyGoGCEnv); err != nil {
-		return err
-	}
-	if profile == gocompiler.TinyGoProfileFast && strings.TrimSpace(os.Getenv(gocompiler.TinyGoGCEnv)) == "" {
-		if err := os.Setenv(gocompiler.TinyGoGCEnv, "leaking"); err != nil {
-			return errors.Wrap(err, "set TinyGo GC")
-		}
-	}
-	if err := copyOptionalTinyGoEnv(E2EWasmTinyGoSchedulerEnv, gocompiler.TinyGoSchedulerEnv); err != nil {
-		return err
-	}
-	if err := copyOptionalTinyGoEnv(E2EWasmTinyGoLLVMFeaturesEnv, gocompiler.TinyGoLLVMFeaturesEnv); err != nil {
-		return err
-	}
-	if err := copyOptionalTinyGoEnv(E2EWasmTinyGoInterpTimeoutEnv, gocompiler.TinyGoInterpTimeoutEnv); err != nil {
-		return err
-	}
-
-	// Reject a profile the compiler cannot turn into TinyGo arguments.
-	if _, err := gocompiler.GetDefaultTinygoArgs(); err != nil {
-		return err
-	}
-	return nil
-}
-
 // ResolveE2EWasmStartupBuildCacheEnabled reports whether the harness should
 // preserve world-backed startup Manifest build results between test boots.
 func ResolveE2EWasmStartupBuildCacheEnabled() (bool, error) {
@@ -368,11 +304,6 @@ func resolveStartupBuildCache(envEnabled bool, option *bool) bool {
 	return true
 }
 
-// WithTinyGoCore enables TinyGo for the browser spacewave-core Manifest.
-func WithTinyGoCore() Option {
-	return WithConfigMutator(ConfigureTinyGoForManifest("spacewave-core"))
-}
-
 // WithGoScriptCore enables GoScript for the browser spacewave-core Manifest.
 func WithGoScriptCore() Option {
 	return WithConfigMutator(ConfigureGoScriptForManifest("spacewave-core"))
@@ -385,12 +316,6 @@ func WithGoScriptBrowserStartup() Option {
 		o.goPlatformID = "js"
 		o.configMutators = append(o.configMutators, ConfigureGoScriptBrowserStartup)
 	}
-}
-
-// EnableTinyGoForManifest enables TinyGo for a Go plugin Manifest's web
-// platform override.
-func EnableTinyGoForManifest(manifestID string) func(*bldr_project.ProjectConfig) error {
-	return EnableGoCompilerForManifest(manifestID, bldr_plugin_compiler_go.GoCompiler_GO_COMPILER_TINYGO)
 }
 
 // EnableGoScriptForManifest enables GoScript for a Go plugin Manifest's web
@@ -409,12 +334,6 @@ func EnableGoCompilerForManifest(
 		setWebGoCompiler(goConf, mode)
 		return nil
 	})
-}
-
-// ConfigureTinyGoForManifest enables TinyGo and removes dev-only config that
-// pulls packages TinyGo cannot compile.
-func ConfigureTinyGoForManifest(manifestID string) func(*bldr_project.ProjectConfig) error {
-	return ConfigureGoCompilerForManifest(manifestID, bldr_plugin_compiler_go.GoCompiler_GO_COMPILER_TINYGO)
 }
 
 // ConfigureGoScriptForManifest enables GoScript and removes dev-only config
@@ -462,9 +381,6 @@ func ConfigureGoCompilerForManifest(
 	return updateGoPluginManifest(manifestID, func(goConf *bldr_plugin_compiler_go.Config) error {
 		setWebGoCompiler(goConf, mode)
 		removeDebugTraceConfig(goConf)
-		if mode == bldr_plugin_compiler_go.GoCompiler_GO_COMPILER_TINYGO {
-			removeSessionHarnessWebRTCConfig(goConf)
-		}
 		return nil
 	})
 }
@@ -566,11 +482,6 @@ func removeDebugTraceConfig(goConf *bldr_plugin_compiler_go.Config) {
 	delete(devConf.ConfigSet, "debug-trace")
 }
 
-func removeSessionHarnessWebRTCConfig(goConf *bldr_plugin_compiler_go.Config) {
-	goConf.GoPkgs = removeGoPkg(goConf.GetGoPkgs(), "github.com/s4wave/spacewave/net/transport/webrtc")
-	delete(goConf.ConfigSet, "e2e-session-harness-webrtc")
-}
-
 func removeGoPkg(pkgs []string, remove string) []string {
 	out := pkgs[:0]
 	for _, pkg := range pkgs {
@@ -590,15 +501,4 @@ func normalizeWorkerMode(raw string) (WorkerMode, error) {
 	default:
 		return "", errors.Errorf("unsupported %s value %q, expected dedicated or shared", E2EWasmWorkerModeEnv, raw)
 	}
-}
-
-func copyOptionalTinyGoEnv(srcKey, dstKey string) error {
-	value := strings.TrimSpace(os.Getenv(srcKey))
-	if value == "" {
-		return nil
-	}
-	if err := os.Setenv(dstKey, value); err != nil {
-		return errors.Wrapf(err, "set %s", dstKey)
-	}
-	return nil
 }

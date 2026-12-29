@@ -122,17 +122,13 @@ func TestResolveDistGoCompiler(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The TinyGo compiler config must resolve to the TinyGo compiler.
-	goCompiler, err := resolveDistGoCompiler(platform, plugin_compiler_go.GoCompiler_GO_COMPILER_TINYGO)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if goCompiler != gocompiler.GoCompilerTinyGo {
-		t.Fatalf("goCompiler = %s, want %s", goCompiler, gocompiler.GoCompilerTinyGo)
+	// Browser targets must refuse TinyGo even when explicitly configured.
+	if _, err := resolveDistGoCompiler(platform, plugin_compiler_go.GoCompiler_GO_COMPILER_TINYGO); err == nil {
+		t.Fatal("resolveDistGoCompiler(web/js/wasm, GO_COMPILER_TINYGO) error = nil, want refusal")
 	}
 
 	// The GoScript compiler config must resolve to the GoScript compiler.
-	goCompiler, err = resolveDistGoCompiler(platform, plugin_compiler_go.GoCompiler_GO_COMPILER_GOSCRIPT)
+	goCompiler, err := resolveDistGoCompiler(platform, plugin_compiler_go.GoCompiler_GO_COMPILER_GOSCRIPT)
 	if err != nil {
 		t.Fatal(err)
 	}

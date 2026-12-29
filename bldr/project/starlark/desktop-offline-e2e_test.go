@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aperturerobotics/fastjson"
 	bldr_dist_compiler "github.com/s4wave/spacewave/bldr/dist/compiler"
 	bldr_plugin_compiler_go "github.com/s4wave/spacewave/bldr/plugin/compiler/go"
-	spacewave_launcher_controller "github.com/s4wave/spacewave/core/provider/spacewave/launcher/controller"
 )
 
 // TestDesktopOfflineE2EConfig audits the composed fixture before its artifact
@@ -87,11 +87,11 @@ func TestDesktopOfflineE2EConfig(t *testing.T) {
 	if len(launcher.GetHostConfigSet()) != 0 || launcher.GetConfigSet()["release-world"] != nil {
 		t.Fatal("offline launcher mounts a Release World provider")
 	}
-	var fetch spacewave_launcher_controller.Config
-	if err := fetch.UnmarshalJSON(launcher.GetConfigSet()["spacewave-launcher"].GetConfig()); err != nil {
+	fetchVal, err := fastjson.ParseBytes(launcher.GetConfigSet()["spacewave-launcher"].GetConfig())
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !fetch.GetDisableEndpointFetch() || len(fetch.GetEndpoints()) != 0 || len(fetch.GetDistPeerIds()) != 0 {
+	if !fetchVal.GetBool("disableEndpointFetch") || len(fetchVal.GetArray("endpoints")) != 0 || len(fetchVal.GetArray("distPeerIds")) != 0 {
 		t.Fatalf("offline launcher can fetch a distribution: %s", launcherManifest.GetBuilder().GetConfig())
 	}
 

@@ -31,10 +31,6 @@ func (BrowserDriver) NewBroadcastChannel(name string) (js.Value, error) {
 	if name == "" {
 		return js.Undefined(), errors.New("broadcast channel name required")
 	}
-	if useTinyGoBroadcastHelpers() {
-		return newTinyGoBroadcastChannel(name), nil
-	}
-
 	newChannel := js.Global().Get(bldrOPFSBroadcastChannelNew)
 	if jsFuncAvailable(newChannel) {
 		return newChannel.Invoke(name), nil
@@ -56,11 +52,6 @@ func (BrowserDriver) SendBroadcastChannel(channel js.Value, msg BroadcastMessage
 	if channel.IsUndefined() || channel.IsNull() {
 		return errors.New("broadcast channel unavailable")
 	}
-	if useTinyGoBroadcastHelpers() {
-		sendTinyGoBroadcast(channel, int(msg.ShardID), msg.Generation)
-		return nil
-	}
-
 	send := js.Global().Get(bldrOPFSBroadcastSend)
 	if jsFuncAvailable(send) {
 		send.Invoke(
@@ -93,11 +84,6 @@ func (BrowserDriver) CloseBroadcastChannel(channel js.Value) error {
 	if channel.IsUndefined() || channel.IsNull() {
 		return nil
 	}
-	if useTinyGoBroadcastHelpers() {
-		closeTinyGoBroadcastChannel(channel)
-		return nil
-	}
-
 	closeChannel := js.Global().Get(bldrOPFSBroadcastClose)
 	if jsFuncAvailable(closeChannel) {
 		closeChannel.Invoke(channel)

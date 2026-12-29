@@ -14,5 +14,5 @@ dlv debug \
     --state-path ./prototypes/bundle-js-vite/.bldr \
     -c ./prototypes/bundle-js-vite/bldr.yaml \
     start \
-    web --wasm
+    web
 

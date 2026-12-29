@@ -16,21 +16,21 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// TestBuildWebWasmPluginScriptPreservesDefaultExport drives the real TinyGo
+// TestBuildWebWasmPluginScriptPreservesDefaultExport drives the real Go WASM
 // plugin wrapper bundle over the real plugin-wasm.ts sources and asserts the
 // emitted ES module keeps a callable default export. The plugin worker imports
 // the built module and rejects it with "does not have a default export
 // function" when the default export is missing.
 //
-// The test needs tinygo, bun, and a preinstalled bldr/dist/deps dependency
+// The test needs go, bun, and a preinstalled bldr/dist/deps dependency
 // root. The test skips instead of downloading anything when the tools or
 // dependency root are absent so the default suite stays hermetic.
 func TestBuildWebWasmPluginScriptPreservesDefaultExport(t *testing.T) {
-	// Require the local tools needed to bundle the real TinyGo wrapper.
+	// Require the local tools needed to bundle the real Go WASM wrapper.
 	if testing.Short() {
 		t.Skip("bundling test requires local tooling")
 	}
-	for _, tool := range []string{"tinygo", "bun"} {
+	for _, tool := range []string{"go", "bun"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("%s not available for real wrapper bundle test", tool)
 		}
@@ -100,7 +100,7 @@ func TestBuildWebWasmPluginScriptPreservesDefaultExport(t *testing.T) {
 		filepath.Join(distRoot, "vendor", "github.com", "aperturerobotics", "controllerbus"),
 	)
 
-	// Build the TinyGo wrapper as the plugin worker loads it.
+	// Build the Go WASM wrapper as the plugin worker loads it.
 	outDir := t.TempDir()
 	outPath := filepath.Join(outDir, "spacewave-core.mjs")
 	if _, err := BuildWebWasmPluginScript(
@@ -109,11 +109,10 @@ func TestBuildWebWasmPluginScriptPreservesDefaultExport(t *testing.T) {
 		distRoot,
 		outPath,
 		"spacewave-core.wasm",
-		true, // useTinygo
 		true, // minify matches dev serving
 		false,
 	); err != nil {
-		t.Fatalf("build tinygo plugin script: %v", err)
+		t.Fatalf("build wasm plugin script: %v", err)
 	}
 
 	// Verify the emitted plugin module has a callable default export.

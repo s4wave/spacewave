@@ -20,9 +20,6 @@ import (
 // webRuntimeWasmDir is the repo sub-dir for the web runtime wasm entrypoint.
 const webRuntimeWasmDir = "web/runtime/wasm"
 
-// nodeStubsPath is the repo sub-dir for the node stubs.
-const nodeStubsPath = "web/runtime/wasm/node-stubs.js"
-
 // validWasmSuffixes are the set of allowed .wasm suffixes.
 var validWasmSuffixes = []string{
 	".wasm",
@@ -47,7 +44,7 @@ func HasValidWasmExtension(filePath string) bool {
 //
 // outPath should have a .mjs suffix.
 // entrypointPath should be foo.wasm (relative to script location).
-func BuildWebWasmPluginScript(ctx context.Context, le *logrus.Entry, bldrDistRoot, outPath, entrypointPath string, useTinygo, minify, sourcemaps bool) ([]string, error) {
+func BuildWebWasmPluginScript(ctx context.Context, le *logrus.Entry, bldrDistRoot, outPath, entrypointPath string, minify, sourcemaps bool) ([]string, error) {
 	// Require a supported Wasm entrypoint before preparing the plugin bundle.
 	if !HasValidWasmExtension(entrypointPath) {
 		if entrypointPath == "" {
@@ -56,8 +53,8 @@ func BuildWebWasmPluginScript(ctx context.Context, le *logrus.Entry, bldrDistRoo
 		return nil, errors.Errorf("plugin-wasm: entrypoint path must end in %s: %s", strings.Join(validWasmSuffixes, " or "), entrypointPath)
 	}
 
-	// Locate the Wasm execution support for the selected Go compiler.
-	wasmExecFile, err := gocompiler.GetWasmExecPath(ctx, le, useTinygo)
+	// Locate Go's Wasm execution shim.
+	wasmExecFile, err := gocompiler.GetWasmExecPath(ctx, le)
 	if err != nil {
 		return nil, err
 	}
@@ -72,22 +69,7 @@ func BuildWebWasmPluginScript(ctx context.Context, le *logrus.Entry, bldrDistRoo
 		sourceMap = "both"
 	}
 
-	// Prepare runtime injection and TinyGo browser source overrides.
-	inject := []string{wasmExecFile}
-	var external []string
-	var sourceOverrides map[string]string
-	if useTinygo {
-		nodeStubsLoc := distpath.Resolve(bldrDistRoot, nodeStubsPath)
-		inject = append([]string{nodeStubsLoc}, inject...)
-		external = []string{"fs", "crypto", "util", "node:fs", "node:crypto", "node:util"}
-		patched, err := entrypoint_browser_bundle.LoadTinyGoWasmExecSource(wasmExecFile)
-		if err != nil {
-			return nil, err
-		}
-		sourceOverrides = map[string]string{wasmExecFile: patched}
-	}
-
-	// Bundle the Wasm plugin wrapper with the selected runtime support.
+	// Bundle the Wasm plugin wrapper with Go's wasm_exec.js shim.
 	result, err := bldr_web_bundler_rolldown.Build(
 		ctx,
 		le,
@@ -117,10 +99,8 @@ func BuildWebWasmPluginScript(ctx context.Context, le *logrus.Entry, bldrDistRoo
 				"BLDR_IS_PLUGIN":         "true",
 				"BLDR_PLUGIN_ENTRYPOINT": strconv.Quote(entrypointPath),
 			},
-			External:        external,
-			Loaders:         map[string]string{".wasm": "asset"},
-			Inject:          inject,
-			SourceOverrides: sourceOverrides,
+			Loaders: map[string]string{".wasm": "asset"},
+			Inject:  []string{wasmExecFile},
 		},
 	)
 	if err != nil {

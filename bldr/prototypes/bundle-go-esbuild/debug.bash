@@ -13,5 +13,5 @@ dlv debug \
     --state-path ./prototypes/bundle-go-esbuild/.bldr \
     -c ./prototypes/bundle-go-esbuild/bldr.yaml \
     start \
-    web --wasm
+    web
 

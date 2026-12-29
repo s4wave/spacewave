@@ -15,4 +15,4 @@ npm run go:run -- \
     --state-path ./prototypes/bundle-esbuild/.bldr \
     -c ./prototypes/bundle-esbuild/bldr.yaml \
     start \
-    web --wasm
+    web

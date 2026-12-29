@@ -1,7 +1,6 @@
 package chrometest
 
 import (
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -55,120 +54,6 @@ func TestOpfsChromeLargeWriteReadList(t *testing.T) {
 		root:       root,
 		iterations: 8 * 1024 * 1024,
 		batch:      4,
-	})
-}
-
-// TestOpfsChromeTinyGoPipeWriteLoop checks TinyGo pipe streaming independently of storage.
-func TestOpfsChromeTinyGoPipeWriteLoop(t *testing.T) {
-	// Require the selected browser profile and TinyGo compiler for the worker scenario.
-	requireChromeProfile(t, chromeSmoke)
-	if os.Getenv(tinyGoEnv) != "1" && !strings.EqualFold(os.Getenv(tinyGoEnv), "true") {
-		t.Skipf("set %s=1 to exercise the TinyGo io.Pipe scheduling path", tinyGoEnv)
-	}
-
-	// Open a browser session for the selected OPFS worker scenario.
-	h := newChromeHarness(t)
-	s := h.newSession(t)
-	defer s.close(t)
-
-	// Run the TinyGo pipe streaming scenario in a fresh OPFS root.
-	root := "opfs-chrome-pipe-write-loop-" + time.Now().Format("150405.000000000")
-	s.runWorker(t, workerArgs{
-		scenario:   "pipe-write-loop",
-		root:       root,
-		iterations: 4 * 1024 * 1024,
-	})
-}
-
-// TestOpfsChromeTinyGoSRPCEchoLoop checks TinyGo calls over a multiplexed connection.
-func TestOpfsChromeTinyGoSRPCEchoLoop(t *testing.T) {
-	// Require the selected browser profile and TinyGo compiler for the worker scenario.
-	requireChromeProfile(t, chromeSmoke)
-	if os.Getenv(tinyGoEnv) != "1" && !strings.EqualFold(os.Getenv(tinyGoEnv), "true") {
-		t.Skipf("set %s=1 to exercise TinyGo SRPC unary call liveness", tinyGoEnv)
-	}
-
-	// Open a browser session for the selected OPFS worker scenario.
-	h := newChromeHarness(t)
-	s := h.newSession(t)
-	defer s.close(t)
-
-	// Run the TinyGo unary RPC scenario in a fresh OPFS root.
-	root := "opfs-chrome-srpc-echo-loop-" + time.Now().Format("150405.000000000")
-	s.runWorker(t, workerArgs{
-		scenario:   "srpc-echo-loop",
-		root:       root,
-		iterations: envIntDefault(t, largeSizeEnv, 128),
-		batch:      envIntDefault(t, resourceReadChunkEnv, 4096),
-	})
-}
-
-// TestOpfsChromeTinyGoSRPCRpcStreamEchoLoop checks TinyGo calls through nested RPC streams.
-func TestOpfsChromeTinyGoSRPCRpcStreamEchoLoop(t *testing.T) {
-	// Require the selected browser profile and TinyGo compiler for the worker scenario.
-	requireChromeProfile(t, chromeSmoke)
-	if os.Getenv(tinyGoEnv) != "1" && !strings.EqualFold(os.Getenv(tinyGoEnv), "true") {
-		t.Skipf("set %s=1 to exercise TinyGo SRPC-over-rpcstream liveness", tinyGoEnv)
-	}
-
-	// Open a browser session for the selected OPFS worker scenario.
-	h := newChromeHarness(t)
-	s := h.newSession(t)
-	defer s.close(t)
-
-	// Run the TinyGo nested RPC scenario in a fresh OPFS root.
-	root := "opfs-chrome-srpc-rpcstream-echo-loop-" + time.Now().Format("150405.000000000")
-	s.runWorker(t, workerArgs{
-		scenario:   "srpc-rpcstream-echo-loop",
-		root:       root,
-		iterations: envIntDefault(t, largeSizeEnv, 128),
-		batch:      envIntDefault(t, resourceReadChunkEnv, 4096),
-	})
-}
-
-// TestOpfsChromeTinyGoResourceEchoLoop checks TinyGo resource reference calls.
-func TestOpfsChromeTinyGoResourceEchoLoop(t *testing.T) {
-	// Require the selected browser profile and TinyGo compiler for the worker scenario.
-	requireChromeProfile(t, chromeSmoke)
-	if os.Getenv(tinyGoEnv) != "1" && !strings.EqualFold(os.Getenv(tinyGoEnv), "true") {
-		t.Skipf("set %s=1 to exercise TinyGo resource-routed SRPC liveness", tinyGoEnv)
-	}
-
-	// Open a browser session for the selected OPFS worker scenario.
-	h := newChromeHarness(t)
-	s := h.newSession(t)
-	defer s.close(t)
-
-	// Run TinyGo resource calls in a fresh OPFS root.
-	root := "opfs-chrome-resource-echo-loop-" + time.Now().Format("150405.000000000")
-	s.runWorker(t, workerArgs{
-		scenario:   "resource-echo-loop",
-		root:       root,
-		iterations: envIntDefault(t, largeSizeEnv, 128),
-		batch:      envIntDefault(t, resourceReadChunkEnv, 4096),
-	})
-}
-
-// TestOpfsChromeTinyGoLargeWriteReadList checks large raw OPFS files under TinyGo.
-func TestOpfsChromeTinyGoLargeWriteReadList(t *testing.T) {
-	// Require the selected browser profile and TinyGo compiler for the worker scenario.
-	requireChromeProfile(t, chromeSmoke)
-	if os.Getenv(tinyGoEnv) != "1" && !strings.EqualFold(os.Getenv(tinyGoEnv), "true") {
-		t.Skipf("set %s=1 to exercise the TinyGo OPFS helper ABI", tinyGoEnv)
-	}
-
-	// Open a browser session for the selected OPFS worker scenario.
-	h := newChromeHarness(t)
-	s := h.newSession(t)
-	defer s.close(t)
-
-	// Run large TinyGo file writes and readback in a fresh OPFS root.
-	root := s.resetRoot(t, "opfs-chrome-large-write-read-list-")
-	s.runWorker(t, workerArgs{
-		scenario:   "large-write-read-list",
-		root:       root,
-		iterations: envIntDefault(t, largeSizeEnv, 68056093),
-		batch:      1,
 	})
 }
 

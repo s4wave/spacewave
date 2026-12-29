@@ -1,12 +1,14 @@
 package gocompiler
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
 	bldr_platform "github.com/s4wave/spacewave/bldr/platform"
+	bldr_platform_go "github.com/s4wave/spacewave/bldr/platform/go"
 )
 
 func TestNewBuildTagsDoNotDependOnReleaseEnv(t *testing.T) {
@@ -163,13 +165,13 @@ func TestTinyGoStackSizeRejectsUnsafeValue(t *testing.T) {
 	}
 }
 
-func TestTinyGoBrowserReleaseArgsIncludeNoDebugAndNoDWARF(t *testing.T) {
-	// Configure the TinyGo environment for this compiler argument case.
+func TestTinyGoNonBrowserReleaseArgsIncludeNoDebug(t *testing.T) {
+	// Configure the TinyGo environment for a non-browser WASI target.
 	clearTinyGoOptionEnv(t)
 	t.Setenv(TinyGoProfileEnv, TinyGoProfileFast)
 
 	// Resolve the compiler arguments for the configured TinyGo policy.
-	platform := parseTestPlatform(t, "web/js/wasm")
+	platform := parseTestPlatform(t, "desktop/wasi/wasm")
 	args, err := newTinyGoBuildArgs(platform, bldr_manifest.BuildType_RELEASE, "spacewave-core.wasm", []string{"build_type_release", "purego"})
 	if err != nil {
 		t.Fatal(err)
@@ -178,23 +180,20 @@ func TestTinyGoBrowserReleaseArgsIncludeNoDebugAndNoDWARF(t *testing.T) {
 	// Verify every required TinyGo compiler argument.
 	for _, want := range []string{
 		"-target",
-		"wasm",
+		"wasm-unknown",
 		"-opt=1",
 		"-gc=leaking",
 		"-stack-size=" + TinyGoDefaultStackSize,
 		"-interp-timeout=10m",
 		"-no-debug",
-		tinyGoInternalNoDWARFArg,
-		"-tags=build_type_release purego " + BldrTinyGoJSImportBuildTag,
+		"-tags=build_type_release purego",
 	} {
-
-		// Verify the required TinyGo compiler arguments.
 		if !slices.Contains(args, want) {
 			t.Fatalf("tinygo release args = %v, want %s", args, want)
 		}
 	}
 
-	// Verify that TinyGo omits the unconfigured compiler option.
+	// Verify that TinyGo omits the unconfigured scheduler option.
 	for _, arg := range args {
 		if strings.HasPrefix(arg, "-scheduler=") {
 			t.Fatalf("tinygo release args should keep scheduler explicit-only: %v", args)
@@ -202,35 +201,45 @@ func TestTinyGoBrowserReleaseArgsIncludeNoDebugAndNoDWARF(t *testing.T) {
 	}
 }
 
-func TestTinyGoBrowserReleaseDebugInfoKeepsDWARF(t *testing.T) {
-	// Configure the TinyGo environment for this compiler argument case.
+func TestTinyGoBuildArgsRefusesBrowserTargets(t *testing.T) {
+	clearTinyGoOptionEnv(t)
+	for _, platformID := range []string{"web/js/wasm", "js", "cloudflare-workers"} {
+		t.Run(platformID, func(t *testing.T) {
+			platform := parseTestPlatform(t, platformID)
+			_, err := newTinyGoBuildArgs(platform, bldr_manifest.BuildType_RELEASE, "spacewave-core.wasm", []string{"build_type_release", "purego"})
+			if !errors.Is(err, bldr_platform_go.ErrTinyGoUnsupported) {
+				t.Fatalf("newTinyGoBuildArgs(%s) error = %v, want ErrTinyGoUnsupported", platformID, err)
+			}
+		})
+	}
+}
+
+func TestTinyGoReleaseDebugInfoKeepsDebug(t *testing.T) {
+	// Configure the TinyGo environment with debug info enabled.
 	clearTinyGoOptionEnv(t)
 	t.Setenv(TinyGoProfileEnv, TinyGoProfileFast)
 	t.Setenv(TinyGoDebugInfoEnv, "true")
 
-	// Resolve the compiler arguments for the configured TinyGo policy.
-	platform := parseTestPlatform(t, "web/js/wasm")
+	// Resolve the compiler arguments for a non-browser target.
+	platform := parseTestPlatform(t, "desktop/wasi/wasm")
 	args, err := newTinyGoBuildArgs(platform, bldr_manifest.BuildType_RELEASE, "spacewave-core.wasm", []string{"build_type_release", "purego"})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Verify the excluded TinyGo compiler arguments.
+	// Verify debug info is preserved when requested.
 	if slices.Contains(args, "-no-debug") {
 		t.Fatalf("tinygo debug args should keep debug info: %v", args)
-	}
-	if slices.Contains(args, tinyGoInternalNoDWARFArg) {
-		t.Fatalf("tinygo debug args should keep DWARF: %v", args)
 	}
 }
 
 func TestTinyGoDebugInfoRejectsUnknownValue(t *testing.T) {
-	// Configure the TinyGo environment for this compiler argument case.
+	// Configure an invalid TinyGo debug info environment value.
 	clearTinyGoOptionEnv(t)
 	t.Setenv(TinyGoDebugInfoEnv, "sometimes")
 
-	// Resolve the compiler arguments for the configured TinyGo policy.
-	platform := parseTestPlatform(t, "web/js/wasm")
+	// Resolve the compiler arguments for a non-browser target.
+	platform := parseTestPlatform(t, "desktop/wasi/wasm")
 	_, err := newTinyGoBuildArgs(platform, bldr_manifest.BuildType_RELEASE, "spacewave-core.wasm", []string{"build_type_release", "purego"})
 	if err == nil {
 		t.Fatal("expected invalid TinyGo debug info env to fail")
@@ -335,55 +344,6 @@ func TestGoWasmOptimizeRejectsUnknownValue(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), GoWasmOptimizeEnv) {
 		t.Fatalf("error = %q, want %s", err.Error(), GoWasmOptimizeEnv)
-	}
-}
-
-func TestTinyGoBrowserDevArgsDoNotUseInternalNoDWARF(t *testing.T) {
-	// Configure an invalid Go wasm optimization setting.
-	clearTinyGoOptionEnv(t)
-	t.Setenv(TinyGoProfileEnv, TinyGoProfileFast)
-
-	// Resolve the invalid Go wasm optimization setting.
-	platform := parseTestPlatform(t, "web/js/wasm")
-	args, err := newTinyGoBuildArgs(platform, bldr_manifest.BuildType_DEV, "spacewave-core.wasm", []string{"build_type_dev", "purego"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify the required TinyGo compiler arguments.
-	if !slices.Contains(args, "-no-debug") {
-		t.Fatalf("tinygo web dev args = %v, want existing non-native -no-debug behavior", args)
-	}
-
-	// Verify the excluded TinyGo compiler arguments.
-	if slices.Contains(args, tinyGoInternalNoDWARFArg) {
-		t.Fatalf("tinygo web dev args should not use release-only %s: %v", tinyGoInternalNoDWARFArg, args)
-	}
-}
-
-func TestTinyGoNonBrowserReleaseArgsDoNotUseInternalNoDWARF(t *testing.T) {
-	// Configure the TinyGo environment for this compiler argument case.
-	clearTinyGoOptionEnv(t)
-	t.Setenv(TinyGoProfileEnv, TinyGoProfileFast)
-
-	// Resolve the compiler arguments for the configured TinyGo policy.
-	platform := parseTestPlatform(t, "web/wasi/wasm")
-	args, err := newTinyGoBuildArgs(platform, bldr_manifest.BuildType_RELEASE, "spacewave-core.wasm", []string{"build_type_release", "purego"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify the required TinyGo compiler arguments.
-	if !slices.Contains(args, "-no-debug") {
-		t.Fatalf("tinygo wasi release args = %v, want release -no-debug behavior", args)
-	}
-
-	// Verify the excluded TinyGo compiler arguments.
-	if slices.Contains(args, tinyGoInternalNoDWARFArg) {
-		t.Fatalf("tinygo wasi release args should not use browser-only %s: %v", tinyGoInternalNoDWARFArg, args)
-	}
-	if slices.Contains(args, "-tags=build_type_release purego "+BldrTinyGoJSImportBuildTag) {
-		t.Fatalf("tinygo wasi release args should not use browser-only JS imports tag: %v", args)
 	}
 }
 

@@ -3,16 +3,13 @@ package gocompiler
 import (
 	"github.com/aperturerobotics/util/enabled"
 	bldr_platform "github.com/s4wave/spacewave/bldr/platform"
-	bldr_platform_go "github.com/s4wave/spacewave/bldr/platform/go"
 )
 
-// DefaultTinyGoEnabled returns true for release browser WebAssembly builds.
-func DefaultTinyGoEnabled(buildPlatform bldr_platform.Platform, isRelease bool) bool {
-	if !isRelease || !bldr_platform.IsWebPlatform(buildPlatform) {
-		return false
-	}
-	target, err := bldr_platform_go.PlatformToTinyGoTarget(buildPlatform)
-	return err == nil && target == "wasm"
+// DefaultTinyGoEnabled reports whether TinyGo is selected by default for a
+// build platform. Browser builds use GoScript, so TinyGo is always opt-in for
+// supported non-browser targets.
+func DefaultTinyGoEnabled(_ bldr_platform.Platform, _ bool) bool {
+	return false
 }
 
 // ResolveTinyGoEnabled resolves TinyGo policy and validates supported platforms.

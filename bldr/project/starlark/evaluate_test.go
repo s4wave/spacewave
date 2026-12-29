@@ -722,15 +722,6 @@ func TestEvaluateRootDesktopReleaseBuildsJsEmbeds(t *testing.T) {
 		t.Fatal("release-web-e2e-assets should override spacewave-launcher")
 	}
 
-	// Check the TinyGo asset build target and its CLI plugin manifest.
-	tinygoE2EAssetBuild := result.Config.GetBuild()["release-web-e2e-tinygo-assets"]
-	if tinygoE2EAssetBuild == nil {
-		t.Fatal("build target 'release-web-e2e-tinygo-assets' not found")
-	}
-	if !slices.Contains(tinygoE2EAssetBuild.GetManifests(), "spacewave-cli-plugin") {
-		t.Fatalf("release-web-e2e-tinygo-assets manifests missing spacewave-cli-plugin: %v", tinygoE2EAssetBuild.GetManifests())
-	}
-
 	// Restrict the separate distribution phase to its JavaScript host output.
 	e2eDistBuild := result.Config.GetBuild()["release-web-e2e-dist"]
 	if e2eDistBuild == nil {
@@ -902,69 +893,18 @@ func TestEvaluateRootDesktopStatusProjectorPlatformBoundary(t *testing.T) {
 		t.Fatalf("js spacewave-core goCompiler: got %s, want GO_COMPILER_DEFAULT", jsConf.GetGoCompiler())
 	}
 
-	// Resolve the TinyGo proof lane without admitting native-only services.
-	tinygoBuild := result.Config.GetBuild()["plugin-release-browser-tinygo"]
-	if tinygoBuild == nil {
-		t.Fatal("build target 'plugin-release-browser-tinygo' not found")
-	}
-	tinygoOverride := tinygoBuild.GetManifestOverrides()["spacewave-core"]
-	if tinygoOverride == nil {
-		t.Fatal("spacewave-core TinyGo proof override not found")
-	}
-	tinygoCoreConf := mustGoPluginConfig(t, tinygoOverride.GetConfig())
-	tinygoWebConf := flattenGoConfigForPlatform(t, tinygoCoreConf, "web/js/wasm")
-	assertGoConfigOmitsDesktopStatusProjector(t, "TinyGo web spacewave-core", tinygoWebConf)
-	if tinygoWebConf.GetGoCompiler() != bldr_plugin_compiler_go.GoCompiler_GO_COMPILER_TINYGO {
-		t.Fatalf("TinyGo web spacewave-core goCompiler: got %s, want GO_COMPILER_TINYGO", tinygoWebConf.GetGoCompiler())
-	}
-
-	// Match the TinyGo release host with its platform-specific core.
-	tinygoReleaseBuild := result.Config.GetBuild()["release-web-tinygo"]
-	if tinygoReleaseBuild == nil {
-		t.Fatal("build target 'release-web-tinygo' not found")
-	}
-	tinygoReleaseOverride := tinygoReleaseBuild.GetManifestOverrides()["spacewave-core"]
-	if tinygoReleaseOverride == nil {
-		t.Fatal("spacewave-core TinyGo release-web override not found")
-	}
-	tinygoReleaseCoreConf := mustGoPluginConfig(t, tinygoReleaseOverride.GetConfig())
-	tinygoReleaseWebConf := flattenGoConfigForPlatform(t, tinygoReleaseCoreConf, "web/js/wasm")
-	if tinygoReleaseWebConf.GetGoCompiler() != bldr_plugin_compiler_go.GoCompiler_GO_COMPILER_TINYGO {
-		t.Fatalf("TinyGo release-web spacewave-core goCompiler: got %s, want GO_COMPILER_TINYGO", tinygoReleaseWebConf.GetGoCompiler())
-	}
-
-	// Assert the TinyGo browser override startup closure.
-	tinygoReleaseBrowserOverride := tinygoReleaseBuild.GetManifestOverrides()["spacewave-browser"]
-	if tinygoReleaseBrowserOverride == nil {
-		t.Fatal("spacewave-browser TinyGo release-web override not found")
-	}
-	tinygoReleaseDistConf := mustDistConfig(t, tinygoReleaseBrowserOverride.GetConfig())
-	assertDistBrowserStartupClosure(t, "release-web-tinygo", tinygoReleaseDistConf, "web/js/wasm")
-
-	// Require the complete embedded fixture on the TinyGo lane.
-	tinygoE2EReleaseBuild := result.Config.GetBuild()["release-web-e2e-tinygo"]
-	if tinygoE2EReleaseBuild == nil {
-		t.Fatal("build target 'release-web-e2e-tinygo' not found")
-	}
-	tinygoE2EBrowserOverride := tinygoE2EReleaseBuild.GetManifestOverrides()["spacewave-browser"]
-	if tinygoE2EBrowserOverride == nil {
-		t.Fatal("spacewave-browser TinyGo release-web e2e override not found")
-	}
-	tinygoE2EDistConf := mustDistConfig(t, tinygoE2EBrowserOverride.GetConfig())
-	assertDistBrowserStartupClosure(
-		t,
+	// Verify the deleted TinyGo browser build targets stay absent.
+	for _, deleted := range []string{
+		"release-web-e2e-tinygo-core",
+		"release-web-e2e-tinygo-assets",
+		"release-web-tinygo",
 		"release-web-e2e-tinygo",
-		tinygoE2EDistConf,
-		"web/js/wasm",
-		distEmbedManifestWant{manifestID: "spacewave-core", platformID: "web/js/wasm"},
-		distEmbedManifestWant{manifestID: "spacewave-web", platformID: "js"},
-		distEmbedManifestWant{manifestID: "spacewave-code", platformID: "js"},
-		distEmbedManifestWant{manifestID: "spacewave-app", platformID: "js"},
-		distEmbedManifestWant{manifestID: "web", platformID: "web/js/wasm"},
-		distEmbedManifestWant{manifestID: "spacewave-notes", platformID: "js"},
-		distEmbedManifestWant{manifestID: "spacewave-notes", platformID: "web/js/wasm"},
-		distEmbedManifestWant{manifestID: "spacewave-sql", platformID: "js"},
-	)
+		"plugin-release-browser-tinygo",
+	} {
+		if result.Config.GetBuild()[deleted] != nil {
+			t.Fatalf("deleted TinyGo browser build target %q still exists", deleted)
+		}
+	}
 
 	// Keep GoScript core, launcher, and embeds on the same selected compiler.
 	goscriptE2EReleaseBuild := result.Config.GetBuild()["release-web-e2e-goscript"]

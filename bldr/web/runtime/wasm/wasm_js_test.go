@@ -416,51 +416,9 @@ func signal(ch chan struct{}) {
 	}
 }
 
-// installTinyGoTestHelpers installs byte bridge helpers for the test lifetime.
-func installTinyGoTestHelpers(t *testing.T) {
-	t.Helper()
-
-	global := js.Global()
-	prevNewBytes := global.Get("BLDR_TINYGO_NEW_BYTES")
-	prevPushBytes := global.Get(tinyGoPushBytes)
-	prevPostBytes := global.Get("BLDR_TINYGO_POST_BYTES")
-	newBytes := js.FuncOf(func(this js.Value, args []js.Value) any {
-		return js.Global().Get("Uint8Array").New(args[0].Int())
-	})
-	pushBytes := js.FuncOf(func(this js.Value, args []js.Value) any {
-		sink := args[0]
-		sink.Call("push", copyUint8Array(args[1]))
-		return true
-	})
-	postBytes := js.FuncOf(func(this js.Value, args []js.Value) any {
-		port := args[0]
-		port.Call("postMessage", copyUint8Array(args[1]))
-		return true
-	})
-	global.Set("BLDR_TINYGO_NEW_BYTES", newBytes)
-	global.Set(tinyGoPushBytes, pushBytes)
-	global.Set("BLDR_TINYGO_POST_BYTES", postBytes)
-	t.Cleanup(func() {
-		global.Set("BLDR_TINYGO_NEW_BYTES", prevNewBytes)
-		global.Set(tinyGoPushBytes, prevPushBytes)
-		global.Set("BLDR_TINYGO_POST_BYTES", prevPostBytes)
-		newBytes.Release()
-		pushBytes.Release()
-		postBytes.Release()
-	})
-}
-
-// copyUint8Array clones the input with JS-owned storage.
-func copyUint8Array(value js.Value) js.Value {
-	cloned := js.Global().Get("Uint8Array").New(value.Get("byteLength").Int())
-	cloned.Call("set", value)
-	return cloned
-}
-
 // newOpenStreamHarness constructs a controllable JS stream bridge.
 func newOpenStreamHarness(t *testing.T) *openStreamHarness {
 	t.Helper()
-	installTinyGoTestHelpers(t)
 
 	functionCtor := js.Global().Get("Function")
 	if functionCtor.IsUndefined() || functionCtor.IsNull() {
@@ -549,7 +507,6 @@ func newOpenStreamHarness(t *testing.T) *openStreamHarness {
 // newAcceptStreamHarness constructs a JS bridge with an observable MessagePort.
 func newAcceptStreamHarness(t *testing.T) *acceptStreamHarness {
 	t.Helper()
-	installTinyGoTestHelpers(t)
 
 	functionCtor := js.Global().Get("Function")
 	if functionCtor.IsUndefined() || functionCtor.IsNull() {

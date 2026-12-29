@@ -146,11 +146,6 @@ func bootSharedHarness() (*Harness, error) {
 	// Apply the compiler-specific boot options.
 	switch compiler {
 	case E2EWasmCompilerGo:
-	case E2EWasmCompilerTinyGo:
-		if err := ApplyE2EWasmTinyGoCompilerEnv(); err != nil {
-			return nil, errors.Wrap(err, "configure TinyGo e2e wasm compiler env")
-		}
-		opts = append(opts, WithTinyGoCore())
 	case E2EWasmCompilerGoScript:
 		opts = append(opts, WithGoScriptBrowserStartup())
 	}
@@ -279,14 +274,7 @@ const quicRwcFixtureDeadline = 45 * time.Second
 // exchange a stream payload over detached RTCDataChannels transferred into one
 // browser worker.
 func TestBrowserWorkerQuicRwcFixture(t *testing.T) {
-	// Resolve the e2e wasm compiler and skip TinyGo.
-	compiler, err := ResolveE2EWasmCompiler()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if compiler == E2EWasmCompilerTinyGo {
-		t.Skip("browser QUIC fixture requires a compiler with pion/webrtc support")
-	}
+	// Start a clean session with a bounded context and fixture payload.
 	sess := harness(t).NewCleanSession(t)
 	ctx, cancel := context.WithTimeout(harness(t).Context(), quicRwcFixtureDeadline)
 	defer cancel()

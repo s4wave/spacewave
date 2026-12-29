@@ -175,14 +175,10 @@ func TestReleaseLauncherBrowserAndNativeAuthorityComposition(t *testing.T) {
 		compiler bldr_plugin_compiler_go.GoCompiler
 	}{
 		{"release-web", "js", bldr_plugin_compiler_go.GoCompiler_GO_COMPILER_GOSCRIPT},
-		{"release-web-tinygo", "web", bldr_plugin_compiler_go.GoCompiler_GO_COMPILER_TINYGO},
 	} {
 		t.Run(tc.build, func(t *testing.T) {
 			// Decode the selected browser launcher and verify its platform selection.
 			build := result.Config.GetBuild()[tc.build]
-			if tc.build == "release-web-tinygo" && !slices.Equal(build.GetPlatformIds(), []string{"web/js/wasm"}) {
-				t.Fatalf("TinyGo release platforms = %v, want web/js/wasm only", build.GetPlatformIds())
-			}
 			override := build.GetManifestOverrides()["spacewave-launcher"]
 			if override == nil {
 				t.Fatal("missing browser launcher override")

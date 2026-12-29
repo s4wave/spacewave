@@ -1,6 +1,7 @@
 package bldr_platform_go
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
@@ -13,11 +14,12 @@ func TestTinyGoTarget(t *testing.T) {
 		expectedTarget string
 		expectError    bool
 	}{
-		{"web/wasi/wasm", "wasm-unknown", false},
 		{"desktop/wasi/wasm", "wasm-unknown", false},
-		{"web/js/wasm", "wasm", false},
+		{"web/wasi/wasm", "wasm-unknown", false},
+		{"web/js/wasm", "", true},
 		{"desktop/linux/amd64", "", true},
 		{"js", "", true},
+		{"cloudflare-workers", "", true},
 	}
 
 	for _, tc := range testCases {
@@ -34,6 +36,9 @@ func TestTinyGoTarget(t *testing.T) {
 			if tc.expectError {
 				if err == nil {
 					t.Fatalf("%s: expected error but got none", tc.platformID)
+				}
+				if !errors.Is(err, ErrTinyGoUnsupported) {
+					t.Fatalf("%s: expected ErrTinyGoUnsupported, got %v", tc.platformID, err)
 				}
 				return
 			}

@@ -64,14 +64,6 @@ func withGoCompiler(mode gocompiler.GoCompiler, fn func() error) error {
 	return fn()
 }
 
-// ExecuteWebWasmProject starts the browser-hosted devtool path with the
-// standard Go WebAssembly compiler.
-func (a *DevtoolArgs) ExecuteWebWasmProject(ctx context.Context) error {
-	return withGoCompiler(gocompiler.GoCompilerGo, func() error {
-		return a.executeWebProject(ctx, "Go/Wasm", "web/js/wasm")
-	})
-}
-
 // executeWebProject starts the browser host and labels the selected Go plugin
 // compiler in user-facing status.
 func (a *DevtoolArgs) executeWebProject(ctx context.Context, compilerName, goPluginPlatformID string) (err error) {
@@ -274,10 +266,6 @@ func (d *DevtoolBus) executeWebWasm(
 		entryBuildType = bldr_manifest.BuildType_RELEASE
 	}
 
-	// TinyGo does not compile cleanly yet, so keep it disabled.
-	tinygoCompatible := false
-	useTinygo := entryBuildType.IsRelease() && minifyEntrypoint && tinygoCompatible
-
 	// Create the wasm runtime output directory.
 	wasmRuntimeDir := filepath.Join(entrypointDir, "entrypoint")
 	if err := os.MkdirAll(wasmRuntimeDir, 0o755); err != nil {
@@ -381,7 +369,6 @@ func (d *DevtoolBus) executeWebWasm(
 		wasmRuntimeDir,
 		minifyEntrypoint,
 		!minifyEntrypoint,
-		useTinygo,
 		"./runtime.wasm",
 	); err != nil {
 		return err
@@ -399,8 +386,8 @@ func (d *DevtoolBus) executeWebWasm(
 		entrypointGoDir,
 		runtimeOut,
 		false, // disable cgo
-		useTinygo,
-		gocompiler.RuntimeStartupTraceBuildTagsForWebWasm(true, useTinygo),
+		false, // disable tinygo
+		gocompiler.RuntimeStartupTraceBuildTagsForWebWasm(true, false),
 		nil,
 		"", // pgoProfile
 	); err != nil {

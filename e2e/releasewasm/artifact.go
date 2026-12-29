@@ -18,26 +18,7 @@ import (
 const releaseWasmArtifactStoreRelPath = ".bldr/e2e-releasewasm/release-artifacts"
 
 var releaseWasmArtifactEnvKeys = []string{
-	E2EReleaseWasmTinyGoEnv,
 	E2EReleaseWasmGoScriptEnv,
-	E2EReleaseWasmTinyGoProfileEnv,
-	E2EReleaseWasmTinyGoOptEnv,
-	E2EReleaseWasmTinyGoPanicEnv,
-	E2EReleaseWasmTinyGoGCEnv,
-	E2EReleaseWasmTinyGoSchedulerEnv,
-	E2EReleaseWasmTinyGoStackSizeEnv,
-	E2EReleaseWasmTinyGoLLVMFeaturesEnv,
-	E2EReleaseWasmTinyGoInterpTimeoutEnv,
-	E2EReleaseWasmTinyGoDebugInfoEnv,
-	gocompiler.TinyGoProfileEnv,
-	gocompiler.TinyGoOptEnv,
-	gocompiler.TinyGoPanicStrategyEnv,
-	gocompiler.TinyGoGCEnv,
-	gocompiler.TinyGoSchedulerEnv,
-	gocompiler.TinyGoStackSizeEnv,
-	gocompiler.TinyGoLLVMFeaturesEnv,
-	gocompiler.TinyGoInterpTimeoutEnv,
-	gocompiler.TinyGoDebugInfoEnv,
 	gocompiler.GoWasmOptimizeEnv,
 	gocompiler.RuntimeStartupTraceEnv,
 	"BINARYEN_CORES",
@@ -46,7 +27,6 @@ var releaseWasmArtifactEnvKeys = []string{
 	"GOEXPERIMENT",
 	"GOFLAGS",
 	"GOTOOLCHAIN",
-	"TINYGO_VERSION",
 }
 
 // PublishReleaseWasmArtifact publishes the existing release and prerender build
@@ -82,11 +62,6 @@ func computeReleaseWasmArtifactIdentity(ctx context.Context, repoRoot string) (*
 	if err != nil {
 		return nil, err
 	}
-	if compiler == releaseWasmCompilerTinyGo {
-		if err := applyReleaseWasmTinyGoCompilerEnv(); err != nil {
-			return nil, errors.Wrap(err, "apply release wasm TinyGo compiler env")
-		}
-	}
 
 	// Collect the environment inputs that determine release artifact identity.
 	environment := make(map[string]string, len(releaseWasmArtifactEnvKeys)+1)
@@ -104,17 +79,6 @@ func computeReleaseWasmArtifactIdentity(ctx context.Context, repoRoot string) (*
 	tools["bun"], err = releaseWasmToolVersion(ctx, repoRoot, "bun", "--version")
 	if err != nil {
 		return nil, err
-	}
-
-	// Include the TinyGo version when the release uses TinyGo.
-	if compiler == releaseWasmCompilerTinyGo {
-		tools["tinygo"] = environment["TINYGO_VERSION"]
-		if tools["tinygo"] == "" {
-			tools["tinygo"], err = releaseWasmToolVersion(ctx, repoRoot, "tinygo", "version")
-			if err != nil {
-				return nil, err
-			}
-		}
 	}
 
 	// Record the configured or installed wasm optimizer version.

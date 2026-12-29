@@ -19,14 +19,12 @@ type readSnapshotDriver interface {
 
 // ReadSnapshot retains one immutable OPFS File and its resolved size.
 type ReadSnapshot struct {
-	// driver selects the direct, TinyGo, or remote operations.
+	// driver selects the direct or remote operations.
 	driver readSnapshotDriver
 	// name identifies the source file in read errors.
 	name string
 	// handle retains the immutable File in the direct browser path.
 	handle js.Value
-	// tinyGoID identifies the retained File in the TinyGo reference table.
-	tinyGoID int
 	// size is the immutable byte length recorded at open.
 	size int64
 
@@ -45,11 +43,6 @@ func OpenReadSnapshot(dir js.Value, name string) (*ReadSnapshot, error) {
 
 // OpenReadSnapshot resolves one immutable File and records its size.
 func (d BrowserDriver) OpenReadSnapshot(dir js.Value, name string) (*ReadSnapshot, error) {
-	// Use retained JavaScript references when TinyGo cannot hold File directly.
-	if jsutil.UseTinyGoHelpers() {
-		return openReadSnapshotWithTinyGoImport(dir, name)
-	}
-
 	// Resolve the mutable directory entry to one immutable File exactly once.
 	fileHandle, err := AwaitPromise(jsutil.Call(dir, "getFileHandle", name))
 	if err != nil {
@@ -114,11 +107,6 @@ func classifyReadSnapshotError(err error) error {
 
 // readSnapshotAt copies an in-bounds immutable range into p.
 func (BrowserDriver) readSnapshotAt(snapshot *ReadSnapshot, p []byte, off int64) (int, error) {
-	// Route TinyGo reads through the retained JavaScript reference table.
-	if jsutil.UseTinyGoHelpers() {
-		return snapshot.readAtWithTinyGoImport(p, off)
-	}
-
 	// Reuse the retained File for whole reads, but slice only a partial range.
 	blob := snapshot.handle
 	if off != 0 || int64(len(p)) != snapshot.size {
@@ -156,11 +144,6 @@ func (s *ReadSnapshot) Close() error {
 
 // closeReadSnapshot releases the retained runtime reference.
 func (BrowserDriver) closeReadSnapshot(snapshot *ReadSnapshot) error {
-	// Release TinyGo's explicit retained reference when present.
-	if jsutil.UseTinyGoHelpers() {
-		return snapshot.closeWithTinyGoImport()
-	}
-
 	// Drop the standard Go JavaScript reference to the immutable File.
 	snapshot.handle = js.Undefined()
 	return nil

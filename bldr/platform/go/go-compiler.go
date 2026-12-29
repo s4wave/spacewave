@@ -11,7 +11,7 @@ var (
 	// ErrUnsupportedPlatform indicates the platform is not supported by the Go compiler.
 	ErrUnsupportedPlatform = errors.New("unsupported go-compiler platform")
 	// ErrTinyGoUnsupported indicates the platform does not support TinyGo.
-	ErrTinyGoUnsupported = errors.New("go-compiler platform does not support tinygo; use web/js/wasm for browser go plugins or js for javascript plugins")
+	ErrTinyGoUnsupported = errors.New("go-compiler platform does not support tinygo; browser targets use GoScript")
 )
 
 // PlatformToGoEnv builds the Go environment variables for the desired platform.
@@ -35,17 +35,23 @@ func PlatformToGoEnv(plat bldr_platform.Platform) ([]string, error) {
 	return vars, nil
 }
 
-// PlatformToTinyGoTarget converts the Go platform into a tinygo platform.
+// PlatformToTinyGoTarget converts a non-browser Go platform into a TinyGo target.
 func PlatformToTinyGoTarget(plat bldr_platform.Platform) (string, error) {
+	if plat == nil {
+		return "", errors.Wrap(ErrTinyGoUnsupported, "platform is nil")
+	}
+
 	switch p := plat.(type) {
 	case *bldr_platform.NativePlatform:
-		if p.GetGOOS() == "js" && p.GetGOARCH() == "wasm" {
-			return "wasm", nil
+		if p.GetGOOS() == "js" {
+			return "", errors.Wrapf(ErrTinyGoUnsupported, "browser target %s cannot use tinygo", plat.GetPlatformID())
 		}
 		if p.GetGOOS() == "wasi" && p.GetGOARCH() == "wasm" {
 			return "wasm-unknown", nil
 		}
 		return "", errors.Wrapf(ErrTinyGoUnsupported, "platform: %s", plat.GetPlatformID())
+	case *bldr_platform.JsPlatform, *bldr_platform.CloudflarePlatform:
+		return "", errors.Wrapf(ErrTinyGoUnsupported, "browser target %s cannot use tinygo", plat.GetPlatformID())
 	default:
 		return "", errors.Wrapf(ErrTinyGoUnsupported, "platform: %s", plat.GetPlatformID())
 	}

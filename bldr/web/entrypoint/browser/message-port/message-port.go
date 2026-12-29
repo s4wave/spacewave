@@ -6,13 +6,8 @@ import (
 	"context"
 	"errors"
 	"io"
-	"runtime"
 	"syscall/js"
-
-	"github.com/s4wave/spacewave/db/util/jsbuf"
 )
-
-const tinyGoPostBytes = "BLDR_TINYGO_POST_BYTES"
 
 // MessagePort wraps a MessagePort object into a in/out Uint8Array stream.
 //
@@ -117,21 +112,6 @@ func (s *MessagePort) ReadMessage(ctx context.Context) ([]byte, error) {
 func (s *MessagePort) WriteMessage(p []byte) error {
 	if s.writeClosed {
 		return errors.New("message port write side closed")
-	}
-
-	if runtime.Compiler == "tinygo" {
-		postBytes := js.Global().Get(tinyGoPostBytes)
-		if postBytes.IsUndefined() || postBytes.IsNull() || postBytes.Type() != js.TypeFunction {
-			return errors.New("tinygo message port byte helper unavailable")
-		}
-		arr, err := jsbuf.CopyBytesToJS(p)
-		if err != nil {
-			return err
-		}
-		if !postBytes.Invoke(s.chObj, arr).Bool() {
-			return errors.New("tinygo message port postMessage failed")
-		}
-		return nil
 	}
 
 	a := s.uint8Array.New(len(p))

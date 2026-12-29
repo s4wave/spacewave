@@ -93,7 +93,6 @@ import (
 //go:embed web/entrypoint/browser/bundle/bundle.go
 //go:embed web/entrypoint/browser/bundle/internal-build.go
 //go:embed web/entrypoint/browser/bundle/renderer-vite.go
-//go:embed web/entrypoint/browser/bundle/tinygo-wasm-exec.go
 //go:embed web/entrypoint/browser/config.go web/entrypoint/browser/factory.go
 //go:embed web/entrypoint/browser/message-port-packet-stream.ts
 //go:embed web/entrypoint/browser/message-port/message-channel.go
@@ -127,10 +126,9 @@ import (
 //go:embed web/runtime/goscript/plugin-goscript.ts
 //go:embed web/runtime/wasm/build/build.go
 //go:embed web/runtime/wasm/fetch-decompress.ts web/runtime/wasm/go-process.ts
-//go:embed web/runtime/wasm/node-stubs.js web/runtime/wasm/plugin-wasm.ts
+//go:embed web/runtime/wasm/plugin-wasm.ts
 //go:embed web/runtime/wasm/pushable_js.go
-//go:embed web/runtime/wasm/stream_bridge_other.go
-//go:embed web/runtime/wasm/stream_bridge_tinygo.go web/runtime/wasm/wasm.go
+//go:embed web/runtime/wasm/wasm.go
 //go:embed web/runtime/wasm/wasm.pb.go web/runtime/wasm/wasm.pb.ts
 //go:embed web/runtime/wasm/wasm.proto web/runtime/wasm/wasm_js.go
 //go:embed web/runtime/wasm/webrtc-bridge.ts

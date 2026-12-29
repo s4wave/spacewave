@@ -81,10 +81,6 @@ bun run start:desktop
 bun run start:web
 ```
 
-`bun run start:web:wasm` starts a legacy lane that builds the browser Go plugins
-with the standard Go WebAssembly toolchain. It remains for comparison and
-harness work only; GoScript is the production browser runtime.
-
 To run the test suite:
 
 ```bash
@@ -157,10 +153,9 @@ runtime does not use WebAssembly: today's Go WebAssembly toolchain cannot grow
 memory as the application needs, produces large binaries, builds and performs
 I/O slowly, and has no native WebAssembly GC or asynchronous I/O.
 
-`bun run start:web:wasm` and the `*:wasm:tinygo` test lanes are legacy lanes
-kept for comparison. Some harness paths and environment variables, such as
-`e2e/wasm` and `ENABLE_E2E_WASM`, still contain `wasm`; select GoScript mode
-explicitly, for example with `bun run test:go:e2e:wasm:goscript`.
+Some harness paths and environment variables, such as `e2e/wasm` and
+`ENABLE_E2E_WASM`, still contain `wasm`; they default to GoScript (for example
+`bun run test:go:e2e:wasm:goscript`).
 
 ### Storage and sync
 

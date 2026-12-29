@@ -3,7 +3,6 @@
 package wasm
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,42 +13,7 @@ import (
 	"github.com/aperturerobotics/util/enabled"
 	bldr_plugin_compiler_go "github.com/s4wave/spacewave/bldr/plugin/compiler/go"
 	bldr_project "github.com/s4wave/spacewave/bldr/project"
-	"github.com/s4wave/spacewave/bldr/util/gocompiler"
 )
-
-func TestEnableTinyGoForManifest(t *testing.T) {
-	goConf := &bldr_plugin_compiler_go.Config{}
-	data, err := goConf.MarshalJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
-	conf := &bldr_project.ProjectConfig{
-		Manifests: map[string]*bldr_project.ManifestConfig{
-			"spacewave-core": {
-				Builder: &configset_proto.ControllerConfig{
-					Id:     bldr_plugin_compiler_go.ConfigID,
-					Config: data,
-				},
-			},
-		},
-	}
-
-	if err := EnableTinyGoForManifest("spacewave-core")(conf); err != nil {
-		t.Fatal(err)
-	}
-
-	got := &bldr_plugin_compiler_go.Config{}
-	if err := got.UnmarshalJSON(conf.GetManifests()["spacewave-core"].GetBuilder().GetConfig()); err != nil {
-		t.Fatal(err)
-	}
-	webConf := got.GetPlatformTypes()["web"]
-	if webConf == nil {
-		t.Fatal("missing web platform override")
-	}
-	if webConf.GetGoCompiler() != bldr_plugin_compiler_go.GoCompiler_GO_COMPILER_TINYGO {
-		t.Fatalf("goCompiler = %s, want GO_COMPILER_TINYGO", webConf.GetGoCompiler())
-	}
-}
 
 func TestEnableGoScriptForManifest(t *testing.T) {
 	goConf := &bldr_plugin_compiler_go.Config{}
@@ -93,7 +57,6 @@ func TestResolveE2EWasmCompiler(t *testing.T) {
 	}{
 		{name: "default", want: E2EWasmCompilerGoScript},
 		{name: "go", env: "go", want: E2EWasmCompilerGo},
-		{name: "tinygo", env: "tinygo", want: E2EWasmCompilerTinyGo},
 		{name: "goscript", env: "goscript", want: E2EWasmCompilerGoScript},
 		{name: "case insensitive", env: "GoScript", want: E2EWasmCompilerGoScript},
 	} {
@@ -115,114 +78,6 @@ func TestResolveE2EWasmCompilerRejectsInvalid(t *testing.T) {
 
 	if _, err := ResolveE2EWasmCompiler(); err == nil {
 		t.Fatal("expected unsupported compiler to fail")
-	}
-}
-
-func TestConfigureTinyGoForManifestRemovesDebugTrace(t *testing.T) {
-	goConf := &bldr_plugin_compiler_go.Config{
-		BuildTypes: map[string]*bldr_plugin_compiler_go.Config{
-			"dev": {
-				GoPkgs: []string{
-					"./core/debug/trace",
-					"./core/space/http/export",
-					"./core/plugin/space",
-				},
-				ConfigSet: map[string]*configset_proto.ControllerConfig{
-					"debug-trace": {Id: "debug/trace"},
-					"export":      {Id: "space/http/export"},
-					"space":       {Id: "plugin/space"},
-				},
-			},
-		},
-	}
-	data, err := goConf.MarshalJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
-	conf := &bldr_project.ProjectConfig{
-		Manifests: map[string]*bldr_project.ManifestConfig{
-			"spacewave-core": {
-				Builder: &configset_proto.ControllerConfig{
-					Id:     bldr_plugin_compiler_go.ConfigID,
-					Config: data,
-				},
-			},
-		},
-	}
-
-	if err := ConfigureTinyGoForManifest("spacewave-core")(conf); err != nil {
-		t.Fatal(err)
-	}
-
-	got := &bldr_plugin_compiler_go.Config{}
-	if err := got.UnmarshalJSON(conf.GetManifests()["spacewave-core"].GetBuilder().GetConfig()); err != nil {
-		t.Fatal(err)
-	}
-	devConf := got.GetBuildTypes()["dev"]
-	if devConf == nil {
-		t.Fatal("missing dev build-type config")
-	}
-	for _, pkg := range devConf.GetGoPkgs() {
-		if pkg == "./core/debug/trace" {
-			t.Fatal("dev build-type still includes ./core/debug/trace")
-		}
-	}
-	if _, ok := devConf.GetConfigSet()["debug-trace"]; ok {
-		t.Fatal("dev build-type still includes debug-trace config")
-	}
-	if _, ok := devConf.GetConfigSet()["space"]; !ok {
-		t.Fatal("expected unrelated dev config to remain")
-	}
-	webConf := got.GetPlatformTypes()["web"]
-	if webConf == nil || webConf.GetGoCompiler() != bldr_plugin_compiler_go.GoCompiler_GO_COMPILER_TINYGO {
-		t.Fatalf("web tinygo config missing: %#v", webConf)
-	}
-}
-
-func TestConfigureTinyGoForManifestRemovesSessionHarnessWebRTC(t *testing.T) {
-	goConf := &bldr_plugin_compiler_go.Config{
-		GoPkgs: []string{
-			"./e2e/wasm/session",
-			"github.com/s4wave/spacewave/net/transport/webrtc",
-		},
-		ConfigSet: map[string]*configset_proto.ControllerConfig{
-			"e2e-session-harness":        {Id: "e2e/wasm/session"},
-			"e2e-session-harness-webrtc": {Id: "bifrost/webrtc"},
-		},
-	}
-	data, err := goConf.MarshalJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
-	conf := &bldr_project.ProjectConfig{
-		Manifests: map[string]*bldr_project.ManifestConfig{
-			"spacewave-core": {
-				Builder: &configset_proto.ControllerConfig{
-					Id:     bldr_plugin_compiler_go.ConfigID,
-					Config: data,
-				},
-			},
-		},
-	}
-
-	if err := ConfigureTinyGoForManifest("spacewave-core")(conf); err != nil {
-		t.Fatal(err)
-	}
-
-	got := &bldr_plugin_compiler_go.Config{}
-	if err := got.UnmarshalJSON(conf.GetManifests()["spacewave-core"].GetBuilder().GetConfig()); err != nil {
-		t.Fatal(err)
-	}
-	for _, pkg := range got.GetGoPkgs() {
-		if pkg == "github.com/s4wave/spacewave/net/transport/webrtc" {
-			t.Fatal("TinyGo config still includes net/transport/webrtc")
-		}
-	}
-	if _, ok := got.GetConfigSet()["e2e-session-harness-webrtc"]; ok {
-		t.Fatal("TinyGo config still includes e2e-session-harness-webrtc")
-	}
-	if _, ok := got.GetConfigSet()["e2e-session-harness"]; !ok {
-		t.Fatal("expected unrelated session harness config to remain")
 	}
 }
 
@@ -311,9 +166,6 @@ func TestE2EWasmBrowserWebRTCEnabled(t *testing.T) {
 			t.Fatalf("expected browser WebRTC enabled for %s", compiler)
 		}
 	}
-	if e2eWasmBrowserWebRTCEnabled(E2EWasmCompilerTinyGo) {
-		t.Fatal("expected browser WebRTC disabled for tinygo")
-	}
 }
 
 // TestE2EWasmTraceServiceEnabled pins the trace-service injection gate that
@@ -332,13 +184,10 @@ func TestE2EWasmTraceServiceEnabled(t *testing.T) {
 		}
 	})
 
-	t.Run("native Go always enabled, TinyGo never", func(t *testing.T) {
+	t.Run("native Go always enabled", func(t *testing.T) {
 		t.Setenv(E2EWasmGoScriptRuntimeTraceEnv, "1")
 		if !E2EWasmTraceServiceEnabled(E2EWasmCompilerGo) {
 			t.Fatal("native Go trace service should stay enabled")
-		}
-		if E2EWasmTraceServiceEnabled(E2EWasmCompilerTinyGo) {
-			t.Fatal("TinyGo trace service should stay disabled")
 		}
 	})
 }
@@ -512,58 +361,6 @@ func TestConfigureGoScriptBrowserStartupUsesLauncherCoreAndBuildsSQL(t *testing.
 	}
 }
 
-func TestConfigureTinyGoForManifestDeterministicConfig(t *testing.T) {
-	goConf := &bldr_plugin_compiler_go.Config{
-		ConfigSet: map[string]*configset_proto.ControllerConfig{
-			"zeta":  {Id: "zeta"},
-			"alpha": {Id: "alpha"},
-		},
-		BuildTypes: map[string]*bldr_plugin_compiler_go.Config{
-			"prod": {GoPkgs: []string{"./core/plugin/space"}},
-			"dev": {
-				GoPkgs: []string{"./core/debug/trace", "./core/plugin/space"},
-				ConfigSet: map[string]*configset_proto.ControllerConfig{
-					"trace": {Id: "trace"},
-					"space": {Id: "space"},
-				},
-			},
-		},
-		PlatformTypes: map[string]*bldr_plugin_compiler_go.Config{
-			"web":     {EsbuildFlags: []string{"--bundle"}},
-			"desktop": {GoPkgs: []string{"./cmd/spacewave"}},
-		},
-	}
-	data, err := goConf.MarshalJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var first []byte
-	for i := range 20 {
-		conf := &bldr_project.ProjectConfig{
-			Manifests: map[string]*bldr_project.ManifestConfig{
-				"spacewave-core": {
-					Builder: &configset_proto.ControllerConfig{
-						Id:     bldr_plugin_compiler_go.ConfigID,
-						Config: data,
-					},
-				},
-			},
-		}
-		if err := ConfigureTinyGoForManifest("spacewave-core")(conf); err != nil {
-			t.Fatalf("iteration %d: %v", i, err)
-		}
-		got := conf.GetManifests()["spacewave-core"].GetBuilder().GetConfig()
-		if i == 0 {
-			first = append([]byte(nil), got...)
-			continue
-		}
-		if string(got) != string(first) {
-			t.Fatalf("iteration %d produced unstable config:\nfirst: %s\nnext:  %s", i, first, got)
-		}
-	}
-}
-
 func mustMarshalGoPluginConfig(t *testing.T, conf *bldr_plugin_compiler_go.Config) []byte {
 	t.Helper()
 
@@ -715,82 +512,5 @@ func TestResolveE2EWasmManifestBuildTimeoutRejectsInvalid(t *testing.T) {
 
 	if _, err := ResolveE2EWasmManifestBuildTimeout(20 * time.Minute); err == nil {
 		t.Fatal("expected invalid manifest build timeout to fail")
-	}
-}
-
-func TestApplyE2EWasmTinyGoCompilerEnvDefaultsToFastProfile(t *testing.T) {
-	clearBldrTinyGoEnv(t)
-	clearE2EWasmTinyGoEnv(t)
-
-	if err := ApplyE2EWasmTinyGoCompilerEnv(); err != nil {
-		t.Fatal(err)
-	}
-	if got := os.Getenv(gocompiler.TinyGoProfileEnv); got != gocompiler.TinyGoProfileFast {
-		t.Fatalf("%s=%q, want %q", gocompiler.TinyGoProfileEnv, got, gocompiler.TinyGoProfileFast)
-	}
-	args, err := gocompiler.GetDefaultTinygoArgs()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Contains(args, "-opt=1") {
-		t.Fatalf("tinygo args = %v, want -opt=1", args)
-	}
-	if slices.Contains(args, "-opt=0") {
-		t.Fatalf("default e2e TinyGo profile should not use broken -opt=0: %v", args)
-	}
-	if !slices.Contains(args, "-interp-timeout=10m") {
-		t.Fatalf("tinygo args = %v, want -interp-timeout=10m", args)
-	}
-	if !slices.Contains(args, "-gc=leaking") {
-		t.Fatalf("tinygo args = %v, want -gc=leaking", args)
-	}
-	if got := os.Getenv(gocompiler.TinyGoGCEnv); got != "leaking" {
-		t.Fatalf("%s=%q, want leaking", gocompiler.TinyGoGCEnv, got)
-	}
-	for _, arg := range args {
-		if strings.HasPrefix(arg, "-scheduler=") {
-			t.Fatalf("default e2e TinyGo profile should not set scheduler: %v", args)
-		}
-	}
-}
-
-func TestApplyE2EWasmTinyGoCompilerEnvCopiesExplicitDebugKnobs(t *testing.T) {
-	clearBldrTinyGoEnv(t)
-	clearE2EWasmTinyGoEnv(t)
-	t.Setenv(E2EWasmTinyGoProfileEnv, gocompiler.TinyGoProfileFast)
-	t.Setenv(E2EWasmTinyGoSchedulerEnv, "none")
-	t.Setenv(E2EWasmTinyGoInterpTimeoutEnv, "12m")
-
-	if err := ApplyE2EWasmTinyGoCompilerEnv(); err != nil {
-		t.Fatal(err)
-	}
-	if got := os.Getenv(gocompiler.TinyGoSchedulerEnv); got != "none" {
-		t.Fatalf("%s=%q, want none", gocompiler.TinyGoSchedulerEnv, got)
-	}
-	if got := os.Getenv(gocompiler.TinyGoInterpTimeoutEnv); got != "12m" {
-		t.Fatalf("%s=%q, want 12m", gocompiler.TinyGoInterpTimeoutEnv, got)
-	}
-}
-
-func clearBldrTinyGoEnv(t *testing.T) {
-	t.Helper()
-	for _, key := range gocompiler.TinyGoStartupCacheEnvKeys() {
-		t.Setenv(key, "")
-	}
-}
-
-func clearE2EWasmTinyGoEnv(t *testing.T) {
-	t.Helper()
-	for _, key := range []string{
-		E2EWasmCompilerEnv,
-		E2EWasmTinyGoProfileEnv,
-		E2EWasmTinyGoOptEnv,
-		E2EWasmTinyGoPanicEnv,
-		E2EWasmTinyGoGCEnv,
-		E2EWasmTinyGoSchedulerEnv,
-		E2EWasmTinyGoLLVMFeaturesEnv,
-		E2EWasmTinyGoInterpTimeoutEnv,
-	} {
-		t.Setenv(key, "")
 	}
 }

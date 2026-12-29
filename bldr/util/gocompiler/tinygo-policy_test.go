@@ -19,8 +19,14 @@ func TestResolveTinyGoEnabled(t *testing.T) {
 		expectError    bool
 	}{
 		{
-			name:       "explicit browser go plugin",
-			platformID: "web/js/wasm",
+			name:        "explicit browser go plugin refused",
+			platformID:  "web/js/wasm",
+			opt:         enabled.Enabled_ENABLE,
+			expectError: true,
+		},
+		{
+			name:       "explicit non-browser wasi",
+			platformID: "desktop/wasi/wasm",
 			opt:        enabled.Enabled_ENABLE,
 			expected:   true,
 		},
@@ -100,7 +106,7 @@ func TestDefaultTinyGoEnabled(t *testing.T) {
 			name:       "release browser wasm",
 			platformID: "web/js/wasm",
 			isRelease:  true,
-			expected:   true,
+			expected:   false,
 		},
 		{
 			name:       "dev browser wasm",

@@ -78,8 +78,8 @@ Bldr picks a Go compiler per target platform (`bldr/util/gocompiler/compiler-mod
   WebAssembly.
 - A plugin's `goCompiler` setting (`GO_COMPILER_GO`, `GO_COMPILER_TINYGO`,
   `GO_COMPILER_GOSCRIPT`) or the `BLDR_GO_COMPILER` environment variable
-  overrides the default. The standard Go and TinyGo WebAssembly modes remain
-  only as legacy comparison lanes.
+  overrides the default. TinyGo is reserved for non-browser targets (such as
+  WASI and future microcontroller targets) and is refused for browser targets.
 
 When a **Plugin** is loaded, its startup **ConfigSet** is applied, executing any
 configured startup controllers.
@@ -236,9 +236,6 @@ bun run bldr:start:web
 # explicit alias for the default GoScript mode
 bun run bldr:start:web:goscript
 
-# legacy lane: standard Go/WASM browser Go plugins, for comparison only
-bun run bldr:start:web:wasm
-
 # start native application (loads web plugin via --plugins)
 bun run bldr:start:desktop
 
@@ -321,10 +318,9 @@ bun run bldr:test:e2e
 ```
 
 The E2E tests use Playwright against the dev server, covering service worker
-registration, SharedWorker initialization, and runtime startup. The Playwright
-config still starts the legacy `start:web:wasm` lane. The GoScript browser
-runtime is covered by `bun run test:go:e2e:wasm:goscript`, whose path and
-environment variable keep their historical `wasm` names.
+registration, SharedWorker initialization, and runtime startup. The GoScript
+browser runtime is covered by `bun run test:go:e2e:wasm:goscript`, whose path
+and environment variable keep their historical `wasm` names.
 
 ### VSCode Debugging
 

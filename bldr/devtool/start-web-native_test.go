@@ -14,7 +14,7 @@ import (
 )
 
 // TestResolveWebStartModeNative verifies mode selection and conflict checks for
-// --native and --daemon-url alongside --wasm and --goscript.
+// --native and --daemon-url alongside --goscript.
 func TestResolveWebStartModeNative(t *testing.T) {
 	// Verify --native selects native mode.
 	args := &DevtoolArgs{WebUseNative: true}
@@ -30,11 +30,10 @@ func TestResolveWebStartModeNative(t *testing.T) {
 		t.Fatalf("resolveWebStartMode(--daemon-url) = (%q, %v), want (%q, nil)", mode, err, webStartModeNative)
 	}
 
-	// Verify combining --native with --wasm or --goscript is rejected.
+	// Verify combining --native or --daemon-url with --goscript is rejected.
 	for _, bad := range []*DevtoolArgs{
-		{WebUseNative: true, WebUseWasm: true},
 		{WebUseNative: true, WebUseGoScript: true},
-		{WebDaemonURL: "http://127.0.0.1:1234", WebUseWasm: true},
+		{WebDaemonURL: "http://127.0.0.1:1234", WebUseGoScript: true},
 	} {
 		if _, err := bad.resolveWebStartMode(); err == nil {
 			t.Fatalf("expected error for conflicting flags %+v", bad)

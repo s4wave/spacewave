@@ -504,7 +504,7 @@ jobs:
             timeout_minutes: 30
             job_timeout_minutes: 50
           - name: drive-ui
-            run: '^Test(GoScriptDriveAccountDeleteRemovesVolume|GoScriptDriveBrowserLayoutDropReloadUIParity|GoScriptDriveBrowserMoveDragDeleteUIParity|GoScriptFSHandleBrowserResourceOperations|GoScriptObjectLayoutRuntimeParity|GoScriptObjectLayoutSeedModelParity|GoScriptProjectedExportDownloadBrowserParity|GoScriptQuickstartDriveDirectRouteMountGate|GoScriptQuickstartDrivePerformanceProof|GoScriptQuickstartSpaceDirectRouteMountGate|GoScriptSharedObjectDirectRouteBodyMountGate|GoScriptUnixFSLargeMultiFileDropCompletes|QuickstartDriveSplitTabNavigation|QuickstartDriveUploadBudgetProfiles)$'
+            run: '^Test(GoScriptDriveAccountDeleteRemovesVolume|GoScriptDriveBrowserLayoutDropReloadUIParity|GoScriptDriveBrowserMoveDragDeleteUIParity|GoScriptFSHandleBrowserResourceOperations|GoScriptObjectLayoutRuntimeParity|GoScriptObjectLayoutSeedModelParity|GoScriptProjectedExportDownloadBrowserParity|GoScriptQuickstartDriveDirectRouteMountGate|GoScriptQuickstartDrivePerformanceProof|GoScriptQuickstartSpaceDirectRouteMountGate|GoScriptSharedObjectDirectRouteBodyMountGate|GoScriptUnixFSLargeMultiFileDropCompletes|QuickstartDriveSplitTabNavigation)$'
             timeout_minutes: 45
             job_timeout_minutes: 65
           - name: object-types

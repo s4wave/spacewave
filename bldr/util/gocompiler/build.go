@@ -213,15 +213,13 @@ func ExecBuildEntrypoint(
 	return nil
 }
 
-const tinyGoInternalNoDWARFArg = "-internal-nodwarf"
-
 func newTinyGoBuildArgs(
 	buildPlatform bldr_platform.Platform,
 	buildType bldr_manifest.BuildType,
 	outBinPathRel string,
 	buildTags []string,
 ) ([]string, error) {
-	// Resolve the TinyGo target, options and browser import tags.
+	// Resolve the TinyGo target and configured compiler options.
 	tinygoPlat, err := bldr_platform_go.PlatformToTinyGoTarget(buildPlatform)
 	if err != nil {
 		return nil, err
@@ -234,44 +232,19 @@ func newTinyGoBuildArgs(
 	if err != nil {
 		return nil, err
 	}
-	buildTags = slices.Clone(buildTags)
-	if shouldUseBldrTinyGoJSImportBuildTag(buildPlatform, tinygoPlat) {
-		buildTags = append(buildTags, BldrTinyGoJSImportBuildTag)
-	}
 
-	// Assemble the TinyGo command for the entrypoint output.
+	// Assemble the TinyGo command for the non-browser entrypoint output.
 	args := append([]string{
 		"build",
 		"-o",
 		outBinPathRel,
 		"-target", tinygoPlat,
 	}, tinygoArgs...)
-
-	// Browser staging investigations sometimes need TinyGo DWARF symbols.
-	// Otherwise release and non-native builds drop debug info to keep wasm small.
 	if !tinygoDebugInfo && (buildType.IsRelease() || buildPlatform.GetBasePlatformID() != bldr_platform.PlatformID_DESKTOP) {
 		args = append(args, "-no-debug")
-	}
-	if !tinygoDebugInfo && shouldSkipTinyGoInternalDWARF(buildPlatform, buildType) {
-		args = append(args, tinyGoInternalNoDWARFArg)
 	}
 
 	// Include the selected build tags in the TinyGo command.
 	args = append(args, "-tags="+strings.Join(buildTags, " "))
 	return args, nil
-}
-
-func shouldUseBldrTinyGoJSImportBuildTag(buildPlatform bldr_platform.Platform, tinygoPlat string) bool {
-	return buildPlatform.GetBasePlatformID() == bldr_platform.PlatformID_WEB && tinygoPlat == "wasm"
-}
-
-func shouldSkipTinyGoInternalDWARF(buildPlatform bldr_platform.Platform, buildType bldr_manifest.BuildType) bool {
-	if !buildType.IsRelease() {
-		return false
-	}
-	np := bldr_platform.ToNativePlatform(buildPlatform)
-	if np == nil {
-		return false
-	}
-	return np.GetGOOS() == "js" && np.GetGOARCH() == "wasm"
 }

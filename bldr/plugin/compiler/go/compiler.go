@@ -1157,7 +1157,6 @@ func (c *Controller) BuildPlugin(
 			distSourcePath,
 			outScriptPath,
 			outBinName,
-			enableTinygo,
 			jsMinification,
 			jsSourcemaps,
 		)
@@ -1440,10 +1439,9 @@ func newBuildTagsForAnalyze(
 		buildTags = append(buildTags, gocompiler.PureGoBuildTag, gocompiler.SQLLiteBuildTag)
 	}
 
-	// Add the TinyGo-specific tags.
+	// Add the TinyGo build tag for non-browser TinyGo targets.
 	if goCompiler.IsTinyGo() {
 		buildTags = append(buildTags, "tinygo")
-		buildTags = append(buildTags, gocompiler.BldrTinyGoJSImportBuildTag)
 	}
 	if goCompiler.IsGoScript() {
 		buildTags = append(buildTags, gocompiler.GoScriptBuildTag)

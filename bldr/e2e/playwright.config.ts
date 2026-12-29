@@ -25,8 +25,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `bun run start:web:wasm`,
-    cwd: '..',
+    command: `bun run bldr:start:web`,
+    cwd: '../..',
     env: {
       ...process.env,
       BLDR_WEB_LISTEN: `127.0.0.1:${port}`,

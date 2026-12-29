@@ -1,5 +1,3 @@
-//go:build !js || !tinygo || !bldr_tinygo_js_imports
-
 package provider_spacewave
 
 import "net/http"
