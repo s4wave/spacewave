@@ -2,7 +2,33 @@
 
 package devwasm
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/s4wave/spacewave/e2e/wasm"
+)
+
+func TestBootOptionsAcceptsSupportedCompilersAndRejectsUnknown(t *testing.T) {
+	// Accept standard Go and GoScript compilers with their required boot options.
+	goOpts, err := bootOptions(wasm.E2EWasmCompilerGo)
+	if err != nil {
+		t.Fatalf("bootOptions(go) error = %v", err)
+	}
+	goscriptOpts, err := bootOptions(wasm.E2EWasmCompilerGoScript)
+	if err != nil {
+		t.Fatalf("bootOptions(goscript) error = %v", err)
+	}
+	if len(goscriptOpts) <= len(goOpts) {
+		t.Fatalf("expected goscript boot options (%d) to append startup option over go (%d)", len(goscriptOpts), len(goOpts))
+	}
+
+	// Reject removed TinyGo and arbitrary unknown compiler values.
+	for _, invalid := range []wasm.E2EWasmCompiler{"", "tinygo", "unknown"} {
+		if _, err := bootOptions(invalid); err == nil {
+			t.Fatalf("bootOptions(%q) succeeded, want error", invalid)
+		}
+	}
+}
 
 func TestTransientNavigationErrorClassification(t *testing.T) {
 	if !isTransientNavigationError("playwright: Execution context was destroyed, most likely because of a navigation") {

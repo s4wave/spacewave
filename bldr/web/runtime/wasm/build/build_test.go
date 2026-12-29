@@ -4,8 +4,6 @@ package web_runtime_wasm_build
 
 import (
 	"bytes"
-	"context"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,68 +43,16 @@ func TestBuildWebWasmPluginScriptPreservesDefaultExport(t *testing.T) {
 		t.Skip("bldr/dist/deps dependencies not preinstalled; run bun install there")
 	}
 
-	// Prepare the context and logger for the real wrapper build.
-	ctx := context.Background()
+	// Build the Go WASM wrapper directly against the repository root so
+	// Rolldown resolves bldr/ sources, @go/ module imports, and Go module
+	// cache dependencies with the same paths as production builds.
 	le := logrus.NewEntry(logrus.New())
-
-	// Allocate an isolated distribution root for the wrapper sources.
-	distRoot := t.TempDir()
-
-	// The rolldown runner resolves its own module from the dist deps root.
-	// Link the preinstalled dependency root so nothing downloads.
-	if err := os.MkdirAll(filepath.Join(distRoot, "dist", "deps"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(
-		filepath.Join(depsRoot, "node_modules"),
-		filepath.Join(distRoot, "dist", "deps", "node_modules"),
-	); err != nil {
-		t.Fatal(err)
-	}
-
-	// Copy the dependency manifest into the isolated distribution root.
-	installed, err := os.ReadFile(filepath.Join(depsRoot, "package.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(
-		filepath.Join(distRoot, "dist", "deps", "package.json"),
-		installed,
-		0o644,
-	); err != nil {
-		t.Fatal(err)
-	}
-
-	// Copy the real wrapper sources so the bundle sees production inputs.
-	// The synced dist root flattens the bldr module contents to the top
-	// level: web/ contains the runtime and the rolldown runner, and plugin/
-	// and manifest/ contain the protobuf modules the wrapper reaches through
-	// @go/ generated imports.
-	copyTree(t, filepath.Join(repoRoot, "bldr", "web"), filepath.Join(distRoot, "web"))
-	copyTree(t, filepath.Join(repoRoot, "bldr", "plugin"), filepath.Join(distRoot, "plugin"))
-	copyTree(t, filepath.Join(repoRoot, "bldr", "manifest"), filepath.Join(distRoot, "manifest"))
-	copyTree(t, filepath.Join(repoRoot, "bldr", "sdk"), filepath.Join(distRoot, "sdk"))
-	for _, pkg := range []string{
-		filepath.Join("db", "block"),
-		filepath.Join("db", "bucket"),
-		filepath.Join("db", "volume"),
-		filepath.Join("net", "hash"),
-	} {
-		copyTree(t, filepath.Join(repoRoot, pkg), filepath.Join(distRoot, pkg))
-	}
-	copyTree(
-		t,
-		filepath.Join(repoRoot, "vendor", "github.com", "aperturerobotics", "controllerbus"),
-		filepath.Join(distRoot, "vendor", "github.com", "aperturerobotics", "controllerbus"),
-	)
-
-	// Build the Go WASM wrapper as the plugin worker loads it.
 	outDir := t.TempDir()
 	outPath := filepath.Join(outDir, "spacewave-core.mjs")
 	if _, err := BuildWebWasmPluginScript(
-		ctx,
+		t.Context(),
 		le,
-		distRoot,
+		repoRoot,
 		outPath,
 		"spacewave-core.wasm",
 		true, // minify matches dev serving
@@ -197,56 +143,5 @@ func findRepoRoot(t *testing.T) string {
 			t.Fatal("go.mod not found above package directory")
 		}
 		dir = parent
-	}
-}
-
-// copyTree copies a source directory, skipping test files.
-func copyTree(t *testing.T, src, dst string) {
-	t.Helper()
-	if err := filepath.WalkDir(src, func(path string, d fs.DirEntry, walkErr error) error {
-		// Propagate source traversal failures before copying wrapper inputs.
-		if walkErr != nil {
-			return walkErr
-		}
-
-		// Resolve the source entry within the distribution destination.
-		rel, err := filepath.Rel(src, path)
-		if err != nil {
-			return err
-		}
-
-		// Create destination directories for the source tree.
-		target := filepath.Join(dst, rel)
-		if d.IsDir() {
-			return os.MkdirAll(target, 0o755)
-		}
-
-		// Exclude test sources and TypeScript configuration from wrapper inputs.
-		name := d.Name()
-		if strings.HasSuffix(name, ".test.ts") || strings.HasSuffix(name, ".test.tsx") || strings.HasPrefix(name, "tsconfig") {
-			return nil
-		}
-
-		// Require a regular source file before reading its contents.
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		if !info.Mode().IsRegular() {
-			return nil
-		}
-
-		// Read the wrapper input and prepare its destination directory.
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
-		}
-
-		return os.WriteFile(target, data, info.Mode().Perm())
-	}); err != nil {
-		t.Fatal(err)
 	}
 }

@@ -38,22 +38,13 @@ func New(ctx context.Context, _ Options) (*Adapter, error) {
 	if err != nil {
 		return nil, errors.Wrap(err, "resolve devwasm compiler")
 	}
-	bootOptions := []wasm.Option{
-		wasm.WithSessionHarness(),
-		wasm.WithManifestBuildTimeout(20 * time.Minute),
-	}
-	switch compiler {
-	case wasm.E2EWasmCompilerTinyGo:
-		if err := wasm.ApplyE2EWasmTinyGoCompilerEnv(); err != nil {
-			return nil, errors.Wrap(err, "configure TinyGo compiler")
-		}
-		bootOptions = append(bootOptions, wasm.WithTinyGoCore())
-	case wasm.E2EWasmCompilerGoScript:
-		bootOptions = append(bootOptions, wasm.WithGoScriptBrowserStartup())
+	opts, err := bootOptions(compiler)
+	if err != nil {
+		return nil, err
 	}
 
 	// Start the application and browser, releasing both on partial startup.
-	h, err := wasm.Boot(ctx, logrus.NewEntry(logrus.New()), bootOptions...)
+	h, err := wasm.Boot(ctx, logrus.NewEntry(logrus.New()), opts...)
 	if err != nil {
 		return nil, errors.Wrap(err, "boot devwasm harness")
 	}
@@ -661,6 +652,23 @@ type tab struct {
 
 // ID returns the document's current URL.
 func (t *tab) ID() string { return t.page.URL() }
+
+// bootOptions maps a resolved browser compiler to wasm.Boot options and
+// rejects unknown compilers.
+func bootOptions(compiler wasm.E2EWasmCompiler) ([]wasm.Option, error) {
+	opts := []wasm.Option{
+		wasm.WithSessionHarness(),
+		wasm.WithManifestBuildTimeout(20 * time.Minute),
+	}
+	switch compiler {
+	case wasm.E2EWasmCompilerGo:
+		return opts, nil
+	case wasm.E2EWasmCompilerGoScript:
+		return append(opts, wasm.WithGoScriptBrowserStartup()), nil
+	default:
+		return nil, errors.Errorf("unsupported devwasm compiler %q", compiler)
+	}
+}
 
 // durationMS converts a Go duration to a Playwright timeout.
 func durationMS(d time.Duration) *float64 {
