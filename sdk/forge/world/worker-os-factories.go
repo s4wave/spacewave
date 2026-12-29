@@ -139,7 +139,8 @@ func newWorkerExecRegistry(
 	consent forge_sandbox.PolicyConsent,
 	mounts forge_sandbox.MountResolver,
 ) *space_exec.Registry {
-	// Keep the base registry when no sandbox runtime or mount resolver is available.
+	// Without a sandbox registry or mount resolver, non-block plugin builds fail
+	// closed while block-only repository and Space app builds still run.
 	if registry == nil || mounts == nil {
 		return space_exec.NewDefaultRegistryWithBus(b)
 	}

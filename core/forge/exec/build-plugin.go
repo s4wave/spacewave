@@ -6,25 +6,18 @@ import (
 	"context"
 	"io/fs"
 	"net/http"
-	"os"
-	"path"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/pkg/errors"
-	"github.com/s4wave/spacewave/bldr"
-	"github.com/s4wave/spacewave/bldr/devtool"
 	manifest "github.com/s4wave/spacewave/bldr/manifest"
 	builder "github.com/s4wave/spacewave/bldr/manifest/builder"
 	"github.com/s4wave/spacewave/bldr/manifest/builder/resultworld"
 	bldr_platform "github.com/s4wave/spacewave/bldr/platform"
 	"github.com/s4wave/spacewave/bldr/plugin/compiler/esbuild"
 	js "github.com/s4wave/spacewave/bldr/plugin/compiler/js"
-	project "github.com/s4wave/spacewave/bldr/project"
 	"github.com/s4wave/spacewave/bldr/project/bunlock"
-	project_controller "github.com/s4wave/spacewave/bldr/project/controller"
 	validate "github.com/s4wave/spacewave/bldr/project/validate"
 	space_world_ops "github.com/s4wave/spacewave/core/space/world/ops"
 	"github.com/s4wave/spacewave/db/block"
@@ -36,7 +29,6 @@ import (
 	unixfs_block "github.com/s4wave/spacewave/db/unixfs/block"
 	unixfs_block_fs "github.com/s4wave/spacewave/db/unixfs/block/fs"
 	unixfs_iofs "github.com/s4wave/spacewave/db/unixfs/iofs"
-	unixfs_sync "github.com/s4wave/spacewave/db/unixfs/sync"
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	"github.com/s4wave/spacewave/db/world"
 	forge_target "github.com/s4wave/spacewave/forge/target"
@@ -180,9 +172,10 @@ func NewBuildPluginHandlerWithRepositoryCompiler(
 	}, nil
 }
 
-// Execute retains exact source, then lets Bldr write artifacts into the
-// supplied World. Repository and two-file Space app builds read blocks directly.
-// Other sources use a disposable native checkout.
+// Execute builds admitted JS repositories and two-file Space apps directly
+// from Space blocks, and runs all other plugin builds and live frontends inside
+// the configured sandbox runtime. Workers without an active sandbox runtime
+// fail closed for non-block builds and never fall back to host execution.
 func (h *buildPluginHandler) Execute(ctx context.Context) error {
 	// Build admitted JS repositories and two-file Space apps from blocks without native tooling.
 	if h.config.GetFrontendId() == "" && h.platformID == bldr_platform.PlatformID_JS {
@@ -198,91 +191,20 @@ func (h *buildPluginHandler) Execute(ctx context.Context) error {
 		}
 	}
 
-	// Run non-block builds and live Vite frontends inside the configured sandbox runtime.
+	// Fail closed when this Worker has no configured sandbox runtime or registry.
 	live := h.config.GetFrontendId() != ""
-	if h.sandbox != nil {
+	if h.sandbox == nil || (h.sandbox.Runtime == nil && h.sandbox.Registry == nil) {
 		if live {
-			return h.executeSandboxedFrontend(ctx)
+			return errors.Wrap(ErrSandboxRuntimeRequired, "live plugin frontend requires an active s4fs-ns or kvm-qemu sandbox runtime")
 		}
-		return h.executeSandboxed(ctx)
+		return errors.Wrap(ErrSandboxRuntimeRequired, "non-block plugin build requires an active s4fs-ns or kvm-qemu sandbox runtime")
 	}
 
-	// Create the disposable checkout directory.
-	working, err := os.MkdirTemp("", "spacewave-plugin-build-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(working)
-	working, err = filepath.EvalSymlinks(working)
-	if err != nil {
-		return err
-	}
-
-	// Materialize the pinned source into the checkout.
-	sourceRoot := filepath.Join(working, "source")
-	stateRoot := filepath.Join(sourceRoot, ".bldr")
-	if err := h.materializeSource(ctx, sourceRoot); err != nil {
-		return errors.Wrap(err, "materialize plugin source")
-	}
-	if err := h.handle.WriteLog(ctx, "info", "Building "+h.manifestID+" from "+h.source.GetKey()); err != nil {
-		return err
-	}
-
-	// Prepare the shipped TypeScript SDK without requiring a Go checkout in the Space.
-	buildBus, err := devtool.BuildDevtoolBus(ctx, h.le, sourceRoot, stateRoot, live, nil)
-	if err != nil {
-		return err
-	}
-	defer buildBus.Release()
-	if err := h.prepareSDK(ctx, sourceRoot, filepath.Join(stateRoot, "src")); err != nil {
-		return err
-	}
-
-	// Compile directly into the accepted World, preserving child build results and DAG refs.
-	const engineID = "plugin-build-space"
-	releaseEngine, err := buildBus.AddController(ctx, world.NewEngineController(engineID, h.engine))
-	if err != nil {
-		return err
-	}
-	defer releaseEngine()
-
-	// Start the project controller that owns the manifest builders.
-	buildKey := path.Join(h.source.GetKey(), "builds")
-	watcher, projectRef, err := buildBus.StartProjectControllerWithRemote(ctx, sourceRoot, h.configPath, "space", &project.RemoteConfig{
-		EngineId:       engineID,
-		PeerId:         h.handle.GetPeerId().String(),
-		ObjectKey:      buildKey,
-		LinkObjectKeys: []string{buildKey},
-	}, h.config.GetFrontendRoutePrefix())
-	if err != nil {
-		return err
-	}
-	defer projectRef.Release()
-	compiler, err := watcher.WaitProjectController(ctx)
-	if err != nil {
-		return err
-	}
-
-	// Serve a live frontend attachment instead of a one-shot build.
+	// Run non-block builds and live Vite frontends inside the configured sandbox runtime.
 	if live {
-		return h.runFrontend(ctx, sourceRoot, compiler.GetFrontendService())
+		return h.executeSandboxedFrontend(ctx)
 	}
-
-	// Build the requested platform's manifest and check its identity.
-	refs, keys, err := compiler.BuildManifestBuilderConfigs(ctx, []*project_controller.ManifestBuilderConfig{
-		project_controller.NewManifestBuilderConfig(h.manifestID, string(manifest.BuildType_DEV), h.platformID, "space"),
-	})
-	if err != nil {
-		return err
-	}
-	if len(refs) != 1 || len(keys) != 1 {
-		return errors.New("plugin compiler did not produce one manifest")
-	}
-	if got := refs[0].GetMeta().GetPlatformId(); got != h.platformID {
-		return errors.Errorf("plugin compiler built platform %q, not %q", got, h.platformID)
-	}
-
-	return h.completeBuild(ctx, keys[0], refs[0], nil)
+	return h.executeSandboxed(ctx)
 }
 
 // completeBuild retains source and provenance, installs the artifact and reports outputs.
@@ -571,21 +493,6 @@ func (h *buildPluginHandler) buildSpaceApp(ctx context.Context) error {
 	return h.completeBuild(ctx, manifest.NewManifestArtifactKey(ref.GetManifestRef()), ref, result)
 }
 
-// prepareSDK writes the shipped TypeScript SDK under distRoot for the build.
-func (h *buildPluginHandler) prepareSDK(ctx context.Context, sourceRoot, distRoot string) error {
-	// Sync the SDK and the dependency sources it imports by their vendored paths.
-	if err := bldr.PrepareTypeScriptProject(ctx, h.le, sourceRoot, distRoot, CarriedSDKSources()); err != nil {
-		return err
-	}
-
-	// Resolve the SDK's own module path to the prepared sources.
-	moduleRoot := filepath.Join(distRoot, "vendor", "github.com", "s4wave")
-	if err := os.MkdirAll(moduleRoot, 0o755); err != nil {
-		return err
-	}
-	return os.Symlink(distRoot, filepath.Join(moduleRoot, "spacewave"))
-}
-
 // retainBuild retains the source DAG with the completed build result and, when
 // the submitter asked for it, installs the artifact in the same transaction.
 // Execution cleanup must not remove the only local root of an installed plugin's input.
@@ -602,18 +509,15 @@ func (h *buildPluginHandler) retainBuild(ctx context.Context, key string, ref *m
 	}
 	defer stage.Release()
 
-	// Use the repository result or read the native project's stored provenance.
+	// Open the write transaction and verify the build result identifies ref.
+	if result == nil {
+		return nil, 0, errors.New("build result is required")
+	}
 	tx, err := h.engine.NewTransaction(ctx, true)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer tx.Discard()
-	if result == nil {
-		result, _, err = resultworld.LookupManifestBuildResult(ctx, tx, key)
-		if err != nil {
-			return nil, 0, err
-		}
-	}
 	if !result.GetManifestRef().EqualVT(ref) {
 		return nil, 0, errors.New("build result does not identify the completed manifest")
 	}
@@ -674,6 +578,12 @@ func validatePluginBuildMode(conf *PluginBuildConfig, b bus.Bus) error {
 	if b == nil {
 		return errors.New("live frontend requires the device network bus")
 	}
+	if conf.GetMilliCpu() > maxFrontendSandboxMilliCPU {
+		return errors.Errorf("live frontend milli_cpu %d exceeds limit %d", conf.GetMilliCpu(), maxFrontendSandboxMilliCPU)
+	}
+	if conf.GetMemoryBytes() > maxFrontendSandboxMemoryBytes {
+		return errors.Errorf("live frontend memory_bytes %d exceeds limit %d", conf.GetMemoryBytes(), maxFrontendSandboxMemoryBytes)
+	}
 	return nil
 }
 
@@ -712,23 +622,6 @@ func (h *buildPluginHandler) retainSource(ctx context.Context, stage world.World
 			result.SourceRef = ref
 			return nil
 		})
-	})
-}
-
-// materializeSource reads the immutable input through the execution's storage
-// capability. The Execution retains queued input. Accepted build provenance
-// retains the input's local DAG.
-func (h *buildPluginHandler) materializeSource(ctx context.Context, directory string) error {
-	return h.handle.AccessStorage(ctx, h.source.GetRootRef(), func(cursor *bucket_lookup.Cursor) error {
-		// Sync the source tree into the build directory.
-		filesystem := unixfs_block_fs.NewFS(ctx, unixfs_block.NodeType_NodeType_DIRECTORY, cursor.Clone(), nil)
-		handle, err := unixfs.NewFSHandle(filesystem)
-		if err != nil {
-			filesystem.Release()
-			return err
-		}
-		defer handle.Release()
-		return unixfs_sync.Sync(ctx, directory, handle, unixfs_sync.DeleteMode_DeleteMode_NONE, nil)
 	})
 }
 

@@ -3,6 +3,7 @@
 package space_exec
 
 import (
+	"cmp"
 	"context"
 	stderrors "errors"
 	"io/fs"
@@ -15,6 +16,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/aperturerobotics/controllerbus/bus"
+	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/fsnotify"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
@@ -27,6 +30,10 @@ import (
 	unixfs_block_fs "github.com/s4wave/spacewave/db/unixfs/block/fs"
 	"github.com/s4wave/spacewave/db/world"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	"github.com/s4wave/spacewave/net/link"
+	"github.com/s4wave/spacewave/net/protocol"
+	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
+	stream_srpc_server "github.com/s4wave/spacewave/net/stream/srpc/server"
 	s4wave_sandbox_devcache "github.com/s4wave/spacewave/sdk/sandbox/devcache"
 )
 
@@ -34,6 +41,18 @@ const (
 	// sandboxFrontendDialTimeout bounds how long the Worker waits for the
 	// sandboxed bldr frontend-socket process to bind /run/spacewave/frontend.sock.
 	sandboxFrontendDialTimeout = 45 * time.Second
+	// defaultFrontendSandboxMilliCPU is the default CPU cap when a live
+	// frontend PluginBuildConfig omits milli_cpu.
+	defaultFrontendSandboxMilliCPU uint64 = 1000
+	// defaultFrontendSandboxMemoryBytes is the default memory cap (1 GiB) when
+	// a live frontend PluginBuildConfig omits memory_bytes.
+	defaultFrontendSandboxMemoryBytes uint64 = 1 << 30
+	// maxFrontendSandboxMilliCPU bounds the CPU request a live frontend
+	// PluginBuildConfig may ask for (8 cores).
+	maxFrontendSandboxMilliCPU uint64 = 8000
+	// maxFrontendSandboxMemoryBytes bounds the memory request a live frontend
+	// PluginBuildConfig may ask for (8 GiB).
+	maxFrontendSandboxMemoryBytes uint64 = 8 << 30
 )
 
 // buildFrontendSandboxSpec builds the NETWORK_MODE_SPACE_ONLY SandboxSpec for
@@ -97,6 +116,17 @@ func (h *buildPluginHandler) buildFrontendSandboxSpec(
 		})
 	}
 
+	// Bound live frontend CPU and memory limits to defend against direct
+	// Execution submissions requesting unbounded host resources.
+	milliCPU := cmp.Or(h.config.GetMilliCpu(), defaultFrontendSandboxMilliCPU)
+	if milliCPU > maxFrontendSandboxMilliCPU {
+		return nil, errors.Errorf("live frontend milli_cpu %d exceeds limit %d", milliCPU, maxFrontendSandboxMilliCPU)
+	}
+	memoryBytes := cmp.Or(h.config.GetMemoryBytes(), defaultFrontendSandboxMemoryBytes)
+	if memoryBytes > maxFrontendSandboxMemoryBytes {
+		return nil, errors.Errorf("live frontend memory_bytes %d exceeds limit %d", memoryBytes, maxFrontendSandboxMemoryBytes)
+	}
+
 	// Assemble the SandboxSpec with NETWORK_MODE_SPACE_ONLY and capacity limits.
 	spec := &forge_sandbox.SandboxSpec{
 		Root:           root,
@@ -112,8 +142,8 @@ func (h *buildPluginHandler) buildFrontendSandboxSpec(
 		),
 		Env:                env,
 		Workdir:            bldr_sandbox.DefaultWorkspaceDir,
-		MilliCpu:           h.config.GetMilliCpu(),
-		MemoryBytes:        h.config.GetMemoryBytes(),
+		MilliCpu:           milliCPU,
+		MemoryBytes:        memoryBytes,
 		Mounts:             mounts,
 		StopTimeoutSeconds: uint32(sandboxBuildStopTimeout / time.Second),
 	}
@@ -551,4 +581,29 @@ func shortFrontendSocketTempDir() string {
 		return "/tmp"
 	}
 	return os.TempDir()
+}
+
+// frontendServer routes a local Session directly and authenticates remote callers.
+func (h *buildPluginHandler) frontendServer(transportBus bus.Bus, invoker srpc.Invoker) controller.Controller {
+	// Local callers already hold the mounted Session's Resource capability.
+	info := controller.NewInfo("space/plugin-frontend", controller.MustParseVersion("0.0.1"), "Space plugin frontend attachment")
+	protocolID := PluginFrontendProtocol(h.config.GetFrontendId())
+	if h.config.GetFrontendPeerId() == h.handle.GetPeerId().String() {
+		return bifrost_rpc.NewRpcServiceController(info, bifrost_rpc.NewRpcServiceBuilder(invoker),
+			[]string{string(protocolID) + "/"}, true, nil, nil, nil)
+	}
+
+	// A remote stream must belong to the exact author named in the queued grant.
+	authenticated := srpc.NewMux(srpc.InvokerFunc(func(serviceID, methodID string, stream srpc.Stream) (bool, error) {
+		mounted, err := link.MustGetMountedStreamContext(stream.Context())
+		if err != nil {
+			return true, err
+		}
+		if mounted.GetPeerID().String() != h.config.GetFrontendPeerId() {
+			return true, errors.New("frontend attachment belongs to another Session")
+		}
+		return invoker.InvokeMethod(serviceID, methodID, stream)
+	}))
+	return stream_srpc_server.NewServerWithMux(transportBus, h.le, info,
+		authenticated, []protocol.ID{protocolID}, []string{h.handle.GetPeerId().String()}, false)
 }

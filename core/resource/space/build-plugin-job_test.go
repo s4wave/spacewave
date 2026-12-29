@@ -3,7 +3,10 @@
 package resource_space
 
 import (
+	"bytes"
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -92,12 +95,22 @@ func TestSpacePluginBuildJobFailure(t *testing.T) {
 	}
 	defer tb.Release()
 
-	// Submit a build of a manifest the source project does not define.
+	// Submit a non-block bldr.yaml build to a Worker with no sandbox runtime;
+	// the Job must fail closed and leave Space plugin installations untouched.
 	peerID := tb.Volume.GetPeerID()
 	request := setupPluginBuildSource(t, tb, peerID)
 	request.PlatformId = "js"
 	request.ManifestId = "missing-plugin"
-	writeColorsSource(t, tb, peerID, request.GetSourceKey())
+	object, err := world.MustGetObject(ctx, tb.WorldState, request.GetSourceKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = unixfs_world.FsMknodWithContent(ctx, tb.WorldState, object, peerID, unixfs_world.FSType_FSType_FS_NODE,
+		[]string{"bldr.yaml"}, unixfs.NewFSCursorNodeType_File(), int64(len("{}")), strings.NewReader("{}"), 0o644, time.Now())
+	world.ReleaseObjectState(object)
+	if err != nil {
+		t.Fatal(err)
+	}
 	response := submitPluginBuild(t, tb, peerID, request)
 
 	// The Job fails, retains no manifest, and leaves the installations alone.
@@ -147,9 +160,10 @@ func submitPluginBuild(t *testing.T, tb *testbed.Testbed, session peer.ID, reque
 	return response
 }
 
-// writeColorsSource fills the source directory with a small JavaScript plugin project.
+// writeColorsSource fills the source directory with a two-file Space app that
+// compiles on the block-only fast path without requiring a sandbox runtime.
 func writeColorsSource(t *testing.T, tb *testbed.Testbed, sender peer.ID, sourceKey string) {
-	// Open the source directory for writing.
+	// Open the source directory and copy the two-file Space app sources.
 	t.Helper()
 	ctx := t.Context()
 	object, err := world.MustGetObject(ctx, tb.WorldState, sourceKey)
@@ -157,14 +171,13 @@ func writeColorsSource(t *testing.T, tb *testbed.Testbed, sender peer.ID, source
 		t.Fatal(err)
 	}
 	defer world.ReleaseObjectState(object)
-
-	// Write the project configuration and its one frontend module.
-	for name, contents := range map[string]string{
-		"bldr.yaml": `{"id":"space-colors","manifests":{"space-colors":{"builder":{"id":"bldr/plugin/compiler/js","config":{"viteDisableProjectConfig":true,"modules":[{"kind":"JS_MODULE_KIND_FRONTEND","path":"./Viewer.ts"}]}}}}}`,
-		"Viewer.ts": `export const label = "colors"`,
-	} {
-		_, _, err := unixfs_world.FsMknodWithContent(ctx, tb.WorldState, object, sender, unixfs_world.FSType_FSType_FS_NODE,
-			[]string{name}, unixfs.NewFSCursorNodeType_File(), int64(len(contents)), strings.NewReader(contents), 0o644, time.Now())
+	for _, name := range []string{"app.ts", "view.tsx"} {
+		data, err := os.ReadFile(filepath.Join("../../../plugin/colors", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = unixfs_world.FsMknodWithContent(ctx, tb.WorldState, object, sender, unixfs_world.FSType_FSType_FS_NODE,
+			[]string{name}, unixfs.NewFSCursorNodeType_File(), int64(len(data)), bytes.NewReader(data), 0o644, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}

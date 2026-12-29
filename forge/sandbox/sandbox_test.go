@@ -276,3 +276,124 @@ func TestCheckHostAccess(t *testing.T) {
 		t.Errorf("Space storage: %v", err)
 	}
 }
+
+// TestSupportsPluginBuildSandbox verifies backend matching for sandboxed plugin builds.
+func TestSupportsPluginBuildSandbox(t *testing.T) {
+	// Accept s4fs-ns, kvm-qemu, and the explicit plugin-build-sandbox capability.
+	for _, id := range []string{forge_sandbox.BackendS4fsNs, forge_sandbox.BackendKvmQemu} {
+		if !forge_sandbox.IsPluginBuildSandboxBackend(id) {
+			t.Fatalf("IsPluginBuildSandboxBackend(%q) = false, want true", id)
+		}
+	}
+	for _, id := range []string{"", forge_sandbox.BackendBwrap, forge_sandbox.BackendDocker, forge_sandbox.BackendWasmVm} {
+		if forge_sandbox.IsPluginBuildSandboxBackend(id) {
+			t.Fatalf("IsPluginBuildSandboxBackend(%q) = true, want false", id)
+		}
+	}
+
+	// Observed WorkerCapacity must carry the host-verified CapabilityPluginBuildSandbox token.
+	if !forge_sandbox.SupportsPluginBuildSandbox([]string{forge_sandbox.BackendDocker, forge_sandbox.CapabilityPluginBuildSandbox}) {
+		t.Fatal("expected CapabilityPluginBuildSandbox to qualify")
+	}
+	if forge_sandbox.SupportsPluginBuildSandbox([]string{forge_sandbox.BackendS4fsNs}) {
+		t.Fatal("raw s4fs-ns without CapabilityPluginBuildSandbox must not qualify as host-ready")
+	}
+	if forge_sandbox.SupportsPluginBuildSandbox([]string{forge_sandbox.BackendKvmQemu}) {
+		t.Fatal("raw kvm-qemu without CapabilityPluginBuildSandbox must not qualify as host-ready")
+	}
+	if forge_sandbox.SupportsPluginBuildSandbox([]string{forge_sandbox.BackendDocker, forge_sandbox.BackendBwrap}) {
+		t.Fatal("docker and bwrap alone must not qualify for sandboxed plugin builds")
+	}
+	if forge_sandbox.SupportsPluginBuildSandbox(nil) {
+		t.Fatal("nil backends must not qualify")
+	}
+
+	// Pre-observation declarations match real s4fs-ns or kvm-qemu backends and reject spoofed tokens.
+	if !forge_sandbox.DeclaresPluginBuildSandboxBackend([]string{forge_sandbox.BackendS4fsNs}) {
+		t.Fatal("expected s4fs-ns declaration to qualify")
+	}
+	if !forge_sandbox.DeclaresPluginBuildSandboxBackend([]string{forge_sandbox.BackendKvmQemu}) {
+		t.Fatal("expected kvm-qemu declaration to qualify")
+	}
+	if forge_sandbox.DeclaresPluginBuildSandboxBackend([]string{forge_sandbox.BackendDocker, forge_sandbox.CapabilityPluginBuildSandbox}) {
+		t.Fatal("spoofed CapabilityPluginBuildSandbox declaration must not qualify")
+	}
+}
+
+// hostCheckRuntime wraps stubRuntime with a HostChecker hook for testing host readiness.
+type hostCheckRuntime struct {
+	*stubRuntime
+	// checkErr is returned by CheckHost when non-nil.
+	checkErr error
+}
+
+// CheckHost returns checkErr to simulate Linux vs non-Linux host readiness.
+func (r *hostCheckRuntime) CheckHost(_ context.Context, _ *forge_sandbox.SandboxSpec) error {
+	return r.checkErr
+}
+
+// TestRegistrySupportsPluginBuild checks that Registry.SupportsPluginBuild requires
+// a host-ready, declared s4fs-ns or kvm-qemu backend supporting NONE and SPACE_ONLY.
+func TestRegistrySupportsPluginBuild(t *testing.T) {
+	// Construct runtimes for bwrap (too weak), ready s4fs-ns, and host-unavailable kvm-qemu.
+	ctx := t.Context()
+	bwrapRT := &stubRuntime{
+		caps: &forge_sandbox.BackendCapabilities{
+			BackendId:      forge_sandbox.BackendBwrap,
+			IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_PROCESS_BWRAP,
+			SupportedNetworkModes: []forge_sandbox.NetworkMode{
+				forge_sandbox.NetworkMode_NETWORK_MODE_NONE,
+				forge_sandbox.NetworkMode_NETWORK_MODE_SPACE_ONLY,
+			},
+		},
+	}
+	s4fsReady := &hostCheckRuntime{
+		stubRuntime: &stubRuntime{
+			caps: &forge_sandbox.BackendCapabilities{
+				BackendId:      forge_sandbox.BackendS4fsNs,
+				IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_LINUX_NAMESPACE,
+				SupportedNetworkModes: []forge_sandbox.NetworkMode{
+					forge_sandbox.NetworkMode_NETWORK_MODE_NONE,
+					forge_sandbox.NetworkMode_NETWORK_MODE_SPACE_ONLY,
+				},
+			},
+		},
+	}
+	kvmUnavailable := &hostCheckRuntime{
+		stubRuntime: &stubRuntime{
+			caps: &forge_sandbox.BackendCapabilities{
+				BackendId:      forge_sandbox.BackendKvmQemu,
+				IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_NATIVE_KVM,
+				SupportedNetworkModes: []forge_sandbox.NetworkMode{
+					forge_sandbox.NetworkMode_NETWORK_MODE_NONE,
+					forge_sandbox.NetworkMode_NETWORK_MODE_SPACE_ONLY,
+				},
+			},
+		},
+		checkErr: forge_sandbox.ErrBackendUnavailable,
+	}
+
+	// Verify a bwrap-only registry and a host-unavailable registry return false.
+	regWeak, err := forge_sandbox.NewRegistry(ctx, bwrapRT, kvmUnavailable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if regWeak.SupportsPluginBuild(ctx, []string{forge_sandbox.BackendBwrap, forge_sandbox.BackendKvmQemu}) {
+		t.Fatal("expected false when only bwrap and unavailable kvm-qemu are registered")
+	}
+
+	// Verify a ready s4fs-ns runtime returns true only when declared (or nil filter).
+	regReady, err := forge_sandbox.NewRegistry(ctx, bwrapRT, s4fsReady)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regReady.SupportsPluginBuild(ctx, []string{forge_sandbox.BackendDocker, forge_sandbox.BackendS4fsNs}) {
+		t.Fatal("expected true when host-ready s4fs-ns is declared")
+	}
+	if regReady.SupportsPluginBuild(ctx, []string{forge_sandbox.BackendDocker}) {
+		t.Fatal("expected false when s4fs-ns is not in declared backends")
+	}
+	if !regReady.SupportsPluginBuild(ctx, nil) {
+		t.Fatal("expected true with nil declared filter")
+	}
+}

@@ -5,6 +5,7 @@ package forge_sandbox
 
 import (
 	"context"
+	"slices"
 
 	"github.com/pkg/errors"
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
@@ -59,7 +60,30 @@ const (
 	// BackendWasmVm is the canonical Forge backend identifier for WebAssembly
 	// virtual machines.
 	BackendWasmVm = "wasm-vm"
+	// CapabilityPluginBuildSandbox is advertised in WorkerCapacity.Backends when
+	// a Worker runs an active s4fs-ns or kvm-qemu sandbox runtime that can
+	// isolate non-block plugin builds and live Vite frontends.
+	CapabilityPluginBuildSandbox = "plugin-build-sandbox"
 )
+
+// IsPluginBuildSandboxBackend reports whether backendID identifies a sandbox
+// runtime backend that satisfies the non-block plugin build isolation floor.
+func IsPluginBuildSandboxBackend(backendID string) bool {
+	return backendID == BackendS4fsNs || backendID == BackendKvmQemu
+}
+
+// SupportsPluginBuildSandbox reports whether observed WorkerCapacity backends
+// advertise the host-verified CapabilityPluginBuildSandbox capability token.
+func SupportsPluginBuildSandbox(backends []string) bool {
+	return slices.Contains(backends, CapabilityPluginBuildSandbox)
+}
+
+// DeclaresPluginBuildSandboxBackend reports whether a pre-observation Worker
+// declaration lists a real s4fs-ns or kvm-qemu sandbox backend. It ignores
+// CapabilityPluginBuildSandbox so declarations cannot spoof host readiness.
+func DeclaresPluginBuildSandboxBackend(backends []string) bool {
+	return slices.ContainsFunc(backends, IsPluginBuildSandboxBackend)
+}
 
 // HostChecker is implemented by backends whose host prerequisites, such as a
 // kernel module, device node, privilege, or executable, can be missing while

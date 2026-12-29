@@ -83,7 +83,12 @@ func TestLocalPluginFrontend(t *testing.T) {
 	tb.StaticResolver.AddFactory(worker_controller.NewFactory(tb.Bus))
 	tb.StaticResolver.AddFactory(execution_controller.NewFactory(tb.Bus))
 	tb.StaticResolver.AddFactory(forge_lib_kvtx.NewFactory(tb.Bus))
-	for _, factory := range space_exec.BridgeFactories(space_exec.NewDefaultRegistryWithBus(tb.Bus)) {
+	sbxRT := newLocalFrontendSandboxRuntime(map[string]string{"Viewer.ts": source})
+	reg := space_exec.NewDefaultRegistryWithSandbox(tb.Bus, &space_exec.SandboxBuildConfig{
+		Runtime:   sbxRT,
+		SDKInRoot: true,
+	})
+	for _, factory := range space_exec.BridgeFactories(reg) {
 		tb.StaticResolver.AddFactory(factory)
 	}
 
@@ -157,5 +162,8 @@ func TestLocalPluginFrontend(t *testing.T) {
 	}
 	if !execution.GetResult().GetCanceled() {
 		t.Fatal("released Resource left its execution running")
+	}
+	if sbxRT.stopped.Load() == 0 {
+		t.Fatal("released Resource did not stop the frontend sandbox runtime")
 	}
 }

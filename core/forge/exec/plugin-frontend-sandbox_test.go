@@ -5,6 +5,7 @@ package space_exec
 import (
 	"context"
 	stderrors "errors"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -182,9 +183,9 @@ func TestSourceRootDiffer(t *testing.T) {
 		}
 	}
 	want := []string{
+		"SANDBOX_SOURCE_CHANGE_KIND_UNLINK:Viewer.ts",
 		"SANDBOX_SOURCE_CHANGE_KIND_ADD:sub/added.ts",
 		"SANDBOX_SOURCE_CHANGE_KIND_CHANGE:viewer.css",
-		"SANDBOX_SOURCE_CHANGE_KIND_UNLINK:Viewer.ts",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("diff = %v, want %v", got, want)
@@ -202,6 +203,41 @@ func TestSourceRootDiffer(t *testing.T) {
 	}
 	if len(emptyChanges) != 0 {
 		t.Fatalf("expected 0 changes after commit, got %v", emptyChanges)
+	}
+
+	// Replacing a regular file with a directory at the same path in one revision
+	// must emit UNLINK before ADD so the sandbox sync never hits ENOTDIR.
+	if _, _, err := unixfs_world.FsRemove(ctx, obj, sender, unixfs_world.FSType_FSType_FS_NODE,
+		[][]string{{"viewer.css"}}, stamp); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := unixfs_world.FsMknod(ctx, obj, sender, unixfs_world.FSType_FSType_FS_NODE,
+		[][]string{{"viewer.css"}}, unixfs.NewFSCursorNodeType_Dir(), 0o755, stamp); err != nil {
+		t.Fatal(err)
+	}
+	writeFile([]string{"viewer.css", "theme.css"}, `body { color: blue; }`)
+	root2, _, err := obj.GetRootRef(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var replaceChanges []*bldr_sandbox.SandboxSourceChange
+	if err := tb.WorldState.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
+		var diffErr error
+		replaceChanges, _, diffErr = differ.Diff(ctx, &pluginExecHandleStub{cursor: cs}, root2)
+		return diffErr
+	}); err != nil {
+		t.Fatalf("file-to-dir Diff failed: %v", err)
+	}
+	gotReplace := make([]string, 0, len(replaceChanges))
+	for _, ch := range replaceChanges {
+		gotReplace = append(gotReplace, ch.GetKind().String()+":"+ch.GetPath())
+	}
+	wantReplace := []string{
+		"SANDBOX_SOURCE_CHANGE_KIND_UNLINK:viewer.css",
+		"SANDBOX_SOURCE_CHANGE_KIND_ADD:viewer.css/theme.css",
+	}
+	if !slices.Equal(gotReplace, wantReplace) {
+		t.Fatalf("file-to-dir diff = %v, want %v", gotReplace, wantReplace)
 	}
 }
 
@@ -841,5 +877,76 @@ export default async function () {
 	}
 	if !completed.GetResult().GetSuccess() {
 		t.Fatalf("adversarial frontend execution did not close cleanly: %v", completed.GetResult())
+	}
+}
+
+// TestBuildFrontendSandboxSpecBounds verifies that live frontend sandbox specs
+// default unset CPU/memory limits cleanly and reject direct Execution requests
+// exceeding maxFrontendSandboxMilliCPU or maxFrontendSandboxMemoryBytes.
+func TestBuildFrontendSandboxSpecBounds(t *testing.T) {
+	// Create a minimal handler and valid peer ID for mode and spec validation.
+	tb, sender := setupIntegrationTest(t, NewDefaultRegistry())
+	newHandler := func(milliCPU, memoryBytes uint64) *buildPluginHandler {
+		return &buildPluginHandler{
+			source:     &forge_value.WorldObjectSnapshot{Key: "projects/live-bounds"},
+			manifestID: "colors",
+			configPath: "bldr.yaml",
+			config: &PluginBuildConfig{
+				ManifestId:          "colors",
+				FrontendId:          uuid.NewV4().String(),
+				FrontendPeerId:      sender.String(),
+				FrontendRoutePrefix: frontend.ServiceRoutePrefix("test/" + frontend.SRPCFrontendServiceID),
+				MilliCpu:            milliCPU,
+				MemoryBytes:         memoryBytes,
+			},
+			sandbox: &SandboxBuildConfig{},
+		}
+	}
+
+	// Unset limits default to defaultFrontendSandboxMilliCPU and defaultFrontendSandboxMemoryBytes.
+	defHandler := newHandler(0, 0)
+	if err := validatePluginBuildMode(defHandler.config, tb.Bus); err != nil {
+		t.Fatalf("validatePluginBuildMode(0, 0) = %v", err)
+	}
+	defSpec, err := defHandler.buildFrontendSandboxSpec(false, false, "")
+	if err != nil {
+		t.Fatalf("buildFrontendSandboxSpec(0, 0) = %v", err)
+	}
+	if defSpec.GetMilliCpu() != defaultFrontendSandboxMilliCPU || defSpec.GetMemoryBytes() != defaultFrontendSandboxMemoryBytes {
+		t.Fatalf("default spec limits = (%d, %d), want (%d, %d)",
+			defSpec.GetMilliCpu(), defSpec.GetMemoryBytes(),
+			defaultFrontendSandboxMilliCPU, defaultFrontendSandboxMemoryBytes)
+	}
+
+	// Valid explicit limits within bounds are preserved.
+	okHandler := newHandler(2000, 2<<30)
+	if err := validatePluginBuildMode(okHandler.config, tb.Bus); err != nil {
+		t.Fatalf("validatePluginBuildMode(2000, 2GiB) = %v", err)
+	}
+	okSpec, err := okHandler.buildFrontendSandboxSpec(false, false, "")
+	if err != nil {
+		t.Fatalf("buildFrontendSandboxSpec(2000, 2GiB) = %v", err)
+	}
+	if okSpec.GetMilliCpu() != 2000 || okSpec.GetMemoryBytes() != 2<<30 {
+		t.Fatalf("explicit spec limits = (%d, %d), want (2000, %d)", okSpec.GetMilliCpu(), okSpec.GetMemoryBytes(), uint64(2<<30))
+	}
+
+	// Unbounded CPU and memory requests fail closed in both mode validation and spec construction.
+	for name, tc := range map[string]struct {
+		milliCPU    uint64
+		memoryBytes uint64
+	}{
+		"cpu-max-uint64": {milliCPU: math.MaxUint64, memoryBytes: 1 << 30},
+		"cpu-over-limit": {milliCPU: maxFrontendSandboxMilliCPU + 1, memoryBytes: 1 << 30},
+		"mem-max-uint64": {milliCPU: 1000, memoryBytes: math.MaxUint64},
+		"mem-over-limit": {milliCPU: 1000, memoryBytes: maxFrontendSandboxMemoryBytes + 1},
+	} {
+		h := newHandler(tc.milliCPU, tc.memoryBytes)
+		if err := validatePluginBuildMode(h.config, tb.Bus); err == nil {
+			t.Fatalf("%s: validatePluginBuildMode unexpectedly accepted (%d, %d)", name, tc.milliCPU, tc.memoryBytes)
+		}
+		if _, err := h.buildFrontendSandboxSpec(false, false, ""); err == nil {
+			t.Fatalf("%s: buildFrontendSandboxSpec unexpectedly accepted (%d, %d)", name, tc.milliCPU, tc.memoryBytes)
+		}
 	}
 }

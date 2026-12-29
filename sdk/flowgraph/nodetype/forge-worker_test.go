@@ -147,6 +147,7 @@ func TestForgeWorkerRejectsMalformedParameters(t *testing.T) {
 		"blank backend":      func(p map[string]string) { p["backends"] = "docker,," },
 		"spaced backend":     func(p map[string]string) { p["backends"] = "docker host" },
 		"duplicate backends": func(p map[string]string) { p["backends"] = "docker,docker" },
+		"derived capability": func(p map[string]string) { p["backends"] = "docker," + forge_sandbox.CapabilityPluginBuildSandbox },
 		"blank card":         func(p map[string]string) { p["cards"] = "0000:03:00.0," },
 		"duplicate cards":    func(p map[string]string) { p["cards"] = "0000:03:00.0,0000:03:00.0" },
 	} {
@@ -218,5 +219,26 @@ func TestForgeWorkerKvmQemuHostGate(t *testing.T) {
 	}
 	if _, err := (forgeWorker{}).GetCapability(t.Context(), nil, node); !errors.Is(err, forge_sandbox.ErrPolicyDenied) {
 		t.Fatalf("expected ErrPolicyDenied under desktop host lock, got %v", err)
+	}
+}
+
+// TestForgeWorkerS4fsNsHostGate verifies that forge-worker refuses to advertise
+// s4fs-ns on non-Linux hosts such as macOS.
+func TestForgeWorkerS4fsNsHostGate(t *testing.T) {
+	// Override host OS detection for the duration of this test.
+	orig := detectS4fsNsGOOS
+	t.Cleanup(func() { detectS4fsNsGOOS = orig })
+
+	node := forgeWorkerNode("", map[string]string{
+		"worker":       "worker/forge",
+		"milli_cpu":    "4000",
+		"memory_bytes": "8589934592",
+		"backends":     "docker,s4fs-ns",
+	})
+
+	// Refuse advertising s4fs-ns on macOS.
+	detectS4fsNsGOOS = func() string { return "darwin" }
+	if _, err := (forgeWorker{}).GetCapability(t.Context(), nil, node); !errors.Is(err, forge_sandbox.ErrBackendUnavailable) {
+		t.Fatalf("expected ErrBackendUnavailable for s4fs-ns on darwin, got %v", err)
 	}
 }

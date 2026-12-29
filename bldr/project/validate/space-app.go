@@ -5,7 +5,6 @@ package bldr_project_validate
 import (
 	"io/fs"
 
-	"github.com/pkg/errors"
 	bldr_plugin_compiler_js "github.com/s4wave/spacewave/bldr/plugin/compiler/js"
 	bldr_web_bundler "github.com/s4wave/spacewave/bldr/web/bundler"
 )
@@ -23,30 +22,6 @@ const SpaceAppViewEntryPath = ".spacewave-app-view.tsx"
 const SpaceAppBackendSource = "import { defineAppPlugin } from 'spacewave/app/plugin'\n" +
 	"import app from './app'\n" +
 	"export default defineAppPlugin(app, './" + SpaceAppViewEntryPath + "')\n"
-
-// IsSpaceAppFolder reports whether fsys should be admitted on the two-file
-// Space app path rather than as a bldr.star or bldr.yaml project.
-func IsSpaceAppFolder(fsys fs.FS) (bool, error) {
-	// Folders with a project file always build on their existing path.
-	for _, projectName := range []string{"bldr.star", "bldr.yaml"} {
-		if exists, err := fileExists(fsys, projectName); err != nil {
-			return false, err
-		} else if exists {
-			return false, nil
-		}
-	}
-
-	// Admit folders that contain app.ts or view.tsx at the root.
-	hasApp, err := fileExists(fsys, "app.ts")
-	if err != nil {
-		return false, err
-	}
-	hasView, err := fileExists(fsys, "view.tsx")
-	if err != nil {
-		return false, err
-	}
-	return hasApp || hasView, nil
-}
 
 // ValidateSpaceApp checks a two-file Space app folder without executing any
 // project code and derives its in-memory JavaScript plugin configuration.
@@ -118,16 +93,4 @@ func ValidateSpaceApp(fsys fs.FS, manifestID string) (*bldr_plugin_compiler_js.C
 		},
 	})
 	return conf, v, nil
-}
-
-// fileExists checks whether a regular file exists at name inside fsys.
-func fileExists(fsys fs.FS, name string) (bool, error) {
-	info, err := fs.Stat(fsys, name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, errors.Wrap(err, "stat "+name)
-	}
-	return !info.IsDir(), nil
 }

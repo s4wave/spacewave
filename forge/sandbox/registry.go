@@ -178,6 +178,65 @@ func (r *Registry) Select(
 	return nil, nil, errors.Wrapf(ErrIsolationFloorUnmet, "no backend satisfies %s", spec.GetIsolationFloor().String())
 }
 
+// SupportsPluginBuild reports whether the registry holds at least one
+// host-ready s4fs-ns or kvm-qemu runtime capable of both NETWORK_MODE_NONE and
+// NETWORK_MODE_SPACE_ONLY. When declaredBackends is non-nil, the backend must
+// also appear in declaredBackends.
+func (r *Registry) SupportsPluginBuild(ctx context.Context, declaredBackends []string) bool {
+	// Require at least one registered sandbox backend.
+	if r == nil || len(r.backends) == 0 {
+		return false
+	}
+
+	// Probe each eligible s4fs-ns or kvm-qemu backend for required isolation,
+	// network modes, and host readiness.
+	probeSpec := &SandboxSpec{
+		Root: &SandboxRoot{
+			Source: &SandboxRoot_Unixfs{
+				Unixfs: &UnixfsRoot{ObjectKey: "toolchain/bldr"},
+			},
+		},
+		IsolationFloor: IsolationFloor_ISOLATION_FLOOR_LINUX_NAMESPACE,
+		NetworkMode:    NetworkMode_NETWORK_MODE_NONE,
+		Entrypoint:     []string{"/usr/bin/bldr"},
+		MilliCpu:       1,
+		MemoryBytes:    1,
+	}
+	var declaredSet map[string]struct{}
+	if declaredBackends != nil {
+		declaredSet = make(map[string]struct{}, len(declaredBackends))
+		for _, b := range declaredBackends {
+			declaredSet[b] = struct{}{}
+		}
+	}
+	for _, id := range r.BackendIDs() {
+		if !IsPluginBuildSandboxBackend(id) {
+			continue
+		}
+		if declaredSet != nil {
+			if _, ok := declaredSet[id]; !ok {
+				continue
+			}
+		}
+		rt := r.backends[id]
+		caps, err := rt.Capabilities(ctx)
+		if err != nil {
+			continue
+		}
+		if err := ValidateBackendCapabilities(probeSpec, caps); err != nil {
+			continue
+		}
+		if !slices.Contains(caps.GetSupportedNetworkModes(), NetworkMode_NETWORK_MODE_SPACE_ONLY) {
+			continue
+		}
+		if err := checkHost(ctx, rt, probeSpec); err != nil {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 // checkHost runs rt's HostChecker when it implements one.
 func checkHost(ctx context.Context, rt SandboxRuntime, spec *SandboxSpec) error {
 	hc, ok := rt.(HostChecker)

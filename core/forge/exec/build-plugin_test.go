@@ -7,25 +7,26 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/pkg/errors"
+	frontend "github.com/s4wave/spacewave/bldr/frontend"
 	manifest "github.com/s4wave/spacewave/bldr/manifest"
 	"github.com/s4wave/spacewave/bldr/manifest/builder/resultworld"
-	manifest_world "github.com/s4wave/spacewave/bldr/manifest/world"
-	space_world "github.com/s4wave/spacewave/core/space/world"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	"github.com/s4wave/spacewave/db/world"
+	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	forge_value "github.com/s4wave/spacewave/forge/value"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/testbed"
+	uuid "github.com/satori/go.uuid"
 )
 
 // spaceColorsConfig is the Bldr project of the colors plugin built from a Space.
@@ -118,85 +119,147 @@ func assertBuildProvenance(t *testing.T, ctx context.Context, tb *testbed.Testbe
 	}
 }
 
-// TestBuildSpacePlugin exercises Space source, the real Forge controller, and Bldr.
-// The source contains no Go module or host checkout paths.
-func TestBuildSpacePlugin(t *testing.T) {
-	// Write the colors project into a Space directory.
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
+// TestBuildPluginFailClosedWithoutSandboxRuntime verifies that a Worker without
+// an active sandbox runtime refuses non-block immutable Go/JS builds and live
+// frontend builds fail-closed with ErrSandboxRuntimeRequired, while block-only
+// builds (buildRepository and buildSpaceApp) still succeed on that exact Worker.
+func TestBuildPluginFailClosedWithoutSandboxRuntime(t *testing.T) {
+	// Prepare a Worker with NewDefaultRegistryWithBus (no sandbox runtime).
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
-	tb, sender := setupIntegrationTest(t, NewDefaultRegistry())
-	const sourceKey = "projects/colors"
-	createTestFS(t, ctx, tb.WorldState, sender, sourceKey, "bldr.yaml", []byte(spaceColorsConfig))
-	writeSpaceColorsFiles(t, ctx, tb, sender, sourceKey)
-
-	// Pin the directory's current root as the build input.
-	root, _, err := world.LookupRootRef(ctx, tb.Engine, sourceKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sourceObj, err := world.MustGetObject(ctx, tb.WorldState, sourceKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	source, err := forge_value.NewWorldObjectSnapshot(ctx, sourceObj, tb.WorldState)
-	world.ReleaseObjectState(sourceObj)
+	handlers := NewDefaultRegistry()
+	tb, sender := setupIntegrationTest(t, handlers)
+	handlers.Register(BuildPluginConfigID, NewBuildPluginHandler(tb.Bus))
+	emptyReg, err := forge_sandbox.NewRegistry(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Queue the build with an explicit platform and capacity request.
-	createTestExecutionWithValueSet(t, ctx, tb.WorldState, sender, "build-colors", BuildPluginConfigID,
-		[]byte(`{"manifest_id":"space-colors","platform_id":"js","milli_cpu":1000,"memory_bytes":1073741824,"installer_peer_id":"`+sender.String()+`"}`), &forge_target.ValueSet{
-			Inputs: forge_value.ValueSlice{forge_value.NewValueWithWorldObjectSnapshot("source", source)},
-		})
+	// Seed a non-block bldr.yaml project and pin its snapshot.
+	const nonBlockKey = "projects/non-block"
+	createTestFS(t, ctx, tb.WorldState, sender, nonBlockKey, "bldr.yaml", []byte(spaceColorsConfig))
+	nonBlockSnap := snapshotSpaceObject(t, ctx, tb, nonBlockKey)
 
-	// Replace the editable tree after submission. The queued build must use its
-	// captured input, even though the current directory no longer has a config.
-	_, _, err = unixfs_world.FsInit(ctx, tb.WorldState, sender, sourceKey,
-		unixfs_world.FSType_FSType_FS_NODE, nil, true, time.Now())
-	if err != nil {
-		t.Fatal(err)
+	// Verify direct handler execution fails closed with ErrSandboxRuntimeRequired
+	// across nil sandbox config, empty config, and empty sandbox registry for
+	// immutable JS, immutable native Go, and live frontend builds.
+	inputs := forge_target.InputMap{
+		"source": forge_target.NewInputValueInline(forge_value.NewValueWithWorldObjectSnapshot("source", nonBlockSnap)),
+		"world":  forge_target.NewInputValueWorld(tb.EngineID, tb.Engine, tb.WorldState),
 	}
-
-	// Run the build and check it retained the exact input and outputs.
-	execution := runTestExecution(t, tb, "build-colors", sender)
-	assertComplete(t, execution)
-	input := findOutput(execution, "source").GetWorldObjectSnapshot()
-	if !input.GetRootRef().EqualVT(root) {
-		t.Fatal("build did not retain the exact input source root")
+	configs := map[string]*PluginBuildConfig{
+		"immutable-js": {
+			ManifestId:  "space-colors",
+			PlatformId:  "js",
+			MilliCpu:    1000,
+			MemoryBytes: 512 << 20,
+		},
+		"immutable-native": {
+			ManifestId:  "space-colors",
+			PlatformId:  "desktop/linux/amd64",
+			MilliCpu:    1000,
+			MemoryBytes: 512 << 20,
+		},
+		"live-frontend": {
+			ManifestId:          "space-colors",
+			FrontendId:          uuid.NewV4().String(),
+			FrontendPeerId:      sender.String(),
+			FrontendRoutePrefix: frontend.ServiceRoutePrefix("test/" + frontend.SRPCFrontendServiceID),
+		},
 	}
-	output := findOutput(execution, "manifest").GetWorldObjectSnapshot().GetRootRef()
-	if output.GetEmpty() || findOutput(execution, "build-result").GetBucketRef().GetEmpty() {
-		t.Fatal("build omitted the manifest or builder result")
+	sandboxModes := map[string]*SandboxBuildConfig{
+		"nil-sandbox":    nil,
+		"empty-sandbox":  {},
+		"empty-registry": {Registry: emptyReg},
 	}
-	assertBuildProvenance(t, ctx, tb, output, root)
-
-	// The build installed its immutable artifact as the submitting Session.
-	settings, err := space_world.LookupSpaceSettingsBody(ctx, tb.WorldState)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if keys := settings.GetPluginInstallations()["space-colors"].GetManifestKeys(); !slices.Equal(keys, []string{manifest.NewManifestArtifactKey(output)}) {
-		t.Fatalf("build did not install its artifact: %v", keys)
-	}
-
-	// Open the built manifest and check its identity and entrypoint.
-	err = manifest_world.AccessManifest(ctx, tb.Logger, tb.WorldState.AccessWorldState, output,
-		func(ctx context.Context, _ *bucket_lookup.Cursor, _ *block.Cursor, built *manifest.Manifest, dist, assets *unixfs.FSHandle) error {
-			// Require the built manifest to retain the requested plugin identity.
-			if built.GetMeta().GetManifestId() != "space-colors" {
-				t.Fatal("build returned a different manifest")
+	if err := tb.WorldState.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
+		handle := &pluginExecHandleStub{cursor: cs}
+		for modeName, sbx := range sandboxModes {
+			for cfgName, cfg := range configs {
+				data, err := cfg.MarshalJSON()
+				if err != nil {
+					return err
+				}
+				handler, err := NewBuildPluginHandlerWithSandbox(tb.Bus, sbx)(ctx, tb.Logger, tb.WorldState, handle, inputs, data)
+				if err != nil {
+					t.Fatalf("%s/%s: construct handler: %v", modeName, cfgName, err)
+				}
+				execErr := handler.Execute(ctx)
+				if !errors.Is(execErr, ErrSandboxRuntimeRequired) {
+					t.Fatalf("%s/%s: Execute error = %v, want ErrSandboxRuntimeRequired", modeName, cfgName, execErr)
+				}
 			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 
-			// Open and release the built manifest's entrypoint.
-			entry, err := dist.Lookup(ctx, built.GetEntrypoint())
-			if err != nil {
-				return err
-			}
-			defer entry.Release()
-			return nil
+	// Verify a full Forge execution of a non-block build on the no-sandbox Worker
+	// fails closed and publishes no manifest output.
+	createTestExecutionWithValueSet(t, ctx, tb.WorldState, sender, "build-nonblock-nosbx", BuildPluginConfigID,
+		[]byte(`{"manifest_id":"space-colors","platform_id":"js","milli_cpu":1000,"memory_bytes":536870912}`),
+		&forge_target.ValueSet{
+			Inputs: forge_value.ValueSlice{forge_value.NewValueWithWorldObjectSnapshot("source", nonBlockSnap)},
 		})
+	failedExec := runTestExecution(t, tb, "build-nonblock-nosbx", sender)
+	if failedExec.GetResult().GetSuccess() {
+		t.Fatal("non-block plugin build unexpectedly succeeded without a sandbox runtime")
+	}
+	if !strings.Contains(failedExec.GetResult().GetFailError(), ErrSandboxRuntimeRequired.Error()) {
+		t.Fatalf("non-block fail error = %q, want %q", failedExec.GetResult().GetFailError(), ErrSandboxRuntimeRequired.Error())
+	}
+
+	// Verify block-only buildSpaceApp still succeeds on that exact no-sandbox Worker.
+	appFiles := make(map[string][]byte, 2)
+	for _, name := range []string{"app.ts", "view.tsx"} {
+		data, err := os.ReadFile(filepath.Join("../../../plugin/colors", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		appFiles[name] = data
+	}
+	appSnap := writeSpaceFolderFiles(t, ctx, tb, sender, "apps/no-sandbox-app", appFiles)
+	createTestExecutionWithValueSet(t, ctx, tb.WorldState, sender, "build-space-app-nosbx", BuildPluginConfigID,
+		[]byte(`{"manifest_id":"no-sandbox-app","platform_id":"js","milli_cpu":1000,"memory_bytes":536870912}`),
+		&forge_target.ValueSet{
+			Inputs: forge_value.ValueSlice{forge_value.NewValueWithWorldObjectSnapshot("source", appSnap)},
+		})
+	appExec := runTestExecution(t, tb, "build-space-app-nosbx", sender)
+	assertComplete(t, appExec)
+	assertBuildProvenance(t, ctx, tb, findOutput(appExec, "manifest").GetWorldObjectSnapshot().GetRootRef(), appSnap.GetRootRef())
+
+	// Verify block-only buildRepository (plugin-repos/*) still succeeds on that exact no-sandbox Worker.
+	const repoStar = `project(id="repo-nosbx")
+manifest("repo-nosbx", builder="bldr/plugin/compiler/js", description="Block-only repo", rev=1,
+    config={"modules": [js_module("JS_MODULE_KIND_BACKEND", "./backend.ts", entrypoint=True)]})
+`
+	repoSnap := writeSpaceFolderFiles(t, ctx, tb, sender, "plugin-repos/no-sandbox-repo/workdir", map[string][]byte{
+		"bldr.star":  []byte(repoStar),
+		"backend.ts": []byte(`export default async function plugin() {}`),
+	})
+	createTestExecutionWithValueSet(t, ctx, tb.WorldState, sender, "build-repo-nosbx", BuildPluginConfigID,
+		[]byte(`{"manifest_id":"repo-nosbx","config_path":"bldr.star","platform_id":"js","milli_cpu":1000,"memory_bytes":536870912}`),
+		&forge_target.ValueSet{
+			Inputs: forge_value.ValueSlice{forge_value.NewValueWithWorldObjectSnapshot("source", repoSnap)},
+		})
+	repoExec := runTestExecution(t, tb, "build-repo-nosbx", sender)
+	assertComplete(t, repoExec)
+	assertBuildProvenance(t, ctx, tb, findOutput(repoExec, "manifest").GetWorldObjectSnapshot().GetRootRef(), repoSnap.GetRootRef())
+}
+
+// snapshotSpaceObject reads and pins the WorldObjectSnapshot for sourceKey.
+func snapshotSpaceObject(t *testing.T, ctx context.Context, tb *testbed.Testbed, sourceKey string) *forge_value.WorldObjectSnapshot {
+	// Look up the Space object and capture its immutable snapshot.
+	t.Helper()
+	obj, err := world.MustGetObject(ctx, tb.WorldState, sourceKey)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer world.ReleaseObjectState(obj)
+	snap, err := forge_value.NewWorldObjectSnapshot(ctx, obj, tb.WorldState)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snap
 }

@@ -97,6 +97,7 @@ func forgeWorkerFactory(
 	// Construct the linked Worker admission and execution service, binding
 	// local consent immediately.
 	admission := NewWorkerAdmission(engine, objectKey, sessionPeerID, rand.Text(), stopper)
+	admission.SetSandboxRegistry(sandboxRegistry)
 	consent.bind(admission)
 	resource := &forgeWorkerResource{
 		objectKey:       objectKey,

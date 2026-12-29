@@ -4,18 +4,11 @@ package space_exec
 
 import (
 	"context"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/aperturerobotics/starpc/srpc"
-	"github.com/pkg/errors"
 	frontend "github.com/s4wave/spacewave/bldr/frontend"
-	web_fetch "github.com/s4wave/spacewave/bldr/web/fetch"
-	"github.com/s4wave/spacewave/db/unixfs"
-	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	"github.com/s4wave/spacewave/db/world"
 	forge_execution "github.com/s4wave/spacewave/forge/execution"
 	execution_controller "github.com/s4wave/spacewave/forge/execution/controller"
@@ -23,7 +16,6 @@ import (
 	forge_value "github.com/s4wave/spacewave/forge/value"
 	"github.com/s4wave/spacewave/net/peer"
 	peer_controller "github.com/s4wave/spacewave/net/peer/controller"
-	stream_srpc "github.com/s4wave/spacewave/net/stream/srpc"
 	net_testbed "github.com/s4wave/spacewave/net/testbed"
 	"github.com/s4wave/spacewave/net/transport/common/dialer"
 	"github.com/s4wave/spacewave/net/transport/inproc"
@@ -31,17 +23,18 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// TestPluginFrontendSource runs a real Forge compiler across authenticated peers.
-// An accepted World source edit must reach Vite without rebuilding an artifact.
-func TestPluginFrontendSource(t *testing.T) {
-	// Set up the test context, connect the peer testbeds, and pick the author, device, and stranger.
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
+// TestPluginFrontendRefusesWithoutSandboxRuntime verifies that a live plugin
+// frontend execution queued on a Worker without a sandbox runtime fails closed
+// with ErrSandboxRuntimeRequired and never starts an unsandboxed host compiler.
+func TestPluginFrontendRefusesWithoutSandboxRuntime(t *testing.T) {
+	// Set up peer transport and a Worker registry with no sandbox runtime.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	peers := pluginFrontendPeers(t, ctx)
-	author, device, stranger := peers[0], peers[1], peers[2]
+	author, device := peers[0], peers[1]
 	tb, _ := setupIntegrationTest(t, NewDefaultRegistryWithBus(device.Bus))
 
-	// Register the authoring native peer on the device bus.
+	// Register the device peer on the execution controller bus.
 	nativePeer, err := peer.NewPeer(device.PrivKey)
 	if err != nil {
 		t.Fatal(err)
@@ -53,50 +46,30 @@ func TestPluginFrontendSource(t *testing.T) {
 	defer releasePeer()
 	sender := device.PeerID
 
-	// Seed the plugin config and frontend source files into the source object.
-	const sourceKey = "projects/live-colors"
+	// Seed a live frontend project and queue an execution on the no-sandbox Worker.
+	const sourceKey = "projects/live-nosbx"
 	const config = `{"id":"colors","manifests":{"colors":{"builder":{"id":"bldr/plugin/compiler/js","config":{"modules":[{"kind":"JS_MODULE_KIND_FRONTEND","path":"./Viewer.ts"}]}}}}}`
 	createTestFS(t, ctx, tb.WorldState, sender, sourceKey, "bldr.yaml", []byte(config))
 	object, err := world.MustGetObject(ctx, tb.WorldState, sourceKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer world.ReleaseObjectState(object)
-
-	// Write each source file into the object's filesystem with a fixed stamp.
-	stamp := time.Unix(1000, 0)
-	for name, data := range map[string]string{
-		"Viewer.ts":  `import "./viewer.css"; export const label = "colors"`,
-		"viewer.css": `p { color: red; }`,
-	} {
-		_, _, err := unixfs_world.FsMknodWithContent(ctx, tb.WorldState, object, sender, unixfs_world.FSType_FSType_FS_NODE,
-			[]string{name}, unixfs.NewFSCursorNodeType_File(), int64(len(data)), strings.NewReader(data), 0o644, stamp)
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	// Snapshot the source object as the execution's input value.
 	source, err := forge_value.NewWorldObjectSnapshot(ctx, object, tb.WorldState)
+	world.ReleaseObjectState(object)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	// Keep the normal execution controller responsible for custody and shutdown.
-	id := uuid.NewV4().String()
 	buildConfig := &PluginBuildConfig{
-		ManifestId: "colors", FrontendId: id, FrontendPeerId: author.PeerID.String(),
+		ManifestId:          "colors",
+		FrontendId:          uuid.NewV4().String(),
+		FrontendPeerId:      author.PeerID.String(),
 		FrontendRoutePrefix: frontend.ServiceRoutePrefix("test/" + frontend.SRPCFrontendServiceID),
 	}
-
-	// Marshal the plugin build config to JSON for the execution record.
 	data, err := buildConfig.MarshalJSON()
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	// Create the plugin-build execution with the source snapshot as its input.
-	const executionKey = "plugin-builds/live"
+	const executionKey = "plugin-builds/live-nosbx"
 	createTestExecutionWithValueSet(t, ctx, tb.WorldState, sender, executionKey, BuildPluginConfigID, data,
 		&forge_target.ValueSet{Inputs: forge_value.ValueSlice{forge_value.NewValueWithWorldObjectSnapshot("source", source)}})
 	_, executionRef, err := execution_controller.StartControllerWithConfig(ctx, tb.Bus,
@@ -106,89 +79,16 @@ func TestPluginFrontendSource(t *testing.T) {
 	}
 	defer executionRef.Release()
 
-	// Build the frontend SRPC client on the author's bus.
-	client := frontend.NewSRPCFrontendClient(srpc.NewClient(stream_srpc.NewOpenStreamFunc(author.Bus, PluginFrontendProtocol(id), author.PeerID, device.PeerID, 0)))
-
-	// Watch the frontend service and verify the session route prefix.
-	watchCtx, closeWatch := context.WithCancel(ctx)
-	defer closeWatch()
-	watch, err := client.Watch(watchCtx, &frontend.WatchRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer watch.Close()
-
-	// Receive the initial watch snapshot and verify the session route prefix.
-	snapshot, err := watch.Recv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	prefix := snapshot.GetSession().GetRoutePrefix()
-	if !strings.HasPrefix(prefix, buildConfig.GetFrontendRoutePrefix()) {
-		t.Fatalf("compiler lost its attachment route: %q", prefix)
-	}
-
-	// Fetch a module through the frontend service and assert a successful response.
-	fetchModule := func(filename string) string {
-		// Mark the helper before issuing the module fetch.
-		t.Helper()
-		response := httptest.NewRecorder()
-		request := httptest.NewRequest(http.MethodGet, "http://space.test"+prefix+filename, nil).WithContext(ctx)
-		if err := web_fetch.Fetch(ctx, func(ctx context.Context) (web_fetch.SRPCFetchService_FetchClient, error) { return client.Fetch(ctx) }, request, response); err != nil {
-			t.Fatal(err)
-		}
-		if response.Code != http.StatusOK {
-			t.Fatalf("module fetch returned %d: %s", response.Code, response.Body.String())
-		}
-		return response.Body.String()
-	}
-
-	// Assert the initial module and stylesheet are served with the authored content.
-	if !strings.Contains(fetchModule("Viewer.ts"), "colors") {
-		t.Fatal("initial source module was not served")
-	}
-	if !strings.Contains(fetchModule("viewer.css"), "color: red") {
-		t.Fatal("initial stylesheet was not served")
-	}
-
-	// Another authenticated Session cannot borrow the author's compiler grant.
-	foreign := frontend.NewSRPCFrontendClient(srpc.NewClient(stream_srpc.NewOpenStreamFunc(stranger.Bus,
-		PluginFrontendProtocol(id), stranger.PeerID, device.PeerID, 0)))
-	_, err = foreign.Send(ctx, &frontend.SendRequest{SessionId: snapshot.GetSession().GetId(), Payload: `{}`})
-	if err == nil || !strings.Contains(err.Error(), "another Session") {
-		t.Fatalf("unrelated Session accessed the compiler: %v", err)
-	}
-
-	// Equal-size content with the original timestamp still produces an update.
-	_, _, err = unixfs_world.FsWriteAt(ctx, tb.WorldState, object, sender, unixfs_world.FSType_FSType_FS_NODE,
-		[]string{"viewer.css"}, 0, []byte("p { color: tan; }"), stamp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	event, err := watch.Recv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if event.GetSequence() <= snapshot.GetSequence() || !strings.Contains(event.GetPayload(), "viewer.css") {
-		t.Fatalf("accepted source edit did not reach the compiler: %v", event)
-	}
-	if !strings.Contains(fetchModule("viewer.css"), "color: tan") {
-		t.Fatal("compiler served stale source after its update")
-	}
-
-	// Closing the authoring stream completes and joins its retained execution.
-	// Watch has already closed its send half, but Close still releases its
-	// transport.
-	if err := watch.Close(); err != nil && !errors.Is(err, srpc.ErrCompleted) {
-		t.Fatal(err)
-	}
-	closeWatch()
+	// Wait for execution completion and verify fail-closed refusal.
 	completed, err := forge_execution.WaitExecutionComplete(ctx, tb.Logger, tb.WorldState, executionKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !completed.GetResult().GetSuccess() {
-		t.Fatalf("authoring did not close cleanly: %v", completed.GetResult())
+	if completed.GetResult().GetSuccess() {
+		t.Fatal("live frontend unexpectedly succeeded without a sandbox runtime")
+	}
+	if !strings.Contains(completed.GetResult().GetFailError(), ErrSandboxRuntimeRequired.Error()) {
+		t.Fatalf("live frontend fail error = %q, want %q", completed.GetResult().GetFailError(), ErrSandboxRuntimeRequired.Error())
 	}
 }
 

@@ -60,6 +60,10 @@ type kvmHostProbe struct {
 // a forge-worker node advertises the kvm-qemu backend.
 var detectKVMHost = probeLocalKVMHost
 
+// detectS4fsNsGOOS reports the host operating system when a forge-worker node
+// advertises the s4fs-ns backend.
+var detectS4fsNsGOOS = func() string { return runtime.GOOS }
+
 // probeLocalKVMHost checks /dev/kvm read/write access and
 // SPACEWAVE_DESKTOP_HOST_LOCK using standard library calls so this package
 // stays GoScript-compatible.
@@ -133,6 +137,18 @@ func (forgeWorker) GetCapability(
 	declaration, err := forgeWorkerDeclaration(node.Node)
 	if err != nil {
 		return nil, err
+	}
+
+	// Verify Linux host support before advertising the s4fs-ns backend.
+	if slices.Contains(declaration.GetBackends(), forge_sandbox.BackendS4fsNs) {
+		if hostGOOS := detectS4fsNsGOOS(); hostGOOS != "linux" {
+			return nil, errors.Wrapf(
+				forge_sandbox.ErrBackendUnavailable,
+				"cannot advertise %s on %s; Linux namespaces are required",
+				forge_sandbox.BackendS4fsNs,
+				hostGOOS,
+			)
+		}
 	}
 
 	// Verify Linux /dev/kvm availability and respect active desktop host locks
@@ -226,6 +242,9 @@ func forgeWorkerDeclaration(node *s4wave_flowgraph.FlowgraphNode) (*s4wave_devic
 		backend = strings.TrimSpace(backend)
 		if backend == "" || strings.ContainsAny(backend, " \t\r\n") {
 			return nil, errors.Errorf("parameter %q must list backends separated by commas", forgeWorkerBackendsParameter)
+		}
+		if backend == forge_sandbox.CapabilityPluginBuildSandbox {
+			return nil, errors.Errorf("parameter %q cannot declare derived capability %q", forgeWorkerBackendsParameter, forge_sandbox.CapabilityPluginBuildSandbox)
 		}
 		backends = append(backends, backend)
 	}

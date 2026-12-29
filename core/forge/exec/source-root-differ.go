@@ -91,17 +91,20 @@ func (d *sourceRootDiffer) Diff(
 		dirRefs:  make(map[string]*block.BlockRef, len(d.current.dirRefs)),
 		fileRefs: make(map[string]*block.BlockRef, len(d.current.fileRefs)),
 	}
-	var changes []*bldr_sandbox.SandboxSourceChange
+	var writes []*bldr_sandbox.SandboxSourceChange
 	err := handle.AccessStorage(ctx, rootRef, func(cursor *bucket_lookup.Cursor) error {
 		fsys := unixfs_block_fs.NewFS(ctx, unixfs_block.NodeType_NodeType_DIRECTORY, cursor.Clone(), nil)
 		defer fsys.Release()
-		return d.walkSnapshot(ctx, fsys, "", &next, &changes)
+		return d.walkSnapshot(ctx, fsys, "", &next, &writes)
 	})
 	if err != nil {
 		return nil, nil, err
 	}
 
-	// Emit unlinks in deterministic sorted order for previously synced files absent from next.
+	// Emit unlinks before adds and changes in deterministic sorted order so
+	// replacing a file with a directory at the same path in one revision
+	// removes the file before creating its child paths.
+	changes := make([]*bldr_sandbox.SandboxSourceChange, 0, len(writes))
 	for _, oldPath := range slices.Sorted(maps.Keys(d.current.fileRefs)) {
 		if _, ok := next.fileRefs[oldPath]; ok {
 			continue
@@ -111,6 +114,7 @@ func (d *sourceRootDiffer) Diff(
 			Kind: bldr_sandbox.SandboxSourceChangeKind_SANDBOX_SOURCE_CHANGE_KIND_UNLINK,
 		})
 	}
+	changes = append(changes, writes...)
 	commit := func() {
 		d.current = next
 	}

@@ -57,6 +57,39 @@ type WorkerAdmission struct {
 	changed chan struct{}
 	// declaration is the last declaration to restore after pending stops finish.
 	declaration *s4wave_device.ForgeWorkerDeclaration
+	// sandboxRegistry probes active s4fs-ns or kvm-qemu runtimes to advertise
+	// sandboxed plugin-build capability in WorkerCapacity.Backends.
+	sandboxRegistry *forge_sandbox.Registry
+}
+
+// SetSandboxRegistry binds the host sandbox registry so WorkerAdmission
+// advertises CapabilityPluginBuildSandbox when an approved s4fs-ns or kvm-qemu
+// runtime is host-ready.
+func (w *WorkerAdmission) SetSandboxRegistry(registry *forge_sandbox.Registry) {
+	w.mtx.Lock()
+	w.sandboxRegistry = registry
+	w.mtx.Unlock()
+}
+
+// observedBackends returns the backend list observed in WorkerCapacity for
+// declared. It always strips any spoofed CapabilityPluginBuildSandbox token
+// from declared and appends it only when the bound sandbox registry confirms a
+// host-ready approved s4fs-ns or kvm-qemu runtime.
+func (w *WorkerAdmission) observedBackends(ctx context.Context, declared []string) []string {
+	// Strip derived capability tokens before probing live sandbox readiness.
+	out := make([]string, 0, len(declared)+1)
+	for _, backend := range declared {
+		if backend == forge_sandbox.CapabilityPluginBuildSandbox {
+			continue
+		}
+		out = append(out, backend)
+	}
+	if w.sandboxRegistry == nil || !w.sandboxRegistry.SupportsPluginBuild(ctx, out) {
+		return out
+	}
+	out = append(out, forge_sandbox.CapabilityPluginBuildSandbox)
+	slices.Sort(out)
+	return out
 }
 
 // NewWorkerAdmission constructs one Worker admission with a Docker stopper.
@@ -144,11 +177,17 @@ func (w *WorkerAdmission) ApplyDeclaration(ctx context.Context, deviceKey string
 		}
 	}
 
+	// Compute the effective observed backends for this host and declaration.
+	var effectiveBackends []string
+	if declared != nil && declared.GetWorkerObjectKey() == w.workerKey {
+		effectiveBackends = w.observedBackends(ctx, declared.GetBackends())
+	}
+
 	// Any backend removed from the prior declaration or observed capacity must
 	// stop existing custody before the remaining declaration can reopen
 	// admission.
 	if declared != nil && declared.GetWorkerObjectKey() == w.workerKey &&
-		(hasRemovedBackend(prevBackends, declared.GetBackends()) || hasRemovedBackend(capacity.GetBackends(), declared.GetBackends())) {
+		(hasRemovedBackend(prevBackends, declared.GetBackends()) || hasRemovedBackend(capacity.GetBackends(), effectiveBackends)) {
 		if _, err := w.admission.BeginDrainCapacity(ctx, w.workerKey, w.ref, w.epoch); err != nil {
 			return err
 		}
@@ -173,7 +212,7 @@ func (w *WorkerAdmission) ApplyDeclaration(ctx context.Context, deviceKey string
 	// Observe the new Worker capacity and stop reservations if the capacity
 	// remains draining.
 	capacity, err = w.admission.ObserveWorker(ctx, w.workerKey, w.ref, w.epoch,
-		declared.GetMilliCpu(), declared.GetMemoryBytes(), declared.GetBackends(), declared.GetCards())
+		declared.GetMilliCpu(), declared.GetMemoryBytes(), effectiveBackends, declared.GetCards())
 	if err != nil {
 		return err
 	}
@@ -292,8 +331,9 @@ func (w *WorkerAdmission) Renew(ctx context.Context) error {
 	}
 
 	// Observe the retained declaration and reopen active admission.
+	observed := w.observedBackends(ctx, w.declaration.GetBackends())
 	capacity, err = w.admission.ObserveWorker(ctx, w.workerKey, w.ref, w.epoch,
-		w.declaration.GetMilliCpu(), w.declaration.GetMemoryBytes(), w.declaration.GetBackends(), w.declaration.GetCards())
+		w.declaration.GetMilliCpu(), w.declaration.GetMemoryBytes(), observed, w.declaration.GetCards())
 	if err != nil {
 		return err
 	}

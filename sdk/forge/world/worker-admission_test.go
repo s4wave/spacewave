@@ -4,6 +4,7 @@ package s4wave_forge_world
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -1122,5 +1123,163 @@ func TestWorkerAdmissionSandboxConsentAndRemovedBackendDrain(t *testing.T) {
 	}
 	if err := admission.CheckConsent(ctx, "", forge_sandbox.BackendBwrap, spec); !errors.Is(err, forge_sandbox.ErrPolicyDenied) {
 		t.Fatalf("expected ErrPolicyDenied after bwrap removal, got %v", err)
+	}
+}
+
+// stubPluginBuildSandboxRuntime is a minimal SandboxRuntime for testing
+// WorkerAdmission sandboxed plugin-build capability advertisement.
+type stubPluginBuildSandboxRuntime struct {
+	// caps reports the backend identity, floor, and network modes.
+	caps *forge_sandbox.BackendCapabilities
+	// hostErr controls CheckHost readiness.
+	hostErr error
+}
+
+// Capabilities returns the configured BackendCapabilities.
+func (s *stubPluginBuildSandboxRuntime) Capabilities(context.Context) (*forge_sandbox.BackendCapabilities, error) {
+	return s.caps, nil
+}
+
+// CheckHost returns hostErr.
+func (s *stubPluginBuildSandboxRuntime) CheckHost(context.Context, *forge_sandbox.SandboxSpec) error {
+	return s.hostErr
+}
+
+// Start is unused in capability advertisement tests.
+func (s *stubPluginBuildSandboxRuntime) Start(context.Context, *forge_sandbox.StartRequest) (*forge_sandbox.StartResult, error) {
+	return nil, forge_sandbox.ErrUnsupportedOperation
+}
+
+// Stop is unused in capability advertisement tests.
+func (s *stubPluginBuildSandboxRuntime) Stop(context.Context, string) (*forge_runtime.CleanupReceipt, error) {
+	return &forge_runtime.CleanupReceipt{RuntimeStopped: true}, nil
+}
+
+// Attach is unused in capability advertisement tests.
+func (s *stubPluginBuildSandboxRuntime) Attach(context.Context, string, *forge_sandbox.Attachment) (*forge_sandbox.AttachSession, error) {
+	return nil, forge_sandbox.ErrUnsupportedOperation
+}
+
+// Snapshot is unused in capability advertisement tests.
+func (s *stubPluginBuildSandboxRuntime) Snapshot(context.Context, string) (*forge_sandbox.SnapshotResult, error) {
+	return nil, forge_sandbox.ErrUnsupportedOperation
+}
+
+// Restore is unused in capability advertisement tests.
+func (s *stubPluginBuildSandboxRuntime) Restore(context.Context, *forge_sandbox.RestoreRequest) (*forge_sandbox.StartResult, error) {
+	return nil, forge_sandbox.ErrUnsupportedOperation
+}
+
+// Reconcile reports no running sandbox instances.
+func (s *stubPluginBuildSandboxRuntime) Reconcile(context.Context, *forge_runtime.BackendRuntimeIdentity) (*forge_sandbox.ReconcileResult, error) {
+	return &forge_sandbox.ReconcileResult{Running: false}, nil
+}
+
+// TestWorkerAdmissionAdvertisesPluginBuildSandboxCapability verifies that a
+// Worker running an active s4fs-ns or kvm-qemu sandbox runtime advertises
+// CapabilityPluginBuildSandbox in WorkerCapacity.Backends, whereas a Worker
+// with no active sandbox runtime (such as macOS or docker-only) does not.
+func TestWorkerAdmissionAdvertisesPluginBuildSandboxCapability(t *testing.T) {
+	// Create a World testbed and a WorkerAdmission with an active s4fs-ns registry.
+	ctx := t.Context()
+	wtb, err := world_testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wtb.Release()
+	stopper := &admissionStopper{}
+	readyS4fs := &stubPluginBuildSandboxRuntime{
+		caps: &forge_sandbox.BackendCapabilities{
+			BackendId:      forge_sandbox.BackendS4fsNs,
+			IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_LINUX_NAMESPACE,
+			SupportedNetworkModes: []forge_sandbox.NetworkMode{
+				forge_sandbox.NetworkMode_NETWORK_MODE_NONE,
+				forge_sandbox.NetworkMode_NETWORK_MODE_SPACE_ONLY,
+			},
+		},
+	}
+	readyReg, err := forge_sandbox.NewRegistry(ctx, readyS4fs)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Applying a declaration with s4fs-ns advertises CapabilityPluginBuildSandbox.
+	admission := NewWorkerAdmission(wtb.Engine, "worker/linux-sbx", wtb.Volume.GetPeerID(), "claim-sbx", stopper)
+	admission.SetSandboxRegistry(readyReg)
+	decl := &s4wave_device.ForgeWorkerDeclaration{
+		WorkerObjectKey: "worker/linux-sbx",
+		MilliCpu:        4000,
+		MemoryBytes:     4 << 30,
+		Backends:        []string{forge_sandbox.BackendDocker, forge_sandbox.BackendS4fsNs},
+	}
+	if err := admission.ApplyDeclaration(ctx, "devices/linux", decl); err != nil {
+		t.Fatal(err)
+	}
+	cap, err := forge_runtime.LookupWorkerCapacity(ctx, wtb.WorldState, "worker/linux-sbx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(cap.GetBackends(), forge_sandbox.CapabilityPluginBuildSandbox) {
+		t.Fatalf("linux sandbox worker backends = %v, want %q", cap.GetBackends(), forge_sandbox.CapabilityPluginBuildSandbox)
+	}
+
+	// Re-applying the identical declaration keeps admission active without false drain.
+	if err := admission.ApplyDeclaration(ctx, "devices/linux", decl); err != nil {
+		t.Fatal(err)
+	}
+	cap, err = forge_runtime.LookupWorkerCapacity(ctx, wtb.WorldState, "worker/linux-sbx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cap.OwnerState != forge_runtime.CapacityOwnerState_CAPACITY_OWNER_STATE_ACTIVE {
+		t.Fatalf("re-applied declaration changed owner state to %v", cap.OwnerState)
+	}
+
+	// A macOS-like Worker whose s4fs-ns CheckHost fails strips any spoofed
+	// CapabilityPluginBuildSandbox token and does not advertise the capability.
+	macS4fs := &stubPluginBuildSandboxRuntime{
+		caps:    readyS4fs.caps,
+		hostErr: forge_sandbox.ErrBackendUnavailable,
+	}
+	macReg, err := forge_sandbox.NewRegistry(ctx, macS4fs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	macAdmission := NewWorkerAdmission(wtb.Engine, "worker/macos", wtb.Volume.GetPeerID(), "claim-mac", stopper)
+	macAdmission.SetSandboxRegistry(macReg)
+	if err := macAdmission.ApplyDeclaration(ctx, "devices/macos", &s4wave_device.ForgeWorkerDeclaration{
+		WorkerObjectKey: "worker/macos",
+		MilliCpu:        4000,
+		MemoryBytes:     4 << 30,
+		Backends:        []string{forge_sandbox.BackendDocker, forge_sandbox.CapabilityPluginBuildSandbox},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	macCap, err := forge_runtime.LookupWorkerCapacity(ctx, wtb.WorldState, "worker/macos")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if forge_sandbox.SupportsPluginBuildSandbox(macCap.GetBackends()) {
+		t.Fatalf("spoofed non-sandbox worker unexpectedly advertised plugin build sandbox: %v", macCap.GetBackends())
+	}
+
+	// An unready Linux Worker declaring s4fs-ns whose CheckHost fails omits
+	// CapabilityPluginBuildSandbox so scheduling refuses it for non-block builds.
+	unreadyAdmission := NewWorkerAdmission(wtb.Engine, "worker/linux-unready", wtb.Volume.GetPeerID(), "claim-unready", stopper)
+	unreadyAdmission.SetSandboxRegistry(macReg)
+	if err := unreadyAdmission.ApplyDeclaration(ctx, "devices/linux-unready", &s4wave_device.ForgeWorkerDeclaration{
+		WorkerObjectKey: "worker/linux-unready",
+		MilliCpu:        4000,
+		MemoryBytes:     4 << 30,
+		Backends:        []string{forge_sandbox.BackendDocker, forge_sandbox.BackendS4fsNs},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	unreadyCap, err := forge_runtime.LookupWorkerCapacity(ctx, wtb.WorldState, "worker/linux-unready")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if forge_sandbox.SupportsPluginBuildSandbox(unreadyCap.GetBackends()) {
+		t.Fatalf("unready s4fs-ns worker unexpectedly advertised plugin build sandbox: %v", unreadyCap.GetBackends())
 	}
 }

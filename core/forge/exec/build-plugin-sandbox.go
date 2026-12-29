@@ -4,6 +4,7 @@ package space_exec
 
 import (
 	"context"
+	stderrors "errors"
 	"maps"
 	"path"
 	"strings"
@@ -217,7 +218,8 @@ func (h *buildPluginHandler) buildSandboxSpec(hasSDK, withDevCache bool, cacheRe
 }
 
 // selectSandboxRuntime resolves the configured sandbox backend and enforces
-// capability checks without downgrading isolation.
+// capability checks without downgrading isolation. Missing or host-unavailable
+// runtimes join ErrSandboxRuntimeRequired so callers can match either error.
 func (h *buildPluginHandler) selectSandboxRuntime(
 	ctx context.Context,
 	spec *forge_sandbox.SandboxSpec,
@@ -229,11 +231,11 @@ func (h *buildPluginHandler) selectSandboxRuntime(
 			return nil, nil, errors.Wrap(err, "probe plugin build sandbox runtime")
 		}
 		if err := forge_sandbox.ValidateBackendCapabilities(spec, caps); err != nil {
-			return nil, nil, err
+			return nil, nil, wrapSandboxCapabilityError(err)
 		}
 		if hc, ok := h.sandbox.Runtime.(forge_sandbox.HostChecker); ok {
 			if err := hc.CheckHost(ctx, spec); err != nil {
-				return nil, nil, err
+				return nil, nil, wrapSandboxCapabilityError(err)
 			}
 		}
 		return h.sandbox.Runtime, caps, nil
@@ -241,9 +243,25 @@ func (h *buildPluginHandler) selectSandboxRuntime(
 
 	// Otherwise select from the Worker's sandbox registry with fail-closed policy.
 	if h.sandbox.Registry == nil {
-		return nil, nil, errors.Wrap(forge_sandbox.ErrBackendUnavailable, "plugin build sandbox runtime not configured")
+		return nil, nil, stderrors.Join(
+			ErrSandboxRuntimeRequired,
+			errors.Wrap(forge_sandbox.ErrBackendUnavailable, "plugin build sandbox runtime not configured"),
+		)
 	}
-	return h.sandbox.Registry.Select(ctx, spec, h.sandbox.Consent, h.sandbox.SpaceID)
+	rt, caps, err := h.sandbox.Registry.Select(ctx, spec, h.sandbox.Consent, h.sandbox.SpaceID)
+	if err != nil {
+		return nil, nil, wrapSandboxCapabilityError(err)
+	}
+	return rt, caps, nil
+}
+
+// wrapSandboxCapabilityError joins ErrSandboxRuntimeRequired when err reports
+// an absent or host-unavailable sandbox backend, preserving policy errors.
+func wrapSandboxCapabilityError(err error) error {
+	if errors.Is(err, forge_sandbox.ErrBackendUnavailable) || errors.Is(err, forge_sandbox.ErrIsolationFloorUnmet) {
+		return stderrors.Join(ErrSandboxRuntimeRequired, err)
+	}
+	return err
 }
 
 // executeSandboxed runs an immutable plugin build inside the configured
