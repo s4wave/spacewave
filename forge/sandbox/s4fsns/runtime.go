@@ -250,8 +250,9 @@ func (r *Runtime) startInstance(
 		return nil, errors.Wrap(err, "create s4fs-ns mountpoint")
 	}
 
-	// Keep changes to a read-only cache beside it.
-	if slices.ContainsFunc(containerSpec.Mounts, func(m os_container.MountSpec) bool { return m.CopyOnWrite }) {
+	// Keep changes to a read-only host cache beside it. Cursor CoW mounts keep
+	// their ephemeral upper layer in memory via NewWritableRootCursor.
+	if slices.ContainsFunc(containerSpec.Mounts, func(m os_container.MountSpec) bool { return m.CopyOnWrite && m.Cursor == nil }) {
 		containerSpec.ScratchDir = mountDir + scratchSuffix
 		if err := os.Mkdir(containerSpec.ScratchDir, 0o700); err != nil {
 			removeInstanceDirs(mountDir, "")
@@ -892,8 +893,9 @@ func BuildContainerSpec(req *forge_sandbox.StartRequest, hostPaths *sandbox_moun
 			out.Source = m.HostPath
 			out.NoSuidNoDev = true
 		}
-		if m.Kind == forge_sandbox.MountKind_MOUNT_KIND_CACHE && m.ReadOnly {
-			// Tools such as Go fail when they cannot write to their cache.
+		if (m.Kind == forge_sandbox.MountKind_MOUNT_KIND_CACHE || m.Kind == forge_sandbox.MountKind_MOUNT_KIND_UNIXFS) && m.ReadOnly {
+			// Tools such as Go fail when they cannot write to their cache, and
+			// read-only UnixFS mounts keep ephemeral writes out of the Space.
 			out.ReadOnly, out.CopyOnWrite = false, true
 		}
 		mounts = append(mounts, out)

@@ -88,8 +88,13 @@ func (s *ContainerSpec) Validate() error {
 		if !strings.HasPrefix(m.Target, "/") {
 			return errors.New("container: mount target must be absolute: " + m.Target)
 		}
-		if m.CopyOnWrite && (m.ReadOnly || m.Source == "" || s.ScratchDir == "") {
-			return errors.New("container: a copy-on-write mount needs a source and a scratch directory and cannot be read-only: " + m.Target)
+		if m.CopyOnWrite {
+			if m.ReadOnly {
+				return errors.New("container: a copy-on-write mount cannot be read-only: " + m.Target)
+			}
+			if m.Cursor == nil && (m.Source == "" || s.ScratchDir == "") {
+				return errors.New("container: a copy-on-write mount needs a source and a scratch directory and cannot be read-only: " + m.Target)
+			}
 		}
 	}
 	return nil

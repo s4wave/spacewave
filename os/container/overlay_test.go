@@ -226,3 +226,90 @@ func TestContainerSpecValidation(t *testing.T) {
 		t.Fatal("expected relative workdir to be rejected")
 	}
 }
+
+// TestCopyOnWriteCursorMount verifies ContainerSpec validation for cursor CoW
+// mounts and proves ephemeral writes succeed inside the overlay, never mutate
+// the lower cursor, and vanish when the upper layer is released.
+func TestCopyOnWriteCursorMount(t *testing.T) {
+	ctx := t.Context()
+	lower := newImageRoot(t)
+	defer lower.Release()
+
+	// Cursor CoW mount validates without Source or ScratchDir.
+	spec := &ContainerSpec{
+		Name:       "ro-cow-cursor",
+		Image:      "oci://local/test",
+		WorkDir:    "/workspace",
+		Entrypoint: []string{"/bin/sh"},
+		Mounts:     []MountSpec{{Target: "/workspace", Cursor: lower, CopyOnWrite: true}},
+	}
+	if err := spec.Validate(); err != nil {
+		t.Fatalf("cursor CoW spec rejected: %v", err)
+	}
+
+	// CopyOnWrite combined with ReadOnly must be rejected.
+	badRO := *spec
+	badRO.Mounts = []MountSpec{{Target: "/workspace", Cursor: lower, CopyOnWrite: true, ReadOnly: true}}
+	if err := badRO.Validate(); err == nil {
+		t.Fatal("expected CopyOnWrite + ReadOnly cursor mount to be rejected")
+	}
+
+	// Host-path CopyOnWrite without Source/ScratchDir must still be rejected.
+	badHost := *spec
+	badHost.Mounts = []MountSpec{{Target: "/cache", CopyOnWrite: true}}
+	if err := badHost.Validate(); err == nil {
+		t.Fatal("expected host CopyOnWrite mount without Source/ScratchDir to be rejected")
+	}
+
+	// First session: create and write a temp file through s4fs over the CoW overlay.
+	overlay1, upper1, err := NewWritableRootCursor(lower, nil)
+	if err != nil {
+		t.Fatalf("NewWritableRootCursor: %v", err)
+	}
+	srv1, err := unixfs_s4fs.NewServer(overlay1, 2)
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	srv1.SetReadOnly(false)
+	gen1 := srv1.Generation()
+	created := srv1.Handle(ctx, unixfs_s4fs.Request{
+		ID: 1, Gen: gen1, Op: unixfs_s4fs.OpCreate,
+		Inode: unixfs_s4fs.RootInode, Name: "tmp-build.log", Mode: 0o644,
+	})
+	if created.Err != unixfs_s4fs.ErrOK {
+		t.Fatalf("OpCreate temp file in CoW overlay failed: %+v", created)
+	}
+	written := srv1.Handle(ctx, unixfs_s4fs.Request{
+		ID: 2, Gen: gen1, Op: unixfs_s4fs.OpWritePage,
+		Inode: created.Inode, Offset: 0, Data: []byte("scratch output\n"),
+	})
+	if written.Err != unixfs_s4fs.ErrOK {
+		t.Fatalf("OpWritePage temp file failed: %+v", written)
+	}
+	srv1.Close()
+
+	// Lower cursor must not see the temp file.
+	lowerOps, err := lower.GetCursorOps(ctx)
+	if err != nil {
+		t.Fatalf("lower.GetCursorOps: %v", err)
+	}
+	if _, err := lowerOps.Lookup(ctx, "tmp-build.log"); err == nil {
+		t.Fatal("CoW write leaked into lower cursor")
+	}
+
+	// End first session (discard ephemeral upper) and start a fresh one.
+	upper1.Release()
+
+	overlay2, upper2, err := NewWritableRootCursor(lower, nil)
+	if err != nil {
+		t.Fatalf("second NewWritableRootCursor: %v", err)
+	}
+	defer upper2.Release()
+	ops2, err := overlay2.GetCursorOps(ctx)
+	if err != nil {
+		t.Fatalf("overlay2.GetCursorOps: %v", err)
+	}
+	if _, err := ops2.Lookup(ctx, "tmp-build.log"); err == nil {
+		t.Fatal("discarded CoW temp file survived sandbox restart")
+	}
+}

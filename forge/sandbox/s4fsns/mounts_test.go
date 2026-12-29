@@ -100,3 +100,53 @@ func TestS4fsNsRunDirAndUnixfsMounts(t *testing.T) {
 		t.Fatal("BuildContainerSpec accepted an unresolved UnixFS mount")
 	}
 }
+
+// TestReadOnlyUnixFSMountUsesCopyOnWrite verifies that a read-only UnixFS mount
+// becomes a writable copy-on-write cursor mount with no host scratch directory,
+// while a writable UnixFS mount stays direct.
+func TestReadOnlyUnixFSMountUsesCopyOnWrite(t *testing.T) {
+	roCursor := sandboxtest.TarRoot(t, map[string]string{"src/hello.txt": "hello\n"})
+	rwCursor := sandboxtest.TarRoot(t, map[string]string{"out/note.txt": "note\n"})
+	sandboxSpec := &forge_sandbox.SandboxSpec{
+		IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_LINUX_NAMESPACE,
+		Entrypoint:     []string{"/usr/bin/spacewave-guestbridge"},
+		MilliCpu:       250,
+		MemoryBytes:    64 << 20,
+		Mounts: []*forge_sandbox.Mount{
+			{Kind: forge_sandbox.MountKind_MOUNT_KIND_UNIXFS, Source: "fs/work", Target: "/workspace", ReadOnly: true},
+			{Kind: forge_sandbox.MountKind_MOUNT_KIND_UNIXFS, Source: "fs/out", Target: "/out", ReadOnly: false},
+		},
+		Backend: &forge_sandbox.SandboxSpec_S4FsNs{S4FsNs: &forge_sandbox.S4FsNsBackendConfig{}},
+	}
+
+	spec, err := BuildContainerSpec(&forge_sandbox.StartRequest{
+		RuntimeID:    "s4fs-ro-cow-1",
+		RootCursor:   sandboxtest.TarRoot(t, map[string]string{"etc/": ""}),
+		MountCursors: map[string]unixfs.FSCursor{"/workspace": roCursor, "/out": rwCursor},
+		Spec:         sandboxSpec,
+	}, nil)
+	if err != nil {
+		t.Fatalf("BuildContainerSpec: %v", err)
+	}
+	if err := spec.Validate(); err != nil {
+		t.Fatalf("ContainerSpec.Validate: %v", err)
+	}
+	if len(spec.Mounts) != 2 {
+		t.Fatalf("mounts len = %d, want 2", len(spec.Mounts))
+	}
+
+	// Read-only UnixFS becomes writable CoW over the read-only Space cursor.
+	ro := spec.Mounts[0]
+	if ro.Target != "/workspace" || ro.Cursor != roCursor || ro.ReadOnly || !ro.CopyOnWrite {
+		t.Fatalf("read-only unixfs mount = %+v, want writable CopyOnWrite cursor", ro)
+	}
+	if spec.ScratchDir != "" {
+		t.Fatalf("ScratchDir = %q, want empty for cursor CoW mount", spec.ScratchDir)
+	}
+
+	// Writable UnixFS remains direct (no CoW overlay).
+	rw := spec.Mounts[1]
+	if rw.Target != "/out" || rw.Cursor != rwCursor || rw.ReadOnly || rw.CopyOnWrite {
+		t.Fatalf("writable unixfs mount = %+v, want direct writable cursor", rw)
+	}
+}

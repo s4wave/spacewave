@@ -199,7 +199,7 @@ func runInPrivateNamespace(
 	// root and earlier mounts hold content the workload chose, so each target
 	// resolves inside the root.
 	for i, m := range spec.Mounts {
-		if m.CopyOnWrite {
+		if m.CopyOnWrite && m.Cursor == nil {
 			scratch := filepath.Join(spec.ScratchDir, strconv.Itoa(i))
 			mount, err := mountCopyOnWriteTarget(m.Source, scratch, mountDir, m.Target)
 			if err != nil {
@@ -218,7 +218,14 @@ func runInPrivateNamespace(
 		}
 		if m.Cursor != nil {
 			tree := m.Cursor
-			if m.ReadOnly {
+			var ownedUpper unixfs.FSCursor
+			switch {
+			case m.CopyOnWrite:
+				var err error
+				if tree, ownedUpper, err = NewWritableRootCursor(m.Cursor, nil); err != nil {
+					return res, err
+				}
+			case m.ReadOnly:
 				var err error
 				if tree, err = readOnlyTree(&m, spec.Mounts[i+1:]); err != nil {
 					return res, err
@@ -228,9 +235,21 @@ func runInPrivateNamespace(
 				return attachTarget(fd, mountDir, m.Target, true)
 			})
 			if err != nil {
+				if ownedUpper != nil {
+					ownedUpper.Release()
+				}
 				return res, err
 			}
-			inner = append(inner, innerMount{target: mount.target, close: mount.close})
+			closeMount := mount.close
+			if ownedUpper != nil {
+				origClose := closeMount
+				closeMount = func() (error, error) {
+					lost, cerr := origClose()
+					ownedUpper.Release()
+					return lost, cerr
+				}
+			}
+			inner = append(inner, innerMount{target: mount.target, close: closeMount})
 			continue
 		}
 		if strings.TrimSpace(m.Source) == "" {
