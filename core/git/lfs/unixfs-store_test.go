@@ -8,15 +8,15 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
-	resource "github.com/s4wave/spacewave/bldr/resource"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	resource_unixfs "github.com/s4wave/spacewave/core/resource/unixfs"
 	hydra_testbed "github.com/s4wave/spacewave/db/testbed"
 	unixfs_sdk "github.com/s4wave/spacewave/db/unixfs"
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
+	resource "github.com/s4wave/spacewave/resource"
+	resource_client "github.com/s4wave/spacewave/resource/client"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_unixfs "github.com/s4wave/spacewave/sdk/unixfs"
 	"github.com/sirupsen/logrus"
 )

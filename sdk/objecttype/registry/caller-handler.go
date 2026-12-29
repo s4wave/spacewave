@@ -3,8 +3,8 @@ package s4wave_objecttype_registry
 import (
 	"context"
 
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/net/peer"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	sdk_world "github.com/s4wave/spacewave/sdk/world"
 	"github.com/s4wave/spacewave/sdk/world/objecttype"
 )

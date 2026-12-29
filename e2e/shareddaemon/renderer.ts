@@ -5,8 +5,8 @@ import {
   GetStateResponse,
   SetStateRequest,
   SetStateResponse,
-} from '../../bldr/resource/state/state.pb.js'
-import { StateAtomResourceServiceDefinition } from '../../bldr/resource/state/state_srpc.pb.js'
+} from '../../resource/state/state.pb.js'
+import { StateAtomResourceServiceDefinition } from '../../resource/state/state_srpc.pb.js'
 import { WebDocument } from '../../bldr/web/bldr/web-document.js'
 import { openElectronPort } from '../../bldr/web/electron/electron.js'
 import {

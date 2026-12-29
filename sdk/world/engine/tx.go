@@ -4,8 +4,8 @@ import (
 	"context"
 	"sync/atomic"
 
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	"github.com/s4wave/spacewave/db/world"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 	s4wave_world "github.com/s4wave/spacewave/sdk/world"
 )
 

@@ -7,7 +7,7 @@ import (
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/aperturerobotics/util/broadcast"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_configtype_registry "github.com/s4wave/spacewave/sdk/configtype/registry"
 )
 

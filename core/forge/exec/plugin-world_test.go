@@ -6,10 +6,10 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	forge_target "github.com/s4wave/spacewave/forge/target"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 )
 
 // TestPluginExecAttachedWorldCancellationReachesPlugin observes cancellation through the real borrowed Resource tree.

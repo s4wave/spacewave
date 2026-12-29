@@ -8,13 +8,13 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
 	plugin_host_root "github.com/s4wave/spacewave/bldr/plugin/host/root"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
-	resource_state "github.com/s4wave/spacewave/bldr/resource/state"
 	sdk_plugin_host "github.com/s4wave/spacewave/bldr/sdk/plugin/host"
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_rpc "github.com/s4wave/spacewave/db/unixfs/rpc"
 	unixfs_rpc_server "github.com/s4wave/spacewave/db/unixfs/rpc/server"
 	volume_rpc_server "github.com/s4wave/spacewave/db/volume/rpc/server"
+	resource_server "github.com/s4wave/spacewave/resource/server"
+	resource_state "github.com/s4wave/spacewave/resource/state"
 )
 
 // InitialCapabilityRegistrationDoneFunc reports whether the plugin completed

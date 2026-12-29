@@ -8,10 +8,10 @@ import (
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/starpc/srpc"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
-	"github.com/s4wave/spacewave/bldr/resource"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	"github.com/s4wave/spacewave/db/world"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
+	"github.com/s4wave/spacewave/resource"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 )
 
 // SpaceWorldServiceID is the Resource service through which the Space plugin

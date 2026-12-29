@@ -20,8 +20,6 @@ import (
 	plugin_host_configset "github.com/s4wave/spacewave/bldr/plugin/host/configset"
 	plugin_host_storage_volume "github.com/s4wave/spacewave/bldr/plugin/host/storage/volume"
 	vardef "github.com/s4wave/spacewave/bldr/plugin/vardef"
-	resource "github.com/s4wave/spacewave/bldr/resource"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	sdk_plugin_host "github.com/s4wave/spacewave/bldr/sdk/plugin/host"
 	"github.com/s4wave/spacewave/bldr/storage"
 	storage_controller "github.com/s4wave/spacewave/bldr/storage/controller"
@@ -34,6 +32,8 @@ import (
 	volume_rpc_client "github.com/s4wave/spacewave/db/volume/rpc/client"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
 	bifrost_rpc_access "github.com/s4wave/spacewave/net/rpc/access"
+	resource "github.com/s4wave/spacewave/resource"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 	"github.com/sirupsen/logrus"
 )
 

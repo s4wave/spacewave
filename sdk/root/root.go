@@ -14,11 +14,11 @@ import (
 
 	io_prometheus_client "github.com/aperturerobotics/go-prometheus-client-lite/client_model/go"
 
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	"github.com/s4wave/spacewave/core/changelog"
 	"github.com/s4wave/spacewave/core/provider"
 	"github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/net/hash"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 )
 
 // Root is the top-level entrypoint for accessing resources on the SDK.

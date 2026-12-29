@@ -4,8 +4,8 @@ import (
 	"context"
 
 	"github.com/aperturerobotics/starpc/srpc"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
+	resource_client "github.com/s4wave/spacewave/resource/client"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 )
 
 // handlerResources supplies the resource operations used by one handler session.

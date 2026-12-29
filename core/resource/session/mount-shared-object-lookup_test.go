@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/util/ccontainer"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	resource_session "github.com/s4wave/spacewave/core/resource/session"
@@ -18,6 +17,7 @@ import (
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 )
 

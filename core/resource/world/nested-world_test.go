@@ -7,13 +7,13 @@ import (
 	"maps"
 	"testing"
 
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	resource_world "github.com/s4wave/spacewave/core/resource/world"
 	"github.com/s4wave/spacewave/db/block"
 	block_mock "github.com/s4wave/spacewave/db/block/mock"
 	"github.com/s4wave/spacewave/db/world"
 	world_block "github.com/s4wave/spacewave/db/world/block"
 	world_types "github.com/s4wave/spacewave/db/world/types"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_world "github.com/s4wave/spacewave/sdk/world"
 )
 

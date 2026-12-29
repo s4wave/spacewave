@@ -6,8 +6,8 @@ import (
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/core/resource/registration"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	flowgraph_registry "github.com/s4wave/spacewave/sdk/flowgraph/registry"
 )
 

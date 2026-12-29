@@ -8,12 +8,12 @@ import (
 	"io"
 	"testing"
 
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
 	resource_world "github.com/s4wave/spacewave/core/resource/world"
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	world_types "github.com/s4wave/spacewave/db/world/types"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_space_bridge "github.com/s4wave/spacewave/sdk/space/bridge"
 	s4wave_world "github.com/s4wave/spacewave/sdk/world"
 	"github.com/sirupsen/logrus"

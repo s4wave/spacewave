@@ -143,7 +143,7 @@ const members: Member[] = [
   })),
 ]
 
-const alphaRoots = ['cmd', 'core', 'media', 'plugin', 'sdk']
+const alphaRoots = ['cmd', 'core', 'media', 'plugin', 'resource', 'sdk']
 const dbRoots = ['db', 'runtimeenv']
 const startupTraceRoots = ['bldr', 'db']
 
@@ -819,7 +819,7 @@ function writeSelection(selection: Selection) {
     python: String(
       selection.mode === 'full' ||
         changedFiles.some((file) =>
-          /^(python\/|spacewave_resource\/|bldr\/resource\/|core\/resource\/session\/|sdk\/(root|session)\/)/.test(
+          /^(python\/|spacewave_resource\/|resource\/|core\/resource\/session\/|sdk\/(root|session)\/)/.test(
             file,
           ),
         ),

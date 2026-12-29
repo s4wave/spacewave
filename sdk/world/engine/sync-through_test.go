@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	resource_testbed "github.com/s4wave/spacewave/core/resource/testbed"
 	resource_world "github.com/s4wave/spacewave/core/resource/world"
 	"github.com/s4wave/spacewave/db/block"
@@ -21,6 +20,7 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	world_block "github.com/s4wave/spacewave/db/world/block"
 	world_mock "github.com/s4wave/spacewave/db/world/mock"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_testbed "github.com/s4wave/spacewave/sdk/testbed"
 	s4wave_world "github.com/s4wave/spacewave/sdk/world"
 	sdk_world_engine "github.com/s4wave/spacewave/sdk/world/engine"

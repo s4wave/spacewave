@@ -22,14 +22,14 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["spacewave_resource*", "bldr.resource", "core*", "db*", "net*", "sdk*"]
+include = ["spacewave_resource*", "core*", "db*", "net*", "sdk*"]
 # The libdeflate binding keeps its vendoring script beside the Go source.
 exclude = ["db.block.transform.gzip.libdeflate"]
 namespaces = true
 
 [tool.setuptools.package-data]
 spacewave_resource = ["py.typed"]
-"bldr.resource" = ["py.typed"]
+"spacewave_resource.proto" = ["py.typed"]
 core = ["py.typed"]
 db = ["py.typed"]
 net = ["py.typed"]
@@ -43,7 +43,7 @@ strict = true
 # keyword through an unannotated **kwargs.
 [[tool.mypy.overrides]]
 module = [
-    "bldr.resource.resource_pb2",
+    "spacewave_resource.proto.resource_pb2",
     "core.account.settings.settings_pb2",
     "core.changelog.changelog_pb2",
     "core.pairing.pairing_pb2",
@@ -65,3 +65,11 @@ module = [
     "sdk.session.session_pb2",
 ]
 disable_error_code = ["type-arg", "no-untyped-def"]
+
+[tool.ruff]
+extend-exclude = [
+    "spacewave_resource/proto/*_pb2.py",
+    "spacewave_resource/proto/*_pb2.pyi",
+    "spacewave_resource/proto/*_srpc.py",
+    "spacewave_resource/proto/*_srpc.pyi",
+]

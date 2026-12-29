@@ -6,9 +6,9 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/starpc/srpc"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	unixfs_v86fs "github.com/s4wave/spacewave/db/unixfs/v86fs"
 	"github.com/s4wave/spacewave/db/world"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_process "github.com/s4wave/spacewave/sdk/process"
 	s4wave_vm "github.com/s4wave/spacewave/sdk/vm"
 	"github.com/s4wave/spacewave/sdk/world/objecttype"

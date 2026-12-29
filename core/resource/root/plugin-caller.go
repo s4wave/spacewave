@@ -1,8 +1,8 @@
 package resource_root
 
 import (
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	plugin_access "github.com/s4wave/spacewave/core/plugin/access"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	"github.com/sirupsen/logrus"
 )
 

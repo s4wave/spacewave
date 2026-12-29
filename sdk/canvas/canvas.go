@@ -21,9 +21,9 @@ import (
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/aperturerobotics/util/routine"
 	"github.com/pkg/errors"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_world "github.com/s4wave/spacewave/sdk/world"
 )
 

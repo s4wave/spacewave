@@ -13,9 +13,9 @@ import (
 	"github.com/aperturerobotics/starpc/rpcstream"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
-	resource "github.com/s4wave/spacewave/bldr/resource"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
+	resource "github.com/s4wave/spacewave/resource"
+	resource_client "github.com/s4wave/spacewave/resource/client"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 )
 
 // pipeReadResult contains the bytes drained and terminal error from a pipe

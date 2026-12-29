@@ -16,10 +16,10 @@ import (
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/emptypb"
 	"github.com/aperturerobotics/starpc/srpc"
 	desktop_control "github.com/s4wave/spacewave/bldr/desktop/control"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/core/appversion"
 	"github.com/s4wave/spacewave/core/daemon"
 	resource_listener "github.com/s4wave/spacewave/core/resource/listener"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 )
 
 // desktopActionFixture serves Resource and optional desktop control on one

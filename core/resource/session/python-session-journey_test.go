@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
-	"github.com/s4wave/spacewave/bldr/resource"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
+	"github.com/s4wave/spacewave/resource"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_root "github.com/s4wave/spacewave/sdk/root"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 )
@@ -181,7 +181,7 @@ func TestPythonSessionJourneyAgainstGoSessionOwner(t *testing.T) {
 		"uv",
 		"run",
 		"python",
-		"bldr/resource/testdata/python-session-journey-client.py",
+		"resource/testdata/python-session-journey-client.py",
 		listener.Addr().String(),
 	)
 	command.Dir = repositoryRoot

@@ -5,9 +5,9 @@ import (
 	"testing"
 
 	"github.com/aperturerobotics/starpc/srpc"
-	resource "github.com/s4wave/spacewave/bldr/resource"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
+	resource "github.com/s4wave/spacewave/resource"
+	resource_client "github.com/s4wave/spacewave/resource/client"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_objecttype_registry "github.com/s4wave/spacewave/sdk/objecttype/registry"
 )
 

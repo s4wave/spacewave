@@ -1,6 +1,6 @@
 import type { BackendAPI } from '@aptre/bldr-sdk'
 import { Client as ResourcesClient } from '@aptre/bldr-sdk/resource/client.js'
-import { ResourceServiceClient } from '@go/github.com/s4wave/spacewave/bldr/resource/resource_srpc.pb.js'
+import { ResourceServiceClient } from '@go/github.com/s4wave/spacewave/resource/resource_srpc.pb.js'
 import { TestbedRoot } from '../../../sdk/testbed/testbed.js'
 import testMain from './types-testbed.js'
 

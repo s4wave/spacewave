@@ -13,12 +13,12 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/aperturerobotics/util/ulid"
 	"github.com/pkg/errors"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/util/labels"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	spacewave_chat_rpc "github.com/s4wave/spacewave/sdk/chat/rpc"
 	chat_state "github.com/s4wave/spacewave/sdk/chat/state"
 )

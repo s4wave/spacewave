@@ -27,8 +27,6 @@ import (
 	plugin_host_resource "github.com/s4wave/spacewave/bldr/plugin/host/resource"
 	plugin_host_root "github.com/s4wave/spacewave/bldr/plugin/host/root"
 	plugin_host_scheduler "github.com/s4wave/spacewave/bldr/plugin/host/scheduler"
-	resource "github.com/s4wave/spacewave/bldr/resource"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/core/daemon"
 	"github.com/s4wave/spacewave/core/daemon/localstorage"
 	device_flowgraph "github.com/s4wave/spacewave/core/device/flowgraph"
@@ -41,6 +39,8 @@ import (
 	"github.com/s4wave/spacewave/db/block/refscan"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
 	os_system "github.com/s4wave/spacewave/os/system"
+	resource "github.com/s4wave/spacewave/resource"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	flowgraph_nodetype "github.com/s4wave/spacewave/sdk/flowgraph/nodetype"
 	s4wave_trace "github.com/s4wave/spacewave/sdk/trace"
 )

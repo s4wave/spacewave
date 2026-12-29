@@ -3,13 +3,13 @@ package resource_sobject
 import (
 	"context"
 
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	resource_world "github.com/s4wave/spacewave/core/resource/world"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/space"
 	space_world "github.com/s4wave/spacewave/core/space/world"
 	space_world_engine "github.com/s4wave/spacewave/core/space/world/engine"
 	"github.com/s4wave/spacewave/net/peer"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_sobject "github.com/s4wave/spacewave/sdk/sobject"
 	s4wave_world "github.com/s4wave/spacewave/sdk/world"
 )

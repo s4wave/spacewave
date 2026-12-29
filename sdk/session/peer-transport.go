@@ -5,13 +5,13 @@ import (
 	"io"
 
 	"github.com/pkg/errors"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/protocol"
 	stream_api "github.com/s4wave/spacewave/net/stream/api"
 	stream_api_accept "github.com/s4wave/spacewave/net/stream/api/accept"
 	stream_api_dial "github.com/s4wave/spacewave/net/stream/api/dial"
 	stream_api_rpc "github.com/s4wave/spacewave/net/stream/api/rpc"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 )
 
 // RemoteResourceProtocolID is the stream protocol that serves a daemon's

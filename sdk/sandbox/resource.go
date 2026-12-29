@@ -8,7 +8,6 @@ import (
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/link"
@@ -17,6 +16,7 @@ import (
 	"github.com/s4wave/spacewave/net/stream"
 	stream_packet "github.com/s4wave/spacewave/net/stream/packet"
 	stream_srpc "github.com/s4wave/spacewave/net/stream/srpc"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_terminal "github.com/s4wave/spacewave/sdk/terminal"
 )

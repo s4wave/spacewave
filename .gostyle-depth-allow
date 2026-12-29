@@ -37,7 +37,6 @@ wide-directory bldr/plugin/host
 wide-directory bldr/plugin/host/scheduler
 wide-directory bldr/project/controller
 wide-directory bldr/project/starlark
-wide-directory bldr/resource/server
 wide-directory bldr/util
 wide-directory bldr/util/gocompiler
 wide-directory bldr/web/pkg
@@ -116,6 +115,7 @@ wide-directory os/boot
 wide-directory plugin/wasivm
 wide-directory plugin/wasivm/kernel
 wide-directory plugin/wasivm/wayland
+wide-directory resource/server
 wide-directory sdk
 wide-directory sdk/apt
 wide-directory sdk/chat

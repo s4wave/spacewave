@@ -12,8 +12,8 @@ from starpc.client import Client
 from starpc.server import Handler, ServiceRegistry
 from starpc.stream import StreamClosedError
 
-from bldr.resource import resource_pb2
 from spacewave_resource import ResourceCall, ResourceUnsupportedError
+from spacewave_resource.proto import resource_pb2
 from spacewave_resource.rpc_stream import (
     ResourceFailureError,
     build_resource_rpc_open_stream,

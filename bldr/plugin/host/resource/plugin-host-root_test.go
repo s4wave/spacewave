@@ -7,10 +7,10 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	desktop_tray "github.com/s4wave/spacewave/bldr/desktop/tray"
 	plugin_host_root "github.com/s4wave/spacewave/bldr/plugin/host/root"
-	"github.com/s4wave/spacewave/bldr/resource"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	sdk_plugin_host "github.com/s4wave/spacewave/bldr/sdk/plugin/host"
+	"github.com/s4wave/spacewave/resource"
+	resource_client "github.com/s4wave/spacewave/resource/client"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 )
 
 func TestPluginHostRootReportsInitialCapabilityRegistrationTerminalState(t *testing.T) {

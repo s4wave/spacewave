@@ -15,12 +15,12 @@ import (
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	plugin_host_resource "github.com/s4wave/spacewave/bldr/plugin/host/resource"
 	plugin_host_root "github.com/s4wave/spacewave/bldr/plugin/host/root"
-	bldr_resource "github.com/s4wave/spacewave/bldr/resource"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	web_document "github.com/s4wave/spacewave/bldr/web/document"
 	web_runtime "github.com/s4wave/spacewave/bldr/web/runtime"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
+	bldr_resource "github.com/s4wave/spacewave/resource"
+	resource_client "github.com/s4wave/spacewave/resource/client"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	"github.com/sirupsen/logrus"
 )
 

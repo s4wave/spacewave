@@ -5,7 +5,6 @@ import (
 	"sync"
 
 	"github.com/aperturerobotics/controllerbus/controller"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	"github.com/s4wave/spacewave/db/block"
 	block_rpc "github.com/s4wave/spacewave/db/block/rpc"
 	block_rpc_client "github.com/s4wave/spacewave/db/block/rpc/client"
@@ -13,6 +12,7 @@ import (
 	transform_all "github.com/s4wave/spacewave/db/block/transform/all"
 	"github.com/s4wave/spacewave/db/bucket"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 )
 
 // NewCursor wraps a bucket lookup cursor resource reference in a local

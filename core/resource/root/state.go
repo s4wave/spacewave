@@ -4,8 +4,8 @@ import (
 	"context"
 
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
-	resource_state "github.com/s4wave/spacewave/bldr/resource/state"
+	resource_server "github.com/s4wave/spacewave/resource/server"
+	resource_state "github.com/s4wave/spacewave/resource/state"
 	s4wave_root "github.com/s4wave/spacewave/sdk/root"
 )
 

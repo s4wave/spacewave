@@ -11,8 +11,8 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 	s4wave_plugin "github.com/s4wave/spacewave/sdk/plugin"
 )
 

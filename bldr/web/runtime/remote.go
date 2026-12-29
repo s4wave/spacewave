@@ -10,13 +10,13 @@ import (
 	"github.com/aperturerobotics/starpc/rpcstream"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/aperturerobotics/util/ccontainer"
-	bldr_resource "github.com/s4wave/spacewave/bldr/resource"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	"github.com/s4wave/spacewave/bldr/util/cstate"
 	web_document "github.com/s4wave/spacewave/bldr/web/document"
 	sw "github.com/s4wave/spacewave/bldr/web/runtime/sw"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
 	random_id "github.com/s4wave/spacewave/net/util/randstring"
+	bldr_resource "github.com/s4wave/spacewave/resource"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 	"github.com/sirupsen/logrus"
 )
 

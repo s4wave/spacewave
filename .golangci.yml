@@ -132,8 +132,8 @@ linters:
                 - github.com/s4wave/spacewave/db/world/block/tx.NewObjectState:2
                 - github.com/s4wave/spacewave/db/world/vlogger.NewObjectState:1
               success-consumers:
-                - github.com/s4wave/spacewave/bldr/resource/server.ResourceClientContext.AddResource:1
-            - type: github.com/s4wave/spacewave/bldr/resource/client.ResourceRef
+                - github.com/s4wave/spacewave/resource/server.ResourceClientContext.AddResource:1
+            - type: github.com/s4wave/spacewave/resource/client.ResourceRef
               release-methods: [Release]
               success-consumers:
                 - github.com/s4wave/spacewave/sdk/root.NewRoot:1

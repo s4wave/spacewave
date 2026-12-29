@@ -4,7 +4,7 @@ import net from 'node:net'
 
 import { Client as StarPCClient, StreamConn, castToError } from 'starpc'
 
-import { ResourceServiceClient } from '../../resource/resource_srpc.pb.js'
+import { ResourceServiceClient } from './resource_srpc.pb.js'
 import { Client as ResourceClient } from './client.js'
 
 // UnixResourceConnection owns one Unix socket and its outbound Yamux session.

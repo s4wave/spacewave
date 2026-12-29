@@ -6,7 +6,6 @@ import (
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	resource_unixfs "github.com/s4wave/spacewave/core/resource/unixfs"
 	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/db/unixfs"
@@ -16,6 +15,7 @@ import (
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/protocol"
 	"github.com/s4wave/spacewave/net/stream"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 )
 
 // openLiveCheckoutRoot connects the selected Device protocol to an FSHandle resource.

@@ -8,9 +8,9 @@ import (
 	"github.com/aperturerobotics/controllerbus/controller"
 	controllerbus_core "github.com/aperturerobotics/controllerbus/core"
 	"github.com/aperturerobotics/starpc/srpc"
-	resource "github.com/s4wave/spacewave/bldr/resource"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
+	resource "github.com/s4wave/spacewave/resource"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	"github.com/sirupsen/logrus"
 )
 

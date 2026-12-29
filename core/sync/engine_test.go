@@ -8,8 +8,6 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
-	"github.com/s4wave/spacewave/bldr/resource"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	storage_native "github.com/s4wave/spacewave/bldr/storage/native"
 	core_sync "github.com/s4wave/spacewave/core/sync"
 	"github.com/s4wave/spacewave/db/block"
@@ -18,6 +16,8 @@ import (
 	kvtx_rpc_client "github.com/s4wave/spacewave/db/kvtx/rpc/client"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
+	"github.com/s4wave/spacewave/resource"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 	kv_world "github.com/s4wave/spacewave/sdk/kv/world"
 	sdk_world "github.com/s4wave/spacewave/sdk/world"
 	"github.com/sirupsen/logrus"

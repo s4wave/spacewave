@@ -7,7 +7,7 @@ import (
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/pkg/errors"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	sdk_registration "github.com/s4wave/spacewave/sdk/plugin/registration"
 )
 

@@ -7,9 +7,9 @@ import (
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/aperturerobotics/util/ulid"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	resource_world "github.com/s4wave/spacewave/core/resource/world"
 	"github.com/s4wave/spacewave/db/world"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_root "github.com/s4wave/spacewave/sdk/root"
 )
 

@@ -6,11 +6,11 @@ import (
 
 	"github.com/aperturerobotics/starpc/srpc"
 	desktop_tray "github.com/s4wave/spacewave/bldr/desktop/tray"
-	bldr_resource "github.com/s4wave/spacewave/bldr/resource"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	desktop_runtime "github.com/s4wave/spacewave/bldr/web/electron/desktop-runtime"
 	resource_listener "github.com/s4wave/spacewave/core/resource/listener"
+	bldr_resource "github.com/s4wave/spacewave/resource"
+	resource_client "github.com/s4wave/spacewave/resource/client"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 )
 
 type recordingTrayActionHandler struct {

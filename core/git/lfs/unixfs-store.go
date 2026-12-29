@@ -5,7 +5,7 @@ import (
 	"io"
 
 	"github.com/pkg/errors"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 	s4wave_unixfs "github.com/s4wave/spacewave/sdk/unixfs"
 )
 

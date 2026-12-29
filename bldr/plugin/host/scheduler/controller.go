@@ -38,7 +38,6 @@ import (
 	plugin_host_export "github.com/s4wave/spacewave/bldr/plugin/host/export"
 	plugin_host_resource "github.com/s4wave/spacewave/bldr/plugin/host/resource"
 	plugin_host_root "github.com/s4wave/spacewave/bldr/plugin/host/root"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	web_view "github.com/s4wave/spacewave/bldr/web/view"
 	web_view_server "github.com/s4wave/spacewave/bldr/web/view/server"
 	"github.com/s4wave/spacewave/db/tx"
@@ -52,6 +51,7 @@ import (
 	world_vlogger "github.com/s4wave/spacewave/db/world/vlogger"
 	"github.com/s4wave/spacewave/net/peer"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	"github.com/sirupsen/logrus"
 )
 

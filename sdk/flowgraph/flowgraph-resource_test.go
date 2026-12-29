@@ -8,12 +8,12 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	resource_testbed "github.com/s4wave/spacewave/core/resource/testbed"
 	space_objecttypes "github.com/s4wave/spacewave/core/space/world/objecttypes"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 	s4wave_testbed "github.com/s4wave/spacewave/sdk/testbed"

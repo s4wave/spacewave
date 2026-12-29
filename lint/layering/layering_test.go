@@ -9,8 +9,9 @@ import (
 	"github.com/s4wave/spacewave/testbed/reporoot"
 )
 
-// TestRepositorySDKAndDBLayering enforces that no db package reaches bldr and
-// no sdk package reaches the bldr build tool directly or transitively.
+// TestRepositorySDKAndDBLayering enforces that no db package reaches bldr, no
+// sdk package reaches the bldr build tool, and no media or resource package
+// (including tests) reaches core or bldr directly or transitively.
 func TestRepositorySDKAndDBLayering(t *testing.T) {
 	// Walk the real repository import graph.
 	violations, err := CheckModule(reporoot.Must(t))
@@ -33,7 +34,7 @@ func TestRepositorySDKAndDBLayering(t *testing.T) {
 func TestRejectsSyntheticSDKAndDBViolations(t *testing.T) {
 	// Build a minimal synthetic repository with both valid and invalid edges.
 	root := t.TempDir()
-	writeFile(t, root, "bldr/resource/client/client.go", "package client\n")
+	writeFile(t, root, "bldr/plugin/pluginid/id.go", "package pluginid\n")
 	writeFile(t, root, "bldr/project/starlark/starlark.go", "package starlark\n")
 	writeFile(t, root, "bldr/plugin/compiler/js/compiler.go", "package js\n")
 	writeFile(t, root, "bldr/util/runtimeenv/env.go", "package runtimeenv\n")
@@ -41,7 +42,7 @@ func TestRejectsSyntheticSDKAndDBViolations(t *testing.T) {
 import _ "github.com/s4wave/spacewave/bldr/plugin/compiler/js"
 `)
 	writeFile(t, root, "sdk/okclient/ok.go", `package okclient
-import _ "github.com/s4wave/spacewave/bldr/resource/client"
+import _ "github.com/s4wave/spacewave/bldr/plugin/pluginid"
 `)
 	writeFile(t, root, "sdk/directbad/bad.go", `package directbad
 import _ "github.com/s4wave/spacewave/bldr/project/starlark"
@@ -60,11 +61,26 @@ import _ "github.com/s4wave/spacewave/db/inner"
 import _ "github.com/s4wave/spacewave/core/helper"
 `)
 	writeFile(t, root, "media/badbldr/bad.go", `package badbldr
-import _ "github.com/s4wave/spacewave/bldr/resource/client"
+import _ "github.com/s4wave/spacewave/bldr/plugin/pluginid"
 `)
 	writeFile(t, root, "media/badtest/ok.go", "package badtest\n")
 	writeFile(t, root, "media/badtest/bad_test.go", `package badtest_test
 import _ "github.com/s4wave/spacewave/core/helper"
+`)
+	writeFile(t, root, "resource/ok/ok.go", "package ok\n")
+	writeFile(t, root, "resource/badcore/bad.go", `package badcore
+import _ "github.com/s4wave/spacewave/core/helper"
+`)
+	writeFile(t, root, "resource/badbldr/bad.go", `package badbldr
+import _ "github.com/s4wave/spacewave/bldr/plugin/pluginid"
+`)
+	writeFile(t, root, "resource/badtest/ok.go", "package badtest\n")
+	writeFile(t, root, "resource/badtest/bad_test.go", `package badtest_test
+import _ "github.com/s4wave/spacewave/core/helper"
+`)
+	writeFile(t, root, "resource/badbldrtest/ok.go", "package badbldrtest\n")
+	writeFile(t, root, "resource/badbldrtest/bad_test.go", `package badbldrtest_test
+import _ "github.com/s4wave/spacewave/bldr/plugin/pluginid"
 `)
 
 	// Run CheckModule over the synthetic repository.
@@ -73,19 +89,23 @@ import _ "github.com/s4wave/spacewave/core/helper"
 		t.Fatalf("check synthetic module: %v", err)
 	}
 
-	// Verify exactly the seven expected violations are reported and sdk/okclient and media/ok pass.
+	// Verify exactly the eleven expected violations are reported and valid packages pass.
 	got := make(map[string]string, len(violations))
 	for _, v := range violations {
 		got[v.Source] = v.String()
 	}
 	want := map[string]string{
-		"sdk/directbad":     "sdk-no-build-tool: sdk/directbad reaches bldr/project/starlark via sdk/directbad -> bldr/project/starlark",
-		"sdk/transitivebad": "sdk-no-build-tool: sdk/transitivebad reaches bldr/plugin/compiler/js via sdk/transitivebad -> core/helper -> bldr/plugin/compiler/js",
-		"db/inner":          "db-no-bldr: db/inner reaches bldr/util/runtimeenv via db/inner -> bldr/util/runtimeenv",
-		"db/outer":          "db-no-bldr: db/outer reaches bldr/util/runtimeenv via db/outer -> db/inner -> bldr/util/runtimeenv",
-		"media/badcore":     "media-no-core-or-bldr: media/badcore reaches core/helper via media/badcore -> core/helper",
-		"media/badbldr":     "media-no-core-or-bldr: media/badbldr reaches bldr/resource/client via media/badbldr -> bldr/resource/client",
-		"media/badtest":     "media-no-core-or-bldr: media/badtest reaches core/helper via media/badtest -> core/helper",
+		"sdk/directbad":        "sdk-no-build-tool: sdk/directbad reaches bldr/project/starlark via sdk/directbad -> bldr/project/starlark",
+		"sdk/transitivebad":    "sdk-no-build-tool: sdk/transitivebad reaches bldr/plugin/compiler/js via sdk/transitivebad -> core/helper -> bldr/plugin/compiler/js",
+		"db/inner":             "db-no-bldr: db/inner reaches bldr/util/runtimeenv via db/inner -> bldr/util/runtimeenv",
+		"db/outer":             "db-no-bldr: db/outer reaches bldr/util/runtimeenv via db/outer -> db/inner -> bldr/util/runtimeenv",
+		"media/badcore":        "media-no-core-or-bldr: media/badcore reaches core/helper via media/badcore -> core/helper",
+		"media/badbldr":        "media-no-core-or-bldr: media/badbldr reaches bldr/plugin/pluginid via media/badbldr -> bldr/plugin/pluginid",
+		"media/badtest":        "media-no-core-or-bldr: media/badtest reaches core/helper via media/badtest -> core/helper",
+		"resource/badcore":     "resource-no-bldr-or-core: resource/badcore reaches core/helper via resource/badcore -> core/helper",
+		"resource/badbldr":     "resource-no-bldr-or-core: resource/badbldr reaches bldr/plugin/pluginid via resource/badbldr -> bldr/plugin/pluginid",
+		"resource/badtest":     "resource-no-bldr-or-core: resource/badtest reaches core/helper via resource/badtest -> core/helper",
+		"resource/badbldrtest": "resource-no-bldr-or-core: resource/badbldrtest reaches bldr/plugin/pluginid via resource/badbldrtest -> bldr/plugin/pluginid",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("violation count = %d (%v), want %d (%v)", len(got), got, len(want), want)

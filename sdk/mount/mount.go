@@ -8,8 +8,8 @@ import (
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	s4wave_space_core "github.com/s4wave/spacewave/core/space"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 	s4wave_root "github.com/s4wave/spacewave/sdk/root"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 	s4wave_sobject "github.com/s4wave/spacewave/sdk/sobject"

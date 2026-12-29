@@ -5,9 +5,9 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/pkg/errors"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	resource_bucket_lookup "github.com/s4wave/spacewave/core/resource/bucket/lookup"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	"github.com/sirupsen/logrus"
 )
 

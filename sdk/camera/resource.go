@@ -5,12 +5,12 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/starpc/srpc"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/core/space"
 	track_spacekeys "github.com/s4wave/spacewave/core/space/trackkeys"
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/media/track"
 	"github.com/s4wave/spacewave/net/peer"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_frametrack "github.com/s4wave/spacewave/sdk/frametrack"
 )

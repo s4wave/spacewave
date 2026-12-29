@@ -9,8 +9,8 @@ import (
 	"github.com/aperturerobotics/starpc/echo"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
 )
 

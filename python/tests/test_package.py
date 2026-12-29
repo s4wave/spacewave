@@ -22,8 +22,8 @@ class PackageContractTest(unittest.TestCase):
 
     def test_generated_resource_modules_import(self) -> None:
         try:
-            messages = importlib.import_module("bldr.resource.resource_pb2")
-            services = importlib.import_module("bldr.resource.resource_srpc")
+            messages = importlib.import_module("spacewave_resource.proto.resource_pb2")
+            services = importlib.import_module("spacewave_resource.proto.resource_srpc")
         except ModuleNotFoundError as exc:
             self.fail(f"generated Resource modules are absent: {exc}")
         self.assertTrue(hasattr(messages, "ResourceClientRequest"))

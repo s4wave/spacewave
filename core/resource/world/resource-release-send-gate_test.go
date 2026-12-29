@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 
 	"github.com/aperturerobotics/starpc/srpc"
-	"github.com/s4wave/spacewave/bldr/resource"
+	"github.com/s4wave/spacewave/resource"
 )
 
 // resourceReleaseSendGate holds one exact grant's release before wire delivery.

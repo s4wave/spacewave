@@ -14,8 +14,8 @@ import (
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
-	resource "github.com/s4wave/spacewave/bldr/resource"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
+	resource "github.com/s4wave/spacewave/resource"
 )
 
 // ControllerID is the controllerbus identifier for the resource proxy controller.

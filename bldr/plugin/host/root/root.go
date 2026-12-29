@@ -7,7 +7,7 @@ import (
 	"github.com/aperturerobotics/util/broadcast"
 	desktop_tray "github.com/s4wave/spacewave/bldr/desktop/tray"
 	plugin_host_logs "github.com/s4wave/spacewave/bldr/plugin/host/logs"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 )
 
 // Root is the process-lifetime Bldr plugin host resource root.

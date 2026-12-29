@@ -33,6 +33,7 @@
       "spacewave/view": ["./web/app-view/index.ts"],
       "@s4wave/core/*": ["./core/*"],
       "@s4wave/media/*": ["./media/*"],
+      "@s4wave/resource/*": ["./resource/*"],
       "@s4wave/net/*": ["./net/*"],
       "@s4wave/net": ["./net"],
       "web/*": ["./bldr/web/*"]
@@ -91,7 +92,7 @@
     "bldr/e2e",
     "bldr/manifest",
     "bldr/prototypes",
-    "bldr/resource",
+    "resource",
     "bldr/storage",
     "bldr/web/saucer/build",
     "hydra",

@@ -12,8 +12,6 @@ import (
 	"github.com/aperturerobotics/util/promise"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	bldr_plugin_admit "github.com/s4wave/spacewave/bldr/plugin/admit"
-	resource "github.com/s4wave/spacewave/bldr/resource"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	plugin_approval "github.com/s4wave/spacewave/core/plugin/approval"
 	process_binding "github.com/s4wave/spacewave/core/plugin/process"
 	resource_command "github.com/s4wave/spacewave/core/resource/command"
@@ -25,6 +23,8 @@ import (
 	resource_worldop_registry "github.com/s4wave/spacewave/core/resource/worldop/registry"
 	space_world_objecttypes "github.com/s4wave/spacewave/core/space/world/objecttypes"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
+	resource "github.com/s4wave/spacewave/resource"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_command_registry "github.com/s4wave/spacewave/sdk/command/registry"
 	objecttype_controller "github.com/s4wave/spacewave/sdk/world/objecttype/controller"
 )

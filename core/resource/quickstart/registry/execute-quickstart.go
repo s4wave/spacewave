@@ -5,11 +5,11 @@ import (
 
 	"github.com/pkg/errors"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	plugin_access "github.com/s4wave/spacewave/core/plugin/access"
 	resource_space "github.com/s4wave/spacewave/core/resource/space"
 	resource_world "github.com/s4wave/spacewave/core/resource/world"
 	space_world_optypes "github.com/s4wave/spacewave/core/space/world/optypes"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_plugin "github.com/s4wave/spacewave/sdk/plugin"
 	s4wave_quickstart_registry "github.com/s4wave/spacewave/sdk/quickstart/registry"
 	s4wave_world "github.com/s4wave/spacewave/sdk/world"

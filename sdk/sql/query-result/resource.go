@@ -7,9 +7,9 @@ import (
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 )
 
 // SqlQueryResultResource serves SqlQueryResultResourceService for one result object.

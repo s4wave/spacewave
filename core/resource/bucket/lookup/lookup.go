@@ -6,7 +6,6 @@ import (
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	resource_block_cursor "github.com/s4wave/spacewave/core/resource/block/cursor"
 	resource_block_transaction "github.com/s4wave/spacewave/core/resource/block/transaction"
 	"github.com/s4wave/spacewave/db/block"
@@ -14,6 +13,7 @@ import (
 	block_rpc_server "github.com/s4wave/spacewave/db/block/rpc/server"
 	"github.com/s4wave/spacewave/db/blocktype"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_bucket_lookup "github.com/s4wave/spacewave/sdk/bucket/lookup"
 	"github.com/sirupsen/logrus"
 )

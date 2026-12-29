@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
-	resource "github.com/s4wave/spacewave/bldr/resource"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	resource_listener "github.com/s4wave/spacewave/core/resource/listener"
+	resource "github.com/s4wave/spacewave/resource"
+	resource_client "github.com/s4wave/spacewave/resource/client"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 )
 
 func TestAcceptDaemonListenerServesConcurrentResourceClients(t *testing.T) {

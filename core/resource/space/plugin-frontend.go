@@ -9,7 +9,6 @@ import (
 	"github.com/pkg/errors"
 	frontend "github.com/s4wave/spacewave/bldr/frontend"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	space_exec "github.com/s4wave/spacewave/core/forge/exec"
 	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/db/world"
@@ -17,6 +16,7 @@ import (
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
 	stream_srpc "github.com/s4wave/spacewave/net/stream/srpc"
 	"github.com/s4wave/spacewave/net/util/confparse"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
 	uuid "github.com/satori/go.uuid"
 )

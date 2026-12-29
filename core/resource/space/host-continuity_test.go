@@ -21,12 +21,12 @@ import (
 	plugin_host_controller "github.com/s4wave/spacewave/bldr/plugin/host/controller"
 	plugin_host_mock "github.com/s4wave/spacewave/bldr/plugin/host/mock"
 	plugin_host_scheduler "github.com/s4wave/spacewave/bldr/plugin/host/scheduler"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	space_world "github.com/s4wave/spacewave/core/space/world"
 	space_world_ops "github.com/s4wave/spacewave/core/space/world/ops"
 	"github.com/s4wave/spacewave/db/bucket"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	"github.com/s4wave/spacewave/db/unixfs"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
 	"github.com/s4wave/spacewave/testbed"
 )

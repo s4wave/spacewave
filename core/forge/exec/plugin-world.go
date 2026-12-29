@@ -6,12 +6,12 @@ import (
 
 	"github.com/pkg/errors"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
-	resource "github.com/s4wave/spacewave/bldr/resource"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	plugin_access "github.com/s4wave/spacewave/core/plugin/access"
 	resource_world "github.com/s4wave/spacewave/core/resource/world"
 	space_world_optypes "github.com/s4wave/spacewave/core/space/world/optypes"
 	forge_target "github.com/s4wave/spacewave/forge/target"
+	resource "github.com/s4wave/spacewave/resource"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 	s4wave_plugin "github.com/s4wave/spacewave/sdk/plugin"
 	sdk_world "github.com/s4wave/spacewave/sdk/world"
 )

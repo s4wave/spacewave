@@ -8,6 +8,7 @@ import (
 	"github.com/aperturerobotics/starpc/rpcstream"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 )
 
 // ComponentID encodes the caller as the PluginRpc component ID the host opens
@@ -44,9 +45,18 @@ type pluginCallerKey struct{}
 // approval. It is set only inside the core process and never read from the wire.
 type sessionGatewayApprovedKey struct{}
 
-// WithPluginCaller returns ctx carrying caller.
+// WithPluginCaller returns ctx carrying caller and its matching Resource
+// server caller scope.
 func WithPluginCaller(ctx context.Context, caller *PluginCaller) context.Context {
-	return context.WithValue(ctx, pluginCallerKey{}, caller)
+	ctx = context.WithValue(ctx, pluginCallerKey{}, caller)
+	if caller == nil {
+		return resource_server.WithCallerScope(ctx, nil)
+	}
+	return resource_server.WithCallerScope(ctx, &resource_server.CallerScope{
+		CallerID:     caller.GetPluginId(),
+		BindingKey:   caller.GetBindingKey(),
+		Unrestricted: caller.GetHostSet(),
+	})
 }
 
 // PluginCallerFromContext returns the plugin that made the call ctx belongs

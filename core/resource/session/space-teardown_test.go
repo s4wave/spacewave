@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	resource_space "github.com/s4wave/spacewave/core/resource/space"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 )
 

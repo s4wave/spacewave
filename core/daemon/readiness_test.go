@@ -12,7 +12,7 @@ import (
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	"golang.org/x/sys/unix"
 )
 

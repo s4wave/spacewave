@@ -12,7 +12,6 @@ import (
 	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/pkg/errors"
 	auth_password "github.com/s4wave/spacewave/auth/method/password"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
 	"github.com/s4wave/spacewave/core/provider"
 	"github.com/s4wave/spacewave/core/provider/accountsettings"
@@ -25,6 +24,7 @@ import (
 	bifrost_crypto "github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/keypem"
 	"github.com/s4wave/spacewave/net/peer"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_account "github.com/s4wave/spacewave/sdk/account"
 	s4wave_command "github.com/s4wave/spacewave/sdk/command"
 )

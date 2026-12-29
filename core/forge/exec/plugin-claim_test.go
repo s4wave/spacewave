@@ -9,11 +9,11 @@ import (
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/starpc/srpc"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/db/world"
 	execution_controller "github.com/s4wave/spacewave/forge/execution/controller"
 	execution_tx "github.com/s4wave/spacewave/forge/execution/tx"
 	forge_target "github.com/s4wave/spacewave/forge/target"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 )
 
 // TestPluginExecReceivesGrantedClaim forwards the native handle through both

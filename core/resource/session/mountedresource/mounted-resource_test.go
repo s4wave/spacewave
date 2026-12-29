@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/aperturerobotics/starpc/srpc"
-	resource "github.com/s4wave/spacewave/bldr/resource"
+	resource "github.com/s4wave/spacewave/resource"
 )
 
 func TestAddRegistersResourceValue(t *testing.T) {

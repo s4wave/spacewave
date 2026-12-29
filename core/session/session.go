@@ -15,10 +15,10 @@ import (
 	"context"
 
 	"github.com/aperturerobotics/controllerbus/bus"
-	resource_state "github.com/s4wave/spacewave/bldr/resource/state"
 	"github.com/s4wave/spacewave/core/provider"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
+	resource_state "github.com/s4wave/spacewave/resource/state"
 )
 
 // Session is a handle referring to an active session.

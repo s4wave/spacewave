@@ -19,13 +19,13 @@ import (
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/emptypb"
 	"github.com/aperturerobotics/starpc/srpc"
 	desktop_control "github.com/s4wave/spacewave/bldr/desktop/control"
-	resource "github.com/s4wave/spacewave/bldr/resource"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	bldr_web_plugin "github.com/s4wave/spacewave/bldr/web/plugin"
 	web_plugin_controller "github.com/s4wave/spacewave/bldr/web/plugin/controller"
 	"github.com/s4wave/spacewave/core/appversion"
 	resource_listener "github.com/s4wave/spacewave/core/resource/listener"
+	resource "github.com/s4wave/spacewave/resource"
+	resource_client "github.com/s4wave/spacewave/resource/client"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	"github.com/sirupsen/logrus"
 )
 

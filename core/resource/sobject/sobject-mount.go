@@ -7,10 +7,10 @@ import (
 
 	"github.com/pkg/errors"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	resource_space "github.com/s4wave/spacewave/core/resource/space"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/space"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_sobject "github.com/s4wave/spacewave/sdk/sobject"
 )
 

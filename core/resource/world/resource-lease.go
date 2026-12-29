@@ -5,7 +5,7 @@ import (
 	"sync/atomic"
 
 	"github.com/aperturerobotics/starpc/srpc"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 )
 
 // resourceLease runs release after an owning resource and every resource

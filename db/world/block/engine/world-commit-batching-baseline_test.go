@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	resource_testbed "github.com/s4wave/spacewave/core/resource/testbed"
 	block_mock "github.com/s4wave/spacewave/db/block/mock"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
@@ -22,6 +21,7 @@ import (
 	volume_s4db "github.com/s4wave/spacewave/db/volume/s4db"
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 	sdk_cursor "github.com/s4wave/spacewave/sdk/bucket/lookup"
 	s4wave_testbed "github.com/s4wave/spacewave/sdk/testbed"
 	sdk_world "github.com/s4wave/spacewave/sdk/world"

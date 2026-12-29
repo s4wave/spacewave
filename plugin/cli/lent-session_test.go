@@ -6,10 +6,10 @@ import (
 	"testing"
 
 	"github.com/aperturerobotics/starpc/srpc"
-	"github.com/s4wave/spacewave/bldr/resource"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	cli_plugin "github.com/s4wave/spacewave/plugin/cli"
+	"github.com/s4wave/spacewave/resource"
+	resource_client "github.com/s4wave/spacewave/resource/client"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_cli_terminal "github.com/s4wave/spacewave/sdk/cli/terminal"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 	s4wave_terminal "github.com/s4wave/spacewave/sdk/terminal"

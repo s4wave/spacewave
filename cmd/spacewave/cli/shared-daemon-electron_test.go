@@ -6,9 +6,9 @@ import (
 	"slices"
 	"testing"
 
-	resource_state "github.com/s4wave/spacewave/bldr/resource/state"
 	"github.com/s4wave/spacewave/bldr/web/plugin/electron"
 	web_view "github.com/s4wave/spacewave/bldr/web/view"
+	resource_state "github.com/s4wave/spacewave/resource/state"
 )
 
 // TestSharedDaemonElectron checks both core routes through an actual Electron

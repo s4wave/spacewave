@@ -1,6 +1,7 @@
 // Package layering checks module-wide Go import layering invariants across
 // Spacewave packages, rejecting any direct or transitive path from db into
-// bldr, from sdk into the bldr build tool, or from media into core or bldr.
+// bldr, from sdk into the bldr build tool, from media into core or bldr, or
+// from resource into bldr or core.
 package layering
 
 import (
@@ -20,8 +21,8 @@ import (
 const modulePath = "github.com/s4wave/spacewave"
 
 // allowedSDKBldrPackages lists the non-build-tool bldr packages that sdk
-// packages may currently reach (Resource RPC runtime and pure proto/data
-// definitions). Any other package under bldr is part of the build tool and
+// packages may currently reach (pure proto/data definitions and plugin/storage
+// contracts). Any other package under bldr is part of the build tool and
 // forbidden from sdk's transitive dependency graph.
 var allowedSDKBldrPackages = map[string]struct{}{
 	"bldr/desktop/update":         {},
@@ -47,7 +48,7 @@ var allowedSDKBldrPackages = map[string]struct{}{
 // Violation describes one forbidden transitive dependency path from a source
 // package to a disallowed target package.
 type Violation struct {
-	// Rule names the layering rule that failed ("db-no-bldr", "sdk-no-build-tool", or "media-no-core-or-bldr").
+	// Rule names the layering rule that failed ("db-no-bldr", "sdk-no-build-tool", "media-no-core-or-bldr", or "resource-no-bldr-or-core").
 	Rule string
 	// Source is the module-relative package path where the violation starts.
 	Source string
@@ -63,22 +64,22 @@ func (v Violation) String() string {
 }
 
 // CheckModule walks every non-test Go source file under repoRoot (plus
-// *_test.go files under media/), builds the internal package import graph
-// across all build tags, and returns every layering violation found for db,
-// sdk, and media packages.
+// *_test.go files under media/ and resource/), builds the internal package
+// import graph across all build tags, and returns every layering violation
+// found for db, sdk, media, and resource packages.
 func CheckModule(repoRoot string) ([]Violation, error) {
-	// Collect direct internal imports for every package and media test files.
-	adj, mediaTestAdj, err := loadImportGraph(repoRoot)
+	// Collect direct internal imports for every package and checked test trees.
+	adj, testAdj, err := loadImportGraph(repoRoot)
 	if err != nil {
 		return nil, err
 	}
 
-	// Merge non-test and media test package keys into deterministic sorted order.
-	pkgSet := make(map[string]struct{}, len(adj)+len(mediaTestAdj))
+	// Merge non-test and test package keys into deterministic sorted order.
+	pkgSet := make(map[string]struct{}, len(adj)+len(testAdj))
 	for pkg := range adj {
 		pkgSet[pkg] = struct{}{}
 	}
-	for pkg := range mediaTestAdj {
+	for pkg := range testAdj {
 		pkgSet[pkg] = struct{}{}
 	}
 	pkgs := make([]string, 0, len(pkgSet))
@@ -87,7 +88,7 @@ func CheckModule(repoRoot string) ([]Violation, error) {
 	}
 	slices.Sort(pkgs)
 
-	// Check every db, sdk, and media package against its layering invariant.
+	// Check every db, sdk, media, and resource package against its layering invariant.
 	var violations []Violation
 	for _, pkg := range pkgs {
 		if pkg == "db" || strings.HasPrefix(pkg, "db/") {
@@ -118,9 +119,26 @@ func CheckModule(repoRoot string) ([]Violation, error) {
 					Target: path[len(path)-1],
 					Path:   path,
 				})
-			} else if path := findShortestTestForbiddenPath(adj, mediaTestAdj, pkg, isCoreOrBldrPackage); len(path) > 0 {
+			} else if path := findShortestTestForbiddenPath(adj, testAdj, pkg, isCoreOrBldrPackage); len(path) > 0 {
 				violations = append(violations, Violation{
 					Rule:   "media-no-core-or-bldr",
+					Source: pkg,
+					Target: path[len(path)-1],
+					Path:   path,
+				})
+			}
+		}
+		if isResourcePackage(pkg) {
+			if path := findShortestForbiddenPath(adj, pkg, isCoreOrBldrPackage); len(path) > 0 {
+				violations = append(violations, Violation{
+					Rule:   "resource-no-bldr-or-core",
+					Source: pkg,
+					Target: path[len(path)-1],
+					Path:   path,
+				})
+			} else if path := findShortestTestForbiddenPath(adj, testAdj, pkg, isCoreOrBldrPackage); len(path) > 0 {
+				violations = append(violations, Violation{
+					Rule:   "resource-no-bldr-or-core",
 					Source: pkg,
 					Target: path[len(path)-1],
 					Path:   path,
@@ -132,13 +150,14 @@ func CheckModule(repoRoot string) ([]Violation, error) {
 }
 
 // loadImportGraph scans non-test Go files under repoRoot plus *_test.go files
-// under media/ and returns sorted adjacency lists of module-relative internal
-// package imports without mixing test imports into the non-test graph.
+// under media/ and resource/ and returns sorted adjacency lists of
+// module-relative internal package imports without mixing test imports into
+// the non-test graph.
 func loadImportGraph(repoRoot string) (map[string][]string, map[string][]string, error) {
 	// Walk the repository tree while skipping generated, vendored, and fixture directories.
 	fset := token.NewFileSet()
 	edges := make(map[string]map[string]struct{})
-	mediaTestEdges := make(map[string]map[string]struct{})
+	testEdges := make(map[string]map[string]struct{})
 	err := filepath.WalkDir(repoRoot, func(fullPath string, d fs.DirEntry, walkErr error) error {
 		// Skip excluded directories and non-Go files.
 		if walkErr != nil {
@@ -154,16 +173,17 @@ func loadImportGraph(repoRoot string) (map[string][]string, map[string][]string,
 			return nil
 		}
 
-		// Record media test imports separately so non-test edges stay clean.
+		// Record media and resource test imports separately so non-test edges stay clean.
 		if strings.HasSuffix(d.Name(), "_test.go") {
 			relDir, relErr := filepath.Rel(repoRoot, filepath.Dir(fullPath))
 			if relErr != nil {
 				return relErr
 			}
-			if !isMediaPackage(filepath.ToSlash(relDir)) {
+			slashDir := filepath.ToSlash(relDir)
+			if !isMediaPackage(slashDir) && !isResourcePackage(slashDir) {
 				return nil
 			}
-			return recordFileImports(fset, repoRoot, fullPath, mediaTestEdges)
+			return recordFileImports(fset, repoRoot, fullPath, testEdges)
 		}
 		return recordFileImports(fset, repoRoot, fullPath, edges)
 	})
@@ -172,7 +192,7 @@ func loadImportGraph(repoRoot string) (map[string][]string, map[string][]string,
 	}
 
 	// Convert both edge maps into deterministically sorted adjacency slices.
-	return sortAdjacency(edges), sortAdjacency(mediaTestEdges), nil
+	return sortAdjacency(edges), sortAdjacency(testEdges), nil
 }
 
 // sortAdjacency converts a set-valued edge map into sorted slices per package.
@@ -290,6 +310,11 @@ func isMediaPackage(pkg string) bool {
 	return pkg == "media" || strings.HasPrefix(pkg, "media/")
 }
 
+// isResourcePackage reports whether pkg is the root resource package or lies under resource/.
+func isResourcePackage(pkg string) bool {
+	return pkg == "resource" || strings.HasPrefix(pkg, "resource/")
+}
+
 // isCoreOrBldrPackage reports whether pkg lies under core/ or bldr/.
 func isCoreOrBldrPackage(pkg string) bool {
 	return pkg == "core" || strings.HasPrefix(pkg, "core/") || isAnyBldrPackage(pkg)
@@ -342,9 +367,6 @@ func findShortestTestForbiddenPath(
 // from sdk's transitive dependency graph.
 func isBuildToolPackage(pkg string) bool {
 	if !isAnyBldrPackage(pkg) {
-		return false
-	}
-	if pkg == "bldr/resource" || strings.HasPrefix(pkg, "bldr/resource/") {
 		return false
 	}
 	_, allowed := allowedSDKBldrPackages[pkg]

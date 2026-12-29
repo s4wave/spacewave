@@ -26,7 +26,6 @@ import (
 	plugin_assets_webpkg "github.com/s4wave/spacewave/bldr/plugin/assets/webpkg"
 	bldr_project "github.com/s4wave/spacewave/bldr/project"
 	bldr_project_controller "github.com/s4wave/spacewave/bldr/project/controller"
-	bldr_resource "github.com/s4wave/spacewave/bldr/resource"
 	web_entrypoint_index "github.com/s4wave/spacewave/bldr/web/entrypoint/index"
 	web_fetch "github.com/s4wave/spacewave/bldr/web/fetch"
 	web_pkg_http "github.com/s4wave/spacewave/bldr/web/pkg/http"
@@ -34,6 +33,7 @@ import (
 	web_runtime_http "github.com/s4wave/spacewave/bldr/web/runtime/http"
 	volume_controller "github.com/s4wave/spacewave/db/volume/controller"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
+	bldr_resource "github.com/s4wave/spacewave/resource"
 	"github.com/sirupsen/logrus"
 )
 

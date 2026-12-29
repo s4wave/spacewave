@@ -8,12 +8,12 @@ import (
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/protocol"
 	stream_srpc "github.com/s4wave/spacewave/net/stream/srpc"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 )
 
 // AccessOSServices opens a child resource whose invoker forwards strictly the

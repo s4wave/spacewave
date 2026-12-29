@@ -9,11 +9,11 @@ import (
 	"github.com/aperturerobotics/util/routine"
 	desktop_tray "github.com/s4wave/spacewave/bldr/desktop/tray"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
-	bldr_resource "github.com/s4wave/spacewave/bldr/resource"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	sdk_plugin_host "github.com/s4wave/spacewave/bldr/sdk/plugin/host"
 	web_runtime "github.com/s4wave/spacewave/bldr/web/runtime"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
+	bldr_resource "github.com/s4wave/spacewave/resource"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 	"github.com/sirupsen/logrus"
 )
 

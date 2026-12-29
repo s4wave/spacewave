@@ -8,9 +8,9 @@ import (
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/starpc/srpc"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
-	"github.com/s4wave/spacewave/bldr/resource"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
+	"github.com/s4wave/spacewave/resource"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_cli_terminal "github.com/s4wave/spacewave/sdk/cli/terminal"
 )
 

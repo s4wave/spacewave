@@ -1,6 +1,24 @@
 {
   "version": 3,
   "runs": {
+    "02ab5e2cf3cacd6f5a6c78a3097b5aa2d75804652683c71c731fa6270c402363": {
+      "protocFlagsHash": "641054ce8cacc6009c9e5e7b7a0f04a99a13b3f78d4959e5ee499fe353b65951",
+      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6,uv.lock=709584b84658250cad5a0c70948a5402a0029fded19864ac49c57a9b3d942d21",
+      "packages": {
+        "github.com/s4wave/spacewave/resource": {
+          "hash": "c3e74ec0b500a7e6ee8360dca72698bfd33367cde86feb27b8af166bf0d172b4",
+          "generatedFiles": [
+            "spacewave_resource/proto/resource_pb2.py",
+            "spacewave_resource/proto/resource_pb2.pyi",
+            "spacewave_resource/proto/resource_srpc.py",
+            "spacewave_resource/proto/resource_srpc.pyi"
+          ],
+          "protoFiles": [
+            "resource/resource.proto"
+          ]
+        }
+      }
+    },
     "0e0112c61a2bee3000358e18fdf18877a763052681d1787400c57f947c635052": {
       "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
       "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
@@ -449,24 +467,6 @@
           ],
           "protoFiles": [
             "sdk/root/root.proto"
-          ]
-        }
-      }
-    },
-    "6bd23979cea2e40897e2a211924519ddfd8105c316d5e1183fc66409cfff45da": {
-      "protocFlagsHash": "641054ce8cacc6009c9e5e7b7a0f04a99a13b3f78d4959e5ee499fe353b65951",
-      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6,uv.lock=709584b84658250cad5a0c70948a5402a0029fded19864ac49c57a9b3d942d21",
-      "packages": {
-        "github.com/s4wave/spacewave/bldr/resource": {
-          "hash": "3a1110a030ada9a3a14fb0c59970c2c7b92cbe6c72fafe819983e440230694ff",
-          "generatedFiles": [
-            "bldr/resource/resource_pb2.py",
-            "bldr/resource/resource_pb2.pyi",
-            "bldr/resource/resource_srpc.py",
-            "bldr/resource/resource_srpc.pyi"
-          ],
-          "protoFiles": [
-            "bldr/resource/resource.proto"
           ]
         }
       }
@@ -1219,33 +1219,6 @@
           ],
           "protoFiles": [
             "bldr/prototypes/webworker-rpcstream/common/common.proto"
-          ]
-        },
-        "github.com/s4wave/spacewave/bldr/resource": {
-          "hash": "c220227982c2a613a6acd63521b366ffb430b7065bd2e990d0e80a445cc32365",
-          "generatedFiles": [
-            "bldr/resource/resource.pb.go",
-            "bldr/resource/resource.pb.ts",
-            "bldr/resource/resource_srpc.pb.go",
-            "bldr/resource/resource_srpc.pb.ts",
-            "bldr/resource/view.pb.go",
-            "bldr/resource/view.pb.ts"
-          ],
-          "protoFiles": [
-            "bldr/resource/resource.proto",
-            "bldr/resource/view.proto"
-          ]
-        },
-        "github.com/s4wave/spacewave/bldr/resource/state": {
-          "hash": "ce4e11ad2570425c9b43857850ee38ed0f00625773308dd6d9d9e9df8a6d7f25",
-          "generatedFiles": [
-            "bldr/resource/state/state.pb.go",
-            "bldr/resource/state/state.pb.ts",
-            "bldr/resource/state/state_srpc.pb.go",
-            "bldr/resource/state/state_srpc.pb.ts"
-          ],
-          "protoFiles": [
-            "bldr/resource/state/state.proto"
           ]
         },
         "github.com/s4wave/spacewave/bldr/sandbox": {
@@ -4812,6 +4785,33 @@
           ],
           "protoFiles": [
             "plugin/wasivm/config.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/resource": {
+          "hash": "4a8a4765e0506284f5fce0580753c24f1a949714eb6d53964625ebd8400620c9",
+          "generatedFiles": [
+            "resource/resource.pb.go",
+            "resource/resource.pb.ts",
+            "resource/resource_srpc.pb.go",
+            "resource/resource_srpc.pb.ts",
+            "resource/view.pb.go",
+            "resource/view.pb.ts"
+          ],
+          "protoFiles": [
+            "resource/resource.proto",
+            "resource/view.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/resource/state": {
+          "hash": "507f51ef25693218530e8e82b521bd2153c425f34dab6d0926cef127057fa51e",
+          "generatedFiles": [
+            "resource/state/state.pb.go",
+            "resource/state/state.pb.ts",
+            "resource/state/state_srpc.pb.go",
+            "resource/state/state_srpc.pb.ts"
+          ],
+          "protoFiles": [
+            "resource/state/state.proto"
           ]
         },
         "github.com/s4wave/spacewave/sdk/account": {

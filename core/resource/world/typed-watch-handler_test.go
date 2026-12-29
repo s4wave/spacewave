@@ -8,7 +8,7 @@ import (
 	"github.com/aperturerobotics/starpc/echo"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	sdk_types "github.com/s4wave/spacewave/sdk/objecttype/registry"
 	sdk_world "github.com/s4wave/spacewave/sdk/world"
 )

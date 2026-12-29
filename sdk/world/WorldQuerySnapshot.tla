@@ -2,7 +2,7 @@
 \* A World query watch across the server and the client: the server's
 \* WatchWorldState loop (core/resource/world/engine.go), the snapshot's
 \* transaction lease (newResourceLease(wtx.Discard)), the resource route and
-\* call on the snapshot (bldr/resource HandleResourceRpc, then performOp in
+\* call on the snapshot (resource HandleResourceRpc, then performOp in
 \* db/world/block/engine-tx-ops.go, which returns tx.ErrDiscarded once the
 \* snapshot's transaction is discarded), and the client's runWorldQuery
 \* (sdk/world/world-query.ts), which runs the query on each snapshot the

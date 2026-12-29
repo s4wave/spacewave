@@ -27,8 +27,6 @@ import (
 	plugin_host_controller "github.com/s4wave/spacewave/bldr/plugin/host/controller"
 	plugin_host_scheduler "github.com/s4wave/spacewave/bldr/plugin/host/scheduler"
 	bldr_project_starlark "github.com/s4wave/spacewave/bldr/project/starlark"
-	"github.com/s4wave/spacewave/bldr/resource"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	sdk_plugin_host "github.com/s4wave/spacewave/bldr/sdk/plugin/host"
 	"github.com/s4wave/spacewave/bldr/testbed"
 	launcher_controller "github.com/s4wave/spacewave/core/provider/spacewave/launcher/controller"
@@ -40,6 +38,8 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
+	"github.com/s4wave/spacewave/resource"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 	"github.com/sirupsen/logrus"
 )
 

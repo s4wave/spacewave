@@ -14,8 +14,8 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/pkg/errors"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	web_runtime_wasm "github.com/s4wave/spacewave/bldr/web/runtime/wasm"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 )
 
 func main() {

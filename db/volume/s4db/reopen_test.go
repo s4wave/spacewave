@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	"github.com/s4wave/spacewave/core/provider"
 	resource_space "github.com/s4wave/spacewave/core/resource/space"
 	resource_testbed "github.com/s4wave/spacewave/core/resource/testbed"
@@ -24,6 +23,7 @@ import (
 	volume_controller "github.com/s4wave/spacewave/db/volume/controller"
 	volume_s4db "github.com/s4wave/spacewave/db/volume/s4db"
 	resource_world_testbed "github.com/s4wave/spacewave/db/world/testbed"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
 	s4wave_world "github.com/s4wave/spacewave/sdk/world"
 	"github.com/sirupsen/logrus"

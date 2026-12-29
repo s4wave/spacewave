@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/aperturerobotics/starpc/srpc"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_worldop_registry "github.com/s4wave/spacewave/sdk/worldop/registry"
 )
 

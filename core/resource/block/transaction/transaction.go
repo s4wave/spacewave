@@ -5,9 +5,9 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/starpc/srpc"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	resource_block_cursor "github.com/s4wave/spacewave/core/resource/block/cursor"
 	"github.com/s4wave/spacewave/db/block"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_block_transaction "github.com/s4wave/spacewave/sdk/block/transaction"
 	"github.com/sirupsen/logrus"
 )

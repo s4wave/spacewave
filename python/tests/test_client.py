@@ -6,13 +6,13 @@ import unittest
 from _resource_fixture import ResourceFixture
 from starpc.call import CallError
 
-from bldr.resource.resource_srpc import ResourceServiceClient
 from spacewave_resource import (
     ResourceClient,
     ResourceProtocolError,
     ResourceReleasedError,
     ResourceTerminalError,
 )
+from spacewave_resource.proto.resource_srpc import ResourceServiceClient
 
 
 async def yield_turn() -> None:

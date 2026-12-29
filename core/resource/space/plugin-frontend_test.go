@@ -8,7 +8,6 @@ import (
 
 	"github.com/aperturerobotics/starpc/srpc"
 	frontend "github.com/s4wave/spacewave/bldr/frontend"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	space_exec "github.com/s4wave/spacewave/core/forge/exec"
 	"github.com/s4wave/spacewave/core/sobject"
 	space_sobject "github.com/s4wave/spacewave/core/space/sobject"
@@ -17,6 +16,7 @@ import (
 	forge_execution "github.com/s4wave/spacewave/forge/execution"
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
 )
 

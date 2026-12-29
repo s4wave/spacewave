@@ -4,8 +4,8 @@ import (
 	"context"
 
 	"github.com/pkg/errors"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	"github.com/s4wave/spacewave/db/world"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 )
 
 // Tx represents a transaction against the world state.

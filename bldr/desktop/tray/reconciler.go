@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/aperturerobotics/starpc/srpc"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 )
 
 type reconciledDesktopTrayEntry struct {

@@ -12,8 +12,8 @@ from starpc.call import CallError
 from starpc.client import Client
 from starpc.stream import ByteStream
 
-from bldr.resource import resource_pb2
-from bldr.resource.resource_srpc import ResourceServiceClient
+from spacewave_resource.proto import resource_pb2
+from spacewave_resource.proto.resource_srpc import ResourceServiceClient
 
 from .errors import ResourceProtocolError, ResourceReleasedError, ResourceTerminalError
 from .rpc_stream import build_resource_rpc_open_stream

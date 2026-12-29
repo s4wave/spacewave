@@ -1,7 +1,7 @@
 import type { Client as RpcClient } from 'starpc'
 
 import { Client as ResourceClient } from '../../bldr/sdk/resource/client.js'
-import { ResourceServiceClient } from '../../bldr/resource/resource_srpc.pb.js'
+import { ResourceServiceClient } from '../../resource/resource_srpc.pb.js'
 import { RootResourceServiceClient } from '../../sdk/root/root_srpc.pb.js'
 import { SessionResourceServiceClient } from '../../sdk/session/session_srpc.pb.js'
 

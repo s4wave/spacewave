@@ -7,8 +7,6 @@ import (
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
-	resource "github.com/s4wave/spacewave/bldr/resource"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/net/crypto"
 	bifrost_api "github.com/s4wave/spacewave/net/daemon/api"
@@ -16,6 +14,8 @@ import (
 	"github.com/s4wave/spacewave/net/peer"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
 	stream_api "github.com/s4wave/spacewave/net/stream/api"
+	resource "github.com/s4wave/spacewave/resource"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 )
 

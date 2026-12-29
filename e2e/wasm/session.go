@@ -11,8 +11,8 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	playwright "github.com/mxschmitt/playwright-go"
 	"github.com/pkg/errors"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	"github.com/s4wave/spacewave/net/peer"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 	s4wave_root "github.com/s4wave/spacewave/sdk/root"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 )

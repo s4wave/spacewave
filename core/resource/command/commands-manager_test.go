@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/aperturerobotics/starpc/srpc"
-	"github.com/s4wave/spacewave/bldr/resource"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
+	"github.com/s4wave/spacewave/resource"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_command "github.com/s4wave/spacewave/sdk/command"
 	s4wave_command_registry "github.com/s4wave/spacewave/sdk/command/registry"
 )

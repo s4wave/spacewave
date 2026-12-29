@@ -18,11 +18,11 @@ import (
 	"github.com/aperturerobotics/util/pipesock"
 	"github.com/pkg/errors"
 	entrypoint_state "github.com/s4wave/spacewave/bldr/entrypoint/state"
-	resource "github.com/s4wave/spacewave/bldr/resource"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	session "github.com/s4wave/spacewave/core/session"
 	space "github.com/s4wave/spacewave/core/space"
 	"github.com/s4wave/spacewave/net/util/randstring"
+	resource "github.com/s4wave/spacewave/resource"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 	s4wave_root "github.com/s4wave/spacewave/sdk/root"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 )

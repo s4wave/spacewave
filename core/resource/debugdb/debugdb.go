@@ -6,7 +6,7 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/starpc/srpc"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_debugdb "github.com/s4wave/spacewave/sdk/debugdb"
 	"github.com/sirupsen/logrus"
 )

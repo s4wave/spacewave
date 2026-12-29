@@ -11,7 +11,7 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/aperturerobotics/starpc/srpc"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 	s4wave_sobject "github.com/s4wave/spacewave/sdk/sobject"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
 )

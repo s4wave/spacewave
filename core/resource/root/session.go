@@ -7,13 +7,13 @@ import (
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/pkg/errors"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/core/provider"
 	resource_account "github.com/s4wave/spacewave/core/resource/account"
 	resource_session "github.com/s4wave/spacewave/core/resource/session"
 	"github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
 	space "github.com/s4wave/spacewave/core/space"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_root "github.com/s4wave/spacewave/sdk/root"
 )
 

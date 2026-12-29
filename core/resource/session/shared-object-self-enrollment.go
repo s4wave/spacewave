@@ -5,9 +5,9 @@ import (
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
 	"github.com/s4wave/spacewave/core/sobject"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 )
 

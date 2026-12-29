@@ -5,7 +5,7 @@ import { detectWorkerCommsConfig } from '../../../web/bldr/worker-comms-detect.j
 import { channelPacketStream } from '../../../web/bldr/channel-packet-stream.js'
 import { PluginStartInfo } from '../../../plugin/plugin.pb.js'
 import { Client as ResourceClient } from '../../../sdk/resource/client.js'
-import { ResourceServiceClient } from '../../../resource/resource_srpc.pb.js'
+import { ResourceServiceClient } from '../../../sdk/resource/resource_srpc.pb.js'
 import { holdWebDocumentLock } from './_goscript-worker.js'
 import { waitWorkerReady } from './wait-worker-ready.js'
 

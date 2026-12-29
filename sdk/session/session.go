@@ -15,10 +15,10 @@ package s4wave_session
 import (
 	"context"
 
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	"github.com/s4wave/spacewave/core/pairing"
 	session "github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 	s4wave_provider_spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 	s4wave_status "github.com/s4wave/spacewave/sdk/status"
 )

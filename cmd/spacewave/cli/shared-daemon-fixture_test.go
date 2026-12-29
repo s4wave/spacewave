@@ -21,13 +21,13 @@ import (
 	cli_entrypoint "github.com/s4wave/spacewave/bldr/cli/entrypoint"
 	plugin_host_default "github.com/s4wave/spacewave/bldr/plugin/host/default"
 	plugin_host_scheduler "github.com/s4wave/spacewave/bldr/plugin/host/scheduler"
-	resource "github.com/s4wave/spacewave/bldr/resource"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
-	resource_state "github.com/s4wave/spacewave/bldr/resource/state"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
 	spacewave_launcher "github.com/s4wave/spacewave/core/provider/spacewave/launcher"
 	resource_listener "github.com/s4wave/spacewave/core/resource/listener"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
+	resource "github.com/s4wave/spacewave/resource"
+	resource_server "github.com/s4wave/spacewave/resource/server"
+	resource_state "github.com/s4wave/spacewave/resource/state"
 	"github.com/sirupsen/logrus"
 )
 

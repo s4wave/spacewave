@@ -7,9 +7,9 @@ import (
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/aperturerobotics/util/ccontainer"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	web_document "github.com/s4wave/spacewave/bldr/web/document"
 	sw "github.com/s4wave/spacewave/bldr/web/runtime/sw"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 	"github.com/sirupsen/logrus"
 )
 

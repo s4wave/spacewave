@@ -15,10 +15,10 @@ import (
 
 	"github.com/aperturerobotics/fsnotify"
 	desktop_update "github.com/s4wave/spacewave/bldr/desktop/update"
-	resource_state "github.com/s4wave/spacewave/bldr/resource/state"
 	"github.com/s4wave/spacewave/core/daemon"
 	spacewave_launcher "github.com/s4wave/spacewave/core/provider/spacewave/launcher"
 	listener_control "github.com/s4wave/spacewave/core/resource/listener/control"
+	resource_state "github.com/s4wave/spacewave/resource/state"
 )
 
 // daemonUpdateCleanupTimeout bounds the fixture's final shutdown handshake.

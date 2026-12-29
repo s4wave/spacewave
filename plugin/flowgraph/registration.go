@@ -6,8 +6,8 @@ import (
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	stream_echo "github.com/s4wave/spacewave/net/stream/echo"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 	s4wave_configtype_registry "github.com/s4wave/spacewave/sdk/configtype/registry"
 	flowgraph_registry "github.com/s4wave/spacewave/sdk/flowgraph/registry"
 )

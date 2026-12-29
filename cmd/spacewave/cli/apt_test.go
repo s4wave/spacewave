@@ -16,10 +16,10 @@ import (
 
 	"github.com/aperturerobotics/cli"
 	"github.com/aperturerobotics/starpc/srpc"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	resource_testbed "github.com/s4wave/spacewave/core/resource/testbed"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 	s4wave_apt "github.com/s4wave/spacewave/sdk/apt"
 	s4wave_testbed "github.com/s4wave/spacewave/sdk/testbed"
 	sdk_engine "github.com/s4wave/spacewave/sdk/world/engine"

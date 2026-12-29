@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/s4wave/spacewave/bldr/resource"
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
 	plugin_approval "github.com/s4wave/spacewave/core/plugin/approval"
 	"github.com/s4wave/spacewave/core/provider"
@@ -17,6 +16,7 @@ import (
 	"github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/space"
+	"github.com/s4wave/spacewave/resource"
 	s4wave_canvas_world "github.com/s4wave/spacewave/sdk/canvas/world"
 	s4wave_plugin_approval "github.com/s4wave/spacewave/sdk/plugin/approval"
 	s4wave_provider_spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
@@ -58,7 +58,7 @@ type wireWatchSample struct {
 // kind across the Session list watches at realistic scales (N=10 and N=100)
 // and verifies how much payload is resent redundantly on single-item mutations.
 func TestSessionListWatchWireBytes(t *testing.T) {
-	// Measure the bldr/resource/feed ViewVersion framing baseline first.
+	// Measure the resource/feed ViewVersion framing baseline first.
 	feedUnchangedBytes, feedDeltaHeaderBytes := measureFeedViewVersionOverhead(t)
 	t.Logf("FEED_OVERHEAD unchanged_frame=%dB delta_header=%dB", feedUnchangedBytes, feedDeltaHeaderBytes)
 
@@ -161,7 +161,7 @@ func stopStream(t *testing.T, ctx context.Context, streamCancel context.CancelFu
 }
 
 // measureFeedViewVersionOverhead measures the exact protobuf framing bytes of
-// bldr/resource/feed ViewVersion unchanged and delta markers.
+// resource/feed ViewVersion unchanged and delta markers.
 func measureFeedViewVersionOverhead(t *testing.T) (unchangedBytes, deltaHeaderBytes int) {
 	t.Helper()
 	sampleVersion := "sha256:0123456789abcdef0123456789abcdef"

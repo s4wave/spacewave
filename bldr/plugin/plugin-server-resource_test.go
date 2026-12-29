@@ -9,11 +9,14 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/core"
+	"github.com/aperturerobotics/starpc/echo"
 	"github.com/aperturerobotics/starpc/rpcstream"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
-	"github.com/s4wave/spacewave/bldr/resource"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
+	"github.com/s4wave/spacewave/resource"
+	resource_client "github.com/s4wave/spacewave/resource/client"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	"github.com/sirupsen/logrus"
 )
 
@@ -204,4 +207,59 @@ func (sentinelResourceService) ResourceRpc(resource.SRPCResourceService_Resource
 
 func (sentinelResourceService) ResourceAttach(resource.SRPCResourceService_ResourceAttachStream) error {
 	return errors.New("unexpected resource attach")
+}
+
+// TestWithPluginCallerScopesResourceServer checks that WithPluginCaller stamps
+// the ResourceServer CallerScope on the stream context so a non-host-set plugin
+// cannot name another caller's resources while the same plugin and host-set
+// callers remain admitted.
+func TestWithPluginCallerScopesResourceServer(t *testing.T) {
+	// Serve an echo root through ResourceServer.
+	ctx := t.Context()
+	rootMux := srpc.NewMux()
+	if err := echo.NewEchoServer(nil).Register(rootMux); err != nil {
+		t.Fatal(err)
+	}
+	mux := srpc.NewMux()
+	if err := resource_server.NewResourceServer(rootMux, "").Register(mux); err != nil {
+		t.Fatal(err)
+	}
+	serviceFor := func(caller *PluginCaller) resource.SRPCResourceServiceClient {
+		inv := srpc.InvokerFunc(func(serviceID, methodID string, strm srpc.Stream) (bool, error) {
+			return mux.InvokeMethod(serviceID, methodID, srpc.NewStreamWithContext(strm, WithPluginCaller(strm.Context(), caller)))
+		})
+		return resource.NewSRPCResourceServiceClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(inv))))
+	}
+
+	// Open a generation as one bound plugin and read its root resource ID.
+	owner := &PluginCaller{PluginId: "first", BindingKey: "space-a"}
+	client, err := resource_client.NewClient(ctx, serviceFor(owner))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Release()
+	rootRef := client.AccessRootResource()
+	defer rootRef.Release()
+	rootID := rootRef.GetResourceID()
+
+	// Require another plugin to be refused and the same or host-set plugin admitted.
+	callEcho := func(caller *PluginCaller) error {
+		_, err := echo.NewSRPCEchoerClient(resource.NewResourceRpcClient(serviceFor(caller).ResourceRpc, rootID)).Echo(ctx, &echo.EchoMsg{Body: "hi"})
+		return err
+	}
+	if err := callEcho(&PluginCaller{PluginId: "second", BindingKey: "space-a"}); err == nil {
+		t.Fatal("other plugin reached owner root resource")
+	}
+	if err := callEcho(&PluginCaller{PluginId: "first", BindingKey: "space-b"}); err == nil {
+		t.Fatal("other binding reached owner root resource")
+	}
+	if err := callEcho(owner); err != nil {
+		t.Fatalf("owner plugin refused: %v", err)
+	}
+	if err := callEcho(&PluginCaller{PluginId: "spacewave-app", HostSet: true}); err != nil {
+		t.Fatalf("host-set plugin refused: %v", err)
+	}
+	if err := callEcho(nil); err != nil {
+		t.Fatalf("unstamped caller refused: %v", err)
+	}
 }

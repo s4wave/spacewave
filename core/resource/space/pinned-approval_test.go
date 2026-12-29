@@ -10,12 +10,12 @@ import (
 	plugin_host "github.com/s4wave/spacewave/bldr/plugin/host"
 	plugin_host_controller "github.com/s4wave/spacewave/bldr/plugin/host/controller"
 	plugin_host_mock "github.com/s4wave/spacewave/bldr/plugin/host/mock"
-	"github.com/s4wave/spacewave/bldr/resource"
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	sdk_plugin_host "github.com/s4wave/spacewave/bldr/sdk/plugin/host"
 	plugin_approval "github.com/s4wave/spacewave/core/plugin/approval"
 	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/unixfs"
+	"github.com/s4wave/spacewave/resource"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 	s4wave_plugin_approval "github.com/s4wave/spacewave/sdk/plugin/approval"
 )
 

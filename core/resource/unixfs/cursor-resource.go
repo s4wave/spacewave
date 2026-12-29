@@ -2,10 +2,10 @@ package resource_unixfs
 
 import (
 	"github.com/aperturerobotics/starpc/srpc"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_rpc "github.com/s4wave/spacewave/db/unixfs/rpc"
 	unixfs_rpc_server "github.com/s4wave/spacewave/db/unixfs/rpc/server"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 )
 
 // FSCursorResource wraps a hydra FSCursorService and serves it over a resource mux.

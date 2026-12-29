@@ -4,9 +4,9 @@ import (
 	"context"
 
 	"github.com/pkg/errors"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/core/provider"
 	resource_provider "github.com/s4wave/spacewave/core/resource/provider"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_root "github.com/s4wave/spacewave/sdk/root"
 )
 

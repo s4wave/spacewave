@@ -10,9 +10,9 @@ import (
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_sql "github.com/s4wave/spacewave/sdk/sql"
 	s4wave_sql_schema "github.com/s4wave/spacewave/sdk/sql/schema"
 	s4wave_sql_world "github.com/s4wave/spacewave/sdk/sql/world"

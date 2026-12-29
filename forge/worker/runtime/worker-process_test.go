@@ -15,10 +15,10 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/pkg/errors"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	forge_testbed "github.com/s4wave/spacewave/forge/testbed"
 	worker_controller "github.com/s4wave/spacewave/forge/worker/controller"
 	"github.com/s4wave/spacewave/net/peer"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_process "github.com/s4wave/spacewave/sdk/process"
 	"github.com/sirupsen/logrus"
 )

@@ -461,10 +461,10 @@ jobs:
           mapfile -t python_paths <<< "$python_generated"
           paths=(
             .protoc-manifest.json
-            bldr/resource/resource.pb.go
-            bldr/resource/resource.pb.ts
-            bldr/resource/resource_srpc.pb.go
-            bldr/resource/resource_srpc.pb.ts
+            resource/resource.pb.go
+            resource/resource.pb.ts
+            resource/resource_srpc.pb.go
+            resource/resource_srpc.pb.ts
             "${python_paths[@]}"
           )
           if ! git diff --exit-code -- "${paths[@]}" ||
@@ -483,9 +483,9 @@ jobs:
           paths=(
             spacewave_resource
             python/tests
-            bldr/resource/testdata/cross-runtime-python-client.py
-            bldr/resource/testdata/cross-runtime-python-server.py
-            bldr/resource/testdata/python-session-journey-client.py
+            resource/testdata/cross-runtime-python-client.py
+            resource/testdata/cross-runtime-python-server.py
+            resource/testdata/python-session-journey-client.py
           )
           uv run mypy "${paths[@]}"
           uv run ruff check "${paths[@]}"
@@ -494,7 +494,7 @@ jobs:
       - name: Test reciprocal Resource lifecycle
         if: ${{ needs.affected.outputs.python == 'true' }}
         run: >-
-          go test -timeout=30s ./bldr/resource ./bldr/resource/server
+          go test -timeout=30s ./resource ./resource/server
           -run 'Test(PythonClientResourceLifecycleAgainstGoServer|PythonClientResourceLifecycleAgainstTypeScriptServer|TypeScriptClientResourceLifecycleAgainstPythonServer|GoClientResourceLifecycleAgainstPythonServer)$'
 
       - name: Test Python Session journey
@@ -515,7 +515,7 @@ jobs:
           from zipfile import ZipFile
 
           # Select the Python Resource and Session runs by their root schemas.
-          roots = {"bldr/resource/resource.proto", "sdk/root/root.proto", "sdk/session/session.proto"}
+          roots = {"resource/resource.proto", "sdk/root/root.proto", "sdk/session/session.proto"}
           manifest = json.loads(Path(".protoc-manifest.json").read_text())
           expected = {
               generated
@@ -527,7 +527,8 @@ jobs:
           }
           expected.update(
               {
-                  "bldr/resource/py.typed",
+                  "spacewave_resource/proto/__init__.py",
+                  "spacewave_resource/proto/py.typed",
                   "core/py.typed",
                   "db/py.typed",
                   "net/py.typed",
@@ -559,7 +560,7 @@ jobs:
           uv venv .tmp/python-resource-wheel/venv
           uv pip install --python "$python" .tmp/python-resource-wheel/*.whl
           "$python" -I - <<'PY'
-          from bldr.resource import resource_pb2, resource_srpc
+          from spacewave_resource.proto import resource_pb2, resource_srpc
           from core.space import space_pb2
           from sdk.root import root_pb2, root_srpc
           from sdk.session import session_pb2, session_srpc

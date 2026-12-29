@@ -15,9 +15,9 @@ import (
 	"github.com/aperturerobotics/fsnotify"
 	"github.com/pkg/errors"
 	desktop_control "github.com/s4wave/spacewave/bldr/desktop/control"
-	resource_state "github.com/s4wave/spacewave/bldr/resource/state"
 	"github.com/s4wave/spacewave/core/daemon"
 	listener_control "github.com/s4wave/spacewave/core/resource/listener/control"
+	resource_state "github.com/s4wave/spacewave/resource/state"
 	"github.com/sirupsen/logrus"
 )
 

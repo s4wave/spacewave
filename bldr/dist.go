@@ -10,7 +10,7 @@
 // scheduler (bldr/plugin/host/scheduler) selects a Manifest and a PluginHost
 // (bldr/plugin/host) for its platform and executes the entrypoint. Each running
 // plugin gets its own controllerbus bus and reaches the host and other plugins
-// only over RPC, through the Resource SDK (bldr/resource).
+// only over RPC, through the Resource SDK (resource).
 package bldr
 
 import (
@@ -167,8 +167,6 @@ import (
 //go:embed plugin/compiler/js/compiler.pb.ts plugin/compiler/js/entrypoint.ts plugin/compiler/js/live-backend.ts
 //go:embed plugin/modulekind/modulekind.pb.ts
 //go:embed project/validate/validate.pb.ts
-//go:embed resource/resource.pb.ts resource/resource_srpc.pb.ts resource/view.pb.ts
-//go:embed resource/state/state.pb.ts resource/state/state_srpc.pb.ts
 //go:embed sdk/*.ts sdk/impl/*.ts
 //go:embed sdk/resource/client.ts sdk/resource/resource.ts sdk/resource/index.ts
 //go:embed sdk/resource/unix-client.ts sdk/resource/reference-lifetime.ts sdk/resource/acquired-resources.ts

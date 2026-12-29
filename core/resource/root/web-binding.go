@@ -5,8 +5,8 @@ package resource_root
 import (
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	space "github.com/s4wave/spacewave/core/space"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_command_registry "github.com/s4wave/spacewave/sdk/command/registry"
 	s4wave_configtype_registry "github.com/s4wave/spacewave/sdk/configtype/registry"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"

@@ -18,9 +18,9 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
 	desktop_control "github.com/s4wave/spacewave/bldr/desktop/control"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/core/daemon"
 	resource_listener "github.com/s4wave/spacewave/core/resource/listener"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 )
 
 // copiedDaemonFixtureEnv selects the detached test executable's serve fixture.

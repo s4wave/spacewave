@@ -3,7 +3,7 @@ package s4wave_viewer_registry
 import (
 	"context"
 
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 )
 
 // ViewerRegistry is the Go SDK wrapper for the ViewerRegistryResourceService.

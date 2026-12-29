@@ -13,8 +13,8 @@ from rpcstream import rpcstream_pb2
 from starpc.rpcstream import ComponentRegistry, handle_rpc_stream
 from starpc.server import Handler, Server, ServiceRegistry
 
-from bldr.resource import resource_pb2
-from bldr.resource.resource_srpc import register_resource_service
+from spacewave_resource.proto import resource_pb2
+from spacewave_resource.proto.resource_srpc import register_resource_service
 
 from .errors import (
     ResourceProtocolError,

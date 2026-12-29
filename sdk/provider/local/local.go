@@ -3,7 +3,7 @@ package s4wave_provider_local
 import (
 	"context"
 
-	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
+	resource_client "github.com/s4wave/spacewave/resource/client"
 )
 
 // LocalProvider is the SDK wrapper for the LocalProviderResourceService.

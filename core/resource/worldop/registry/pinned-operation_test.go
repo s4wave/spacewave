@@ -8,10 +8,10 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	"github.com/s4wave/spacewave/net/hash"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 	sdk_world "github.com/s4wave/spacewave/sdk/world"
 	registry "github.com/s4wave/spacewave/sdk/worldop/registry"
 	"github.com/sirupsen/logrus"

@@ -14,7 +14,7 @@ from rpcstream import rpcstream_pb2
 from starpc.rpcstream import build_rpc_stream_open_stream
 from starpc.stream import ByteStream
 
-from bldr.resource import resource_pb2
+from spacewave_resource.proto import resource_pb2
 
 from .errors import ResourceError, ResourceProtocolError
 

@@ -10,9 +10,9 @@ import (
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/starpc/srpc"
-	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/db/world"
 	forge_execution "github.com/s4wave/spacewave/forge/execution"
+	resource_server "github.com/s4wave/spacewave/resource/server"
 )
 
 // endedPluginInvoker ends every plugin RPC without an answer, like a plugin
