@@ -4,6 +4,7 @@ package s4wave_sandbox_reconciler
 
 import (
 	"context"
+	"sync"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/directive"
@@ -30,6 +31,12 @@ type sandboxStreams struct {
 	protocolID protocol.ID
 	// server decodes one call per stream.
 	server *srpc.Server
+	// mtx guards stopping and active stream admission into wg.
+	mtx sync.Mutex
+	// stopping prevents new streams from starting during teardown.
+	stopping bool
+	// wg tracks active serve goroutines so stop drains every stream cleanly.
+	wg sync.WaitGroup
 }
 
 // startSandboxStreams serves invoker's calls under protocolID on the Session
@@ -72,8 +79,13 @@ func startSandboxStreams(
 	case <-ctx.Done():
 	}
 	return func() {
+		// Block new streams, cancel active ones, and wait for full drain.
+		s.mtx.Lock()
+		s.stopping = true
+		s.mtx.Unlock()
 		cancelRun()
 		<-done
+		s.wg.Wait()
 	}
 }
 
@@ -149,10 +161,21 @@ func (t *sandboxTransportStreams) HandleDirective(_ context.Context, di directiv
 
 // HandleMountedStream accepts one reliable stream asynchronously.
 func (t *sandboxTransportStreams) HandleMountedStream(ctx context.Context, ms link.MountedStream) error {
+	// Reject unreliable streams and refuse new streams once teardown begins.
 	if ms.GetOpenOpts().Unreliable {
 		return errors.New("sandbox calls require a reliable stream")
 	}
-	go t.serve(ctx, ms)
+	t.s.mtx.Lock()
+	if t.s.stopping {
+		t.s.mtx.Unlock()
+		return errors.New("sandbox stream handler stopped")
+	}
+	t.s.wg.Add(1)
+	t.s.mtx.Unlock()
+	go func() {
+		defer t.s.wg.Done()
+		t.serve(ctx, ms)
+	}()
 	return nil
 }
 
@@ -168,12 +191,14 @@ func (t *sandboxTransportStreams) serve(linkCtx context.Context, ms link.Mounted
 	// Authorize the peer before reading its request. A revoked peer has its
 	// stream closed, which ends the call's context.
 	strm, err := t.s.admit(ctx, t.b, ms)
-	stopClose := context.AfterFunc(ctx, func() { _ = strm.Close() })
-	defer func() {
-		if stopClose() {
-			_ = strm.Close()
-		}
-	}()
+	if strm != nil {
+		stopClose := context.AfterFunc(ctx, func() { _ = strm.Close() })
+		defer func() {
+			if stopClose() {
+				_ = strm.Close()
+			}
+		}()
+	}
 	if err != nil {
 		if ctx.Err() == nil {
 			t.s.le.WithError(err).WithField("remote-peer", ms.GetPeerID()).Warn("sandbox peer refused")

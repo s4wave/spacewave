@@ -6,6 +6,7 @@ import (
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/s4wave/spacewave/net/protocol"
+	"github.com/s4wave/spacewave/os/guestbridge"
 )
 
 // guestServices lists the guest services and methods a Space writer on another
@@ -78,6 +79,9 @@ func (h *guestHandler) InvokeMethod(serviceID, methodID string, strm srpc.Stream
 	// Refuse a method that must not leave the hosting Device.
 	if serviceID != h.serviceID || !GuestMethodAllowed(serviceID, methodID) {
 		return false, nil
+	}
+	if serviceID == guestbridge.SRPCGuestUIInspectionServiceServiceID && methodID == "TunnelCDP" {
+		return true, h.r.relayHostCDP(strm)
 	}
 
 	// Borrow the route to the hosting Device for the length of the call.

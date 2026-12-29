@@ -4,6 +4,7 @@
 
 import { TerminalFrame } from '../terminal/terminal.pb.js'
 import { MethodKind } from '@aptre/protobuf-es-lite'
+import { CDPFrame } from '../../os/guestbridge/guestbridge.pb.js'
 import {
   AwaitCommandRequest,
   CancelCommandRequest,
@@ -45,6 +46,18 @@ export const SandboxResourceServiceDefinition = {
       name: 'ConnectTerminal',
       I: TerminalFrame,
       O: TerminalFrame,
+      kind: MethodKind.BiDiStreaming,
+    },
+    /**
+     * TunnelCDP opens a bidirectional Chromium DevTools Protocol stream to the
+     * guest browser inside this running sandbox without exposing any host port.
+     *
+     * @generated from rpc s4wave.sandbox.SandboxResourceService.TunnelCDP
+     */
+    TunnelCDP: {
+      name: 'TunnelCDP',
+      I: CDPFrame,
+      O: CDPFrame,
       kind: MethodKind.BiDiStreaming,
     },
     /**
@@ -130,6 +143,17 @@ export interface SandboxResourceService {
   ): MessageStream<TerminalFrame>
 
   /**
+   * TunnelCDP opens a bidirectional Chromium DevTools Protocol stream to the
+   * guest browser inside this running sandbox without exposing any host port.
+   *
+   * @generated from rpc s4wave.sandbox.SandboxResourceService.TunnelCDP
+   */
+  TunnelCDP(
+    request: MessageStream<CDPFrame>,
+    abortSignal?: AbortSignal,
+  ): MessageStream<CDPFrame>
+
+  /**
    * StartCommand starts a command in the sandbox and returns once its process
    * runs. The hosting Device first waits until the sandbox's UnixFS mounts
    * reach min_world_revision.
@@ -206,6 +230,18 @@ export interface SandboxResourceServiceHandler {
   ): MessageStream<TerminalFrame>
 
   /**
+   * TunnelCDP opens a bidirectional Chromium DevTools Protocol stream to the
+   * guest browser inside this running sandbox without exposing any host port.
+   *
+   * @generated from rpc s4wave.sandbox.SandboxResourceService.TunnelCDP
+   */
+  TunnelCDP(
+    request: MessageStream<CDPFrame>,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): MessageStream<CDPFrame>
+
+  /**
    * StartCommand starts a command in the sandbox and returns once its process
    * runs. The hosting Device first waits until the sandbox's UnixFS mounts
    * reach min_world_revision.
@@ -275,6 +311,7 @@ export class SandboxResourceServiceClient implements SandboxResourceService {
     this.service = opts?.service || SandboxResourceServiceServiceName
     this.rpc = rpc
     this.ConnectTerminal = this.ConnectTerminal.bind(this)
+    this.TunnelCDP = this.TunnelCDP.bind(this)
     this.StartCommand = this.StartCommand.bind(this)
     this.AwaitCommand = this.AwaitCommand.bind(this)
     this.WriteCommandStdin = this.WriteCommandStdin.bind(this)
@@ -298,6 +335,25 @@ export class SandboxResourceServiceClient implements SandboxResourceService {
       abortSignal || undefined,
     )
     return buildDecodeMessageTransform(TerminalFrame)(result)
+  }
+
+  /**
+   * TunnelCDP opens a bidirectional Chromium DevTools Protocol stream to the
+   * guest browser inside this running sandbox without exposing any host port.
+   *
+   * @generated from rpc s4wave.sandbox.SandboxResourceService.TunnelCDP
+   */
+  TunnelCDP(
+    request: MessageStream<CDPFrame>,
+    abortSignal?: AbortSignal,
+  ): MessageStream<CDPFrame> {
+    const result = this.rpc.bidirectionalStreamingRequest(
+      this.service,
+      SandboxResourceServiceDefinition.methods.TunnelCDP.name,
+      buildEncodeMessageTransform(CDPFrame)(request),
+      abortSignal || undefined,
+    )
+    return buildDecodeMessageTransform(CDPFrame)(result)
   }
 
   /**

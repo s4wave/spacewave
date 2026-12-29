@@ -1,6 +1,7 @@
 package host
 
 import (
+	"context"
 	"io"
 	"sync"
 
@@ -8,24 +9,72 @@ import (
 	"github.com/s4wave/spacewave/os/guestbridge"
 )
 
-// CDPTunnel wraps one bidirectional TunnelCDP starpc stream over the persistent
-// GuestBridge MuxedConn.
+// CDPStream is the bidirectional StarPC client stream wrapped by CDPTunnel.
+// Both GuestUIInspectionService.TunnelCDP and SandboxResourceService.TunnelCDP
+// client streams satisfy it.
+type CDPStream interface {
+	// Context returns the stream lifetime context.
+	Context() context.Context
+	// Send transmits one CDPFrame toward the guest target.
+	Send(*guestbridge.CDPFrame) error
+	// Recv receives the next CDPFrame from the guest target.
+	Recv() (*guestbridge.CDPFrame, error)
+	// CloseSend closes the send half of the stream.
+	CloseSend() error
+}
+
+// CDPTunnel wraps one bidirectional TunnelCDP StarPC stream.
 type CDPTunnel struct {
 	// stream is the underlying bidirectional TunnelCDP stream.
-	stream guestbridge.SRPCGuestUIInspectionService_TunnelCDPClient
+	stream CDPStream
 	// sendMtx serializes Send and Close frame writes.
 	sendMtx sync.Mutex
 	// closeOnce ensures Close sends CLOSE at most once.
 	closeOnce sync.Once
 }
 
-// newCDPTunnel constructs a CDPTunnel around an opened TunnelCDP stream.
-func newCDPTunnel(stream guestbridge.SRPCGuestUIInspectionService_TunnelCDPClient) *CDPTunnel {
-	return &CDPTunnel{stream: stream}
+// OpenCDPTunnel performs the OPEN/READY handshake on an opened TunnelCDP stream
+// after validating targetURL and returns a bounded CDPTunnel.
+func OpenCDPTunnel(stream CDPStream, targetURL string) (*CDPTunnel, error) {
+	// Validate the target URL and send the OPEN handshake.
+	if stream == nil {
+		return nil, errors.New("guestbridge: cdp tunnel stream is required")
+	}
+	parsed, err := guestbridge.ValidateCDPTargetURL(targetURL)
+	if err != nil {
+		_ = stream.CloseSend()
+		return nil, err
+	}
+	if err := stream.Send(&guestbridge.CDPFrame{
+		Kind:      guestbridge.CDPFrameKind_CDP_FRAME_KIND_OPEN,
+		TargetUrl: parsed.String(),
+	}); err != nil {
+		_ = stream.CloseSend()
+		return nil, errors.Wrap(err, "guestbridge: send cdp open frame")
+	}
+
+	// Wait for the READY confirmation frame before exposing the tunnel.
+	first, err := stream.Recv()
+	if err != nil {
+		_ = stream.CloseSend()
+		return nil, errors.Wrap(err, "guestbridge: wait for cdp tunnel ready")
+	}
+	if first.GetKind() == guestbridge.CDPFrameKind_CDP_FRAME_KIND_ERROR {
+		_ = stream.CloseSend()
+		return nil, errors.New(first.GetErrorMessage())
+	}
+	if first.GetKind() != guestbridge.CDPFrameKind_CDP_FRAME_KIND_READY {
+		_ = stream.CloseSend()
+		return nil, errors.Errorf("guestbridge: unexpected initial cdp frame %s", first.GetKind().String())
+	}
+	return &CDPTunnel{stream: stream}, nil
 }
 
-// Send writes one raw JSON or binary CDP message to the guest target.
+// Send writes one bounded raw JSON or binary CDP message to the guest target.
 func (t *CDPTunnel) Send(payload []byte, isBinary bool) error {
+	if err := guestbridge.ValidateCDPFramePayload(payload); err != nil {
+		return err
+	}
 	t.sendMtx.Lock()
 	defer t.sendMtx.Unlock()
 	return t.stream.Send(&guestbridge.CDPFrame{
@@ -35,8 +84,8 @@ func (t *CDPTunnel) Send(payload []byte, isBinary bool) error {
 	})
 }
 
-// Recv reads the next raw JSON or binary CDP message from the guest target,
-// returning io.EOF when the tunnel closes cleanly.
+// Recv reads the next bounded raw JSON or binary CDP message from the guest
+// target, returning io.EOF when the tunnel closes cleanly.
 func (t *CDPTunnel) Recv() ([]byte, bool, error) {
 	// Read frames until a DATA, CLOSE, or ERROR frame arrives.
 	for {
@@ -46,7 +95,11 @@ func (t *CDPTunnel) Recv() ([]byte, bool, error) {
 		}
 		switch frame.GetKind() {
 		case guestbridge.CDPFrameKind_CDP_FRAME_KIND_DATA:
-			return frame.GetPayload(), frame.GetIsBinary(), nil
+			payload := frame.GetPayload()
+			if err := guestbridge.ValidateCDPFramePayload(payload); err != nil {
+				return nil, false, err
+			}
+			return payload, frame.GetIsBinary(), nil
 		case guestbridge.CDPFrameKind_CDP_FRAME_KIND_CLOSE:
 			return nil, false, io.EOF
 		case guestbridge.CDPFrameKind_CDP_FRAME_KIND_ERROR:

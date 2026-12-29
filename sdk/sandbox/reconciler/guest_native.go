@@ -10,6 +10,7 @@ import (
 	"github.com/pkg/errors"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	"github.com/s4wave/spacewave/net/peer"
+	"github.com/s4wave/spacewave/os/guestbridge"
 	s4wave_sandbox "github.com/s4wave/spacewave/sdk/sandbox"
 	"github.com/sirupsen/logrus"
 )
@@ -50,6 +51,9 @@ func (i *guestInvoker) InvokeMethod(serviceID, methodID string, strm srpc.Stream
 	if !s4wave_sandbox.GuestMethodAllowed(serviceID, methodID) {
 		return false, nil
 	}
+	if serviceID == guestbridge.SRPCGuestUIInspectionServiceServiceID && methodID == "TunnelCDP" {
+		return true, i.relayCDP(strm)
+	}
 
 	// Attach to the guest for the length of this call.
 	sess, err := i.attacher.attach(strm.Context(), &forge_sandbox.Attachment{
@@ -66,6 +70,37 @@ func (i *guestInvoker) InvokeMethod(serviceID, methodID string, strm srpc.Stream
 		return true, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "sandbox runtime returned no guest client")
 	}
 	return srpc.NewClientInvoker(sess.GuestClient).InvokeMethod(serviceID, methodID, strm)
+}
+
+// relayCDP validates the CDP OPEN handshake and payload bounds on the hosting
+// Device before attaching to the live sandbox runtime, and releases the guest
+// attachment once the tunnel ends.
+func (i *guestInvoker) relayCDP(strm srpc.Stream) error {
+	var closeAttach func() error
+	defer func() {
+		if closeAttach != nil {
+			_ = closeAttach()
+		}
+	}()
+	return guestbridge.RelayCDPStream(
+		strm.Context(),
+		strm,
+		func(relayCtx context.Context) (guestbridge.SRPCGuestUIInspectionService_TunnelCDPClient, error) {
+			// Attach to the live sandbox guest bridge and open its CDP tunnel.
+			sess, err := i.attacher.attach(relayCtx, &forge_sandbox.Attachment{
+				Kind: forge_sandbox.AttachmentKind_ATTACHMENT_KIND_GUEST_BRIDGE,
+				Name: i.name,
+			})
+			if err != nil {
+				return nil, err
+			}
+			closeAttach = sess.CloseAttachment
+			if sess.GuestClient == nil {
+				return nil, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "sandbox runtime returned no guest client")
+			}
+			return guestbridge.NewSRPCGuestUIInspectionServiceClient(sess.GuestClient).TunnelCDP(relayCtx)
+		},
+	)
 }
 
 // _ is a type assertion.

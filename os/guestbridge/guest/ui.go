@@ -9,7 +9,6 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -294,8 +293,12 @@ func (s *Server) TunnelCDP(stream guestbridge.SRPCGuestUIInspectionService_Tunne
 		return errors.New("guestbridge: first cdp frame must be OPEN")
 	}
 	targetURL := strings.TrimSpace(first.GetTargetUrl())
-	if targetURL == "" {
-		return errors.New("guestbridge: cdp target_url is required")
+	if _, err := guestbridge.ValidateCDPTargetURL(targetURL); err != nil {
+		_ = stream.Send(&guestbridge.CDPFrame{
+			Kind:         guestbridge.CDPFrameKind_CDP_FRAME_KIND_ERROR,
+			ErrorMessage: err.Error(),
+		})
+		return err
 	}
 
 	// Dial the guest-local CDP target using the configured or default loopback dialer.
@@ -335,6 +338,10 @@ func (s *Server) TunnelCDP(stream guestbridge.SRPCGuestUIInspectionService_Tunne
 				readDone <- readErr
 				return
 			}
+			if verr := guestbridge.ValidateCDPFramePayload(data); verr != nil {
+				readDone <- verr
+				return
+			}
 			if err := sendFrame(&guestbridge.CDPFrame{
 				Kind:     guestbridge.CDPFrameKind_CDP_FRAME_KIND_DATA,
 				Payload:  slices.Clone(data),
@@ -346,7 +353,7 @@ func (s *Server) TunnelCDP(stream guestbridge.SRPCGuestUIInspectionService_Tunne
 		}
 	}()
 
-	// Pump host CDP commands into the guest target until CLOSE or EOF.
+	// Pump host CDP commands into the guest target until CLOSE, EOF, or invalid frame.
 	writeDone := make(chan error, 1)
 	go func() {
 		for {
@@ -357,12 +364,19 @@ func (s *Server) TunnelCDP(stream guestbridge.SRPCGuestUIInspectionService_Tunne
 			}
 			switch frame.GetKind() {
 			case guestbridge.CDPFrameKind_CDP_FRAME_KIND_DATA:
+				if verr := guestbridge.ValidateCDPFramePayload(frame.GetPayload()); verr != nil {
+					writeDone <- verr
+					return
+				}
 				if err := conn.WriteMessage(ctx, frame.GetPayload(), frame.GetIsBinary()); err != nil {
 					writeDone <- err
 					return
 				}
 			case guestbridge.CDPFrameKind_CDP_FRAME_KIND_CLOSE:
 				writeDone <- io.EOF
+				return
+			default:
+				writeDone <- errors.Errorf("guestbridge: unexpected cdp frame kind %s", frame.GetKind().String())
 				return
 			}
 		}
@@ -379,13 +393,21 @@ func (s *Server) TunnelCDP(stream guestbridge.SRPCGuestUIInspectionService_Tunne
 			})
 		}
 		return sendFrame(&guestbridge.CDPFrame{Kind: guestbridge.CDPFrameKind_CDP_FRAME_KIND_CLOSE})
-	case <-writeDone:
+	case writeErr := <-writeDone:
 		_ = conn.Close()
 		<-readDone
+		if writeErr != nil && !errors.Is(writeErr, io.EOF) && ctx.Err() == nil {
+			_ = sendFrame(&guestbridge.CDPFrame{
+				Kind:         guestbridge.CDPFrameKind_CDP_FRAME_KIND_ERROR,
+				ErrorMessage: writeErr.Error(),
+			})
+			return writeErr
+		}
 		return sendFrame(&guestbridge.CDPFrame{Kind: guestbridge.CDPFrameKind_CDP_FRAME_KIND_CLOSE})
 	case <-ctx.Done():
 		_ = conn.Close()
 		<-readDone
+		<-writeDone
 		return ctx.Err()
 	}
 }
@@ -706,21 +728,25 @@ func PruneAccessibilityTree(root *guestbridge.AccessibilityNode, maxNodes, maxDe
 	return cloneNode(root, 1), count, truncated
 }
 
-// maxCDPMessage bounds one DevTools message. An RPC message carries at most
-// 10,000,000 bytes, and a tunnel frame adds a few bytes to its payload.
-const maxCDPMessage = 9 << 20
+// newCDPHTTPClient returns a bounded HTTP client that refuses all redirects so
+// a guest-local loopback target cannot redirect CDP dials off loopback.
+func newCDPHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout: cdpDialTimeout,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return errors.New("guestbridge: cdp redirects are forbidden")
+		},
+	}
+}
 
 // DefaultDialCDP dials a guest-local loopback Chromium DevTools Protocol
-// WebSocket or HTTP endpoint, refusing non-loopback addresses.
+// WebSocket or HTTP endpoint, refusing non-loopback addresses, invalid ports,
+// and HTTP redirects.
 func DefaultDialCDP(ctx context.Context, targetURL string) (CDPConn, error) {
-	// Validate that the target stays strictly on guest loopback.
-	parsed, err := url.Parse(targetURL)
+	// Validate that the target stays strictly on guest loopback with a valid port.
+	parsed, err := guestbridge.ValidateCDPTargetURL(targetURL)
 	if err != nil {
-		return nil, errors.Wrap(err, "guestbridge: parse cdp target_url")
-	}
-	host := parsed.Hostname()
-	if host != "127.0.0.1" && host != "localhost" && host != "::1" {
-		return nil, errors.Errorf("guestbridge: cdp target host %q must be loopback", host)
+		return nil, err
 	}
 
 	// Support direct WebSocket CDP sessions and one-shot HTTP /json queries.
@@ -728,7 +754,9 @@ func DefaultDialCDP(ctx context.Context, targetURL string) (CDPConn, error) {
 	case "ws", "wss":
 		dialCtx, cancel := context.WithTimeout(ctx, cdpDialTimeout)
 		defer cancel()
-		conn, resp, err := websocket.Dial(dialCtx, targetURL, nil)
+		conn, resp, err := websocket.Dial(dialCtx, parsed.String(), &websocket.DialOptions{
+			HTTPClient: newCDPHTTPClient(),
+		})
 		if resp != nil && resp.Body != nil {
 			_ = resp.Body.Close()
 		}
@@ -738,10 +766,10 @@ func DefaultDialCDP(ctx context.Context, targetURL string) (CDPConn, error) {
 
 		// Accept replies as large as a tunnel frame carries. The default limit of
 		// 32 KiB ends the connection at the first screenshot.
-		conn.SetReadLimit(maxCDPMessage)
+		conn.SetReadLimit(guestbridge.MaxCDPChunkBytes)
 		return &wsCDPConn{conn: conn}, nil
 	case "http", "https":
-		return &httpCDPConn{targetURL: targetURL, client: &http.Client{Timeout: cdpDialTimeout}}, nil
+		return &httpCDPConn{targetURL: parsed.String(), client: newCDPHTTPClient()}, nil
 	default:
 		return nil, errors.Errorf("guestbridge: unsupported cdp scheme %q", parsed.Scheme)
 	}

@@ -5,6 +5,7 @@ import "github.com/aperturerobotics/common/typeid/typeid.proto";
 import "github.com/s4wave/spacewave/db/block/block.proto";
 import "github.com/s4wave/spacewave/forge/sandbox/command/command.proto";
 import "github.com/s4wave/spacewave/forge/sandbox/sandbox.proto";
+import "github.com/s4wave/spacewave/os/guestbridge/guestbridge.proto";
 import "github.com/s4wave/spacewave/sdk/terminal/terminal.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -167,6 +168,9 @@ service SandboxResourceService {
   // ConnectTerminal opens an interactive PTY stream on demand to the hosting
   // Device's running sandbox runtime.
   rpc ConnectTerminal(stream .s4wave.terminal.TerminalFrame) returns (stream .s4wave.terminal.TerminalFrame);
+  // TunnelCDP opens a bidirectional Chromium DevTools Protocol stream to the
+  // guest browser inside this running sandbox without exposing any host port.
+  rpc TunnelCDP(stream .os.guestbridge.CDPFrame) returns (stream .os.guestbridge.CDPFrame);
   // StartCommand starts a command in the sandbox and returns once its process
   // runs. The hosting Device first waits until the sandbox's UnixFS mounts
   // reach min_world_revision.

@@ -261,34 +261,26 @@ func (c *Client) ReadAccessibilityTree(ctx context.Context, req *guestbridge.Rea
 // TunnelCDP opens a bidirectional Chromium DevTools Protocol tunnel over the
 // persistent GuestBridge mux without exposing host ports.
 func (c *Client) TunnelCDP(ctx context.Context, targetURL string) (*CDPTunnel, error) {
-	// Open the bidirectional TunnelCDP stream and send the OPEN handshake.
+	// Validate the loopback target before opening a remote stream.
+	parsed, err := guestbridge.ValidateCDPTargetURL(targetURL)
+	if err != nil {
+		return nil, err
+	}
 	stream, err := c.uiRPC.TunnelCDP(ctx)
 	if err != nil {
 		return nil, errors.Wrap(err, "guestbridge: open cdp tunnel stream")
 	}
-	if err := stream.Send(&guestbridge.CDPFrame{
-		Kind:      guestbridge.CDPFrameKind_CDP_FRAME_KIND_OPEN,
-		TargetUrl: targetURL,
-	}); err != nil {
-		_ = stream.CloseSend()
-		return nil, errors.Wrap(err, "guestbridge: send cdp open frame")
-	}
+	return OpenCDPTunnel(stream, parsed.String())
+}
 
-	// Wait for the READY confirmation frame before returning the tunnel.
-	first, err := stream.Recv()
+// TunnelCDPPort opens a bidirectional Chromium DevTools Protocol tunnel to
+// guest loopback port and wsPath. Port 0 selects guestbridge.DefaultCDPPort.
+func (c *Client) TunnelCDPPort(ctx context.Context, port uint32, wsPath string) (*CDPTunnel, error) {
+	targetURL, err := guestbridge.CDPTargetURL(port, wsPath)
 	if err != nil {
-		_ = stream.CloseSend()
-		return nil, errors.Wrap(err, "guestbridge: wait for cdp tunnel ready")
+		return nil, err
 	}
-	if first.GetKind() == guestbridge.CDPFrameKind_CDP_FRAME_KIND_ERROR {
-		_ = stream.CloseSend()
-		return nil, errors.New(first.GetErrorMessage())
-	}
-	if first.GetKind() != guestbridge.CDPFrameKind_CDP_FRAME_KIND_READY {
-		_ = stream.CloseSend()
-		return nil, errors.Errorf("guestbridge: unexpected initial cdp frame %s", first.GetKind().String())
-	}
-	return newCDPTunnel(stream), nil
+	return c.TunnelCDP(ctx, targetURL)
 }
 
 // InjectInput dispatches one verified pointer or keyboard input event over the

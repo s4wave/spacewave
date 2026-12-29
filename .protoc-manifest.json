@@ -5408,7 +5408,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/sandbox": {
-          "hash": "afcde02b6c1fd818d9626e471bdc708792dd50323f82de4b37df7d7b645a2b23",
+          "hash": "70483c28f525bbb1c4ff6f937ee8ebf1334da51d08813dfdf2d8d95bd4e3ed12",
           "generatedFiles": [
             "sdk/sandbox/sandbox.pb.go",
             "sdk/sandbox/sandbox.pb.ts",
@@ -6021,7 +6021,7 @@
       "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
       "packages": {
         "github.com/s4wave/spacewave/sdk/sandbox": {
-          "hash": "8dd2827e4f6763ad9900438a12e3bbca63a4c5fc724968f3eb8cf0b443ab31fa",
+          "hash": "70483c28f525bbb1c4ff6f937ee8ebf1334da51d08813dfdf2d8d95bd4e3ed12",
           "generatedFiles": [
             "sdk/sandbox/sandbox.pb.go",
             "sdk/sandbox/sandbox.pb.ts",

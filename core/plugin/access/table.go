@@ -511,7 +511,7 @@ var methodPolicyRules = []servicePolicyRule{
 		serviceID: "s4wave.sandbox.SandboxResourceService",
 		policy:    PolicyAnyPlugin,
 		methods: []string{
-			"ConnectTerminal", "StartCommand", "AwaitCommand",
+			"ConnectTerminal", "TunnelCDP", "StartCommand", "AwaitCommand",
 			"WriteCommandStdin", "CancelCommand", "ListCommands",
 		},
 	},
