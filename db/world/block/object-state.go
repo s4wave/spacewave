@@ -106,8 +106,12 @@ func (o *ObjectState) SetRootRef(ctx context.Context, nref, expectedRootRef *buc
 		return root.GetRev(), nil
 	}
 
-	// Keep the previous root for the changelog.
-	prevBlk := root.Clone()
+	// Keep the previous root when the changelog will link it.
+	rebuilt := world.RebuiltRoot(ctx)
+	var prevBlk *Object
+	if !rebuilt {
+		prevBlk = root.Clone()
+	}
 
 	// Clone the root, store the new ref, and advance the revision.
 	root = root.Clone()
@@ -120,6 +124,20 @@ func (o *ObjectState) SetRootRef(ctx context.Context, nref, expectedRootRef *buc
 		return 0, err
 	}
 	o.w.noteSetRoot(ctx, o.key, nref)
+
+	// Log a rebuilt root without linking either Object block, so the changelog
+	// holds neither the new version nor the one it replaced. Invariant: the
+	// live root stays reachable through the object tree at checkpoint time,
+	// operations above the checkpoint rebuild it on replay, and GC may reclaim
+	// any replaced rebuilt root once no live World or pin holds it.
+	if rebuilt {
+		_, err := o.w.queueWorldChange(ctx, &WorldChange{
+			Key:        o.key,
+			ChangeType: WorldChangeType_WorldChange_OBJECT_REBUILD,
+			ObjectRev:  r,
+		})
+		return r, err
+	}
 
 	// Queue the object-set change and link the current and previous roots.
 	changeBcs, err := o.w.queueWorldChange(ctx, &WorldChange{

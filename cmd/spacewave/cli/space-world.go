@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
@@ -273,10 +274,11 @@ func summarizeRollbackPlan(entries []*world_block.ChangeLogEntry, current, targe
 		// Count the available changes on both sides of a gap.
 		for _, change := range entry.Changes {
 			stats.total++
-			switch worldChangeUndoDataStatus(change) {
-			case "complete":
+			status := worldChangeUndoDataStatus(change)
+			switch {
+			case status == "complete":
 				stats.complete++
-			case "partial: object revision decrement is not exposed":
+			case strings.HasPrefix(status, "partial:"):
 				stats.partial++
 			default:
 				stats.missing++
@@ -316,9 +318,10 @@ func changeLogEntryUndoDataStatus(entry *world_block.ChangeLogEntry) string {
 	// Summarize the undo-data status of each changelog change.
 	var missing, partial int
 	for _, change := range entry.Changes {
-		switch worldChangeUndoDataStatus(change) {
-		case "complete":
-		case "partial: object revision decrement is not exposed":
+		status := worldChangeUndoDataStatus(change)
+		switch {
+		case status == "complete":
+		case strings.HasPrefix(status, "partial:"):
 			partial++
 		default:
 			missing++
@@ -362,6 +365,8 @@ func worldChangeUndoDataStatus(change *world_block.WorldChange) string {
 			return "missing: new_key"
 		}
 		return "complete"
+	case world_block.WorldChangeType_WorldChange_OBJECT_REBUILD:
+		return "partial: a rebuilt root records no version"
 	case world_block.WorldChangeType_WorldChange_OBJECT_INC_REV:
 		return "partial: object revision decrement is not exposed"
 	case world_block.WorldChangeType_WorldChange_GRAPH_SET,

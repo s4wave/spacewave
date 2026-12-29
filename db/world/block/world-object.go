@@ -99,17 +99,29 @@ func (t *WorldState) CreateObject(ctx context.Context, key string, rootRef *buck
 		return nil, err
 	}
 
-	// Record the new object's exact metadata in the World changelog.
-	changeBcs, err := t.queueWorldChange(ctx, &WorldChange{
-		Key:        key,
-		ChangeType: WorldChangeType_WorldChange_OBJECT_SET,
-	})
-	if err != nil {
-		return nil, err
-	}
-	if changeBcs != nil {
-		changeBcs.SetRef(5, nbcs)
-		t.noteLoggedRoot(ctx, obj.GetRootRef())
+	// Record a non-empty rebuilt initial root without linking its Object block,
+	// matching SetRootRef so the changelog never pins a replaced rebuilt root.
+	if world.RebuiltRoot(ctx) && !obj.GetRootRef().GetRootRef().GetEmpty() {
+		if _, err := t.queueWorldChange(ctx, &WorldChange{
+			Key:        key,
+			ChangeType: WorldChangeType_WorldChange_OBJECT_REBUILD,
+			ObjectRev:  obj.GetRev(),
+		}); err != nil {
+			return nil, err
+		}
+	} else {
+		// Record the new object's exact metadata in the World changelog.
+		changeBcs, err := t.queueWorldChange(ctx, &WorldChange{
+			Key:        key,
+			ChangeType: WorldChangeType_WorldChange_OBJECT_SET,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if changeBcs != nil {
+			changeBcs.SetRef(5, nbcs)
+			t.noteLoggedRoot(ctx, obj.GetRootRef())
+		}
 	}
 
 	// The object now exists for the rest of the transaction.

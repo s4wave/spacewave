@@ -20,10 +20,15 @@ func TestRollbackPlanVerdict(t *testing.T) {
 	}
 
 	// Break one property at a time in the oldest batch.
-	short, missing, partial := entry(2), entry(2), entry(2)
+	short, missing, partial, rebuilt := entry(2), entry(2), entry(2), entry(2)
 	short.TotalSize = 2
 	missing.Changes[0].NewKey = ""
 	partial.Changes[0].ChangeType = world_block.WorldChangeType_WorldChange_OBJECT_INC_REV
+	rebuilt.Changes[0] = &world_block.WorldChange{
+		ChangeType: world_block.WorldChangeType_WorldChange_OBJECT_REBUILD,
+		Key:        "rebuilt",
+		ObjectRev:  3,
+	}
 
 	// Check the verdict text shown to the operator.
 	for _, tc := range []struct {
@@ -43,6 +48,7 @@ func TestRollbackPlanVerdict(t *testing.T) {
 		{"limited", []*batch{entry(4), entry(3)}, 2, "stopped at --limit"},
 		{"missing undo", []*batch{entry(4), entry(3), missing}, 0, "insufficient undo"},
 		{"partial undo", []*batch{entry(4), entry(3), partial}, 0, "insufficient undo"},
+		{"rebuilt root", []*batch{entry(4), entry(3), rebuilt}, 0, "insufficient undo"},
 		{"exact limit", []*batch{entry(4), entry(3), entry(2)}, 3, "carry complete payload"},
 		{"unlimited", []*batch{entry(4), entry(3), entry(2)}, 0, "carry complete payload"},
 	} {
@@ -52,5 +58,14 @@ func TestRollbackPlanVerdict(t *testing.T) {
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 		})
+	}
+
+	// Verify rebuilt roots report partial status rather than missing undo data.
+	if got := changeLogEntryUndoDataStatus(rebuilt); got != "partial" {
+		t.Fatalf("rebuilt entry undo status = %q, want partial", got)
+	}
+	stats := summarizeRollbackPlan([]*batch{entry(4), entry(3), rebuilt}, 4, 1, 0)
+	if stats.partial != 1 || stats.missing != 0 || stats.complete != 2 {
+		t.Fatalf("rebuilt rollback stats = %+v, want complete=2 partial=1 missing=0", stats)
 	}
 }

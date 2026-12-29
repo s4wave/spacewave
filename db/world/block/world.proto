@@ -104,12 +104,12 @@ message WorldChange {
   // This is transparent to the core World code.
   .block.BlockRef transaction_ref = 4;
   // ObjectRef is the reference to the associated Object block.
-  // Empty for graph operations.
+  // Empty for graph operations and for a rebuilt root.
   .block.BlockRef object_ref = 5;
   // PrevObjectRef is the reference to the associated previous Object block.
   // If set, this will be the old object.
   // If deleted, this will be the object just before deletion.
-  // Empty for graph operations.
+  // Empty for graph operations and for a rebuilt root.
   .block.BlockRef prev_object_ref = 6;
   // ObjectRev is the updated revision of the Object.
   // If a Graph transaction, this will be empty.
@@ -131,6 +131,11 @@ enum WorldChangeType {
   WorldChange_GRAPH_SET = 5;
   // WorldChange_GRAPH_DELETE is fired when deleting a graph quad.
   WorldChange_GRAPH_DELETE = 6;
+
+  // WorldChange_OBJECT_REBUILD is fired when an operation sets an object to a
+  // root it rebuilds each time it applies. The change names the new revision
+  // and neither Object block, so the log holds no root a later one replaced.
+  WorldChange_OBJECT_REBUILD = 7;
 }
 
 // WorldChangeLL is a linked-list of world change batches.

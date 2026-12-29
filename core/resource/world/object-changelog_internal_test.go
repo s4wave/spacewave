@@ -6,6 +6,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/blob"
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	s4wave_world "github.com/s4wave/spacewave/sdk/world"
@@ -150,5 +152,49 @@ func TestListObjectChangelogDisabled(t *testing.T) {
 	resp := listChangelog(ctx, t, tb.WorldState, &s4wave_world.ListObjectChangelogRequest{ObjectKey: "obj/a"})
 	if !resp.GetChangelogDisabled() || len(resp.GetEntries()) != 0 || resp.GetNextCursor() != 0 {
 		t.Fatalf("expected a disabled changelog, got %v", resp)
+	}
+}
+
+// TestListObjectChangelogRebuiltRoot checks that WorldChange_OBJECT_REBUILD
+// entries report as non-undoable Updates with valid ObjectChangeKind values
+// and the recorded object revision.
+func TestListObjectChangelogRebuiltRoot(t *testing.T) {
+	// Create an object and replace its root twice under WithRebuiltRoot.
+	ctx := t.Context()
+	tb := world_testbed.MustDefault(t, ctx, world_testbed.WithChangelog())
+	ws := tb.WorldState
+	createBlobObject(ctx, t, ws, "obj/rebuilt", 16)
+	for _, payload := range [][]byte{[]byte("rebuild-1"), []byte("rebuild-2")} {
+		obj, found, err := ws.GetObject(ctx, "obj/rebuilt")
+		if err != nil || !found {
+			world.ReleaseObjectState(obj)
+			t.Fatalf("object obj/rebuilt: found=%v err=%v", found, err)
+		}
+		_, _, err = world.AccessObjectState(world.WithRebuiltRoot(ctx), obj, true, func(bcs *block.Cursor) error {
+			bcs.ClearAllRefs()
+			_, err := blob.BuildBlobWithBytes(ctx, payload, bcs)
+			return err
+		})
+		world.ReleaseObjectState(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// List the object's changelog and check the rebuild entries and create entry.
+	resp := listChangelog(ctx, t, ws, &s4wave_world.ListObjectChangelogRequest{ObjectKey: "obj/rebuilt"})
+	entries := resp.GetEntries()
+	if len(entries) != 3 {
+		t.Fatalf("expected 3 entries, got %d: %v", len(entries), entries)
+	}
+	for i, wantRev := range []uint64{3, 2} {
+		e := entries[i]
+		if e.GetChangeKind() != s4wave_world.ObjectChangeKind_OBJECT_CHANGE_KIND_SET ||
+			e.GetSummary() != "Updated" || e.GetUndoComplete() || e.GetObjectRev() != wantRev {
+			t.Fatalf("entry %d: got %v, want SET/Updated/undo=false/rev=%d", i, e, wantRev)
+		}
+	}
+	if entries[2].GetSummary() != "Created" || !entries[2].GetUndoComplete() {
+		t.Fatalf("create entry: got %v, want Created/undo=true", entries[2])
 	}
 }

@@ -142,7 +142,7 @@ func objectChangelogEntry(entry *world_block.ChangeLogEntry, key, iri string) *s
 	first := matched[0]
 	out := &s4wave_world.ObjectChangelogEntry{
 		Seqno:        entry.Seqno,
-		ChangeKind:   s4wave_world.ObjectChangeKind(first.GetChangeType()),
+		ChangeKind:   objectChangeKind(first.GetChangeType()),
 		UndoComplete: true,
 		Summary:      describeObjectChange(first, key, iri),
 		ChangeCount:  uint32(len(matched)), //nolint:gosec
@@ -173,6 +173,15 @@ func graphValueIs(value, key, iri string) bool {
 	return value == key || value == iri
 }
 
+// objectChangeKind maps a stored WorldChangeType to its public ObjectChangeKind.
+// Rebuilt roots report as object sets with UndoComplete false.
+func objectChangeKind(changeType world_block.WorldChangeType) s4wave_world.ObjectChangeKind {
+	if changeType == world_block.WorldChangeType_WorldChange_OBJECT_REBUILD {
+		return s4wave_world.ObjectChangeKind_OBJECT_CHANGE_KIND_SET
+	}
+	return s4wave_world.ObjectChangeKind(changeType)
+}
+
 // describeObjectChange says in a few words what change did to the object.
 func describeObjectChange(change *world_block.WorldChange, key, iri string) string {
 	switch change.GetChangeType() {
@@ -180,6 +189,8 @@ func describeObjectChange(change *world_block.WorldChange, key, iri string) stri
 		if change.GetPrevObjectRef().GetEmpty() {
 			return "Created"
 		}
+		return "Updated"
+	case world_block.WorldChangeType_WorldChange_OBJECT_REBUILD:
 		return "Updated"
 	case world_block.WorldChangeType_WorldChange_OBJECT_INC_REV:
 		return "Revision incremented"
@@ -216,7 +227,8 @@ func trimGraphIRI(value string) string {
 }
 
 // worldChangeUndoComplete reports whether change records every input its undo
-// needs. Revision increments record no decrement, so they never do.
+// needs. Revision increments record no decrement and rebuilt roots no version,
+// so they never do.
 func worldChangeUndoComplete(change *world_block.WorldChange) bool {
 	switch change.GetChangeType() {
 	case world_block.WorldChangeType_WorldChange_OBJECT_SET:

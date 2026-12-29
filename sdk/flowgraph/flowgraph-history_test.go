@@ -386,3 +386,99 @@ func TestRestoreFlowgraphRevision(t *testing.T) {
 		}
 	})
 }
+
+// TestReadFlowgraphChangesAfterRebuiltRoot checks that a WorldChange_OBJECT_REBUILD
+// ends earlier graph history cleanly without reading nil refs, refuses restore
+// at or before the rebuild, and allows restoring an ordinary edit after it.
+func TestReadFlowgraphChangesAfterRebuiltRoot(t *testing.T) {
+	// Start a World with a changelog and seed a flowgraph with one edit.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	tb := world_testbed.MustDefault(t, ctx, world_testbed.WithChangelog())
+	commit := func(fn func(tx world.Tx) error) {
+		t.Helper()
+		tx, err := tb.Engine.NewTransaction(ctx, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Discard()
+		if err := fn(tx); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit(func(tx world.Tx) error {
+		if _, _, err := tx.ApplyWorldOp(ctx, &flowgraph.CreateFlowgraphOp{ObjectKey: "flowgraph/rebuilt", Name: "v1"}, ""); err != nil {
+			return err
+		}
+		name := "v2"
+		_, err := flowgraph.UpdateFlowgraph(ctx, tx, "flowgraph/rebuilt", &flowgraph.UpdateFlowgraphRequest{Name: &name})
+		return err
+	})
+
+	// Write a rebuilt root for the graph, logging WorldChange_OBJECT_REBUILD.
+	var rebuildSeqno uint64
+	commit(func(tx world.Tx) error {
+		obj, err := world.MustGetObject(ctx, tx, "flowgraph/rebuilt")
+		defer world.ReleaseObjectState(obj)
+		if err != nil {
+			return err
+		}
+		_, _, err = world.AccessObjectState(world.WithRebuiltRoot(ctx), obj, true, func(bcs *block.Cursor) error {
+			bcs.ClearAllRefs()
+			bcs.SetBlock(&flowgraph.Flowgraph{Name: "rebuilt-body"}, true)
+			return nil
+		})
+		return err
+	})
+	read, err := tb.Engine.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rebuildSeqno, err = read.GetSeqno(ctx)
+	if err != nil {
+		read.Discard()
+		t.Fatal(err)
+	}
+	hist, err := flowgraph.ReadFlowgraphChanges(ctx, read, "flowgraph/rebuilt", 0)
+	read.Discard()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hist.GetComplete() || len(hist.GetChanges()) != 0 {
+		t.Fatalf("history after rebuild = %+v, want incomplete and empty", hist)
+	}
+
+	// Restoring the rebuilt seqno itself must fail cleanly without altering the graph.
+	client := serveGraph(t, tb, "flowgraph/rebuilt")
+	if _, err := client.RestoreFlowgraphRevision(ctx, &flowgraph.RestoreFlowgraphRevisionRequest{TargetSeqno: rebuildSeqno}); err == nil {
+		t.Fatal("expected restore of rebuilt seqno to fail")
+	}
+
+	// Follow with two ordinary edits and verify the first post-rebuild edit can
+	// still be listed and restored.
+	for _, name := range []string{"after-1", "after-2"} {
+		n := name
+		commit(func(tx world.Tx) error {
+			_, err := flowgraph.UpdateFlowgraph(ctx, tx, "flowgraph/rebuilt", &flowgraph.UpdateFlowgraphRequest{Name: &n})
+			return err
+		})
+	}
+	afterHist, err := client.ListFlowgraphChanges(ctx, &flowgraph.ListFlowgraphChangesRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterHist.GetComplete() || len(afterHist.GetChanges()) != 2 {
+		t.Fatalf("history after post-rebuild edits = %+v, want incomplete with 2 changes", afterHist)
+	}
+	targetSeqno := afterHist.GetChanges()[1].GetSeqno()
+	restored, err := client.RestoreFlowgraphRevision(ctx, &flowgraph.RestoreFlowgraphRevisionRequest{TargetSeqno: targetSeqno})
+	if err != nil {
+		t.Fatalf("restore post-rebuild revision: %v", err)
+	}
+	if got := restored.GetSnapshot().GetState().GetName(); got != "after-1" {
+		t.Fatalf("restored name = %q, want after-1", got)
+	}
+}

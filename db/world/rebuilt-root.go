@@ -18,6 +18,12 @@ type rebuiltRootKey struct{}
 // as one a reference in the operation's body names, must not be marked: replay
 // reads that block, and nothing else keeps it.
 //
+// The changelog records that such a root was set as WorldChange_OBJECT_REBUILD
+// with the new revision and neither Object block: an entry that linked the new
+// or replaced Object block would keep every replaced version in storage until
+// the changelog segment rolled off. An object's history therefore has no body
+// for these changes, and they cannot be undone from it.
+//
 // The mark affects only a root set while an operation applies. A root set
 // directly in a transaction is always stored with it, since its record holds
 // the root and nothing builds it again.

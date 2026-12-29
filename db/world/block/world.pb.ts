@@ -67,6 +67,13 @@ export enum WorldChangeType {
    * WorldChange_GRAPH_DELETE is fired when deleting a graph quad.
    */
   WorldChange_GRAPH_DELETE = 6,
+
+  /**
+   * WorldChange_OBJECT_REBUILD is fired when an operation sets an object to a
+   * root it rebuilds each time it applies. The change names the new revision
+   * and neither Object block, so the log holds no root a later one replaced.
+   */
+  WorldChange_OBJECT_REBUILD = 7,
 }
 
 export const WorldChangeType_Enum = /* @__PURE__ */ createEnumType(
@@ -79,6 +86,7 @@ export const WorldChangeType_Enum = /* @__PURE__ */ createEnumType(
     [4, 'WorldChange_OBJECT_RENAME'],
     [5, 'WorldChange_GRAPH_SET'],
     [6, 'WorldChange_GRAPH_DELETE'],
+    [7, 'WorldChange_OBJECT_REBUILD'],
   ],
 )
 
@@ -237,14 +245,14 @@ export interface WorldChange {
   transactionRef?: BlockRef
   /**
    * ObjectRef is the reference to the associated Object block.
-   * Empty for graph operations.
+   * Empty for graph operations and for a rebuilt root.
    */
   objectRef?: BlockRef
   /**
    * PrevObjectRef is the reference to the associated previous Object block.
    * If set, this will be the old object.
    * If deleted, this will be the object just before deletion.
-   * Empty for graph operations.
+   * Empty for graph operations and for a rebuilt root.
    */
   prevObjectRef?: BlockRef
   /**

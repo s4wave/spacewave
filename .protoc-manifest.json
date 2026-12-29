@@ -3513,7 +3513,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/world/block": {
-          "hash": "b96ef3b167b4eb686aaf53e3de855c5e28fca13e87a68834de1f1dce659d6630",
+          "hash": "c3dd50ce5a3f98d69059c307a49b3b12863a32b0228dca5450be0e091a9c3c58",
           "generatedFiles": [
             "db/world/block/nested-world.pb.go",
             "db/world/block/nested-world.pb.ts",

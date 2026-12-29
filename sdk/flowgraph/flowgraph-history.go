@@ -212,6 +212,7 @@ func (h *historyReader) apply(seqno uint64, change *world_block.WorldChange) err
 		return h.applyPlacement(seqno, change)
 	case world_block.WorldChangeType_WorldChange_OBJECT_SET,
 		world_block.WorldChangeType_WorldChange_OBJECT_INC_REV,
+		world_block.WorldChangeType_WorldChange_OBJECT_REBUILD,
 		world_block.WorldChangeType_WorldChange_OBJECT_DELETE:
 		if change.GetKey() != h.key {
 			return nil
@@ -220,10 +221,11 @@ func (h *historyReader) apply(seqno uint64, change *world_block.WorldChange) err
 		return nil
 	}
 
-	// A deletion ends the graph's history. A revision change keeps its
-	// body.
+	// A deletion ends the graph's history, and so does a rebuilt root, whose
+	// body the log does not have. A revision change keeps its body.
 	switch change.GetChangeType() {
-	case world_block.WorldChangeType_WorldChange_OBJECT_DELETE:
+	case world_block.WorldChangeType_WorldChange_OBJECT_DELETE,
+		world_block.WorldChangeType_WorldChange_OBJECT_REBUILD:
 		*h = historyReader{ctx: h.ctx, root: h.root, key: h.key, targetSeqno: h.targetSeqno}
 		return nil
 	case world_block.WorldChangeType_WorldChange_OBJECT_INC_REV:

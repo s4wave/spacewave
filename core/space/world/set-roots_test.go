@@ -1139,7 +1139,10 @@ func TestRebuiltRootReplaysAboveStoredWorld(t *testing.T) {
 }
 
 // testRebuiltRootReplays is TestRebuiltRootReplaysAboveStoredWorld on a World
-// with or without a changelog, whose entries link the replaced root too.
+// with or without a changelog, whose entries link neither root. It also checks
+// that a previously checkpointed rebuilt root is reclaimed by GC once a later
+// rebuilt root and checkpoint supersede it, and that the retained changelog
+// still reads cleanly after those replaced roots are gone.
 func testRebuiltRootReplays(t *testing.T, changelog bool) {
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
@@ -1148,7 +1151,7 @@ func testRebuiltRootReplays(t *testing.T, changelog bool) {
 	eng, engRef := f.start(t)
 	defer func() { engRef.Release() }()
 
-	// Create the object, then set its root twice.
+	// Create the object, then set its root twice before the first checkpoint.
 	if err := world.ExecTransaction(ctx, eng, true, func(ctx context.Context, ws world.WorldState) error {
 		settings := &space_world.SpaceSettings{ChangelogEnabled: changelog}
 		if _, _, err := space_world_ops.SetSpaceSettings(ctx, ws, "", "", settings, true, time.Now()); err != nil {
@@ -1160,6 +1163,7 @@ func testRebuiltRootReplays(t *testing.T, changelog bool) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	var roots []*block.BlockRef
 	for _, msg := range []string{"first", "second"} {
 		if err := world.ExecTransaction(ctx, eng, true, func(ctx context.Context, ws world.WorldState) error {
 			_, _, err := ws.ApplyWorldOp(ctx, &rebuiltOp{MockWorldOp: world_mock.NewMockWorldOp("rebuilt", msg)}, "")
@@ -1167,17 +1171,18 @@ func testRebuiltRootReplays(t *testing.T, changelog bool) {
 		}); err != nil {
 			t.Fatal(err)
 		}
+		roots = append(roots, objectRoot(ctx, t, eng, "rebuilt").GetRootRef())
 	}
 
-	// requireBlob fails unless the object holds the second blob.
-	requireBlob := func(phase string) {
+	// requireBlob fails unless the object holds the named blob.
+	requireBlob := func(wantMsg, phase string) {
 		t.Helper()
 		got, found, err := readBlob(ctx, eng, "rebuilt")
-		if err != nil || !found || !bytes.Equal(got, rebuiltBlob("second")) {
+		if err != nil || !found || !bytes.Equal(got, rebuiltBlob(wantMsg)) {
 			t.Fatalf("%s: read %d bytes, found %v: %v", phase, len(got), found, err)
 		}
 	}
-	requireBlob("after the writes")
+	requireBlob("second", "after the writes")
 
 	// The operations name no root, and the store holds none.
 	applied := 0
@@ -1195,41 +1200,97 @@ func testRebuiltRootReplays(t *testing.T, changelog bool) {
 	if applied != 2 {
 		t.Fatalf("found %d stored operations above the checkpoint, want 2", applied)
 	}
-	var root *block.BlockRef
-	if err := world.ExecTransaction(ctx, eng, false, func(ctx context.Context, ws world.WorldState) error {
-		obj, err := world.MustGetObject(ctx, ws, "rebuilt")
-		defer world.ReleaseObjectState(obj)
-		if err != nil {
-			return err
-		}
-		ref, _, err := obj.GetRootRef(ctx)
-		root = ref.GetRootRef().Clone()
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if exists, err := f.space(t).GetBlockStore().GetBlockExists(ctx, root); err != nil || exists {
+	if exists, err := f.space(t).GetBlockStore().GetBlockExists(ctx, roots[1]); err != nil || exists {
 		t.Fatalf("the store holds the rebuilt root before a stored World does: %v, %v", exists, err)
 	}
 
 	// Replay builds it again.
 	f.collect(t)
 	eng, engRef = f.remount(ctx, t, eng, engRef)
-	requireBlob("after a remount above the stored World")
+	requireBlob("second", "after a remount above the stored World")
 
-	// A checkpoint stores it.
-	for i := range sobject.MinCheckpointOperations + 1 {
-		if err := world.ExecTransaction(ctx, eng, true, func(ctx context.Context, ws world.WorldState) error {
-			obj, err := ws.CreateObject(ctx, "fill-"+strconv.Itoa(i), nil)
-			world.ReleaseObjectState(obj)
-			return err
-		}); err != nil {
-			t.Fatal(err)
+	// A checkpoint stores the live root, and not the root it replaced.
+	checkpointWithFill := func(prefix string) {
+		t.Helper()
+		before := checkpointHeight(ctx, t, f.space(t))
+		for i := range sobject.MinCheckpointOperations + 1 {
+			if err := world.ExecTransaction(ctx, eng, true, func(ctx context.Context, ws world.WorldState) error {
+				obj, err := ws.CreateObject(ctx, prefix+"-"+strconv.Itoa(i), nil)
+				world.ReleaseObjectState(obj)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		waitCheckpointAbove(ctx, t, f.space(t), before)
+		f.collect(t)
+	}
+	checkpointWithFill("fill-1")
+	requireBlob("second", "after the first checkpoint")
+	for i, want := range []bool{false, true} {
+		if exists, err := f.space(t).GetBlockStore().GetBlockExists(ctx, roots[i]); err != nil || exists != want {
+			t.Fatalf("the store holds root %d after the first checkpoint: %v, %v, want %v", i, exists, err, want)
 		}
 	}
-	waitCheckpoint(ctx, t, f.space(t))
-	f.collect(t)
-	requireBlob("after a checkpoint")
 	eng, engRef = f.remount(ctx, t, eng, engRef)
-	requireBlob("after a checkpoint and a remount")
+	requireBlob("second", "after the first checkpoint and a remount")
+
+	// Replace the checkpointed rebuilt root with a third one, advance to a second
+	// checkpoint, and collect. Even with the changelog enabled, GC must reclaim
+	// the superseded checkpointed root while keeping the new root and live objects.
+	if err := world.ExecTransaction(ctx, eng, true, func(ctx context.Context, ws world.WorldState) error {
+		_, _, err := ws.ApplyWorldOp(ctx, &rebuiltOp{MockWorldOp: world_mock.NewMockWorldOp("rebuilt", "third")}, "")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	roots = append(roots, objectRoot(ctx, t, eng, "rebuilt").GetRootRef())
+	checkpointWithFill("fill-2")
+	checkpointWithFill("fill-3")
+	eng, engRef = f.remount(ctx, t, eng, engRef)
+	f.collect(t)
+	for i, want := range []bool{false, false, true} {
+		if exists, err := f.space(t).GetBlockStore().GetBlockExists(ctx, roots[i]); err != nil || exists != want {
+			t.Fatalf("the store holds root %d after superseding checkpoints, remount, and GC: %v, %v, want %v", i, exists, err, want)
+		}
+	}
+	eng, engRef = f.remount(ctx, t, eng, engRef)
+	requireBlob("third", "after the second checkpoint, GC, and remount")
+
+	// Verify live sibling objects and the retained changelog read cleanly after
+	// the replaced roots were reclaimed.
+	if err := world.ExecTransaction(ctx, eng, false, func(ctx context.Context, ws world.WorldState) error {
+		for _, key := range []string{"fill-1-0", "fill-2-0"} {
+			obj, found, err := ws.GetObject(ctx, key)
+			world.ReleaseObjectState(obj)
+			if err != nil || !found {
+				t.Fatalf("live object %s after GC and remount: found=%v err=%v", key, found, err)
+			}
+		}
+		if !changelog {
+			return nil
+		}
+		entries, err := world_block.ReadChangeLogEntries(ctx, ws.AccessWorldState, world_block.ChangeLogReadOptions{})
+		if err != nil {
+			return err
+		}
+		var revs []uint64
+		for _, entry := range entries {
+			for _, change := range entry.Changes {
+				if change.GetKey() != "rebuilt" || change.GetChangeType() != world_block.WorldChangeType_WorldChange_OBJECT_REBUILD {
+					continue
+				}
+				if !change.GetObjectRef().GetEmpty() || !change.GetPrevObjectRef().GetEmpty() {
+					t.Fatalf("rebuilt changelog entry links an object: %v", change)
+				}
+				revs = append(revs, change.GetObjectRev())
+			}
+		}
+		if !slices.Equal(revs, []uint64{4, 3, 2}) {
+			t.Fatalf("rebuilt changelog revs = %v, want [4 3 2]", revs)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
