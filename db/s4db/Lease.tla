@@ -5,7 +5,8 @@
 \* caller per handle tries. TryLease drops the claim when another process
 \* holds the byte. WaitLease locks in the background; when its context ends
 \* first, the abandoned lock keeps the claim until the system grants it, then
-\* unlocks and drops the claim. Release unlocks and drops the claim together.
+\* unlocks and drops the claim. Release unlocks the byte outside bcast while
+\* keeping the handle's claim occupied (releasing), then drops the claim.
 \*
 \* Callers a and b run in process P1, c in P2. Process death drops the process's locks and outstanding claims (Die).
 \* Not modeled: a successful Close waiting for in-flight lock goroutines,
@@ -19,7 +20,7 @@ Procs == {"P1", "P2"}
 VARIABLES
   owner,   \* the process holding the file lock, or "none"
   claimed, \* the processes whose handle claims the byte
-  pc       \* each caller: "idle", "try", "wait", "held", "abandoned", "granted"
+  pc       \* each caller: "idle", "try", "wait", "held", "releasing", "abandoned", "granted"
 vars == <<owner, claimed, pc>>
 
 Init == owner = "none" /\ claimed = {} /\ pc = [g \in Callers |-> "idle"]
@@ -64,10 +65,15 @@ AbandonedRelease(g) ==
   /\ owner' = "none" /\ claimed' = claimed \ {Proc[g]}
   /\ pc' = [pc EXCEPT ![g] = "idle"]
 
-Release(g) ==
+ReleaseUnlock(g) ==
   /\ pc[g] = "held"
-  /\ owner' = "none" /\ claimed' = claimed \ {Proc[g]}
-  /\ pc' = [pc EXCEPT ![g] = "idle"]
+  /\ owner' = "none" /\ pc' = [pc EXCEPT ![g] = "releasing"]
+  /\ UNCHANGED claimed
+
+ReleaseDropClaim(g) ==
+  /\ pc[g] = "releasing"
+  /\ claimed' = claimed \ {Proc[g]} /\ pc' = [pc EXCEPT ![g] = "idle"]
+  /\ UNCHANGED owner
 
 \* The OS releases a dead process's byte locks; its callers retain nothing.
 Die(p) ==
@@ -79,7 +85,7 @@ Next ==
   \/ \E p \in Procs : Die(p)
   \/ \E g \in Callers :
        Claim(g) \/ Try(g) \/ Grant(g) \/ Abandon(g) \/ AbandonedGrant(g)
-       \/ AbandonedRelease(g) \/ Release(g)
+       \/ AbandonedRelease(g) \/ ReleaseUnlock(g) \/ ReleaseDropClaim(g)
 Spec == Init /\ [][Next]_vars
 
 \* At most one caller in any process holds the lease, and its process holds
