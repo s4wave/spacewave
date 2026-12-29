@@ -3,28 +3,32 @@
 package unixfs_block
 
 import (
+	"cmp"
+	"slices"
+
 	"golang.org/x/sys/unix"
 )
 
-// readFileXattrs reads extended attributes from a filesystem path.
-// Returns nil with no error if the path has no xattrs or on error
-// (xattrs are best-effort, filesystem may not support them).
-// Filters transient macOS xattrs that should not be preserved.
-func readFileXattrs(path string) ([]*FSXattr, error) {
-	// Read the filesystem extended attribute names when they are available.
+// ReadDiskXattrs reads non-ephemeral extended attributes from path without
+// following symbolic links, and reports whether path carries
+// BackupExcludeXattr. Missing xattr support or errors return nil, false, nil
+// because extended attributes are best-effort across filesystems.
+func ReadDiskXattrs(path string) ([]*FSXattr, bool, error) {
+	// Read the extended attribute name list when the filesystem supports it.
 	sz, err := unix.Llistxattr(path, nil)
 	if err != nil || sz <= 0 {
-		return nil, nil
+		return nil, false, nil
 	}
 	buf := make([]byte, sz)
 	sz, err = unix.Llistxattr(path, buf)
 	if err != nil || sz <= 0 {
-		return nil, nil
+		return nil, false, nil
 	}
 	buf = buf[:sz]
 
-	// Parse null-terminated name list.
-	var xattrs []*FSXattr
+	// Parse the null-terminated name list, detecting backup exclusion before
+	// fetching any attribute values.
+	var names []string
 	for len(buf) > 0 {
 		idx := 0
 		for idx < len(buf) && buf[idx] != 0 {
@@ -35,14 +39,27 @@ func readFileXattrs(path string) ([]*FSXattr, error) {
 			continue
 		}
 		name := string(buf[:idx])
-		if idx < len(buf) {
-			buf = buf[idx+1:]
-		} else {
-			buf = nil
+		next := buf[idx:]
+		if len(next) > 0 {
+			next = next[1:]
 		}
-		if isTransientXattr(name) {
+		buf = next
+		if name == BackupExcludeXattr {
+			return nil, true, nil
+		}
+		if IsTransientXattr(name) {
 			continue
 		}
+		names = append(names, name)
+	}
+	if len(names) == 0 {
+		return nil, false, nil
+	}
+
+	// Read each retained attribute value and return them sorted by name.
+	slices.Sort(names)
+	xattrs := make([]*FSXattr, 0, len(names))
+	for _, name := range names {
 		vsz, err := unix.Lgetxattr(path, name, nil)
 		if err != nil || vsz < 0 {
 			continue
@@ -54,17 +71,15 @@ func readFileXattrs(path string) ([]*FSXattr, error) {
 		}
 		xattrs = append(xattrs, &FSXattr{Name: name, Value: val[:vsz]})
 	}
-	return xattrs, nil
+	slices.SortFunc(xattrs, func(a, b *FSXattr) int {
+		return cmp.Compare(a.GetName(), b.GetName())
+	})
+	return xattrs, false, nil
 }
 
-// transientXattrs are macOS xattrs that should not be preserved.
-var transientXattrs = map[string]bool{
-	"com.apple.quarantine":                 true,
-	"com.apple.lastuseddate#PS":            true,
-	"com.apple.metadata:kMDItemWhereFroms": true,
-}
-
-// isTransientXattr returns true if the xattr should be skipped during capture.
-func isTransientXattr(name string) bool {
-	return transientXattrs[name]
+// readFileXattrs reads extended attributes from a filesystem path for
+// CreateFromDisk.
+func readFileXattrs(path string) ([]*FSXattr, error) {
+	xattrs, _, err := ReadDiskXattrs(path)
+	return xattrs, err
 }

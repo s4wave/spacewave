@@ -17,6 +17,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/blob"
 	block_store_filesegment "github.com/s4wave/spacewave/db/block/store/filesegment"
+	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_block "github.com/s4wave/spacewave/db/unixfs/block"
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	"github.com/s4wave/spacewave/db/world"
@@ -89,6 +90,21 @@ type FolderLink struct {
 	recovered bool
 	// applyHook runs at each step of applying a member's change, if set.
 	applyHook func(step ApplyStep, path string)
+	// includeSymlinks captures symbolic links as UnixFS SYMLINK entries.
+	includeSymlinks bool
+	// includeXattrs captures non-ephemeral extended attributes on entries.
+	includeXattrs bool
+	// honorBackupExclude skips entries marked with BackupExcludeXattr.
+	honorBackupExclude bool
+	// background marks World reads and commits under block.WithBackground.
+	background bool
+	// readXattrs optionally overrides extended attribute reading for tests.
+	readXattrs func(path string) ([]*unixfs_block.FSXattr, bool, error)
+	// canonicalFolder is the symlink-resolved path of folder, used to catch
+	// forbidden Spacewave state directories beneath symlinked ancestors.
+	canonicalFolder string
+	// forbidden holds canonical Spacewave state directories refused unconditionally.
+	forbidden []string
 }
 
 // NewFolderLink constructs the link of the absolute folder into the Drive at
@@ -96,24 +112,59 @@ type FolderLink struct {
 // two-way link also applies the changes others make to the Drive to the
 // folder. A one-way link replaces them with the folder's files.
 func NewFolderLink(eng world.Engine, idx *block_store_filesegment.Index, objKey, folder string, dest []string, twoWay bool) (*FolderLink, error) {
+	return NewFolderLinkWithOptions(eng, idx, objKey, folder, dest, FolderLinkOptions{TwoWay: twoWay})
+}
+
+// NewFolderLinkWithOptions constructs a FolderLink with optional symlink,
+// extended attribute, backup-exclusion, and background-priority capture
+// settings. The Spacewave state directory (~/.spacewave/) is refused
+// unconditionally regardless of opts.
+func NewFolderLinkWithOptions(
+	eng world.Engine,
+	idx *block_store_filesegment.Index,
+	objKey, folder string,
+	dest []string,
+	opts FolderLinkOptions,
+) (*FolderLink, error) {
+	// Validate required parameters and unsupported option combinations.
 	if !filepath.IsAbs(folder) {
 		return nil, errors.Errorf("folder must be an absolute path: %q", folder)
 	}
 	if objKey == "" {
 		return nil, world.ErrEmptyObjectKey
 	}
-	if twoWay && !twoWaySupported {
+	if opts.TwoWay && !twoWaySupported {
 		return nil, errors.New("two-way linked folders are not supported on this platform")
 	}
+	if opts.TwoWay && opts.IncludeSymlinks {
+		return nil, errors.New("two-way linked folders do not support symlinks")
+	}
+
+	// Refuse linking Spacewave's own state directory unconditionally.
+	cleanFolder := filepath.Clean(folder)
+	canonicalFolder := resolveCanonicalPath(cleanFolder)
+	forbidden := forbiddenRoots()
+	if isForbiddenPath(cleanFolder, forbidden) || isForbiddenPath(canonicalFolder, forbidden) {
+		return nil, errors.Wrap(ErrForbiddenFolder, cleanFolder)
+	}
+
+	// Construct the configured FolderLink.
 	return &FolderLink{
-		eng:      eng,
-		idx:      idx,
-		objKey:   objKey,
-		folder:   filepath.Clean(folder),
-		dest:     dest,
-		changing: make(map[string]changingFile),
-		twoWay:   twoWay,
-		seenDirs: make(map[string]*block.BlockRef),
+		eng:                eng,
+		idx:                idx,
+		objKey:             objKey,
+		folder:             cleanFolder,
+		dest:               dest,
+		changing:           make(map[string]changingFile),
+		twoWay:             opts.TwoWay,
+		seenDirs:           make(map[string]*block.BlockRef),
+		includeSymlinks:    opts.IncludeSymlinks,
+		includeXattrs:      opts.IncludeXattrs,
+		honorBackupExclude: opts.HonorBackupExclude,
+		background:         opts.Background,
+		readXattrs:         opts.ReadXattrs,
+		canonicalFolder:    canonicalFolder,
+		forbidden:          forbidden,
 	}, nil
 }
 
@@ -299,6 +350,17 @@ func (l *FolderLink) checkRoot(ctx context.Context) (uint64, error) {
 // begin checks the folder's root, looks up the Drive's filesystem type and
 // starts a sync.
 func (l *FolderLink) begin(ctx context.Context, progress func(files, bytes uint64) error) (*folderSync, error) {
+	// Mark World reads and commits as background work when configured.
+	if l.background {
+		ctx = block.WithBackground(ctx)
+	}
+
+	// Re-verify the root against forbidden Spacewave state paths on each sync.
+	l.canonicalFolder = resolveCanonicalPath(l.folder)
+	if isForbiddenPath(l.folder, l.forbidden) || isForbiddenPath(l.canonicalFolder, l.forbidden) {
+		return nil, errors.Wrap(ErrForbiddenFolder, l.folder)
+	}
+
 	// Require the root's file system.
 	rootID, err := l.checkRoot(ctx)
 	if err != nil {
@@ -352,6 +414,13 @@ type folderSync struct {
 	// dropped holds, in a two-way sync, the folder-relative paths whose
 	// versions the open batch removes from the Drive.
 	dropped [][]string
+	// statSet holds local EntryStat updates queued for the open batch commit.
+	statSet map[string]*block_store_filesegment.EntryStat
+	// statDrop holds single EntryStat paths to remove on commit.
+	statDrop [][]string
+	// statDropTrees holds directory prefixes whose EntryStat subtrees are
+	// removed on commit.
+	statDropTrees [][]string
 }
 
 // wantedVersion is the version a two-way batch gives one file.
@@ -362,12 +431,53 @@ type wantedVersion struct {
 	version *block_store_filesegment.FolderVersion
 }
 
+// linkTarget holds a split symbolic link target.
+type linkTarget struct {
+	// parts are the path components returned by unixfs.SplitLinkTarget.
+	parts []string
+	// abs reports whether the link target starts with a leading slash.
+	abs bool
+}
+
+// dirScan holds pre-fetched metadata gathered outside the World read snapshot
+// for one directory pass.
+type dirScan struct {
+	// includeSymlinks enables SYMLINK actions in planDir.
+	includeSymlinks bool
+	// includeXattrs enables extended attribute comparison and updates.
+	includeXattrs bool
+	// needStats reports whether EntryStat tracking is active.
+	needStats bool
+	// statMatched marks entries whose local ctime stat matched EntryStat.
+	statMatched map[string]bool
+	// xattrs holds filtered xattrs for entries whose local stat did not match.
+	xattrs map[string][]*unixfs_block.FSXattr
+	// symlinks holds split link targets for symbolic link entries.
+	symlinks map[string]linkTarget
+}
+
 // entryAction is what a sync does with one entry of a folder directory.
 type entryAction struct {
 	// info is the entry's lstat.
 	info fs.FileInfo
 	// link links the entry, a regular file the Drive lacks or holds changed.
 	link bool
+	// symlink writes a symbolic link entry with target and targetAbs.
+	symlink bool
+	// target holds the split symbolic link target components.
+	target []string
+	// targetAbs reports whether target is an absolute path.
+	targetAbs bool
+	// updateXattrs updates only the extended attributes on an existing node.
+	updateXattrs bool
+	// recordStatOnly records the entry's local EntryStat without modifying the Drive.
+	recordStatOnly bool
+	// recordStat records the entry's local EntryStat alongside its action.
+	recordStat bool
+	// hasXattrs reports whether xattrs was already read during the directory scan.
+	hasXattrs bool
+	// xattrs holds filtered extended attributes for the entry.
+	xattrs []*unixfs_block.FSXattr
 	// declare declares the entry, a directory the Drive lacks as one, and
 	// walks it whole. replace removes the Drive's other entry first.
 	declare, replace bool
@@ -487,6 +597,10 @@ func (s *folderSync) reindex(rel []string) error {
 	}
 	dirRel, name := rel[:len(rel)-1], rel[len(rel)-1]
 	path := filepath.Join(append([]string{s.folder}, rel...)...)
+	canonicalPath := filepath.Join(append([]string{s.canonicalFolder}, rel...)...)
+	if isForbiddenPath(path, s.forbidden) || isForbiddenPath(canonicalPath, s.forbidden) {
+		return nil
+	}
 	info, err := os.Lstat(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -494,6 +608,20 @@ func (s *folderSync) reindex(rel []string) error {
 
 	// Link a regular file into the directory the Drive holds.
 	if err == nil && info.Mode().IsRegular() {
+		// Read xattrs and check backup exclusion before linking.
+		var xattrs []*unixfs_block.FSXattr
+		var excluded bool
+		if s.needEntryStats() {
+			xattrs, excluded, err = s.readEntryXattrs(path)
+			if err != nil {
+				return err
+			}
+		}
+		if s.honorBackupExclude && excluded {
+			delete(s.changing, path)
+			return s.syncDir(dirRel)
+		}
+
 		// Read the file's base in a two-way link.
 		parent := append(slices.Clone(s.dest), dirRel...)
 		var known map[string]*block_store_filesegment.FolderVersion
@@ -506,7 +634,13 @@ func (s *folderSync) reindex(rel []string) error {
 
 		// Link it when the Drive holds its directory, and no remote change
 		// waits at its path.
-		a := entryAction{info: info, link: true}
+		a := entryAction{
+			info:       info,
+			link:       true,
+			hasXattrs:  s.needEntryStats(),
+			xattrs:     xattrs,
+			recordStat: s.needEntryStats(),
+		}
 		var held, ok bool
 		err := s.view(func(root *unixfs_block.FSTree) error {
 			// Find the directory, then the entry the link would replace.
@@ -587,11 +721,40 @@ func (s *folderSync) dir(path string, parent []string, all bool) error {
 	if err != nil {
 		return err
 	}
+
+	// Load cached local EntryStats for this directory when xattr or exclusion tracking is active.
+	dirRel := parent[len(s.dest):]
+	var knownStats map[string]*block_store_filesegment.EntryStat
+	if s.needEntryStats() {
+		knownStats, err = s.idx.EntryStats(s.ctx, s.folder, dirRel)
+		if err != nil {
+			return err
+		}
+	}
+
+	// Initialize per-directory scan tables and collect non-excluded entries.
+	scan := dirScan{
+		includeSymlinks: s.includeSymlinks,
+		includeXattrs:   s.includeXattrs,
+		needStats:       s.needEntryStats(),
+	}
+	if scan.needStats {
+		scan.statMatched = make(map[string]bool, len(ents))
+		scan.xattrs = make(map[string][]*unixfs_block.FSXattr)
+	}
+	if scan.includeSymlinks {
+		scan.symlinks = make(map[string]linkTarget)
+	}
 	infos := make([]fs.FileInfo, 0, len(ents))
 	for _, d := range ents {
-		// Never publish a fetched or staged file. The first remote pass
-		// settles one a crash left.
-		if isApplyFile(d.Name()) {
+		// Never publish a fetched or staged file, or Spacewave's own state root.
+		name := d.Name()
+		if isApplyFile(name) {
+			continue
+		}
+		childPath := filepath.Join(path, name)
+		canonicalChild := filepath.Join(append(append([]string{s.canonicalFolder}, dirRel...), name)...)
+		if isForbiddenPath(childPath, s.forbidden) || isForbiddenPath(canonicalChild, s.forbidden) {
 			continue
 		}
 		info, err := d.Info()
@@ -601,6 +764,49 @@ func (s *folderSync) dir(path string, parent []string, all bool) error {
 		if err != nil {
 			return err
 		}
+
+		// Skip listxattr and getxattr syscalls on unsupported special files and
+		// on entries whose local ctime matches their recorded EntryStat.
+		capturable := info.IsDir() || info.Mode().IsRegular() || (s.includeSymlinks && info.Mode()&fs.ModeSymlink != 0)
+		if scan.needStats && capturable {
+			k := knownStats[name]
+			if entryStatMatches(k, info) && (!k.GetExcluded() || s.honorBackupExclude) {
+				if k.GetExcluded() {
+					continue
+				}
+				scan.statMatched[name] = true
+			}
+			if !scan.statMatched[name] {
+				xattrs, excluded, err := s.readEntryXattrs(childPath)
+				if err != nil {
+					return err
+				}
+				if s.honorBackupExclude && excluded {
+					entryRel := append(slices.Clone(dirRel), name)
+					if k != nil && info.IsDir() {
+						s.queueStatDrop(entryRel, true)
+					}
+					s.queueExcludedStat(entryRel, info)
+					continue
+				}
+				if s.includeXattrs && len(xattrs) != 0 {
+					scan.xattrs[name] = xattrs
+				}
+			}
+		}
+
+		// Read symlink targets outside the World snapshot without following them.
+		if s.includeSymlinks && info.Mode()&fs.ModeSymlink != 0 {
+			target, err := os.Readlink(childPath)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			parts, abs := unixfs.SplitLinkTarget(target)
+			scan.symlinks[name] = linkTarget{parts: parts, abs: abs}
+		}
 		infos = append(infos, info)
 	}
 
@@ -608,7 +814,7 @@ func (s *folderSync) dir(path string, parent []string, all bool) error {
 	// Drive's as of a snapshot.
 	var known map[string]*block_store_filesegment.FolderVersion
 	if s.twoWay {
-		known, _, err = s.idx.FolderVersions(s.ctx, s.folder, parent[len(s.dest):])
+		known, _, err = s.idx.FolderVersions(s.ctx, s.folder, dirRel)
 		if err != nil {
 			return err
 		}
@@ -620,7 +826,7 @@ func (s *folderSync) dir(path string, parent []string, all bool) error {
 		if err != nil {
 			return err
 		}
-		acts, gone, err = planDir(dir, infos, known)
+		acts, gone, err = planDir(dir, infos, known, &scan)
 		return err
 	})
 	if err != nil {
@@ -638,9 +844,12 @@ func (s *folderSync) dir(path string, parent []string, all bool) error {
 		if err := s.remove(parent, g); err != nil {
 			return err
 		}
+		if s.needEntryStats() {
+			s.queueStatDrop(append(slices.Clone(dirRel), g.name), g.dir)
+		}
 	}
 
-	// Link the changed files and declare and walk the directories.
+	// Link the changed files, write symlinks and xattrs, and walk directories.
 	if len(parent) >= len(s.dest) && (all || len(acts) != 0) {
 		s.markWalked(parent, all)
 	}
@@ -648,6 +857,7 @@ func (s *folderSync) dir(path string, parent []string, all bool) error {
 		name := a.info.Name()
 		childPath := filepath.Join(path, name)
 		childParent := append(parent[:len(parent):len(parent)], name)
+		childRel := childParent[len(s.dest):]
 		if a.ownedDir {
 			owned, err := s.ownTree(parent, name)
 			if err != nil {
@@ -658,8 +868,18 @@ func (s *folderSync) dir(path string, parent []string, all bool) error {
 			}
 		}
 		switch {
+		case a.recordStatOnly:
+			s.queueStat(childRel, a.info)
 		case a.link:
 			if err := s.link(childPath, parent, name, a); err != nil {
+				return err
+			}
+		case a.symlink:
+			if err := s.linkSymlink(childPath, parent, name, a); err != nil {
+				return err
+			}
+		case a.updateXattrs && !a.walk:
+			if err := s.updateEntryXattrs(parent, name, a); err != nil {
 				return err
 			}
 		case a.declare:
@@ -674,13 +894,41 @@ func (s *folderSync) dir(path string, parent []string, all bool) error {
 			if err := s.writer().AddDir(s.ctx, parent, name, a.info.Mode().Perm(), a.info.ModTime()); err != nil {
 				return err
 			}
+			if s.includeXattrs {
+				xattrs := a.xattrs
+				if !a.hasXattrs {
+					var err error
+					xattrs, _, err = s.readEntryXattrs(childPath)
+					if err != nil {
+						return err
+					}
+				}
+				if len(xattrs) != 0 {
+					if err := s.writer().SetXattrs(parent, name, xattrs); err != nil {
+						return err
+					}
+				}
+			}
+			if a.recordStat {
+				s.queueStat(childRel, a.info)
+			}
 			s.markWalked(childParent, true)
 			if err := s.dir(childPath, childParent, true); err != nil {
 				return err
 			}
-		case a.walk && all:
-			if err := s.dir(childPath, childParent, true); err != nil {
-				return err
+		case a.walk:
+			if a.updateXattrs {
+				if err := s.writer().SetXattrs(parent, name, a.xattrs); err != nil {
+					return err
+				}
+			}
+			if a.recordStat {
+				s.queueStat(childRel, a.info)
+			}
+			if all {
+				if err := s.dir(childPath, childParent, true); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -709,7 +957,7 @@ func (s *folderSync) markWalked(parent []string, all bool) {
 // differs from its base, a remote change the remote pass has not applied yet,
 // and makes each of its changes require the Drive to still hold what it
 // compared, so a remote change committed since is never replaced unseen.
-func planDir(dir *unixfs_block.FSTree, infos []fs.FileInfo, known map[string]*block_store_filesegment.FolderVersion) ([]entryAction, []goneEntry, error) {
+func planDir(dir *unixfs_block.FSTree, infos []fs.FileInfo, known map[string]*block_store_filesegment.FolderVersion, scan *dirScan) ([]entryAction, []goneEntry, error) {
 	// Walk both name-ordered listings together.
 	entries := func(yield func(int, *unixfs_block.Dirent) bool) {
 		if dir != nil {
@@ -741,13 +989,36 @@ func planDir(dir *unixfs_block.FSTree, infos []fs.FileInfo, known map[string]*bl
 		}
 
 		// Decide what to do with the entry.
+		matchedStat := scan.statMatched[name]
+		xattrs := scan.xattrs[name]
 		switch {
 		case info.IsDir():
 			if dirent.GetIsDirectory() {
-				acts = append(acts, entryAction{info: info, walk: true})
+				a := entryAction{info: info, walk: true}
+				if scan.needStats && !matchedStat {
+					a.recordStat = true
+					if scan.includeXattrs {
+						child, _, err := dir.FollowDirent(matchedIndex)
+						if err != nil {
+							return nil, nil, err
+						}
+						if !child.MatchesXattrs(xattrs) {
+							a.updateXattrs = true
+							a.xattrs = xattrs
+						}
+					}
+				}
+				acts = append(acts, a)
 				continue
 			}
-			a := entryAction{info: info, declare: true, replace: dirent != nil}
+			a := entryAction{
+				info:       info,
+				declare:    true,
+				replace:    dirent != nil,
+				xattrs:     xattrs,
+				hasXattrs:  scan.needStats && !matchedStat,
+				recordStat: scan.needStats,
+			}
 			if known != nil && !checkChange(&a, dirent, known[name]) {
 				continue
 			}
@@ -759,14 +1030,70 @@ func planDir(dir *unixfs_block.FSTree, infos []fs.FileInfo, known map[string]*bl
 					return nil, nil, err
 				}
 				if child.MatchesFileInfo(info) {
+					if !scan.needStats || matchedStat {
+						continue
+					}
+					if scan.includeXattrs && !child.MatchesXattrs(xattrs) {
+						acts = append(acts, entryAction{
+							info:         info,
+							updateXattrs: true,
+							xattrs:       xattrs,
+							recordStat:   true,
+						})
+						continue
+					}
+					acts = append(acts, entryAction{info: info, recordStatOnly: true})
 					continue
 				}
 			}
-			a := entryAction{info: info, link: true}
+			a := entryAction{
+				info:       info,
+				link:       true,
+				xattrs:     xattrs,
+				hasXattrs:  scan.needStats && !matchedStat,
+				recordStat: scan.needStats,
+			}
 			if known != nil && !checkChange(&a, dirent, known[name]) {
 				continue
 			}
 			acts = append(acts, a)
+		case scan.includeSymlinks && info.Mode()&fs.ModeSymlink != 0:
+			lt := scan.symlinks[name]
+			if dirent.GetIsSymlink() {
+				child, _, err := dir.FollowDirent(matchedIndex)
+				if err != nil {
+					return nil, nil, err
+				}
+				gotParts, gotAbs, err := child.Readlink()
+				if err != nil {
+					return nil, nil, err
+				}
+				if gotAbs == lt.abs && slices.Equal(gotParts, lt.parts) {
+					if !scan.needStats || matchedStat {
+						continue
+					}
+					if scan.includeXattrs && !child.MatchesXattrs(xattrs) {
+						acts = append(acts, entryAction{
+							info:         info,
+							updateXattrs: true,
+							xattrs:       xattrs,
+							recordStat:   true,
+						})
+						continue
+					}
+					acts = append(acts, entryAction{info: info, recordStatOnly: true})
+					continue
+				}
+			}
+			acts = append(acts, entryAction{
+				info:       info,
+				symlink:    true,
+				target:     lt.parts,
+				targetAbs:  lt.abs,
+				xattrs:     xattrs,
+				hasXattrs:  scan.needStats && !matchedStat,
+				recordStat: scan.needStats,
+			})
 		case dirent != nil:
 			addGone(dirent)
 		}
@@ -803,12 +1130,8 @@ func checkChange(a *entryAction, dirent *unixfs_block.Dirent, base *block_store_
 // false when a two-way link, with the bases known, must keep it: a file other
 // than its base, a remote change not applied yet.
 func planGone(d *unixfs_block.Dirent, known map[string]*block_store_filesegment.FolderVersion) (goneEntry, bool) {
-	g := goneEntry{name: d.GetName()}
-	switch {
-	case known == nil:
-	case d.GetIsDirectory():
-		g.dir = true
-	case d.GetIsFile():
+	g := goneEntry{name: d.GetName(), dir: d.GetIsDirectory()}
+	if known != nil && d.GetIsFile() {
 		base := known[g.name]
 		if base == nil || !d.GetNodeRef().EqualsRef(base.GetNodeRef()) {
 			return g, false
@@ -957,6 +1280,25 @@ func (s *folderSync) link(path string, parent []string, name string, a entryActi
 	}
 	delete(s.changing, path)
 
+	// Apply non-ephemeral extended attributes and queue the local EntryStat.
+	if s.includeXattrs {
+		xattrs := a.xattrs
+		if !a.hasXattrs {
+			xattrs, _, err = s.readEntryXattrs(path)
+			if err != nil {
+				return err
+			}
+		}
+		if len(xattrs) != 0 {
+			if err := s.writer().SetXattrs(parent, name, xattrs); err != nil {
+				return err
+			}
+		}
+	}
+	if a.recordStat {
+		s.queueStat(append(slices.Clone(parent[len(s.dest):]), name), info)
+	}
+
 	// Check what the link replaces, and ask for its version.
 	if s.twoWay {
 		if a.prev != nil {
@@ -988,16 +1330,173 @@ func (s *folderSync) link(path string, parent []string, name string, a entryActi
 	return s.commit()
 }
 
+// linkSymlink adds the symbolic link at path to the open batch with any
+// non-ephemeral extended attributes, committing when the batch is full.
+func (s *folderSync) linkSymlink(path string, parent []string, name string, a entryAction) error {
+	// Queue the symlink entry and any captured extended attributes.
+	if err := s.writer().AddSymlink(s.ctx, parent, name, a.target, a.targetAbs, a.info.ModTime()); err != nil {
+		return err
+	}
+	if s.includeXattrs {
+		xattrs := a.xattrs
+		if !a.hasXattrs {
+			var err error
+			xattrs, _, err = s.readEntryXattrs(path)
+			if err != nil {
+				return err
+			}
+		}
+		if len(xattrs) != 0 {
+			if err := s.writer().SetXattrs(parent, name, xattrs); err != nil {
+				return err
+			}
+		}
+	}
+	if a.recordStat {
+		s.queueStat(append(slices.Clone(parent[len(s.dest):]), name), a.info)
+	}
+
+	// Commit when the batch reaches FolderLinkBatchFiles entries.
+	s.pending++
+	if s.pending < FolderLinkBatchFiles {
+		return nil
+	}
+	return s.commit()
+}
+
+// updateEntryXattrs updates only the extended attributes of an existing Drive
+// entry without rewriting its file content.
+func (s *folderSync) updateEntryXattrs(parent []string, name string, a entryAction) error {
+	// Queue the metadata-only xattr update and local stat record.
+	if err := s.writer().SetXattrs(parent, name, a.xattrs); err != nil {
+		return err
+	}
+	if a.recordStat {
+		s.queueStat(append(slices.Clone(parent[len(s.dest):]), name), a.info)
+	}
+
+	// Commit when the batch reaches FolderLinkBatchFiles entries.
+	s.pending++
+	if s.pending < FolderLinkBatchFiles {
+		return nil
+	}
+	return s.commit()
+}
+
+// needEntryStats reports whether this sync maintains local EntryStat records.
+func (s *folderSync) needEntryStats() bool {
+	return s.includeXattrs || s.honorBackupExclude
+}
+
+// readEntryXattrs reads and filters extended attributes for path, reporting
+// whether path carries BackupExcludeXattr.
+func (s *folderSync) readEntryXattrs(path string) ([]*unixfs_block.FSXattr, bool, error) {
+	// Default to local filesystem extended attribute reads when no override is configured.
+	if s.readXattrs == nil {
+		return unixfs_block.ReadDiskXattrs(path)
+	}
+
+	// Run custom reader results through the standard transient and exclusion filter.
+	raw, excluded, err := s.readXattrs(path)
+	if err != nil || excluded {
+		return nil, excluded, err
+	}
+	filtered, filteredExcluded := unixfs_block.FilterXattrs(raw)
+	return filtered, filteredExcluded, nil
+}
+
+// queueStat queues an EntryStat update for rel to persist when the batch commits.
+func (s *folderSync) queueStat(rel []string, info fs.FileInfo) {
+	if !s.needEntryStats() {
+		return
+	}
+	if s.statSet == nil {
+		s.statSet = make(map[string]*block_store_filesegment.EntryStat)
+	}
+	s.statSet[strings.Join(rel, "/")] = entryStatFromInfo(info, false)
+}
+
+// queueExcludedStat queues an excluded EntryStat for rel so unchanged excluded
+// entries skip listxattr syscalls on later incremental runs.
+func (s *folderSync) queueExcludedStat(rel []string, info fs.FileInfo) {
+	if !s.needEntryStats() {
+		return
+	}
+	if s.statSet == nil {
+		s.statSet = make(map[string]*block_store_filesegment.EntryStat)
+	}
+	s.statSet[strings.Join(rel, "/")] = entryStatFromInfo(info, true)
+}
+
+// queueStatDrop queues removal of EntryStat records for rel, dropping the
+// whole subtree when isDir is set.
+func (s *folderSync) queueStatDrop(rel []string, isDir bool) {
+	if !s.needEntryStats() {
+		return
+	}
+	if isDir {
+		s.statDropTrees = append(s.statDropTrees, rel)
+		return
+	}
+	s.statDrop = append(s.statDrop, rel)
+}
+
+// recordEntryStats persists queued EntryStat additions and removals in the index.
+func (s *folderSync) recordEntryStats() error {
+	// Drop removed directory subtrees before writing individual stat updates.
+	for _, dir := range s.statDropTrees {
+		if err := s.idx.DropEntryStatsUnder(s.ctx, s.folder, dir); err != nil {
+			return err
+		}
+	}
+	return s.idx.SetEntryStats(s.ctx, s.folder, s.statSet, s.statDrop)
+}
+
+// entryStatFromInfo builds an EntryStat from a local lstat FileInfo.
+func entryStatFromInfo(info fs.FileInfo, excluded bool) *block_store_filesegment.EntryStat {
+	return &block_store_filesegment.EntryStat{
+		Size:       info.Size(),
+		ModTime:    info.ModTime().UnixNano(),
+		ChangeTime: block_store_filesegment.StatChangeTime(info),
+		Mode:       uint32(info.Mode().Perm()),
+		Excluded:   excluded,
+	}
+}
+
+// entryStatMatches reports whether info matches the recorded EntryStat,
+// including a non-zero ctime so xattr edits are never skipped.
+func entryStatMatches(stat *block_store_filesegment.EntryStat, info fs.FileInfo) bool {
+	// Require both a recorded stat and a platform ctime before comparing fields.
+	if stat == nil {
+		return false
+	}
+	ctime := block_store_filesegment.StatChangeTime(info)
+	if ctime == 0 {
+		return false
+	}
+	return stat.GetSize() == info.Size() &&
+		stat.GetModTime() == info.ModTime().UnixNano() &&
+		stat.GetChangeTime() == ctime &&
+		stat.GetMode() == uint32(info.Mode().Perm())
+}
+
 // commit commits the open batch in one World transaction and reports the
 // totals.
 func (s *folderSync) commit() error {
-	// Commit the batch, if any.
+	// Flush stat-only updates when no World batch was opened.
 	if s.batch == nil {
-		return nil
+		err := s.recordEntryStats()
+		s.release()
+		return err
 	}
+
+	// Commit the batch, then record two-way versions and local EntryStats.
 	err := s.batch.Commit(s.ctx)
 	if err == nil {
 		err = s.recordVersions()
+	}
+	if err == nil {
+		err = s.recordEntryStats()
 	}
 	s.release()
 	if err != nil {
@@ -1036,11 +1535,12 @@ func (s *folderSync) recordVersions() error {
 	return s.idx.SetFolderVersions(s.ctx, s.folder, set, s.dropped)
 }
 
-// release drops the open batch and the versions it would have recorded.
+// release drops the open batch and any uncommitted version or stat updates.
 func (s *folderSync) release() {
 	if s.batch != nil {
 		s.batch.Release()
 		s.batch = nil
 	}
 	s.wants, s.dropped = nil, nil
+	s.statSet, s.statDrop, s.statDropTrees = nil, nil, nil
 }

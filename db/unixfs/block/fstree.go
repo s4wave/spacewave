@@ -153,6 +153,23 @@ func (f *FSTree) ImportXattrs(xattrs []*FSXattr) {
 	}
 }
 
+// ReplaceXattrs replaces the inode's extended attributes with a sorted copy of
+// xattrs and marks the inode dirty when the set changed.
+func (f *FSTree) ReplaceXattrs(xattrs []*FSXattr) {
+	next := CloneXattrs(xattrs)
+	if XattrsEqual(f.node.GetXattrs(), next) {
+		return
+	}
+	f.node.Xattrs = next
+	f.bcs.MarkDirty()
+}
+
+// MatchesXattrs reports whether the inode holds the exact sorted extended
+// attributes in xattrs.
+func (f *FSTree) MatchesXattrs(xattrs []*FSXattr) bool {
+	return XattrsEqual(f.node.GetXattrs(), xattrs)
+}
+
 // InitFileWithReader builds the inode's file content from a reader.
 // The caller must have created and marked the inode dirty before calling.
 func (f *FSTree) InitFileWithReader(ctx context.Context, rdr io.Reader, opts *blob.BuildBlobOpts) error {

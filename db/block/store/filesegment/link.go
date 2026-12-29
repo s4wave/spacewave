@@ -87,7 +87,7 @@ func linkFileOnce(
 	if err != nil {
 		return nil, err
 	}
-	modTime, size := fi.ModTime().UnixNano(), fi.Size()
+	modTime, changeTime, size := fi.ModTime().UnixNano(), StatChangeTime(fi), fi.Size()
 
 	// Inline a small file, dropping any ranges an earlier, larger version left.
 	// A file that grew since the stat is chunked from its start.
@@ -137,12 +137,13 @@ func linkFileOnce(
 		// Keep the chunk's range.
 		refs = append(refs, c.GetDataRef())
 		segs = append(segs, &Segment{
-			Path:      path,
-			Offset:    int64(c.GetStart()), //nolint:gosec // a chunk lies within the file, whose size is an int64.
-			Length:    int64(c.GetSize()),  //nolint:gosec // as above.
-			ModTime:   modTime,
-			Size:      size,
-			BlockSize: int64(blockSize),
+			Path:       path,
+			Offset:     int64(c.GetStart()), //nolint:gosec // a chunk lies within the file, whose size is an int64.
+			Length:     int64(c.GetSize()),  //nolint:gosec // as above.
+			ModTime:    modTime,
+			Size:       size,
+			BlockSize:  int64(blockSize),
+			ChangeTime: changeTime,
 		})
 		return nil
 	})

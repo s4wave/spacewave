@@ -31,6 +31,11 @@ const rootKeyPrefix = "f/"
 // directory's files and subdirectories share a key prefix.
 const versionKeyPrefix = "v/"
 
+// entryStatKeyPrefix prefixes the key of one captured entry's EntryStat:
+// the prefix, the folder, a zero byte, and the entry's path relative to the
+// folder with its components joined by slashes.
+const entryStatKeyPrefix = "s/"
+
 // Index is the SegmentIndex of one Space: one entry per ref and path, holding
 // the linked file range that held the ref's block, and one entry per path
 // holding the refs of its ranges, the file-system identity of each linked
@@ -388,6 +393,119 @@ func versionDirPrefix(folder string, dir []string) []byte {
 // slashes, in the linked folder at folder.
 func versionKey(folder, rel string) []byte {
 	return []byte(versionKeyPrefix + folder + "\x00" + rel)
+}
+
+// EntryStats returns the EntryStat records for entries directly in the
+// directory dir, a path relative to the linked folder at folder, by name.
+// It reads one key per direct entry and seeks past each subdirectory's keys.
+func (x *Index) EntryStats(ctx context.Context, folder string, dir []string) (map[string]*EntryStat, error) {
+	// Iterate the directory's stat keys in order.
+	prefix := entryStatDirPrefix(folder, dir)
+	tx, err := x.store.NewTransaction(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Discard()
+	it := tx.Iterate(ctx, prefix, true, false)
+	defer it.Close()
+
+	// Decode each direct entry and skip keys belonging to subdirectories.
+	entries := make(map[string]*EntryStat)
+	for ok := it.Next(); ok; {
+		rest := string(it.Key()[len(prefix):])
+		if name, _, sub := strings.Cut(rest, "/"); sub {
+			if err := it.Seek(append(append(slices.Clone(prefix), name...), '/'+1)); err != nil {
+				return nil, err
+			}
+			ok = it.Valid()
+			continue
+		}
+		data, err := it.Value()
+		if err != nil {
+			return nil, err
+		}
+		st := &EntryStat{}
+		if err := st.UnmarshalVT(data); err != nil {
+			return nil, err
+		}
+		entries[rest] = st
+		ok = it.Next()
+	}
+	return entries, it.Err()
+}
+
+// SetEntryStats records the stats in set, by path relative to the linked
+// folder at folder with its components joined by slashes, and drops the stats
+// at the paths drop, in one write.
+func (x *Index) SetEntryStats(ctx context.Context, folder string, set map[string]*EntryStat, drop [][]string) error {
+	// Skip an empty write.
+	if len(set) == 0 && len(drop) == 0 {
+		return nil
+	}
+	tx, err := x.store.NewTransaction(ctx, true)
+	if err != nil {
+		return err
+	}
+	defer tx.Discard()
+
+	// Drop before setting so a path present in both keeps its new stat.
+	for _, rel := range drop {
+		if err := tx.Delete(ctx, entryStatKey(folder, strings.Join(rel, "/"))); err != nil {
+			return err
+		}
+	}
+	for rel, st := range set {
+		if err := putOrDelete(ctx, tx, entryStatKey(folder, rel), st, false); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+// DropEntryStatsUnder removes the EntryStat for dir itself and every entry
+// recorded beneath dir in one write.
+func (x *Index) DropEntryStatsUnder(ctx context.Context, folder string, dir []string) error {
+	// Collect every stat key beneath dir inside one write transaction.
+	tx, err := x.store.NewTransaction(ctx, true)
+	if err != nil {
+		return err
+	}
+	defer tx.Discard()
+	prefix := entryStatDirPrefix(folder, dir)
+	var keys [][]byte
+	if len(dir) != 0 {
+		keys = append(keys, entryStatKey(folder, strings.Join(dir, "/")))
+	}
+	if err := tx.ScanPrefix(ctx, prefix, func(key, _ []byte) error {
+		keys = append(keys, slices.Clone(key))
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	// Delete the collected keys and commit.
+	for _, key := range keys {
+		if err := tx.Delete(ctx, key); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+// entryStatDirPrefix returns the key prefix of stats under the directory dir
+// of the linked folder at folder.
+func entryStatDirPrefix(folder string, dir []string) []byte {
+	key := []byte(entryStatKeyPrefix + folder + "\x00")
+	for _, name := range dir {
+		key = append(append(key, name...), '/')
+	}
+	return key
+}
+
+// entryStatKey returns the key of the stat of the entry at rel, joined by
+// slashes, in the linked folder at folder.
+func entryStatKey(folder, rel string) []byte {
+	return []byte(entryStatKeyPrefix + folder + "\x00" + rel)
 }
 
 // DropPath removes every segment of path in one write.

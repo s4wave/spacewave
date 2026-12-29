@@ -40,6 +40,11 @@ export interface Segment {
    * block reports without reading the file.
    */
   blockSize?: bigint
+  /**
+   * ChangeTime is the file's status-change time (ctime) when it was linked,
+   * in Unix nanoseconds, or 0 on platforms without ctime.
+   */
+  changeTime?: bigint
 }
 
 export const Segment: MessageType<Segment> =
@@ -52,6 +57,7 @@ export const Segment: MessageType<Segment> =
       [4, 'mod_time', 3],
       [5, 'size', 3],
       [6, 'block_size', 3],
+      [7, 'change_time', 3],
     ],
   )
 
@@ -87,6 +93,11 @@ export interface FolderVersion {
    * them. Only a file with this digest holds the version.
    */
   digest?: Uint8Array
+  /**
+   * ChangeTime is the file's status-change time (ctime), in Unix nanoseconds,
+   * or 0 on platforms without ctime.
+   */
+  changeTime?: bigint
 }
 
 export const FolderVersion: MessageType<FolderVersion> =
@@ -98,6 +109,51 @@ export const FolderVersion: MessageType<FolderVersion> =
       [3, 'mod_time', 3],
       [4, 'mode', 13],
       [5, 'digest', 12],
+      [6, 'change_time', 3],
+    ],
+  )
+
+/**
+ * EntryStat records the local filesystem stat of one captured entry so
+ * incremental passes detect metadata changes (including extended attribute
+ * edits via ctime) without calling listxattr on unchanged entries.
+ *
+ * @generated from message block.store.filesegment.EntryStat
+ */
+export interface EntryStat {
+  /**
+   * Size is the entry's size in bytes.
+   */
+  size?: bigint
+  /**
+   * ModTime is the entry's modification time in Unix nanoseconds.
+   */
+  modTime?: bigint
+  /**
+   * ChangeTime is the entry's status-change time (ctime) in Unix
+   * nanoseconds, or 0 on platforms without ctime.
+   */
+  changeTime?: bigint
+  /**
+   * Mode is the entry's permission bits.
+   */
+  mode?: number
+  /**
+   * Excluded reports that the entry carried com.apple.metadata:com_apple_backup_excludeItem
+   * so unchanged excluded paths skip listxattr syscalls on incremental runs.
+   */
+  excluded?: boolean
+}
+
+export const EntryStat: MessageType<EntryStat> =
+  /* @__PURE__ */ createMessageType<EntryStat>(
+    'block.store.filesegment.EntryStat',
+    () => [
+      [1, 'size', 3],
+      [2, 'mod_time', 3],
+      [3, 'change_time', 3],
+      [4, 'mode', 13],
+      [5, 'excluded', 8],
     ],
   )
 

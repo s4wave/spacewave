@@ -473,3 +473,87 @@ func TestLinkedFileReadsAfterTransformSwitch(t *testing.T) {
 		t.Fatalf("%d hash misses for changed bytes, want 1", n)
 	}
 }
+
+// TestSegmentChangeTimeAndEntryStats verifies that LinkFile records non-zero
+// ctime on Segment entries and that EntryStats reads one directory without
+// leaking subdirectory or sibling-prefix entries.
+func TestSegmentChangeTimeAndEntryStats(t *testing.T) {
+	// Link a file and confirm its Segment stores the file's ctime.
+	ctx := t.Context()
+	xfrm := spaceTransform(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "tagged.bin")
+	writeRandom(t, path, 256<<10, 41)
+	fi, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCtime := StatChangeTime(fi)
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+		if wantCtime == 0 {
+			t.Fatal("StatChangeTime returned 0 on unix")
+		}
+	}
+	idx := newIndex()
+	bl, err := LinkFile(ctx, idx, path, nil, xfrm, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	segs, err := idx.Lookup(ctx, bl.GetChunkIndex().GetChunks()[0].GetDataRef())
+	if err != nil || len(segs) != 1 {
+		t.Fatalf("lookup returned %d segments, err %v", len(segs), err)
+	}
+	if segs[0].GetChangeTime() != wantCtime {
+		t.Fatalf("segment ctime = %d, want %d", segs[0].GetChangeTime(), wantCtime)
+	}
+
+	// Store direct and nested EntryStats with tricky sibling prefixes.
+	set := map[string]*EntryStat{
+		"d1":       {Size: 0, ModTime: 10, ChangeTime: 11, Mode: 0o755},
+		"d1-other": {Size: 5, ModTime: 12, ChangeTime: 13, Mode: 0o644},
+		"d1.txt":   {Size: 6, ModTime: 14, ChangeTime: 15, Mode: 0o600},
+		"d1/child": {Size: 7, ModTime: 16, ChangeTime: 17, Mode: 0o644},
+		"d10":      {Size: 8, ModTime: 18, ChangeTime: 19, Mode: 0o755},
+	}
+	if err := idx.SetEntryStats(ctx, dir, set, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reading the root directory returns all four direct entries and skips d1/child.
+	rootStats, err := idx.EntryStats(ctx, dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rootStats) != 4 || rootStats["d1"] == nil || rootStats["d1-other"] == nil || rootStats["d1.txt"] == nil || rootStats["d10"] == nil {
+		t.Fatalf("unexpected root EntryStats keys: %v", rootStats)
+	}
+	if rootStats["d1/child"] != nil {
+		t.Fatal("root EntryStats leaked nested child")
+	}
+
+	// Reading d1 returns only child, and DropEntryStatsUnder removes d1 and its children.
+	subStats, err := idx.EntryStats(ctx, dir, []string{"d1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(subStats) != 1 || subStats["child"].GetChangeTime() != 17 {
+		t.Fatalf("unexpected sub EntryStats: %v", subStats)
+	}
+	if err := idx.DropEntryStatsUnder(ctx, dir, []string{"d1"}); err != nil {
+		t.Fatal(err)
+	}
+	rootAfter, err := idx.EntryStats(ctx, dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rootAfter) != 3 || rootAfter["d1"] != nil || rootAfter["d1-other"] == nil || rootAfter["d10"] == nil {
+		t.Fatalf("root EntryStats after drop: %v", rootAfter)
+	}
+	subAfter, err := idx.EntryStats(ctx, dir, []string{"d1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(subAfter) != 0 {
+		t.Fatalf("sub EntryStats after drop: %v", subAfter)
+	}
+}

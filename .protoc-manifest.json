@@ -2623,7 +2623,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block/store/filesegment": {
-          "hash": "29d0510004e17799f1d8a2b5dfc672fd57cf750d6aea5a6ea3d6c8f14cc359f4",
+          "hash": "695f252ae0aa551059bd88f4b1f6847fc70a45553d3e121d75d899027f8bcd58",
           "generatedFiles": [
             "db/block/store/filesegment/filesegment.pb.go",
             "db/block/store/filesegment/filesegment.pb.ts"
@@ -5997,6 +5997,22 @@
           ],
           "protoFiles": [
             "sdk/flowgraph/flowgraph.proto"
+          ]
+        }
+      }
+    },
+    "dcf984d4b75ded965dda94e36b2a402be6061ae86e57a0cae5d49a0e9e9dd41d": {
+      "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
+      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
+      "packages": {
+        "github.com/s4wave/spacewave/db/block/store/filesegment": {
+          "hash": "695f252ae0aa551059bd88f4b1f6847fc70a45553d3e121d75d899027f8bcd58",
+          "generatedFiles": [
+            "db/block/store/filesegment/filesegment.pb.go",
+            "db/block/store/filesegment/filesegment.pb.ts"
+          ],
+          "protoFiles": [
+            "db/block/store/filesegment/filesegment.proto"
           ]
         }
       }

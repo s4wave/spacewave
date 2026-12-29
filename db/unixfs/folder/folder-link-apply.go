@@ -681,10 +681,11 @@ func (s *folderSync) applyDelete(rel []string, base *block_store_filesegment.Fol
 // statVersion returns the version with node reference ref and the stat info.
 func statVersion(ref *block.BlockRef, info fs.FileInfo) *block_store_filesegment.FolderVersion {
 	return &block_store_filesegment.FolderVersion{
-		NodeRef: ref.Clone(),
-		Size:    info.Size(),
-		ModTime: info.ModTime().UnixNano(),
-		Mode:    uint32(info.Mode().Perm()),
+		NodeRef:    ref.Clone(),
+		Size:       info.Size(),
+		ModTime:    info.ModTime().UnixNano(),
+		Mode:       uint32(info.Mode().Perm()),
+		ChangeTime: block_store_filesegment.StatChangeTime(info),
 	}
 }
 

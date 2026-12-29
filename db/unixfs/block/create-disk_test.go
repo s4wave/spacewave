@@ -197,3 +197,35 @@ func TestCreateFromDiskFiltersTransientXattrs(t *testing.T) {
 		}
 	})
 }
+
+// TestFilterXattrsAndBackupExclude verifies ephemeral macOS xattr filtering,
+// deterministic sorting of retained attributes, and backup-exclusion detection.
+func TestFilterXattrsAndBackupExclude(t *testing.T) {
+	// Filter mixed ephemeral and non-ephemeral attributes.
+	in := []*FSXattr{
+		{Name: "com.apple.quarantine", Value: []byte("q")},
+		{Name: "com.apple.lastuseddate#PS", Value: []byte("d")},
+		{Name: "com.apple.macl", Value: []byte("m")},
+		{Name: "com.apple.metadata:kMDItemWhereFroms", Value: []byte("w")},
+		{Name: "com.apple.metadata:_kMDItemUserTags", Value: []byte("Red\n6")},
+		{Name: "com.apple.FinderInfo", Value: []byte("finder")},
+	}
+	got, excluded := FilterXattrs(in)
+	if excluded {
+		t.Fatal("unexpected backup exclusion")
+	}
+	want := []*FSXattr{
+		{Name: "com.apple.FinderInfo", Value: []byte("finder")},
+		{Name: "com.apple.metadata:_kMDItemUserTags", Value: []byte("Red\n6")},
+	}
+	if !XattrsEqual(got, want) {
+		t.Fatalf("FilterXattrs = %v, want %v", got, want)
+	}
+
+	// Detect BackupExcludeXattr immediately.
+	withExclude := append(in, &FSXattr{Name: BackupExcludeXattr, Value: []byte("com.apple.backupd")})
+	got, excluded = FilterXattrs(withExclude)
+	if !excluded || len(got) != 0 {
+		t.Fatalf("FilterXattrs with exclude = (%v, %v), want (nil, true)", got, excluded)
+	}
+}

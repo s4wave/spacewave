@@ -55,6 +55,11 @@ type pendingEntry struct {
 	// remove removes the entry, and with a directory its subtree, instead of
 	// adding one. The other fields are unset.
 	remove bool
+	// setXattrs replaces the extended attributes on the named entry without
+	// altering its contents or node type.
+	setXattrs bool
+	// xattrs holds the sorted extended attributes applied when setXattrs is set.
+	xattrs []*unixfs_block.FSXattr
 }
 
 // pendingDir holds accumulated entries keyed by their parent path.
@@ -506,6 +511,29 @@ func (b *BatchFSWriter) AddSymlink(
 	return nil
 }
 
+// SetXattrs replaces the extended attributes of the entry name under
+// parentPath at Commit time without modifying its contents or node type.
+// Callers may invoke SetXattrs after AddFile, AddFileBlob, AddDir, or
+// AddSymlink in the same batch, or alone to update metadata on an existing
+// entry.
+func (b *BatchFSWriter) SetXattrs(parentPath []string, name string, xattrs []*unixfs_block.FSXattr) error {
+	// Validate the entry before queuing its extended attributes.
+	if err := b.checkOpen(); err != nil {
+		return err
+	}
+	if name == "" {
+		return unixfs_errors.ErrEmptyPath
+	}
+
+	// Queue the sorted extended attribute copy under its parent directory.
+	b.addPending(parentPath, pendingEntry{
+		name:      name,
+		setXattrs: true,
+		xattrs:    unixfs_block.CloneXattrs(xattrs),
+	})
+	return nil
+}
+
 // Commit flushes every accumulated entry to the world object under a single
 // AccessObjectState call. Touched directories are merged in depth-ascending
 // order so a parent directory exists in the FSTree before any of its children
@@ -683,10 +711,10 @@ func (b *BatchFSWriter) mergePendingDir(
 		prefix += "\x00"
 	}
 	for i := range pd.entries {
-		// Forget the directory an entry other than a directory replaces.
+		// Forget the directory an entry other than a directory or xattr update replaces.
 		e := &pd.entries[i]
 		childKey := prefix + e.name
-		if e.remove || e.nodeType != unixfs_block.NodeType_NodeType_DIRECTORY {
+		if e.remove || (!e.setXattrs && e.nodeType != unixfs_block.NodeType_NodeType_DIRECTORY) {
 			delete(resolvedDirs, childKey)
 		}
 
@@ -696,6 +724,23 @@ func (b *BatchFSWriter) mergePendingDir(
 			if _, err := dir.Remove([]string{e.name}, nil); err != nil {
 				return err
 			}
+			continue
+		}
+
+		// Update extended attributes on the resolved or existing child node.
+		if e.setXattrs {
+			child := resolvedDirs[childKey]
+			if child == nil {
+				var err error
+				child, _, err = dir.LookupFollowDirent(e.name)
+				if err != nil {
+					return err
+				}
+			}
+			if child == nil {
+				return unixfs_errors.ErrNotExist
+			}
+			child.ReplaceXattrs(e.xattrs)
 			continue
 		}
 

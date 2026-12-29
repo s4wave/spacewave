@@ -31,6 +31,19 @@ type modTimeSetter interface {
 	Chtimes(name string, atime, mtime time.Time) error
 }
 
+// permSetter is a disk-backed BillyFS that can set exact permission bits
+// without being masked by the process umask.
+type permSetter interface {
+	// SetPerm sets the permission bits of the named disk file or directory.
+	SetPerm(name string, mode fs.FileMode) error
+}
+
+// xattrSetter is a BillyFS that can set extended attributes on an entry.
+type xattrSetter interface {
+	// SetXattrs writes extended attributes onto the named entry.
+	SetXattrs(name string, xattrs []unixfs.FSXattr) error
+}
+
 // BillyFS has the needed billy filesystem interfaces.
 type BillyFS interface {
 	billy.Basic
@@ -66,14 +79,14 @@ func SyncToBilly(
 	deleteMode DeleteMode,
 	filterCb FilterCb,
 ) error {
-	return syncToBilly(ctx, bfs, fsHandle, deleteMode, filterCb, false, nil)
+	return syncToBilly(ctx, bfs, fsHandle, deleteMode, filterCb, false, nil, SyncOptions{})
 }
 
 // SyncToScratch adds the contents of the UnixFS to a scratch filesystem. It
 // keeps every byte of a link's target, where SyncToBilly cleans it, because
 // nothing can follow a link in a scratch filesystem.
 func SyncToScratch(ctx context.Context, scratch *unixfs_scratch.FS, fsHandle *unixfs.FSHandle) error {
-	return syncToBilly(ctx, scratch, fsHandle, DeleteMode_DeleteMode_NONE, nil, false, nil)
+	return syncToBilly(ctx, scratch, fsHandle, DeleteMode_DeleteMode_NONE, nil, false, nil, SyncOptions{})
 }
 
 // SyncToBillyContents compares regular-file bytes even when size and mtime match.
@@ -87,7 +100,7 @@ func SyncToBillyContents(
 	filterCb FilterCb,
 	changeCb ChangeCb,
 ) error {
-	return syncToBilly(ctx, bfs, fsHandle, deleteMode, filterCb, true, changeCb)
+	return syncToBilly(ctx, bfs, fsHandle, deleteMode, filterCb, true, changeCb, SyncOptions{})
 }
 
 // syncToBilly applies the selected deletion policy and content comparison mode.
@@ -99,6 +112,7 @@ func syncToBilly(
 	filterCb FilterCb,
 	compareContents bool,
 	changeCb ChangeCb,
+	opts SyncOptions,
 ) error {
 	// Skip a released source or a missing destination.
 	if fsHandle.CheckReleased() {
@@ -109,11 +123,21 @@ func syncToBilly(
 	}
 
 	// Stat destination symlinks themselves when the filesystem supports them.
-	s := &billySync{bfs: bfs, stat: bfs.Stat, filterCb: filterCb, compareContents: compareContents, changeCb: changeCb}
+	s := &billySync{
+		bfs:                bfs,
+		stat:               bfs.Stat,
+		filterCb:           filterCb,
+		compareContents:    compareContents,
+		changeCb:           changeCb,
+		preserveXattrs:     opts.PreserveXattrs,
+		preserveLinkTarget: opts.PreserveLinkTarget,
+	}
 	if s.symlink, _ = bfs.(billy.Symlink); s.symlink != nil {
 		s.stat = s.symlink.Lstat
 	}
 	s.chtimes, _ = bfs.(modTimeSetter)
+	s.perms, _ = bfs.(permSetter)
+	s.xattrs, _ = bfs.(xattrSetter)
 	defer s.scrub()
 
 	// Walk the source once per phase of the deletion policy.
@@ -150,6 +174,14 @@ type billySync struct {
 	symlink billy.Symlink
 	// chtimes is bfs when it can set modification times, or nil.
 	chtimes modTimeSetter
+	// perms is bfs when it can set exact disk permission bits, or nil.
+	perms permSetter
+	// xattrs is bfs when it can set extended attributes, or nil.
+	xattrs xattrSetter
+	// preserveXattrs enables restoring extended attributes onto disk.
+	preserveXattrs bool
+	// preserveLinkTarget preserves raw symlink targets without path.Clean.
+	preserveLinkTarget bool
 	// filterCb selects the paths to sync, or is nil.
 	filterCb FilterCb
 	// compareContents compares files of equal size and modification time.
@@ -247,11 +279,18 @@ func (s *billySync) visit(ctx context.Context, e syncEntry, doDelete, doWrite bo
 // syncDir syncs a directory itself and returns its children to visit, which the
 // caller releases even when syncDir fails.
 func (s *billySync) syncDir(ctx context.Context, e syncEntry, perm fs.FileMode, doDelete, doWrite bool) ([]syncEntry, error) {
-	// Create the destination in case it does not exist. A walk that does not
-	// write has already found it.
+	// Create the destination in case it does not exist and apply its metadata.
 	if doWrite {
 		if err := s.bfs.MkdirAll(e.outPath, perm); err != nil {
 			return nil, &fs.PathError{Op: "mkdir", Path: e.outPath, Err: err}
+		}
+		if e.outPath != "" && s.perms != nil && perm != 0 && perm&0o200 != 0 {
+			if err := s.perms.SetPerm(e.outPath, perm); err != nil {
+				return nil, &fs.PathError{Op: "chmod", Path: e.outPath, Err: err}
+			}
+		}
+		if err := s.applyXattrs(ctx, e); err != nil {
+			return nil, err
 		}
 	}
 
@@ -354,7 +393,7 @@ func (s *billySync) syncSymlink(ctx context.Context, e syncEntry) error {
 		return &fs.PathError{Op: "readlink", Path: e.srcPath, Err: err}
 	}
 	target := unixfs.JoinPath(linkPath, linkPathIsAbs)
-	if _, ok := s.bfs.(*unixfs_scratch.FS); ok {
+	if _, ok := s.bfs.(*unixfs_scratch.FS); ok || s.preserveLinkTarget {
 		target = unixfs.JoinLinkTarget(linkPath, linkPathIsAbs)
 	}
 
@@ -375,6 +414,9 @@ func (s *billySync) syncSymlink(ctx context.Context, e syncEntry) error {
 
 	// The error is already a fs.PathError.
 	if err := s.symlink.Symlink(target, e.outPath); err != nil {
+		return err
+	}
+	if err := s.applyXattrs(ctx, e); err != nil {
 		return err
 	}
 	if s.changeCb != nil {
@@ -431,9 +473,15 @@ func (s *billySync) syncFile(ctx context.Context, e syncEntry, info fs.FileInfo)
 		return &fs.PathError{Op: "write", Path: e.outPath, Err: err}
 	}
 
-	// Record the source modification time after the content, so a file
-	// left partly written by an interrupted sync is never taken as identical.
-	// Skip unchanged content when comparing contents to keep watchers idle.
+	// Restore exact permission bits, extended attributes, and modification time.
+	if s.perms != nil && info.Mode().Perm() != 0 {
+		if err := s.perms.SetPerm(e.outPath, info.Mode().Perm()); err != nil {
+			return &fs.PathError{Op: "chmod", Path: e.outPath, Err: err}
+		}
+	}
+	if err := s.applyXattrs(ctx, e); err != nil {
+		return err
+	}
 	if s.chtimes != nil && (changed || !s.compareContents) {
 		if err := s.chtimes.Chtimes(e.outPath, modTime, modTime); err != nil {
 			return &fs.PathError{Op: "chtimes", Path: e.outPath, Err: err}
@@ -441,6 +489,25 @@ func (s *billySync) syncFile(ctx context.Context, e syncEntry, info fs.FileInfo)
 	}
 	if changed && s.changeCb != nil {
 		s.changeCb(e.outPath, writeKind(statErr))
+	}
+	return nil
+}
+
+// applyXattrs restores extended attributes from the source node when enabled.
+func (s *billySync) applyXattrs(ctx context.Context, e syncEntry) error {
+	// Skip attribute writes unless opt-in restoration is enabled.
+	if !s.preserveXattrs || s.xattrs == nil {
+		return nil
+	}
+	xattrs, err := e.handle.GetXattrs(ctx)
+	if err != nil {
+		return &fs.PathError{Op: "getxattr", Path: e.srcPath, Err: err}
+	}
+	if len(xattrs) == 0 {
+		return nil
+	}
+	if err := s.xattrs.SetXattrs(e.outPath, xattrs); err != nil {
+		return &fs.PathError{Op: "setxattr", Path: e.outPath, Err: err}
 	}
 	return nil
 }

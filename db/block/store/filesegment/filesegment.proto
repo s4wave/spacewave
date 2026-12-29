@@ -21,6 +21,9 @@ message Segment {
   // BlockSize is the length of the range's encoded block, which a stat of the
   // block reports without reading the file.
   int64 block_size = 6;
+  // ChangeTime is the file's status-change time (ctime) when it was linked,
+  // in Unix nanoseconds, or 0 on platforms without ctime.
+  int64 change_time = 7;
 }
 
 // FolderVersion is the Drive version of one file of a two-way linked folder
@@ -41,6 +44,27 @@ message FolderVersion {
   // Digest is the SHA-256 of the file's bytes, empty when no read proved
   // them. Only a file with this digest holds the version.
   bytes digest = 5;
+  // ChangeTime is the file's status-change time (ctime), in Unix nanoseconds,
+  // or 0 on platforms without ctime.
+  int64 change_time = 6;
+}
+
+// EntryStat records the local filesystem stat of one captured entry so
+// incremental passes detect metadata changes (including extended attribute
+// edits via ctime) without calling listxattr on unchanged entries.
+message EntryStat {
+  // Size is the entry's size in bytes.
+  int64 size = 1;
+  // ModTime is the entry's modification time in Unix nanoseconds.
+  int64 mod_time = 2;
+  // ChangeTime is the entry's status-change time (ctime) in Unix
+  // nanoseconds, or 0 on platforms without ctime.
+  int64 change_time = 3;
+  // Mode is the entry's permission bits.
+  uint32 mode = 4;
+  // Excluded reports that the entry carried com.apple.metadata:com_apple_backup_excludeItem
+  // so unchanged excluded paths skip listxattr syscalls on incremental runs.
+  bool excluded = 5;
 }
 
 // PathRefs is the SegmentIndex value of one path: the refs its segments hold,
