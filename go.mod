@@ -31,13 +31,13 @@ require (
 	github.com/aperturerobotics/cayley v0.15.1-0.20261220062423-0cee07c54bf8
 	github.com/aperturerobotics/cli v1.2.0 // latest
 	github.com/aperturerobotics/common v0.38.5-0.20261204201402-7a830351f5b5
-	github.com/aperturerobotics/controllerbus v0.53.6-0.20261229013112-122bc403e83a // master
+	github.com/aperturerobotics/controllerbus v0.53.6-0.20261229014806-5deff94691ab // master
 	github.com/aperturerobotics/cpp-yamux v0.0.0-20261024231300-09c82549af7a
 	github.com/aperturerobotics/esbuild v0.24.1-0.20260219011422-6d4b923e2023 // https://github.com/evanw/esbuild/pull/3413 [rejected]
 	github.com/aperturerobotics/fastjson v0.1.2-0.20261024220211-b654d1d5b5aa
 	github.com/aperturerobotics/fsnotify v1.9.1-0.20261120090407-765f22ccaa33 // master
 	github.com/aperturerobotics/go-brotli-decoder v1.3.0
-	github.com/aperturerobotics/go-kvfile v0.10.1-0.20261223094147-646fce19a3ba // master
+	github.com/aperturerobotics/go-kvfile v0.10.1-0.20261229015237-534fa4236db5 // master
 	github.com/aperturerobotics/go-multiaddr v0.17.1-0.20260514224402-c193991c3ce5
 	github.com/aperturerobotics/go-prometheus-client-lite v1.23.3-0.20261024041454-92147463582b
 	github.com/aperturerobotics/go-websocket v1.8.15-0.20261229012931-a101c37ccc23
@@ -45,7 +45,7 @@ require (
 	github.com/aperturerobotics/isojs v0.0.0-20261226202135-94e2bd72b044
 	github.com/aperturerobotics/json-iterator-lite v1.1.0 // latest
 	github.com/aperturerobotics/protobuf-go-lite v0.20.0 // master
-	github.com/aperturerobotics/starpc v0.52.7-0.20261229013021-45bc8fb92802 // master
+	github.com/aperturerobotics/starpc v0.52.7-0.20261229015237-233daad6c3c2 // master
 	github.com/aperturerobotics/util v1.34.10-0.20261229012707-2a608f41c848 // master
 	github.com/cespare/xxhash/v2 v2.3.0
 	github.com/cloudflare/circl v1.6.5
