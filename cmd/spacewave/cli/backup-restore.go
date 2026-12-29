@@ -14,7 +14,7 @@ import (
 	"github.com/pkg/errors"
 	backup_macos_preferences "github.com/s4wave/spacewave/core/backup/macos/preferences"
 	backup_restore "github.com/s4wave/spacewave/core/backup/restore"
-	space_backup "github.com/s4wave/spacewave/core/space/backup"
+	space_backup_restore "github.com/s4wave/spacewave/core/space/backup/restore"
 	"github.com/s4wave/spacewave/db/world"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
@@ -472,7 +472,7 @@ func (a *backupRestoreArgs) openColdStartRuntime(ctx context.Context) (*backupRe
 
 	// Mount the sealed off-Mac snapshot read-only over one shared PackStore.
 	le := logrus.NewEntry(logrus.StandardLogger())
-	mounted, err := space_backup.Mount(ctx, le, objects, bucket, prefix, "", unseal)
+	mounted, err := space_backup_restore.Mount(ctx, le, objects, bucket, prefix, "", unseal)
 	if err != nil {
 		closeObjects()
 		return nil, err

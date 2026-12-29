@@ -1,4 +1,4 @@
-package space_backup
+package space_backup_restore
 
 // SpaceInventory lists the restorable objects discovered in a mounted backup.
 type SpaceInventory struct {

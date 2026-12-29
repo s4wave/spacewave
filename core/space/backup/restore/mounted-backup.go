@@ -1,4 +1,7 @@
-package space_backup
+// Package space_backup_restore mounts sealed Space backups read-only over a
+// shared PackStore, extracts UnixFS trees and Git repositories to disk, and
+// rehydrates fresh writable Spaces.
+package space_backup_restore
 
 import (
 	"context"
@@ -10,14 +13,9 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/util/scrub"
-	"github.com/go-git/go-git/v6"
-	"github.com/go-git/go-git/v6/plumbing"
-	"github.com/go-git/go-git/v6/plumbing/format/packfile"
-	"github.com/go-git/go-git/v6/plumbing/storer"
 	"github.com/pkg/errors"
+	space_backup "github.com/s4wave/spacewave/core/space/backup"
 	block_store_s3 "github.com/s4wave/spacewave/db/block/store/s3"
-	git_block "github.com/s4wave/spacewave/db/git/block"
-	git_world "github.com/s4wave/spacewave/db/git/world"
 	unixfs_block "github.com/s4wave/spacewave/db/unixfs/block"
 	unixfs_sync "github.com/s4wave/spacewave/db/unixfs/sync"
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
@@ -45,7 +43,7 @@ type MountedBackup struct {
 	// indexKey is the snapshot object key relative to the backup prefix.
 	indexKey string
 	// snapshot is the unsealed backup Snapshot.
-	snapshot *Snapshot
+	snapshot *space_backup.Snapshot
 	// store is the single shared read-only PackStore backing engine.
 	store *block_store_s3.PackStore
 	// engine is the read-only World engine mounted over store.
@@ -62,7 +60,7 @@ func Mount(
 	le *logrus.Entry,
 	objects block_store_s3.ObjectStore,
 	bucketName, prefix, snapshotName string,
-	unseal func(*Index) (*Snapshot, error),
+	unseal func(*space_backup.Index) (*space_backup.Snapshot, error),
 ) (*MountedBackup, error) {
 	// Validate inputs before touching the object store.
 	if objects == nil || unseal == nil {
@@ -73,14 +71,14 @@ func Mount(
 	var key string
 	var err error
 	if snapshotName != "" {
-		key, err = IndexKeyOf(prefix, snapshotName)
+		key, err = space_backup.IndexKeyOf(prefix, snapshotName)
 	} else {
-		key, err = NewestIndexKey(ctx, objects, bucketName, prefix)
+		key, err = space_backup.NewestIndexKey(ctx, objects, bucketName, prefix)
 	}
 	if err != nil {
 		return nil, err
 	}
-	index, err := ReadIndex(ctx, objects, bucketName, key)
+	index, err := space_backup.ReadIndex(ctx, objects, bucketName, key)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +90,7 @@ func Mount(
 	}
 	mounted, err := MountSnapshot(ctx, le, objects, bucketName, prefix, strings.TrimPrefix(key, prefix), snapshot)
 	if err != nil {
-		ScrubSnapshotSecrets(snapshot)
+		space_backup.ScrubSnapshotSecrets(snapshot)
 		return nil, err
 	}
 	return mounted, nil
@@ -105,7 +103,7 @@ func MountSnapshot(
 	le *logrus.Entry,
 	objects block_store_s3.ObjectStore,
 	bucketName, prefix, indexKey string,
-	snapshot *Snapshot,
+	snapshot *space_backup.Snapshot,
 ) (*MountedBackup, error) {
 	// Validate the object store and snapshot before opening the pack store.
 	if objects == nil {
@@ -114,7 +112,7 @@ func MountSnapshot(
 	if snapshot.GetWorld().GetRootRef().GetRootRef().GetEmpty() {
 		return nil, errors.New("backup snapshot names no world root")
 	}
-	if err := ValidateSnapshotSecrets(snapshot); err != nil {
+	if err := space_backup.ValidateSnapshotSecrets(snapshot); err != nil {
 		return nil, err
 	}
 	if le == nil {
@@ -122,7 +120,7 @@ func MountSnapshot(
 	}
 
 	// Open one shared read-only PackStore and mount the World root over it.
-	store := OpenReadOnly(le, objects, bucketName, prefix)
+	store := space_backup.OpenReadOnly(le, objects, bucketName, prefix)
 	engine, err := world_block.OpenSnapshot(ctx, le, store, snapshot.GetWorld().GetRootRef())
 	if err != nil {
 		store.Close()
@@ -143,7 +141,7 @@ func (m *MountedBackup) IndexKey() string {
 }
 
 // Snapshot returns the unsealed backup Snapshot.
-func (m *MountedBackup) Snapshot() *Snapshot {
+func (m *MountedBackup) Snapshot() *space_backup.Snapshot {
 	return m.snapshot
 }
 
@@ -159,9 +157,9 @@ func (m *MountedBackup) PackStore() *block_store_s3.PackStore {
 
 // Secrets returns cloned copies of all decrypted SecretBackupEntry records in
 // the snapshot. Callers should scrub each payload value once done.
-func (m *MountedBackup) Secrets() []*SecretBackupEntry {
+func (m *MountedBackup) Secrets() []*space_backup.SecretBackupEntry {
 	entries := m.snapshot.GetSecrets()
-	out := make([]*SecretBackupEntry, len(entries))
+	out := make([]*space_backup.SecretBackupEntry, len(entries))
 	for i, entry := range entries {
 		out[i] = entry.CloneVT()
 	}
@@ -170,7 +168,7 @@ func (m *MountedBackup) Secrets() []*SecretBackupEntry {
 
 // Secret returns a cloned copy of the decrypted SecretBackupEntry for
 // objectKey, if present in the snapshot.
-func (m *MountedBackup) Secret(objectKey string) (*SecretBackupEntry, bool) {
+func (m *MountedBackup) Secret(objectKey string) (*space_backup.SecretBackupEntry, bool) {
 	for _, entry := range m.snapshot.GetSecrets() {
 		if entry.GetObjectKey() == objectKey {
 			return entry.CloneVT(), true
@@ -181,9 +179,9 @@ func (m *MountedBackup) Secret(objectKey string) (*SecretBackupEntry, bool) {
 
 // SkippedSecrets returns cloned copies of all unauthorized secrets recorded as
 // skipped at backup time.
-func (m *MountedBackup) SkippedSecrets() []*SkippedSecret {
+func (m *MountedBackup) SkippedSecrets() []*space_backup.SkippedSecret {
 	skipped := m.snapshot.GetSkippedSecrets()
-	out := make([]*SkippedSecret, len(skipped))
+	out := make([]*space_backup.SkippedSecret, len(skipped))
 	for i, entry := range skipped {
 		out[i] = entry.CloneVT()
 	}
@@ -200,7 +198,7 @@ func (m *MountedBackup) Close() error {
 	m.closed = true
 
 	// Scrub secret payloads and close the engine before releasing the store.
-	ScrubSnapshotSecrets(m.snapshot)
+	space_backup.ScrubSnapshotSecrets(m.snapshot)
 	var err error
 	if m.engine != nil {
 		err = m.engine.Close()
@@ -259,7 +257,7 @@ func (m *MountedBackup) RestoreGitRepo(ctx context.Context, objectKey, destDir s
 		return err
 	}
 	defer tx.Discard()
-	return m.restoreGitRepoTx(ctx, tx, objectKey, destDir, bare)
+	return restoreGitRepoTx(ctx, tx, objectKey, destDir, bare)
 }
 
 // RestoreAll restores every UnixFS tree and git/repo object in the mounted
@@ -338,7 +336,7 @@ func (m *MountedBackup) RestoreAll(
 		if err != nil {
 			return nil, errors.Wrapf(err, "git repo %s", key)
 		}
-		if err := m.restoreGitRepoTx(ctx, tx, key, target, opts.BareGitRepos); err != nil {
+		if err := restoreGitRepoTx(ctx, tx, key, target, opts.BareGitRepos); err != nil {
 			return nil, errors.Wrapf(err, "restore git repo %s", key)
 		}
 		result.GitRepos[key] = target
@@ -393,8 +391,8 @@ func (m *MountedBackup) inventoryTx(ctx context.Context, tx world.WorldState) (*
 	slices.Sort(inv.UnixFSKeys)
 
 	// List present git/repo and spacewave/secret objects.
-	if inv.TypeCounts[git_block.RepoTypeID] > 0 {
-		keys, err := world_types.ListObjectsWithType(ctx, tx, git_block.RepoTypeID)
+	if inv.TypeCounts[gitRepoTypeID] > 0 {
+		keys, err := world_types.ListObjectsWithType(ctx, tx, gitRepoTypeID)
 		if err != nil {
 			return nil, errors.Wrap(err, "list git/repo objects")
 		}
@@ -438,141 +436,6 @@ func (m *MountedBackup) restoreUnixFSTx(
 		return err
 	}
 	return unixfs_sync.SyncWithOptions(ctx, destDir, handle, unixfs_sync.DeleteMode_DeleteMode_NONE, nil, opts)
-}
-
-// restoreGitRepoTx extracts one git/repo object from an open read transaction
-// into an on-disk Git repository at destDir.
-func (m *MountedBackup) restoreGitRepoTx(
-	ctx context.Context,
-	tx world.WorldState,
-	objectKey, destDir string,
-	bare bool,
-) error {
-	// Resolve the git/repo object root reference and always release objState.
-	objState, found, err := tx.GetObject(ctx, objectKey)
-	defer world.ReleaseObjectState(objState)
-	if err != nil {
-		return err
-	}
-	if !found {
-		return errors.Wrap(world.ErrObjectNotFound, objectKey)
-	}
-	objRef, _, err := objState.GetRootRef(ctx)
-	if err != nil {
-		return err
-	}
-
-	// Read the repository without mutating the snapshot World and write it to disk.
-	return git_world.ReadRepo(ctx, tx.AccessWorldState, objRef, func(repo *git.Repository) error {
-		return extractGitRepoToDisk(repo, destDir, bare)
-	})
-}
-
-// extractGitRepoToDisk initializes a Git repository at destDir and copies all
-// objects, references, shallow boundaries, and (unless bare) the HEAD working
-// tree from repo.
-func extractGitRepoToDisk(repo *git.Repository, destDir string, bare bool) error {
-	// Initialize the destination Git repository on disk.
-	if err := os.MkdirAll(filepath.Dir(destDir), 0o700); err != nil {
-		return errors.Wrap(err, "create git parent directory")
-	}
-	local, err := git.PlainInit(destDir, bare)
-	if err != nil {
-		return errors.Wrap(err, "init restored git repository")
-	}
-
-	// Collect every loose and packed object hash from the backup repository.
-	objIter, err := repo.Storer.IterEncodedObjects(plumbing.AnyObject)
-	if err != nil {
-		return errors.Wrap(err, "iterate git objects")
-	}
-	seen := make(map[plumbing.Hash]struct{})
-	var hashes []plumbing.Hash
-	err = objIter.ForEach(func(obj plumbing.EncodedObject) error {
-		h := obj.Hash()
-		if _, ok := seen[h]; !ok {
-			seen[h] = struct{}{}
-			hashes = append(hashes, h)
-		}
-		return nil
-	})
-	objIter.Close()
-	if err != nil {
-		return errors.Wrap(err, "collect git object hashes")
-	}
-
-	// Encode all objects into one packfile (or fall back to loose writes).
-	if len(hashes) > 0 {
-		if pw, ok := local.Storer.(storer.PackfileWriter); ok {
-			w, err := pw.PackfileWriter()
-			if err != nil {
-				return errors.Wrap(err, "open destination packfile writer")
-			}
-			if _, err := packfile.NewEncoder(w, repo.Storer, false).Encode(hashes, 10); err != nil {
-				_ = w.Close()
-				return errors.Wrap(err, "encode restored git packfile")
-			}
-			if err := w.Close(); err != nil {
-				return errors.Wrap(err, "close restored git packfile")
-			}
-		} else {
-			for _, h := range hashes {
-				obj, err := repo.Storer.EncodedObject(plumbing.AnyObject, h)
-				if err != nil {
-					return errors.Wrapf(err, "read git object %s", h)
-				}
-				if _, err := local.Storer.SetEncodedObject(obj); err != nil {
-					return errors.Wrapf(err, "write git object %s", h)
-				}
-			}
-		}
-	}
-
-	// Restore every reference, including HEAD.
-	refIter, err := repo.Storer.IterReferences()
-	if err != nil {
-		return errors.Wrap(err, "iterate git references")
-	}
-	err = refIter.ForEach(func(ref *plumbing.Reference) error {
-		return local.Storer.SetReference(ref)
-	})
-	refIter.Close()
-	if err != nil {
-		return errors.Wrap(err, "restore git references")
-	}
-	if headRef, err := repo.Storer.Reference(plumbing.HEAD); err == nil {
-		if err := local.Storer.SetReference(headRef); err != nil {
-			return errors.Wrap(err, "restore git HEAD")
-		}
-	}
-
-	// Restore shallow commit markers when present.
-	shallow, err := repo.Storer.Shallow()
-	if err != nil {
-		return errors.Wrap(err, "read git shallow commits")
-	}
-	if len(shallow) > 0 {
-		if err := local.Storer.SetShallow(shallow); err != nil {
-			return errors.Wrap(err, "restore git shallow commits")
-		}
-	}
-
-	// Check out HEAD into the working tree for non-bare repositories.
-	if bare {
-		return nil
-	}
-	head, err := local.Head()
-	if err != nil || head.Hash().IsZero() {
-		return nil
-	}
-	wt, err := local.Worktree()
-	if err != nil {
-		return errors.Wrap(err, "open restored git worktree")
-	}
-	if err := wt.Reset(&git.ResetOptions{Commit: head.Hash(), Mode: git.HardReset}); err != nil {
-		return errors.Wrap(err, "checkout restored git worktree")
-	}
-	return nil
 }
 
 // cleanObjectKey validates objectKey as a clean, relative, slash-separated
@@ -668,8 +531,8 @@ func canonicalizeBaseDir(baseDir string) (string, error) {
 			if evalErr != nil {
 				return "", evalErr
 			}
-			for i := len(tail) - 1; i >= 0; i-- {
-				resolved = filepath.Join(resolved, tail[i])
+			for _, t := range slices.Backward(tail) {
+				resolved = filepath.Join(resolved, t)
 			}
 			return resolved, nil
 		} else if !os.IsNotExist(err) {

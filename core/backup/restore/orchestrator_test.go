@@ -27,6 +27,7 @@ import (
 	backup_restore "github.com/s4wave/spacewave/core/backup/restore"
 	core_git "github.com/s4wave/spacewave/core/git"
 	space_backup "github.com/s4wave/spacewave/core/space/backup"
+	space_backup_restore "github.com/s4wave/spacewave/core/space/backup/restore"
 	"github.com/s4wave/spacewave/db/block"
 	block_mock "github.com/s4wave/spacewave/db/block/mock"
 	packcopy_world "github.com/s4wave/spacewave/db/block/packcopy/world"
@@ -406,7 +407,7 @@ type restoreFixture struct {
 
 // buildRestoreFixture constructs a real Mac backup snapshot, seals and writes
 // it via Phase 3 space_backup.Pass to a mock Google Drive server, mounts it
-// via space_backup.Mount, and wires open and closed owning Spaces plus a real
+// via space_backup_restore.Mount, and wires open and closed owning Spaces plus a real
 // standalone Git remote.
 func buildRestoreFixture(t *testing.T, includeClosedSpace bool) *restoreFixture {
 	// Create a source home directory with personal files, symlink, dotfiles, and a standalone Git repo.
@@ -550,11 +551,11 @@ func buildRestoreFixture(t *testing.T, includeClosedSpace bool) *restoreFixture 
 	if out.Incomplete != nil {
 		t.Fatalf("space_backup.Pass.Run incomplete: %+v", out.Incomplete)
 	}
-	mounted, err := space_backup.Mount(ctx, le, driveClient, "", packPrefix, "", func(idx *space_backup.Index) (*space_backup.Snapshot, error) {
+	mounted, err := space_backup_restore.Mount(ctx, le, driveClient, "", packPrefix, "", func(idx *space_backup.Index) (*space_backup.Snapshot, error) {
 		return space_backup.Unseal(idx, []crypto.PrivKey{priv})
 	})
 	if err != nil {
-		t.Fatalf("space_backup.Mount failed: %v", err)
+		t.Fatalf("space_backup_restore.Mount failed: %v", err)
 	}
 	t.Cleanup(func() { _ = mounted.Close() })
 

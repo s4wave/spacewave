@@ -1,6 +1,6 @@
 //go:build !js && !windows
 
-package space_backup_test
+package space_backup_restore_test
 
 import (
 	"bytes"
@@ -28,6 +28,7 @@ import (
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/space"
 	space_backup "github.com/s4wave/spacewave/core/space/backup"
+	space_backup_restore "github.com/s4wave/spacewave/core/space/backup/restore"
 	space_sobject "github.com/s4wave/spacewave/core/space/sobject"
 	space_world "github.com/s4wave/spacewave/core/space/world"
 	"github.com/s4wave/spacewave/core/space/world/optypes"
@@ -422,7 +423,7 @@ func TestColdStartBackupRestoreAndRehydrate(t *testing.T) {
 	// Step 4: Mount and restore on a blank machine using ONLY the scrypt recovery phrase.
 	driveSrv.ResetCalls()
 	restoreClient := newDriveClient(t, driveSrv, nil)
-	mounted, err := space_backup.Mount(ctx, env1.tb.Logger, restoreClient, "", prefix, "", func(index *space_backup.Index) (*space_backup.Snapshot, error) {
+	mounted, err := space_backup_restore.Mount(ctx, env1.tb.Logger, restoreClient, "", prefix, "", func(index *space_backup.Index) (*space_backup.Snapshot, error) {
 		return space_backup.UnsealWithPassword(index, []byte(recoveryPhrase))
 	})
 	if err != nil {
@@ -436,7 +437,7 @@ func TestColdStartBackupRestoreAndRehydrate(t *testing.T) {
 
 	restoreDir := filepath.Join(t.TempDir(), "restored")
 	var decryptedSecret []byte
-	opts := space_backup.DefaultRestoreOptions()
+	opts := space_backup_restore.DefaultRestoreOptions()
 	opts.OnSecret = func(entry *space_backup.SecretBackupEntry) error {
 		if entry.GetObjectKey() == secretKey {
 			decryptedSecret = bytes.Clone(entry.GetPayload().GetValue())
@@ -519,7 +520,7 @@ func TestColdStartBackupRestoreAndRehydrate(t *testing.T) {
 	stateRoot2 := filepath.Join(t.TempDir(), "state-root-2")
 	env2 := startColdStartEnv(ctx, t, stateRoot2)
 	t.Cleanup(env2.release)
-	rehydrated, err := space_backup.RehydrateSpace(ctx, mounted, space_backup.RehydrateOptions{
+	rehydrated, err := space_backup_restore.RehydrateSpace(ctx, mounted, space_backup_restore.RehydrateOptions{
 		Bus:                  env2.tb.Bus,
 		SharedObjectProvider: env2.soProvider,
 		SpaceName:            "Mac Backup Rehydrated",
@@ -596,7 +597,7 @@ func TestColdStartBackupRestoreAndRehydrate(t *testing.T) {
 		rtxVerify.Discard()
 		t.Fatal(err)
 	}
-	if err := unixfs_sync.SyncWithOptions(ctx, verifyDir, verifyHandle, unixfs_sync.DeleteMode_DeleteMode_NONE, nil, space_backup.DefaultRestoreOptions().UnixFSOptions); err != nil {
+	if err := unixfs_sync.SyncWithOptions(ctx, verifyDir, verifyHandle, unixfs_sync.DeleteMode_DeleteMode_NONE, nil, space_backup_restore.DefaultRestoreOptions().UnixFSOptions); err != nil {
 		verifyHandle.Release()
 		rtxVerify.Discard()
 		t.Fatal(err)

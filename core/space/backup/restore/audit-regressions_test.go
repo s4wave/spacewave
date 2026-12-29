@@ -1,6 +1,6 @@
 //go:build !js && !windows
 
-package space_backup_test
+package space_backup_restore_test
 
 import (
 	"os"
@@ -12,6 +12,7 @@ import (
 
 	"github.com/aperturerobotics/util/ulid"
 	space_backup "github.com/s4wave/spacewave/core/space/backup"
+	space_backup_restore "github.com/s4wave/spacewave/core/space/backup/restore"
 	"github.com/s4wave/spacewave/db/block/store/gdrive/gdrivetest"
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_billy "github.com/s4wave/spacewave/db/unixfs/billy"
@@ -29,10 +30,10 @@ func mountWithPriv(
 	fx *backupFixture,
 	srv *gdrivetest.Server,
 	prefix string,
-) *space_backup.MountedBackup {
+) *space_backup_restore.MountedBackup {
 	t.Helper()
 	client := newDriveClient(t, srv, nil)
-	mounted, err := space_backup.Mount(
+	mounted, err := space_backup_restore.Mount(
 		t.Context(),
 		fx.le,
 		client,
@@ -116,7 +117,7 @@ func TestRestoreAllRejectsSymlinksAndOverlappingKeys(t *testing.T) {
 
 	// RestoreAll must fail on overlapping keys without touching outsideDir.
 	overlapDest := filepath.Join(t.TempDir(), "restore-overlap")
-	_, err = mounted.RestoreAll(ctx, overlapDest, space_backup.RestoreOptions{})
+	_, err = mounted.RestoreAll(ctx, overlapDest, space_backup_restore.RestoreOptions{})
 	if err == nil || !strings.Contains(err.Error(), "overlapping object keys") {
 		t.Fatalf("RestoreAll(overlapping keys) err = %v, want overlapping object keys error", err)
 	}
@@ -154,7 +155,7 @@ func TestRestoreAllRejectsSymlinksAndOverlappingKeys(t *testing.T) {
 	if err := os.Symlink(outsideDir2, filepath.Join(symlinkDest, "unixfs", "app")); err != nil {
 		t.Fatal(err)
 	}
-	_, err = mounted2.RestoreAll(ctx, symlinkDest, space_backup.RestoreOptions{})
+	_, err = mounted2.RestoreAll(ctx, symlinkDest, space_backup_restore.RestoreOptions{})
 	if err == nil || !strings.Contains(err.Error(), "traverses symlink") {
 		t.Fatalf("RestoreAll(pre-existing symlink ancestor) err = %v, want traverses symlink error", err)
 	}
@@ -177,7 +178,7 @@ func TestRestoreAllRejectsSymlinksAndOverlappingKeys(t *testing.T) {
 	if err := mounted2.RestoreGitRepo(ctx, "app/data", rootSymlink, false); err == nil || !strings.Contains(err.Error(), "is a symlink") {
 		t.Fatalf("RestoreGitRepo(symlink dest) err = %v, want symlink error", err)
 	}
-	if _, err := mounted2.RestoreAll(ctx, rootSymlink, space_backup.RestoreOptions{}); err == nil || !strings.Contains(err.Error(), "is a symlink") {
+	if _, err := mounted2.RestoreAll(ctx, rootSymlink, space_backup_restore.RestoreOptions{}); err == nil || !strings.Contains(err.Error(), "is a symlink") {
 		t.Fatalf("RestoreAll(symlink dest) err = %v, want symlink error", err)
 	}
 }
@@ -254,7 +255,7 @@ func TestRehydrateDropsSkippedSecretQuadsInAllPositions(t *testing.T) {
 
 	// Rehydrate into a fresh destination engine and inspect all resulting graph quads.
 	dstFx := newBackupFixture(t)
-	_, err = space_backup.RehydrateSpace(ctx, mounted, space_backup.RehydrateOptions{
+	_, err = space_backup_restore.RehydrateSpace(ctx, mounted, space_backup_restore.RehydrateOptions{
 		TargetEngine: dstFx.engine,
 		RootTypes:    rootTypes(),
 	})
@@ -313,7 +314,7 @@ func TestRehydrateRequiresTargetSpaceIDWithSecrets(t *testing.T) {
 	env := startColdStartEnv(ctx, t, filepath.Join(t.TempDir(), "state"))
 	defer env.release()
 	dstFx := newBackupFixture(t)
-	_, err := space_backup.RehydrateSpace(ctx, mounted, space_backup.RehydrateOptions{
+	_, err := space_backup_restore.RehydrateSpace(ctx, mounted, space_backup_restore.RehydrateOptions{
 		TargetEngine:         dstFx.engine,
 		TargetSpaceID:        "",
 		Bus:                  env.tb.Bus,
@@ -375,7 +376,7 @@ func TestRehydrateMultiTypeMarkerDoesNotHideConstructor(t *testing.T) {
 	}
 	mounted := mountWithPriv(t, fx, srv, pass.Prefix)
 	dstFx := newBackupFixture(t)
-	if _, err := space_backup.RehydrateSpace(ctx, mounted, space_backup.RehydrateOptions{
+	if _, err := space_backup_restore.RehydrateSpace(ctx, mounted, space_backup_restore.RehydrateOptions{
 		TargetEngine: dstFx.engine,
 		RootTypes:    rootTypes(),
 	}); err != nil {

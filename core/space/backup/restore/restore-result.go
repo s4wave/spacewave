@@ -1,4 +1,6 @@
-package space_backup
+package space_backup_restore
+
+import space_backup "github.com/s4wave/spacewave/core/space/backup"
 
 // RestoreResult summarizes what RestoreAll extracted from a MountedBackup.
 type RestoreResult struct {
@@ -13,5 +15,5 @@ type RestoreResult struct {
 	// Secrets lists the sorted object keys of sealed secrets in the snapshot.
 	Secrets []string
 	// SkippedSecrets records secrets that were unauthorized at backup time.
-	SkippedSecrets []*SkippedSecret
+	SkippedSecrets []*space_backup.SkippedSecret
 }

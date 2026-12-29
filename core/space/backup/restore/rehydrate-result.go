@@ -1,6 +1,9 @@
-package space_backup
+package space_backup_restore
 
-import "github.com/s4wave/spacewave/core/sobject"
+import (
+	"github.com/s4wave/spacewave/core/sobject"
+	space_backup "github.com/s4wave/spacewave/core/space/backup"
+)
 
 // RehydrateResult summarizes the fresh writable Space created or populated by
 // RehydrateSpace.
@@ -18,5 +21,5 @@ type RehydrateResult struct {
 	SecretsRestored []string
 	// SkippedSecrets lists secrets that were unauthorized at backup time and
 	// therefore not re-created.
-	SkippedSecrets []*SkippedSecret
+	SkippedSecrets []*space_backup.SkippedSecret
 }

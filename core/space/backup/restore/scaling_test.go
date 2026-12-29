@@ -1,4 +1,4 @@
-package space_backup_test
+package space_backup_restore_test
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	space_backup "github.com/s4wave/spacewave/core/space/backup"
+	space_backup_restore "github.com/s4wave/spacewave/core/space/backup/restore"
 	"github.com/s4wave/spacewave/core/space/world/optypes"
 	"github.com/s4wave/spacewave/db/block"
 	block_store_s3 "github.com/s4wave/spacewave/db/block/store/s3"
@@ -115,7 +116,7 @@ func TestRestoreScalingO1ListObjects(t *testing.T) {
 		objects.resetCounts()
 		destDir := filepath.Join(t.TempDir(), "restore-"+strconv.Itoa(count))
 		start := time.Now()
-		mounted, err := space_backup.Mount(ctx, fx.le, objects, "", backupPrefix, "", func(index *space_backup.Index) (*space_backup.Snapshot, error) {
+		mounted, err := space_backup_restore.Mount(ctx, fx.le, objects, "", backupPrefix, "", func(index *space_backup.Index) (*space_backup.Snapshot, error) {
 			return space_backup.Unseal(index, []crypto.PrivKey{fx.priv})
 		})
 		if err != nil {
@@ -126,7 +127,7 @@ func TestRestoreScalingO1ListObjects(t *testing.T) {
 				t.Errorf("close mounted: %v", err)
 			}
 		}()
-		res, err := mounted.RestoreAll(ctx, destDir, space_backup.DefaultRestoreOptions())
+		res, err := mounted.RestoreAll(ctx, destDir, space_backup_restore.DefaultRestoreOptions())
 		if err != nil {
 			t.Fatalf("RestoreAll(%d): %v", count, err)
 		}

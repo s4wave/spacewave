@@ -17,7 +17,7 @@ import (
 	backup_macos_launchagent "github.com/s4wave/spacewave/core/backup/macos/launchagent"
 	backup_macos_preferences "github.com/s4wave/spacewave/core/backup/macos/preferences"
 	backup_macos_toolchain "github.com/s4wave/spacewave/core/backup/macos/toolchain"
-	space_backup "github.com/s4wave/spacewave/core/space/backup"
+	space_backup_restore "github.com/s4wave/spacewave/core/space/backup/restore"
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_block "github.com/s4wave/spacewave/db/unixfs/block"
 	unixfs_sync "github.com/s4wave/spacewave/db/unixfs/sync"
@@ -40,7 +40,7 @@ type WorldSource struct {
 	// le receives diagnostic logs during UnixFS restoration.
 	le *logrus.Entry
 	// mounted optionally supplies Phase 3 sealed secrets and skipped secrets.
-	mounted *space_backup.MountedBackup
+	mounted *space_backup_restore.MountedBackup
 	// readSecretPayload optionally reads a live Secret payload via Session RPC.
 	readSecretPayload func(ctx context.Context, objectKey string) ([]byte, error)
 	// brewfile holds an optional captured Brewfile document.
@@ -70,7 +70,7 @@ func NewWorldSource(spaceID, snapshotKey string, engine world.Engine, le *logrus
 
 // NewMountedBackupSource constructs a WorldSource backed by a Phase 3
 // read-only MountedBackup (including its sealed portable secrets).
-func NewMountedBackupSource(spaceID, snapshotKey string, mounted *space_backup.MountedBackup, le *logrus.Entry) *WorldSource {
+func NewMountedBackupSource(spaceID, snapshotKey string, mounted *space_backup_restore.MountedBackup, le *logrus.Entry) *WorldSource {
 	// Attach the mounted read-only World engine and sealed secret store.
 	var eng world.Engine
 	if mounted != nil {

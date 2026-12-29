@@ -1,6 +1,9 @@
-package space_backup
+package space_backup_restore
 
-import unixfs_sync "github.com/s4wave/spacewave/db/unixfs/sync"
+import (
+	space_backup "github.com/s4wave/spacewave/core/space/backup"
+	unixfs_sync "github.com/s4wave/spacewave/db/unixfs/sync"
+)
 
 // RestoreOptions configures whole-Space restoration from a MountedBackup.
 type RestoreOptions struct {
@@ -12,7 +15,7 @@ type RestoreOptions struct {
 	// OnSecret receives a cloned, decrypted SecretBackupEntry for each sealed
 	// secret in the snapshot. RestoreAll scrubs the clone once OnSecret
 	// returns and never writes plaintext secrets to disk on its own.
-	OnSecret func(entry *SecretBackupEntry) error
+	OnSecret func(entry *space_backup.SecretBackupEntry) error
 }
 
 // DefaultRestoreOptions returns RestoreOptions configured for full-fidelity
