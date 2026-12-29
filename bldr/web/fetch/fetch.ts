@@ -281,6 +281,7 @@ export async function* transformRequestData(
       yield* [buildRequestData(pkt, false)]
     }
   }
+  yield buildRequestData(null, true)
 }
 
 // proxyFetch proxies a Fetch request to a remote Fetch service.

@@ -55,9 +55,13 @@ func HandleFetch(
 	// construct the http request
 	ctx := strm.Context()
 
-	// receive the request headers
+	// Receive the request headers; a clean EOF before headers means the client
+	// closed the send side without starting a request.
 	reqFirstPkt, err := strm.Recv()
 	if err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
 		return err
 	}
 	reqInfo := reqFirstPkt.GetRequestInfo()

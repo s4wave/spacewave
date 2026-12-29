@@ -1,11 +1,12 @@
 package web_fetch
 
 import (
-	context "context"
+	"context"
 	"io"
 	"net/http"
 	"strconv"
 
+	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
 )
 
@@ -13,8 +14,8 @@ import (
 const maxFetchRequestDataPacketBytes = 16 * 1024
 
 // Transport is an http.RoundTripper that sends each request over its own
-// Fetch RPC stream. The request body is sent in full before the response
-// headers are read, so the transport does not carry protocol upgrades.
+// Fetch RPC stream. The request body streams concurrently with reading the
+// response headers, and the transport does not carry protocol upgrades.
 type Transport struct {
 	// caller opens one Fetch stream per request.
 	caller FetchCaller
@@ -27,11 +28,11 @@ func NewTransport(caller FetchCaller) *Transport {
 
 // RoundTrip sends req and returns once the response headers arrive. The
 // response body reads the stream until its done packet. Closing the body
-// closes the stream.
+// closes the stream and any in-flight request body sender.
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
-	// The RoundTripper contract closes the request body on every path.
+	// Close req.Body here when roundTrip did not transfer ownership to a sender.
 	resp, err := roundTrip(req.Context(), t.caller, req)
-	if req.Body != nil {
+	if req.Body != nil && (err != nil || req.Body == http.NoBody) {
 		_ = req.Body.Close()
 	}
 	return resp, err
@@ -40,23 +41,64 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 // roundTrip sends req on a new Fetch stream and returns the response whose
 // body owns the stream.
 func roundTrip(ctx context.Context, caller FetchCaller, req *http.Request) (*http.Response, error) {
-	// Open the stream and send the request.
+	// Open the stream and send the request info before streaming any body.
 	strm, err := caller(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := sendFetchRequest(strm, req); err != nil {
-		_ = strm.Close()
-		return nil, err
+	hasBody := req.Body != nil && req.Body != http.NoBody
+	var infoSendErr error
+	if err := strm.Send(NewFetchRequestWithInfo(req, "", hasBody)); err != nil {
+		infoSendErr = err
+		// Half-close the send side so a server waiting in Recv wakes up when
+		// Send failed locally without closing the stream.
+		_ = strm.CloseSend()
 	}
 
-	// Wait for the response info.
+	// Stream the request body concurrently so early responses (such as 403)
+	// and context cancellation arrive even when req.Body is slow or stalled.
+	var sender *requestBodySender
+	if hasBody && infoSendErr == nil {
+		sender = startRequestBodySender(ctx, strm, req.Body)
+	}
+
+	// Wait for the response info, joining any sender if receiving fails.
 	fetchResp, err := strm.Recv()
 	if err != nil {
 		_ = strm.Close()
+		sendErr := infoSendErr
+		if sender != nil {
+			sender.stopAndWait()
+			if sender.bodyErr != nil {
+				return nil, sender.bodyErr
+			}
+			if sendErr == nil {
+				sendErr = sender.sendErr
+			}
+		}
+		if sendErr != nil && (errors.Is(err, io.EOF) || errors.Is(err, srpc.ErrClosedBeforeCompletion)) {
+			return nil, sendErr
+		}
 		return nil, err
 	}
 	info := fetchResp.GetResponseInfo()
+	if info == nil {
+		_ = strm.Close()
+		sendErr := infoSendErr
+		if sender != nil {
+			sender.stopAndWait()
+			if sender.bodyErr != nil {
+				return nil, sender.bodyErr
+			}
+			if sendErr == nil {
+				sendErr = sender.sendErr
+			}
+		}
+		if sendErr != nil {
+			return nil, sendErr
+		}
+		return nil, errors.New("expected response info as first packet")
+	}
 
 	// Build the response around the remaining data packets.
 	statusCode := int(info.GetStatus())
@@ -76,46 +118,18 @@ func roundTrip(ctx context.Context, caller FetchCaller, req *http.Request) (*htt
 		ProtoMajor:    1,
 		ProtoMinor:    1,
 		Header:        header,
-		Body:          &fetchResponseBody{strm: strm},
+		Body:          &fetchResponseBody{strm: strm, sender: sender},
 		ContentLength: contentLength,
 		Request:       req,
 	}, nil
-}
-
-// sendFetchRequest sends the request info and then its body in data packets.
-func sendFetchRequest(strm SRPCFetchService_FetchClient, req *http.Request) error {
-	// Send the request info.
-	hasBody := req.Body != nil && req.Body != http.NoBody
-	if err := strm.Send(NewFetchRequestWithInfo(req, "", hasBody)); err != nil {
-		return err
-	}
-	if !hasBody {
-		return nil
-	}
-
-	// Send the body, marking the last packet done.
-	buf := make([]byte, maxFetchRequestDataPacketBytes)
-	for {
-		n, err := req.Body.Read(buf)
-		if err != nil && err != io.EOF {
-			return err
-		}
-		isEOF := err == io.EOF
-		if n != 0 || isEOF {
-			if werr := strm.Send(NewFetchRequestWithData(buf[:n], isEOF)); werr != nil {
-				return werr
-			}
-		}
-		if isEOF {
-			return nil
-		}
-	}
 }
 
 // fetchResponseBody reads response data packets until the done packet.
 type fetchResponseBody struct {
 	// strm is the Fetch stream the body owns.
 	strm SRPCFetchService_FetchClient
+	// sender is the background request-body sender, if the request had a body.
+	sender *requestBodySender
 	// buf holds unread bytes of the current packet.
 	buf []byte
 	// done is set once the done packet arrived.
@@ -161,12 +175,24 @@ func (b *fetchResponseBody) recv() error {
 		return errors.New("unexpected non-data packet after info packet")
 	}
 	b.buf, b.done = data.ResponseData.GetData(), data.ResponseData.GetDone()
+	if b.done && b.sender != nil {
+		// Once the response is complete, stop any still-blocked request body read.
+		b.sender.stop()
+	}
 	return nil
 }
 
-// Close closes the Fetch stream.
+// Close closes the Fetch stream and waits for any request body sender to exit.
 func (b *fetchResponseBody) Close() error {
-	return b.strm.Close()
+	// Stop the sender first so any blocked req.Body.Read unblocks immediately.
+	if b.sender != nil {
+		b.sender.stop()
+	}
+	err := b.strm.Close()
+	if b.sender != nil {
+		b.sender.stopAndWait()
+	}
+	return err
 }
 
 // _ is a type assertion

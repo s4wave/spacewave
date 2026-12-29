@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import type { FetchService } from './fetch_srpc.pb.js'
-import { classifyProxyFetchError, proxyFetch } from './fetch.js'
+import {
+  classifyProxyFetchError,
+  proxyFetch,
+  transformRequestData,
+} from './fetch.js'
 
 describe('classifyProxyFetchError', () => {
   it('reports network and CORS failures as 503, not an origin status', () => {
@@ -440,5 +444,60 @@ describe('proxyFetch', () => {
     await resp.body?.cancel('navigated away')
     expect(fetchAborted).toBe(true)
     expect(onComplete).toHaveBeenCalledOnce()
+  })
+})
+
+describe('transformRequestData', () => {
+  it('emits a final done packet after streaming all body chunks', async () => {
+    const chunks = [
+      new TextEncoder().encode('hello '),
+      new TextEncoder().encode('world'),
+    ]
+    const packets = []
+    for await (const pkt of transformRequestData(
+      (async function* () {
+        for (const chunk of chunks) {
+          yield chunk
+        }
+      })(),
+    )) {
+      packets.push(pkt)
+    }
+
+    expect(packets).toHaveLength(3)
+    expect(packets[0]?.body).toEqual({
+      case: 'requestData',
+      value: { data: chunks[0], done: false },
+    })
+    expect(packets[1]?.body).toEqual({
+      case: 'requestData',
+      value: { data: chunks[1], done: false },
+    })
+    expect(packets[2]?.body).toEqual({
+      case: 'requestData',
+      value: { data: new Uint8Array(0), done: true },
+    })
+  })
+
+  it('does not emit a done packet if the request body stream throws', async () => {
+    const packets = []
+    await expect(
+      (async () => {
+        for await (const pkt of transformRequestData(
+          (async function* () {
+            yield new TextEncoder().encode('partial')
+            throw new Error('body aborted')
+          })(),
+        )) {
+          packets.push(pkt)
+        }
+      })(),
+    ).rejects.toThrow('body aborted')
+
+    expect(packets).toHaveLength(1)
+    expect(packets[0]?.body?.case).toBe('requestData')
+    if (packets[0]?.body?.case === 'requestData') {
+      expect(packets[0].body.value.done).toBe(false)
+    }
   })
 })

@@ -2,6 +2,7 @@ package web_fetch
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"testing"
 )
@@ -9,12 +10,16 @@ import (
 // fakeFetchBodyStream returns queued request data packets from Recv.
 type fakeFetchBodyStream struct {
 	SRPCFetchService_FetchStream
-	pkts []*FetchRequest
+	pkts   []*FetchRequest
+	eofErr error
 }
 
 // Recv returns the next queued packet.
 func (s *fakeFetchBodyStream) Recv() (*FetchRequest, error) {
 	if len(s.pkts) == 0 {
+		if s.eofErr != nil {
+			return nil, s.eofErr
+		}
 		return nil, io.ErrUnexpectedEOF
 	}
 	pkt := s.pkts[0]
@@ -74,5 +79,24 @@ func TestFetchBodyReaderReadAll(t *testing.T) {
 	}
 	if string(data) != "abcdef" {
 		t.Fatalf("unexpected body: %q", string(data))
+	}
+}
+
+// TestFetchBodyReaderTruncatedEOF checks that a stream ending with io.EOF
+// before a done packet reports io.ErrUnexpectedEOF instead of a clean EOF.
+func TestFetchBodyReaderTruncatedEOF(t *testing.T) {
+	// Queue a non-final packet followed by a premature stream EOF.
+	strm := &fakeFetchBodyStream{
+		pkts:   []*FetchRequest{newRequestDataPkt([]byte("partial"), false)},
+		eofErr: io.EOF,
+	}
+
+	// Read until error and verify truncation surfaces as io.ErrUnexpectedEOF.
+	data, err := io.ReadAll(NewFetchBodyReader(strm))
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("expected io.ErrUnexpectedEOF, got err=%v data=%q", err, string(data))
+	}
+	if string(data) != "partial" {
+		t.Fatalf("unexpected partial body: %q", string(data))
 	}
 }

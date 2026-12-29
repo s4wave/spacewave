@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
@@ -360,6 +361,365 @@ func TestFetchDataPacketsOwnPayloadBytes(t *testing.T) {
 	respData[0] = 'X'
 	if got, want := respPkt.GetResponseData().GetData(), []byte("response-payload"); !bytes.Equal(got, want) {
 		t.Fatalf("response packet data mutated: got %q, want %q", got, want)
+	}
+}
+
+// TestFetchEarlyForbiddenWithMultiChunkBody checks that an early non-2xx
+// response (403/401) returned without reading req.Body is delivered cleanly
+// instead of failing with a closed-pipe write error.
+func TestFetchEarlyForbiddenWithMultiChunkBody(t *testing.T) {
+	// Serve immediate 403 and bodiless 401 responses without reading req.Body.
+	ctx := t.Context()
+	fetchClient := newFetchTestClient(NewFetchServer(func(rw http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/unauthorized" {
+			rw.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		rw.Header().Set("Content-Type", "text/plain")
+		rw.WriteHeader(http.StatusForbidden)
+		_, _ = rw.Write([]byte("forbidden"))
+	}))
+	hc := &http.Client{Transport: NewTransport(fetchClient.Fetch)}
+
+	// Hammer the 403 handler with multi-chunk bodies through Transport and Fetch.
+	payloads := [][]byte{
+		bytes.Repeat([]byte("a"), 4*maxFetchRequestDataPacketBytes+123),
+		bytes.Repeat([]byte("b"), 16*maxFetchRequestDataPacketBytes),
+	}
+	for range 50 {
+		for _, payload := range payloads {
+			res, err := hc.Post("http://plugin/forbidden", "application/octet-stream", bytes.NewReader(payload))
+			if err != nil {
+				t.Fatalf("transport early 403 failed for %d-byte body: %v", len(payload), err)
+			}
+			gotBody, readErr := io.ReadAll(res.Body)
+			_ = res.Body.Close()
+			if readErr != nil || res.StatusCode != http.StatusForbidden || string(gotBody) != "forbidden" {
+				t.Fatalf("transport early 403: status=%d body=%q err=%v", res.StatusCode, string(gotBody), readErr)
+			}
+
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://plugin/forbidden", bytes.NewReader(payload))
+			if err != nil {
+				t.Fatal(err)
+			}
+			rw := httptest.NewRecorder()
+			if err := Fetch(ctx, fetchClient.Fetch, req, rw); err != nil {
+				t.Fatalf("fetch early 403 failed for %d-byte body: %v", len(payload), err)
+			}
+			if rw.Code != http.StatusForbidden || rw.Body.String() != "forbidden" {
+				t.Fatalf("fetch early 403: status=%d body=%q", rw.Code, rw.Body.String())
+			}
+		}
+	}
+
+	// Verify a bodiless early 401 with a multi-chunk body also succeeds.
+	for range 20 {
+		res, err := hc.Post("http://plugin/unauthorized", "application/octet-stream", bytes.NewReader(payloads[0]))
+		if err != nil {
+			t.Fatalf("transport early 401 failed: %v", err)
+		}
+		gotBody, readErr := io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		if readErr != nil || res.StatusCode != http.StatusUnauthorized || len(gotBody) != 0 {
+			t.Fatalf("transport early 401: status=%d body=%q err=%v", res.StatusCode, string(gotBody), readErr)
+		}
+	}
+
+	// Verify a streaming io.Pipe upload terminates cleanly without leaking its writer.
+	chunk := bytes.Repeat([]byte("c"), maxFetchRequestDataPacketBytes)
+	for range 10 {
+		pr, pw := io.Pipe()
+		writerDone := make(chan struct{})
+		go func() {
+			defer close(writerDone)
+			defer pw.Close()
+			for range 16 {
+				if _, err := pw.Write(chunk); err != nil {
+					return
+				}
+			}
+		}()
+		res, err := hc.Post("http://plugin/forbidden", "application/octet-stream", pr)
+		if err != nil {
+			t.Fatalf("transport pipe early 403 failed: %v", err)
+		}
+		gotBody, readErr := io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		if readErr != nil || res.StatusCode != http.StatusForbidden || string(gotBody) != "forbidden" {
+			t.Fatalf("transport pipe early 403: status=%d body=%q err=%v", res.StatusCode, string(gotBody), readErr)
+		}
+		select {
+		case <-writerDone:
+		case <-time.After(5 * time.Second):
+			t.Fatal("streaming request body writer did not exit after early 403")
+		}
+	}
+}
+
+// TestFetchHandlerPanicWithMultiChunkBody checks that a handler panic while
+// the client is still sending a multi-chunk body reports the panic message
+// rather than a closed-pipe write error.
+func TestFetchHandlerPanicWithMultiChunkBody(t *testing.T) {
+	// Prepare a handler that panics without reading req.Body.
+	fetchClient := newFetchTestClient(NewFetchServer(func(rw http.ResponseWriter, req *http.Request) {
+		panic("handler exploded")
+	}))
+	hc := &http.Client{Transport: NewTransport(fetchClient.Fetch)}
+
+	// Post a multi-chunk body and verify the panic error survives stream closure.
+	payload := bytes.Repeat([]byte("p"), 8*maxFetchRequestDataPacketBytes)
+	res, err := hc.Post("http://plugin/panic", "application/octet-stream", bytes.NewReader(payload))
+	if err == nil {
+		_ = res.Body.Close()
+		t.Fatal("expected error for handler panic")
+	}
+	if !strings.Contains(err.Error(), "handler exploded") {
+		t.Fatalf("expected panic message in error, got: %v", err)
+	}
+}
+
+// TestFetchRequestBodyReadError checks that a local error reading req.Body is
+// returned to the caller instead of being replaced by a stream error.
+func TestFetchRequestBodyReadError(t *testing.T) {
+	// Serve a handler that consumes req.Body so the stream stays open while reading.
+	fetchClient := newFetchTestClient(NewFetchServer(func(rw http.ResponseWriter, req *http.Request) {
+		_, _ = io.Copy(io.Discard, req.Body)
+		rw.WriteHeader(http.StatusOK)
+	}))
+	hc := &http.Client{Transport: NewTransport(fetchClient.Fetch)}
+
+	// Fail req.Body after the first chunk and verify RoundTrip returns that error.
+	wantErr := errors.New("local body read failure")
+	body := io.MultiReader(
+		bytes.NewReader(bytes.Repeat([]byte("r"), maxFetchRequestDataPacketBytes)),
+		iotest.ErrReader(wantErr),
+	)
+	res, err := hc.Post("http://plugin/upload", "application/octet-stream", body)
+	if err == nil {
+		_ = res.Body.Close()
+		t.Fatal("expected local body read error")
+	}
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("expected %v, got: %v", wantErr, err)
+	}
+}
+
+// TestFetchCanceledDuringMultiChunkUpload checks that canceling the request
+// context during a multi-chunk upload returns context.Canceled without hanging
+// the server handler.
+func TestFetchCanceledDuringMultiChunkUpload(t *testing.T) {
+	// Serve a handler that signals entry and waits for request cancellation.
+	handlerStarted := make(chan struct{}, 1)
+	handlerDone := make(chan struct{}, 1)
+	fetchClient := newFetchTestClient(NewFetchServer(func(rw http.ResponseWriter, req *http.Request) {
+		handlerStarted <- struct{}{}
+		defer func() { handlerDone <- struct{}{} }()
+		<-req.Context().Done()
+	}))
+	hc := &http.Client{Transport: NewTransport(fetchClient.Fetch)}
+
+	// Cancel the request context after the handler starts while streaming chunks.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	pr, pw := io.Pipe()
+	writerDone := make(chan struct{})
+	go func() {
+		defer close(writerDone)
+		defer pw.Close()
+		chunk := bytes.Repeat([]byte("z"), maxFetchRequestDataPacketBytes)
+		_, _ = pw.Write(chunk)
+		<-handlerStarted
+		cancel()
+		_, _ = pw.Write(chunk)
+	}()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://plugin/slow", pr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := hc.Do(req)
+	if err == nil {
+		_ = res.Body.Close()
+		t.Fatal("expected cancellation error")
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got: %v", err)
+	}
+
+	// Verify both the streaming body writer and server handler exit promptly.
+	select {
+	case <-writerDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("writer goroutine did not exit after cancellation")
+	}
+	select {
+	case <-handlerDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("server handler did not exit after cancellation")
+	}
+}
+
+// TestFetchStalledPipeEarlyForbiddenAndCancel checks that a blocked req.Body
+// Read unblocks promptly when the server responds early (403) or when the
+// request context is canceled.
+func TestFetchStalledPipeEarlyForbiddenAndCancel(t *testing.T) {
+	// Verify an early 403 unblocks a stalled io.Pipe through Transport and Fetch.
+	forbiddenClient := newFetchTestClient(NewFetchServer(func(rw http.ResponseWriter, req *http.Request) {
+		rw.Header().Set("Content-Type", "text/plain")
+		rw.WriteHeader(http.StatusForbidden)
+		_, _ = rw.Write([]byte("forbidden"))
+	}))
+	hc := &http.Client{Transport: NewTransport(forbiddenClient.Fetch)}
+
+	pr1, pw1 := io.Pipe()
+	defer func() { _ = pw1.Close() }()
+	ctx1, cancel1 := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel1()
+	req1, err := http.NewRequestWithContext(ctx1, http.MethodPost, "http://plugin/forbidden", pr1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res1, err := hc.Do(req1)
+	if err != nil {
+		t.Fatalf("transport stalled pipe early 403 failed: %v", err)
+	}
+	body1, readErr := io.ReadAll(res1.Body)
+	_ = res1.Body.Close()
+	if readErr != nil || res1.StatusCode != http.StatusForbidden || string(body1) != "forbidden" {
+		t.Fatalf("transport stalled pipe early 403: status=%d body=%q err=%v", res1.StatusCode, string(body1), readErr)
+	}
+
+	pr2, pw2 := io.Pipe()
+	defer func() { _ = pw2.Close() }()
+	ctx2, cancel2 := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel2()
+	req2, err := http.NewRequestWithContext(ctx2, http.MethodPost, "http://plugin/forbidden", pr2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rw2 := httptest.NewRecorder()
+	if err := Fetch(ctx2, forbiddenClient.Fetch, req2, rw2); err != nil {
+		t.Fatalf("fetch stalled pipe early 403 failed: %v", err)
+	}
+	if rw2.Code != http.StatusForbidden || rw2.Body.String() != "forbidden" {
+		t.Fatalf("fetch stalled pipe early 403: status=%d body=%q", rw2.Code, rw2.Body.String())
+	}
+
+	// Verify canceling the request context unblocks a stalled io.Pipe and ends the handler.
+	handlerStarted := make(chan struct{}, 1)
+	handlerDone := make(chan struct{}, 1)
+	blockingClient := newFetchTestClient(NewFetchServer(func(rw http.ResponseWriter, req *http.Request) {
+		handlerStarted <- struct{}{}
+		defer func() { handlerDone <- struct{}{} }()
+		<-req.Context().Done()
+	}))
+	blockHC := &http.Client{Transport: NewTransport(blockingClient.Fetch)}
+
+	pr3, pw3 := io.Pipe()
+	defer func() { _ = pw3.Close() }()
+	ctx3, cancel3 := context.WithCancel(t.Context())
+	defer cancel3()
+	go func() {
+		<-handlerStarted
+		cancel3()
+	}()
+	req3, err := http.NewRequestWithContext(ctx3, http.MethodPost, "http://plugin/slow", pr3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res3, err := blockHC.Do(req3)
+	if err == nil {
+		_ = res3.Body.Close()
+		t.Fatal("expected cancellation error for stalled pipe")
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got: %v", err)
+	}
+	select {
+	case <-handlerDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("server handler did not exit after stalled pipe cancellation")
+	}
+}
+
+// TestFetchLocalSendErrorDoesNotDeadlock checks that a local strm.Send failure
+// that leaves the stream open half-closes the send side so neither client nor
+// server deadlocks, and the server observes a truncated body as io.ErrUnexpectedEOF.
+func TestFetchLocalSendErrorDoesNotDeadlock(t *testing.T) {
+	// Verify a local Send failure on RequestInfo wakes HandleFetch and returns sendErr.
+	infoClient := newFetchTestClient(NewFetchServer(func(rw http.ResponseWriter, req *http.Request) {
+		rw.WriteHeader(http.StatusOK)
+	}))
+	infoHC := &http.Client{Transport: NewTransport(func(ctx context.Context) (SRPCFetchService_FetchClient, error) {
+		strm, err := infoClient.Fetch(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return &failingSendFetchStream{
+			SRPCFetchService_FetchClient: strm,
+			failOn:                       1,
+			failErr:                      io.ErrShortWrite,
+		}, nil
+	})}
+	ctx1, cancel1 := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel1()
+	req1, err := http.NewRequestWithContext(ctx1, http.MethodPost, "http://plugin/upload", bytes.NewReader([]byte("hello")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res1, err := infoHC.Do(req1)
+	if err == nil {
+		_ = res1.Body.Close()
+		t.Fatal("expected local Send error on RequestInfo")
+	}
+	if !errors.Is(err, io.ErrShortWrite) {
+		t.Fatalf("expected io.ErrShortWrite, got: %v", err)
+	}
+
+	// Verify a local Send failure mid-body wakes the server with io.ErrUnexpectedEOF.
+	serverBodyErrCh := make(chan error, 1)
+	bodyClient := newFetchTestClient(NewFetchServer(func(rw http.ResponseWriter, req *http.Request) {
+		_, readErr := io.ReadAll(req.Body)
+		serverBodyErrCh <- readErr
+		if readErr != nil {
+			http.Error(rw, readErr.Error(), http.StatusBadRequest)
+			return
+		}
+		rw.WriteHeader(http.StatusOK)
+	}))
+	bodyHC := &http.Client{Transport: NewTransport(func(ctx context.Context) (SRPCFetchService_FetchClient, error) {
+		strm, err := bodyClient.Fetch(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return &failingSendFetchStream{
+			SRPCFetchService_FetchClient: strm,
+			failOn:                       3,
+			failErr:                      io.ErrShortWrite,
+		}, nil
+	})}
+	ctx2, cancel2 := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel2()
+	payload := bytes.Repeat([]byte("m"), 2*maxFetchRequestDataPacketBytes)
+	req2, err := http.NewRequestWithContext(ctx2, http.MethodPost, "http://plugin/upload", bytes.NewReader(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res2, err := bodyHC.Do(req2)
+	if err != nil {
+		t.Fatalf("expected server 400 response without deadlock, got err: %v", err)
+	}
+	_, _ = io.ReadAll(res2.Body)
+	_ = res2.Body.Close()
+	if res2.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 from truncated body handler, got %d", res2.StatusCode)
+	}
+	select {
+	case srvErr := <-serverBodyErrCh:
+		if !errors.Is(srvErr, io.ErrUnexpectedEOF) {
+			t.Fatalf("expected server req.Body io.ErrUnexpectedEOF, got: %v", srvErr)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("server handler did not finish after mid-body Send failure")
 	}
 }
 
