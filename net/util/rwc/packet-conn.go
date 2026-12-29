@@ -13,6 +13,11 @@ import (
 	"github.com/s4wave/spacewave/net/util/deadline"
 )
 
+// maxPooledPacketBufCap bounds the capacity of buffers returned to a
+// connection's packet arena. Larger buffers grown up to maxPacketSize are
+// dropped for GC instead of staying pinned in the pool.
+const maxPooledPacketBufCap = 64 << 10
+
 // PacketConn implements a PacketConn with a Read-Write-Closer.
 //
 // Writes a little-endian 4 byte length prefix before each packet.
@@ -31,9 +36,9 @@ type PacketConn struct {
 	// maxPacketSize is the maximum allowed packet size.
 	maxPacketSize uint32
 
-	ar       sync.Pool          // packet arena
+	ar       sync.Pool          // packet arena holding *[]byte
 	rd       *deadline.Deadline // read deadline, applied to pending reads
-	packetCh chan []byte        // packet ch
+	packetCh chan *[]byte       // packet ch
 	closeErr error
 }
 
@@ -60,7 +65,7 @@ func NewPacketConn(
 		laddr:         laddr,
 		raddr:         raddr,
 		maxPacketSize: maxPacketSize,
-		packetCh:      make(chan []byte, bufferPacketN),
+		packetCh:      make(chan *[]byte, bufferPacketN),
 	}
 	go func() {
 		_ = c.rxPump()
@@ -89,7 +94,7 @@ func (p *PacketConn) RemoteAddr() net.Addr {
 // fixed time limit. See SetDeadline and SetReadDeadline.
 func (p *PacketConn) ReadFrom(pk []byte) (n int, addr net.Addr, err error) {
 	// Wait for a payload, observing deadline changes while blocked.
-	pkt, ok, err := readPacket(p.rd, p.packetCh)
+	pktBufp, ok, err := readPacket(p.rd, p.packetCh)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -102,9 +107,10 @@ func (p *PacketConn) ReadFrom(pk []byte) (n int, addr net.Addr, err error) {
 	}
 
 	// Copy the packet into the caller's buffer and return its address.
+	pkt := *pktBufp
 	pl := len(pkt)
 	copy(pk, pkt)
-	p.ar.Put(&pkt)
+	p.putArenaBuf(pktBufp)
 	if len(pk) < pl {
 		return len(pk), p.raddr, io.ErrShortBuffer
 	}
@@ -135,7 +141,8 @@ func (p *PacketConn) WriteTo(pkt []byte, addr net.Addr) (n int, err error) {
 	}
 
 	// Reserve an arena buffer for the length-prefixed packet.
-	buf := p.getArenaBuf(pktLen + 4)
+	bufp := p.getArenaBuf(pktLen + 4)
+	buf := *bufp
 	binary.LittleEndian.PutUint32(buf, uint32(pktLen))
 	copy(buf[4:], pkt)
 
@@ -146,7 +153,7 @@ func (p *PacketConn) WriteTo(pkt []byte, addr net.Addr) (n int, err error) {
 	}
 
 	// Release the packet buffer and propagate any stream write error.
-	p.ar.Put(&buf)
+	p.putArenaBuf(bufp)
 	if err != nil {
 		return n, err
 	}
@@ -185,16 +192,18 @@ func (p *PacketConn) Close() error {
 	return p.rwc.Close()
 }
 
-// getArenaBuf returns a buf from the packet arena with at least the given size.
-func (p *PacketConn) getArenaBuf(size int) []byte {
-	// Recover a reusable packet buffer from the connection arena.
-	var buf []byte
-	bufp := p.ar.Get()
-	if bufp != nil {
-		buf = *bufp.(*[]byte)
+// getArenaBuf returns a pooled buffer pointer with at least the given size.
+func (p *PacketConn) getArenaBuf(size int) *[]byte {
+	// Recover a reusable packet buffer pointer from the connection arena.
+	var bufp *[]byte
+	if v := p.ar.Get(); v != nil {
+		bufp = v.(*[]byte)
+	} else {
+		bufp = new([]byte)
 	}
 
 	// Resize the packet buffer to the requested size or its full capacity.
+	buf := *bufp
 	if size != 0 {
 		if cap(buf) < size {
 			buf = make([]byte, size)
@@ -204,8 +213,17 @@ func (p *PacketConn) getArenaBuf(size int) []byte {
 	} else {
 		buf = buf[:cap(buf)]
 	}
+	*bufp = buf
+	return bufp
+}
 
-	return buf
+// putArenaBuf returns bufp to the packet arena unless its capacity exceeds
+// maxPooledPacketBufCap.
+func (p *PacketConn) putArenaBuf(bufp *[]byte) {
+	if bufp == nil || cap(*bufp) > maxPooledPacketBufCap {
+		return
+	}
+	p.ar.Put(bufp)
 }
 
 // rxPump receives messages from the underlying connection.
@@ -240,15 +258,17 @@ func (p *PacketConn) rxPump() (rerr error) {
 		}
 
 		// Read the payload and enqueue it for callers.
-		pktBuf := p.getArenaBuf(int(pktLen))
-		_, err = io.ReadFull(p.rwc, pktBuf)
+		pktBufp := p.getArenaBuf(int(pktLen))
+		_, err = io.ReadFull(p.rwc, *pktBufp)
 		if err != nil {
+			p.putArenaBuf(pktBufp)
 			return err
 		}
 		select {
 		case <-p.ctx.Done():
+			p.putArenaBuf(pktBufp)
 			return p.ctx.Err()
-		case p.packetCh <- pktBuf:
+		case p.packetCh <- pktBufp:
 		}
 	}
 }

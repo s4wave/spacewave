@@ -208,7 +208,7 @@ func (f closerFunc) Close() error { return f() }
 // TestReadDeadline checks deadline changes around a pending read.
 func TestReadDeadline(t *testing.T) {
 	rd := deadline.New(t.Context())
-	packets := make(chan []byte)
+	packets := make(chan *[]byte)
 	result := make(chan error, 1)
 	read := func() { _, _, err := readPacket(rd, packets); result <- err }
 
@@ -226,7 +226,8 @@ func TestReadDeadline(t *testing.T) {
 	rd.Set(time.Now().Add(time.Hour))
 	go read()
 	rd.Set(time.Time{})
-	packets <- []byte{1}
+	pkt1 := []byte{1}
+	packets <- &pkt1
 	if err := <-result; err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +243,8 @@ func TestReadDeadline(t *testing.T) {
 	rd.Set(time.Now().Add(-time.Second))
 	rd.Set(time.Now().Add(time.Hour))
 	go read()
-	packets <- []byte{2}
+	pkt2 := []byte{2}
+	packets <- &pkt2
 	if err := <-result; err != nil {
 		t.Fatal(err)
 	}
@@ -297,5 +299,101 @@ func TestConnDeadlineConcurrent(t *testing.T) {
 				t.Fatalf("pending read returned %v, want deadline exceeded", err)
 			}
 		})
+	}
+}
+
+// TestPacketConnDropsOversizedPoolBuf checks that buffers larger than
+// maxPooledPacketBufCap are dropped instead of pinned in the arena.
+func TestPacketConnDropsOversizedPoolBuf(t *testing.T) {
+	c1, c2 := net.Pipe()
+	defer c1.Close()
+	defer c2.Close()
+	a1, a2 := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1}, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 2}
+	pc1 := NewPacketConn(t.Context(), c1, a1, a2, maxPooledPacketBufCap*2, 4)
+	pc2 := NewPacketConn(t.Context(), c2, a2, a1, maxPooledPacketBufCap*2, 4)
+	defer pc1.Close()
+	defer pc2.Close()
+
+	// Send and read a packet larger than maxPooledPacketBufCap.
+	big := make([]byte, maxPooledPacketBufCap+1024)
+	recv := make([]byte, len(big))
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := pc2.ReadFrom(recv)
+		done <- err
+	}()
+	if _, err := pc1.WriteTo(big, a2); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+
+	// Neither pool should retain the oversized slice.
+	for name, pc := range map[string]*PacketConn{"tx": pc1, "rx": pc2} {
+		if v := pc.ar.Get(); v != nil {
+			bufp := v.(*[]byte)
+			if cap(*bufp) > maxPooledPacketBufCap {
+				t.Fatalf("%s arena retained oversized buffer cap=%d > %d", name, cap(*bufp), maxPooledPacketBufCap)
+			}
+		}
+	}
+}
+
+// BenchmarkPacketConnReadWrite measures steady-state framed packet read/write
+// allocations through PacketConn.
+func BenchmarkPacketConnReadWrite(b *testing.B) {
+	c1, c2 := net.Pipe()
+	defer c1.Close()
+	defer c2.Close()
+	a1, a2 := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1}, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 2}
+	pc1 := NewPacketConn(b.Context(), c1, a1, a2, 4096, 16)
+	pc2 := NewPacketConn(b.Context(), c2, a2, a1, 4096, 16)
+	defer pc1.Close()
+	defer pc2.Close()
+
+	payload := make([]byte, 256)
+	recv := make([]byte, 256)
+
+	// Warm both arenas before timing.
+	done := make(chan error, 1)
+	go func() {
+		for range 16 {
+			if _, _, err := pc2.ReadFrom(recv); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	for range 16 {
+		if _, err := pc1.WriteTo(payload, a2); err != nil {
+			b.Fatal(err)
+		}
+	}
+	if err := <-done; err != nil {
+		b.Fatal(err)
+	}
+
+	// Run one reader goroutine paired with b.N writes.
+	readDone := make(chan error, 1)
+	b.ReportAllocs()
+	b.ResetTimer()
+	go func() {
+		for range b.N {
+			if _, _, err := pc2.ReadFrom(recv); err != nil {
+				readDone <- err
+				return
+			}
+		}
+		readDone <- nil
+	}()
+	for range b.N {
+		if _, err := pc1.WriteTo(payload, a2); err != nil {
+			b.Fatal(err)
+		}
+	}
+	if err := <-readDone; err != nil {
+		b.Fatal(err)
 	}
 }

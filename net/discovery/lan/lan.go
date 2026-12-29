@@ -24,6 +24,7 @@ import (
 	"net/netip"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pion/logging"
@@ -118,6 +119,8 @@ type Controller struct {
 	races *dialrace.Group[peer.ID]
 	// dials carries matched beacons to the bounded dial workers.
 	dials chan dialRequest
+	// browseReset resets the browse backoff on unlinked peer activity.
+	browseReset atomic.Bool
 }
 
 // dialRequest is one matched beacon waiting for a dial worker.
@@ -390,6 +393,7 @@ func (c *Controller) matchBeacon(from netip.Addr, tokenHex, hintB64 string) {
 	address := net.JoinHostPort(from.String(), strconv.Itoa(int(port)))
 
 	// Apply the per-address dial cooldown before queueing the dial.
+	c.browseReset.Store(true)
 	if !c.cooldownAllow(address, time.Now()) {
 		return
 	}

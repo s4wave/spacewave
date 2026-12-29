@@ -1,8 +1,11 @@
 package lookup_concurrent
 
 import (
+	"context"
 	"testing"
+	"time"
 
+	"github.com/s4wave/spacewave/db/block"
 	block_store "github.com/s4wave/spacewave/db/block/store"
 	block_store_kvtx "github.com/s4wave/spacewave/db/block/store/kvtx"
 	"github.com/s4wave/spacewave/db/bucket"
@@ -60,5 +63,61 @@ func TestReadOperationReleasesLocalTransaction(t *testing.T) {
 	data, found, err := controller.LookupBlock(ctx, refs[0].RootRef)
 	if err != nil || !found || string(data) != "after" {
 		t.Fatalf("original lookup: data=%q found=%t err=%v", data, found, err)
+	}
+}
+
+// blockingReadBucket blocks GetBlock until ctx is canceled, recording ctx.Err().
+type blockingReadBucket struct {
+	block.NopStoreOps
+	conf     *bucket.Config
+	canceled chan error
+}
+
+func (b *blockingReadBucket) GetBlock(ctx context.Context, _ *block.BlockRef) ([]byte, bool, error) {
+	<-ctx.Done()
+	b.canceled <- ctx.Err()
+	return nil, false, ctx.Err()
+}
+
+func (b *blockingReadBucket) GetStoredBlock(ctx context.Context, _ *block.BlockRef) (*block.StoredBlock, error) {
+	<-ctx.Done()
+	b.canceled <- ctx.Err()
+	return nil, ctx.Err()
+}
+
+// TestLookupBlockCancelsLosingReader verifies that a concurrent hit cancels
+// slower bucket readers and is not overwritten by their cancellation error.
+func TestLookupBlockCancelsLosingReader(t *testing.T) {
+	ctx := t.Context()
+	fast := block_store_kvtx.NewKVTxBlock(
+		store_kvkey.NewDefaultKVKey(),
+		hashmap.NewHashmapKvtx(hashmap.NewHashmap[[]byte]()), 0,
+	)
+	ref, _, err := fast.PutBlock(ctx, []byte("hit"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	conf := &bucket.Config{Id: "cancel-lookup"}
+	slow := &blockingReadBucket{conf: conf, canceled: make(chan error, 1)}
+	controller := NewLookupController(logrus.NewEntry(logrus.New()), nil, &Config{
+		BucketConf: conf,
+	})
+	controller.PushBucketHandles(ctx, []bucket.BucketHandle{
+		bucket.NewBucketHandle("fast", &readScopeBucket{StoreOps: fast, conf: conf}),
+		bucket.NewBucketHandle("slow", &readScopeBucket{StoreOps: slow, conf: conf}),
+	})
+
+	data, found, err := controller.LookupBlock(ctx, ref)
+	if err != nil || !found || string(data) != "hit" {
+		t.Fatalf("LookupBlock: data=%q found=%t err=%v", data, found, err)
+	}
+	select {
+	case cerr := <-slow.canceled:
+		if cerr != context.Canceled {
+			t.Fatalf("losing reader err=%v want=%v", cerr, context.Canceled)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("losing reader did not observe cancellation")
 	}
 }

@@ -172,58 +172,68 @@ func (c *LookupController) lookupBlock(
 		return res, nil
 	}
 
-	// Look up the block concurrently.
+	// Derive a lookup context canceled on first hit or error.
+	lookupCtx, cancelLookup := context.WithCancel(reqCtx)
+	defer cancelLookup()
+
+	// Lock the broadcast state and prepare the bucket read queue.
 	var bcast broadcast.Broadcast
 	var rres *block.StoredBlock
 	var rerr error
 	var waitCh <-chan struct{}
-	bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-		// Queue a block read for every existing bucket handle.
-		var running int
-		queue := make([]func(), 0, len(bh))
-		for _, h := range bh {
-			// Exclude handles whose buckets no longer exist.
-			if !h.GetExists() {
-				continue
+	locked := bcast.Lock()
+	var running int
+	queue := make([]func(), 0, len(bh))
+	for _, h := range bh {
+		// Exclude handles whose buckets no longer exist.
+		if !h.GetExists() {
+			continue
+		}
+
+		// Count the bucket read and queue its completion callback.
+		running++
+		queue = append(queue, func() {
+			// Read the bucket block before publishing its result.
+			res, err := block.ReadStoredBlock(lookupCtx, h.GetBucket(), ref, withRefs)
+
+			// Publish the bucket result and notify waiting readers under the lock.
+			l := bcast.Lock()
+
+			// Retain the first block and prioritize substantive lookup errors.
+			if err != nil {
+				// Ignore cancellation errors once a result or error is recorded,
+				// and otherwise prefer non-cancellation errors.
+				if rres == nil && (rerr == nil || err != context.Canceled) {
+					rerr = err
+				}
+			} else if res != nil && rres == nil {
+				rres = res
 			}
 
-			// Count the bucket read and queue its completion callback.
-			running++
-			queue = append(queue, func() {
-				// Read the bucket block before publishing its result.
-				res, err := block.ReadStoredBlock(reqCtx, h.GetBucket(), ref, withRefs)
+			// Wake the lookup and cancel losing reads when a result arrives
+			// or all bucket reads finish.
+			running--
+			done := rerr != nil || rres != nil
+			if running == 0 || done {
+				l.Broadcast()
+			}
+			l.Unlock()
+			if done {
+				cancelLookup()
+			}
+		})
+	}
 
-				// Publish the bucket result and notify waiting readers under the lock.
-				bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-					// Retain the first block and prioritize substantive lookup errors.
-					if err != nil {
-						// prioritize non context canceled errors
-						if rerr == nil || err != context.Canceled {
-							rerr = err
-						}
-					} else if res != nil && rres == nil {
-						rres = res
-					}
+	// Start the queued bucket reads concurrently.
+	for _, fn := range queue {
+		go fn()
+	}
 
-					// Wake the lookup when a result arrives or all bucket reads finish.
-					running--
-					if running == 0 || rerr != nil || rres != nil {
-						broadcast()
-					}
-				})
-			})
-		}
-
-		// Start the queued bucket reads concurrently.
-		for _, fn := range queue {
-			go fn()
-		}
-
-		// Subscribe to bucket read completion before releasing the lock.
-		if running != 0 {
-			waitCh = getWaitCh()
-		}
-	})
+	// Subscribe to bucket read completion before releasing the lock.
+	if running != 0 {
+		waitCh = locked.WaitCh()
+	}
+	locked.Unlock()
 
 	// Wait for a result, an error, or every bucket read to finish.
 	if waitCh != nil {
@@ -236,18 +246,18 @@ func (c *LookupController) lookupBlock(
 
 	// Copy the outcome under the lock because remaining reads may still publish.
 	var res *block.StoredBlock
-	bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-		res, err = rres, rerr
-	})
+	locked = bcast.Lock()
+	res, err = rres, rerr
+	locked.Unlock()
 
-	// Return the bucket result or search the remaining block sources.
+	// Return a winning block hit even if a losing read canceled concurrently.
+	if res != nil {
+		return res, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	if res == nil {
-		return c.lookupMissing(reqCtx, bh, ref, opts)
-	}
-	return res, nil
+	return c.lookupMissing(reqCtx, bh, ref, opts)
 }
 
 // lookupMissing reads a block that no bucket handle holds from the blocks

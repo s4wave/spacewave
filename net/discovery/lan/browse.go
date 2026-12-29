@@ -18,6 +18,7 @@ import (
 	"context"
 	"net"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/pkg/errors"
@@ -26,12 +27,18 @@ import (
 	"golang.org/x/net/ipv6"
 )
 
-// browseEvery is how often the browser asks for the service. pion's browse
-// asked every second; keeping that cadence keeps a newly started peer
-// visible to the lower peer, which dials, within about a second.
+// browseMinEvery is the initial browse interval and the interval used after
+// an interface change or unlinked peer activity. browseMaxEvery caps steady-state
+// probing so an idle browser does not wake every second.
 //
 // //gostyle:timer external
-const browseEvery = time.Second
+const (
+	browseMinEvery = time.Second
+	browseMaxEvery = 15 * time.Second
+)
+
+// ifaceRefreshEvery is how often the browser refreshes net.Interfaces().
+const ifaceRefreshEvery = 20 * time.Second
 
 // browseReadBuf bounds one mDNS response packet, as pion's own reader does.
 const browseReadBuf = 9000
@@ -115,32 +122,103 @@ func (c *Controller) browse(ctx context.Context) error {
 		}
 	}()
 
-	// Ask on every tick: the responders are an external system with no
-	// event to watch.
-	//gostyle:timer external
-	ticker := time.NewTicker(browseEvery)
-	defer ticker.Stop()
+	// Prepare the browse query backoff state and timer.
+	// Responders are an external system with no event to watch.
+	cache := &ifaceCache{listFn: net.Interfaces}
+	delay := browseMinEvery
+	timer := time.NewTimer(delay) //gostyle:timer external
+	defer timer.Stop()
+	first := true
 	for {
-		sendBrowseQueries(p4, p6, q)
+		ifaces, changed := cache.get(time.Now())
+		sendBrowseQueries(p4, p6, q, ifaces)
+		reset := changed || c.browseReset.Swap(false)
+		if first {
+			// Keep the second probe at browseMinEvery for fast startup discovery.
+			delay = browseMinEvery
+			first = false
+		} else {
+			delay = nextBrowseDelay(delay, reset)
+		}
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		timer.Reset(delay)
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-ticker.C:
+		case <-timer.C:
 		}
 	}
+}
+
+// ifaceCache caches net.Interfaces() for ifaceRefreshEvery and reports when
+// the observed interface list changed.
+type ifaceCache struct {
+	listFn     func() ([]net.Interface, error)
+	ifaces     []net.Interface
+	refreshed  time.Time
+	hasRefresh bool
+}
+
+// get returns the cached interfaces, refreshing when unset or older than
+// ifaceRefreshEvery. It reports whether the refreshed list differs from the
+// previous snapshot.
+func (c *ifaceCache) get(now time.Time) ([]net.Interface, bool) {
+	// Return the cached interface snapshot until ifaceRefreshEvery elapses.
+	if c.hasRefresh && now.Sub(c.refreshed) < ifaceRefreshEvery {
+		return c.ifaces, false
+	}
+
+	// Refresh from the OS and report whether the snapshot changed.
+	next, err := c.listFn()
+	if err != nil {
+		if c.hasRefresh {
+			c.refreshed = now
+		}
+		return c.ifaces, false
+	}
+	changed := !c.hasRefresh || ifacesChanged(c.ifaces, next)
+	c.ifaces = next
+	c.refreshed = now
+	c.hasRefresh = true
+	return c.ifaces, changed
+}
+
+// ifacesChanged reports whether two net.Interface snapshots differ in identity,
+// flags, MTU, or hardware address.
+func ifacesChanged(a, b []net.Interface) bool {
+	if len(a) != len(b) {
+		return true
+	}
+	for i := range a {
+		if a[i].Index != b[i].Index ||
+			a[i].Name != b[i].Name ||
+			a[i].Flags != b[i].Flags ||
+			a[i].MTU != b[i].MTU ||
+			!slices.Equal(a[i].HardwareAddr, b[i].HardwareAddr) {
+			return true
+		}
+	}
+	return false
+}
+
+// nextBrowseDelay returns the next browse interval, doubling up to
+// browseMaxEvery unless reset restores browseMinEvery.
+func nextBrowseDelay(cur time.Duration, reset bool) time.Duration {
+	if reset || cur < browseMinEvery {
+		return browseMinEvery
+	}
+	return min(cur*2, browseMaxEvery)
 }
 
 // sendBrowseQueries multicasts q out of every up, multicast-capable
 // interface. A send failure on one interface, such as one with no address of
 // that family, skips that interface until the next query.
-func sendBrowseQueries(p4 *ipv4.PacketConn, p6 *ipv6.PacketConn, q []byte) {
-	// List the interfaces each query so a joined or changed network is
-	// covered without a restart.
-	ifaces, err := net.Interfaces()
-	if err != nil {
-		return
-	}
-
+func sendBrowseQueries(p4 *ipv4.PacketConn, p6 *ipv6.PacketConn, q []byte, ifaces []net.Interface) {
 	// Send one question per interface and family.
 	for i := range ifaces {
 		ifi := &ifaces[i]

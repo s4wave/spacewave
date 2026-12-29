@@ -173,31 +173,52 @@ func (v *Volume) wakeHealthSizes() {
 
 // runHealthSizes measures the storage when a measurement is due, until ctx
 // ends: at once, on a wake, when the sizes are old, and on each poll in the
-// reserve state. A failed measurement keeps the last sizes and is retried on
-// the next poll.
+// reserve state or after a failure. A failed measurement keeps the last sizes
+// and is retried on the next poll.
 func (v *Volume) runHealthSizes(ctx context.Context) {
-	// Poll from an initial measurement until ctx ends.
+	// Measure immediately, then sleep until the next due time or a wake.
 	defer close(v.healthDone)
-	ticker := time.NewTicker(healthPoll) //gostyle:timer external the filesystem offers no size watch
-	defer ticker.Stop()
+	timer := time.NewTimer(healthMaxAge) //gostyle:timer external the filesystem offers no size watch
+	defer timer.Stop()
 	var measuredAt time.Time
 	due := true
+	lastOK := false
 	for {
-		// Measure when due or in the reserve state, counting the writes from
-		// before the measurement toward the next.
-		if due || v.reserved.Load() || time.Since(measuredAt) >= healthMaxAge {
+		// Measure when due, in the reserve state, retrying a failure, or past
+		// healthMaxAge, counting the writes from before the measurement toward
+		// the next.
+		if due || v.reserved.Load() || !lastOK || time.Since(measuredAt) >= healthMaxAge {
 			written := v.writtenBytes.Load()
 			if sizes, ok := v.measureHealthSizes(ctx); ok {
 				measuredAt = time.Now()
 				v.healthDueAt.Store(written + healthDueBytes(sizes))
+				lastOK = true
+			} else {
+				lastOK = false
 			}
 		}
 
-		// Wait for the next poll or a wake.
+		// Arm healthPoll while in reserve or retrying a failed measurement,
+		// and the remaining healthMaxAge otherwise.
+		wait := healthMaxAge
+		if v.reserved.Load() || !lastOK {
+			wait = healthPoll
+		} else if age := time.Since(measuredAt); age < healthMaxAge {
+			wait = healthMaxAge - age
+		}
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		timer.Reset(wait)
+
+		// Wait for the next scheduled measurement or a wake.
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-timer.C:
 			due = false
 		case <-v.healthWake:
 			due = true

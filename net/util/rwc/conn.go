@@ -26,9 +26,9 @@ type Conn struct {
 	// raddr is the remote addr.
 	raddr net.Addr
 
-	ar       sync.Pool          // packet arena
+	ar       sync.Pool          // packet arena holding *[]byte
 	rd       *deadline.Deadline // read deadline, applied to pending reads
-	packetCh chan []byte        // packet ch
+	packetCh chan *[]byte       // packet ch
 	closeErr error
 }
 
@@ -53,7 +53,7 @@ func NewConn(
 		rwc:       rwc,
 		laddr:     laddr,
 		raddr:     raddr,
-		packetCh:  make(chan []byte, bufferPacketN),
+		packetCh:  make(chan *[]byte, bufferPacketN),
 	}
 	go func() {
 		_ = c.rxPump()
@@ -76,7 +76,7 @@ func (p *Conn) RemoteAddr() net.Addr {
 // time limit. See SetDeadline and SetReadDeadline.
 func (p *Conn) Read(b []byte) (n int, err error) {
 	// Wait for a payload, observing deadline changes while blocked.
-	pkt, ok, err := readPacket(p.rd, p.packetCh)
+	pktBufp, ok, err := readPacket(p.rd, p.packetCh)
 	if err != nil {
 		return 0, err
 	}
@@ -89,9 +89,10 @@ func (p *Conn) Read(b []byte) (n int, err error) {
 	}
 
 	// Copy the payload into the caller's buffer and release its arena slot.
+	pkt := *pktBufp
 	pl := len(pkt)
 	copy(b, pkt)
-	p.ar.Put(&pkt)
+	p.putArenaBuf(pktBufp)
 	if len(b) < pl {
 		return len(b), io.ErrShortBuffer
 	}
@@ -148,16 +149,18 @@ func (p *Conn) Close() error {
 	return p.rwc.Close()
 }
 
-// getArenaBuf returns a buf from the packet arena with at least the given size.
-func (p *Conn) getArenaBuf(size int) []byte {
-	// Recover a reusable packet buffer from the connection arena.
-	var buf []byte
-	bufp := p.ar.Get()
-	if bufp != nil {
-		buf = *bufp.(*[]byte)
+// getArenaBuf returns a pooled buffer pointer with at least the given size.
+func (p *Conn) getArenaBuf(size int) *[]byte {
+	// Recover a reusable packet buffer pointer from the connection arena.
+	var bufp *[]byte
+	if v := p.ar.Get(); v != nil {
+		bufp = v.(*[]byte)
+	} else {
+		bufp = new([]byte)
 	}
 
 	// Resize the packet buffer to the requested size or its full capacity.
+	buf := *bufp
 	if size != 0 {
 		if cap(buf) < size {
 			buf = make([]byte, size)
@@ -167,8 +170,17 @@ func (p *Conn) getArenaBuf(size int) []byte {
 	} else {
 		buf = buf[:cap(buf)]
 	}
+	*bufp = buf
+	return bufp
+}
 
-	return buf
+// putArenaBuf returns bufp to the packet arena unless its capacity exceeds
+// maxPooledPacketBufCap.
+func (p *Conn) putArenaBuf(bufp *[]byte) {
+	if bufp == nil || cap(*bufp) > maxPooledPacketBufCap {
+		return
+	}
+	p.ar.Put(bufp)
 }
 
 // rxPump receives messages from the underlying connection.
@@ -187,15 +199,17 @@ func (p *Conn) rxPump() (rerr error) {
 		}
 
 		// Read into a reusable packet buffer and enqueue received bytes.
-		pktBuf := p.getArenaBuf(int(connPktSize))
-		n, err := p.rwc.Read(pktBuf)
+		pktBufp := p.getArenaBuf(int(connPktSize))
+		n, err := p.rwc.Read(*pktBufp)
 		if n == 0 {
-			p.ar.Put(&pktBuf)
+			p.putArenaBuf(pktBufp)
 		} else {
+			*pktBufp = (*pktBufp)[:n]
 			select {
 			case <-p.ctx.Done():
+				p.putArenaBuf(pktBufp)
 				return context.Canceled
-			case p.packetCh <- pktBuf[:n]:
+			case p.packetCh <- pktBufp:
 			}
 		}
 		if err != nil {
