@@ -4861,15 +4861,20 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/backup": {
-          "hash": "b982213d9c69e6a32baa6bff579805cad2b4c0c51a9644e41bf13e5522929427",
+          "hash": "6992d20954ae22be9001248a17e2c8cc7daf078e32b833b45d838d0daf692a8d",
           "generatedFiles": [
             "sdk/backup/backup.pb.go",
             "sdk/backup/backup.pb.ts",
             "sdk/backup/backup_typeid.pb.go",
-            "sdk/backup/backup_typeid.pb.ts"
+            "sdk/backup/backup_typeid.pb.ts",
+            "sdk/backup/schedule-status.pb.go",
+            "sdk/backup/schedule-status.pb.ts",
+            "sdk/backup/schedule-status_typeid.pb.go",
+            "sdk/backup/schedule-status_typeid.pb.ts"
           ],
           "protoFiles": [
-            "sdk/backup/backup.proto"
+            "sdk/backup/backup.proto",
+            "sdk/backup/schedule-status.proto"
           ]
         },
         "github.com/s4wave/spacewave/sdk/block/cursor": {

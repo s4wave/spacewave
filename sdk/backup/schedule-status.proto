@@ -1,0 +1,40 @@
+syntax = "proto3";
+package s4wave.backup;
+
+import "github.com/aperturerobotics/common/typeid/typeid.proto";
+import "github.com/s4wave/spacewave/sdk/backup/backup.proto";
+
+option go_package = "github.com/s4wave/spacewave/sdk/backup;s4wave_backup";
+
+// ScheduleStatus records the latest automatic backup outcome and honest
+// protection state published through the standing Mac backup Flowgraph.
+message ScheduleStatus {
+  option (typeid.id) = "backup/schedule-status";
+
+  // ProfileObjectKey is the MachineProfile World object key covered by this status.
+  string profile_object_key = 1;
+  // LastTickId is the timer EventId of the most recently handled tick.
+  string last_tick_id = 2;
+  // LastBackupUnixMs is when the most recent BackupSnapshot was sealed.
+  int64 last_backup_unix_ms = 3;
+  // LastProtectedUnixMs is when off-Mac protection was last confirmed.
+  int64 last_protected_unix_ms = 4;
+  // LastSnapshotKey is the World object key of the newest BackupSnapshot.
+  string last_snapshot_key = 5;
+  // LastSnapshotId is the snapshot_id of the newest BackupSnapshot.
+  string last_snapshot_id = 6;
+  // ProtectionState is the latest honest ProtectionState.
+  ProtectionState protection_state = 7;
+  // ProtectionSummary is the concise human-readable protection label.
+  string protection_summary = 8;
+  // LastError records the error from the most recent failed pass, or empty when healthy.
+  string last_error = 9;
+  // LastErrorUnixMs is when LastError occurred, in Unix milliseconds.
+  int64 last_error_unix_ms = 10;
+  // CompletedPasses counts backup passes that sealed a snapshot.
+  uint64 completed_passes = 11;
+  // FailedPasses counts backup passes that returned an error.
+  uint64 failed_passes = 12;
+  // SkippedOverlappingPasses counts triggers coalesced while a prior pass ran.
+  uint64 skipped_overlapping_passes = 13;
+}
