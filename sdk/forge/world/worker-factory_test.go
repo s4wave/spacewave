@@ -292,11 +292,21 @@ func TestForgeWorkerCancellationRenewsThroughStop(t *testing.T) {
 	renewTick := make(chan time.Time)
 
 	// Connect Worker admission to the controlled renewal clock.
+	admission.renewTick = renewTick
+	admission.afterRenew = func(error) {
+		select {
+		case <-stopper.entered:
+			select {
+			case renewed <- struct{}{}:
+			default:
+			}
+		default:
+		}
+	}
 	resource := &forgeWorkerResource{
 		objectKey: "worker/a", b: workerBus, le: le, peerID: workerPeer.GetPeerID(), workerPeer: workerPeer,
-		admission:            &notifyingWorkerRuntime{WorkerAdmission: admission, stopEntered: stopper.entered, renewed: renewed},
+		admission:            admission,
 		openDeclarationWatch: func(context.Context, bus.Bus) (workerDeclarationStream, error) { return watch, nil },
-		renewTick:            renewTick,
 	}
 
 	// Start the Worker execution and wait for its controller.
@@ -362,25 +372,57 @@ func TestForgeWorkerCancellationRenewsThroughStop(t *testing.T) {
 	}
 }
 
-// notifyingWorkerRuntime reports renewal after Docker cleanup has begun.
-type notifyingWorkerRuntime struct {
-	*WorkerAdmission
-	stopEntered <-chan struct{}
-	renewed     chan<- struct{}
-}
-
-// Renew forwards the durable renewal and signals that it ran during stop.
-func (r *notifyingWorkerRuntime) Renew(ctx context.Context) error {
-	err := r.WorkerAdmission.Renew(ctx)
-	select {
-	case <-r.stopEntered:
-		select {
-		case r.renewed <- struct{}{}:
-		default:
-		}
-	default:
+// TestForgeWorkerExecuteReceivesRenewalErrors verifies that fatal lease renewal
+// errors emitted by WorkerAdmission.StartRenewing terminate Execute, while held
+// stop errors are logged without ending the Worker.
+func TestForgeWorkerExecuteReceivesRenewalErrors(t *testing.T) {
+	// Create a Worker resource whose admission emits renewal errors on demand.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	le := logrus.NewEntry(logrus.New())
+	workerPeer, _, _, err := peer.NewPeerWithGenerateED25519()
+	if err != nil {
+		t.Fatal(err)
 	}
-	return err
+	baseBus := inmem.NewBus(directive_controller.NewController(ctx, le))
+	workerBus := &workerExitBus{Bus: baseBus, started: make(chan struct{}), released: make(chan struct{})}
+	renewErrs := make(chan error, 2)
+	stream := &changingWorkerDeclarationStream{ctx: ctx}
+	admitted := &observingWorkerRuntime{applied: make(chan *s4wave_device.ForgeWorkerDeclaration, 1), renewErrs: renewErrs}
+	resource := &forgeWorkerResource{
+		objectKey: "worker/test", b: workerBus, le: le, peerID: workerPeer.GetPeerID(), workerPeer: workerPeer,
+		admission:            admitted,
+		openDeclarationWatch: func(context.Context, bus.Bus) (workerDeclarationStream, error) { return stream, nil },
+	}
+
+	// Start Execute and wait until the Worker controller is active.
+	done := make(chan error, 1)
+	go func() { done <- resource.Execute(nil, &forgeWorkerExecuteStream{ctx: ctx}) }()
+	select {
+	case <-workerBus.started:
+	case <-ctx.Done():
+		t.Fatal("Worker controller did not start")
+	}
+
+	// Send a held-stop renewal warning and confirm Execute keeps running.
+	renewErrs <- ErrWorkerStopPending
+	select {
+	case err := <-done:
+		t.Fatalf("held-stop renewal error ended Execute: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	// Send a fatal renewal error and verify Execute exits with it.
+	fatalErr := stderrors.New("lease lost")
+	renewErrs <- fatalErr
+	select {
+	case err := <-done:
+		if !stderrors.Is(err, fatalErr) {
+			t.Fatalf("Execute error = %v, want %v", err, fatalErr)
+		}
+	case <-ctx.Done():
+		t.Fatal("Execute did not exit on fatal renewal error")
+	}
 }
 
 // observingWorkerRuntime records the declarations presented to admission.
@@ -391,6 +433,8 @@ type observingWorkerRuntime struct {
 	pendingOnRemoval bool
 	// deniedStop makes each declaration report a runtime the Worker cannot stop.
 	deniedStop bool
+	// renewErrs injects renewal errors delivered through StartRenewing.
+	renewErrs <-chan error
 }
 
 // Reserve rejects Docker work outside this declaration delivery test.
@@ -413,8 +457,37 @@ func (r *observingWorkerRuntime) ApplyDeclaration(_ context.Context, key string,
 	return nil
 }
 
-// Renew has no lease effect in this declaration delivery test.
-func (*observingWorkerRuntime) Renew(context.Context) error { return nil }
+// StartRenewing forwards injected renewal errors until stop runs.
+func (r *observingWorkerRuntime) StartRenewing(_ context.Context, onErr func(error)) func() {
+	if r.renewErrs == nil {
+		return func() {}
+	}
+	stopCh := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stopCh:
+				return
+			case err, ok := <-r.renewErrs:
+				if !ok {
+					return
+				}
+				if onErr != nil {
+					onErr(err)
+				}
+			}
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			close(stopCh)
+			<-done
+		})
+	}
+}
 
 // Close has no World state to drain in this declaration delivery test.
 func (*observingWorkerRuntime) Close(context.Context) error { return nil }
@@ -428,15 +501,37 @@ type changingWorkerDeclarationStream struct {
 	initialDeclaration *s4wave_device.ForgeWorkerDeclaration
 	// values supplies complete values, the first one too, when non-nil.
 	values <-chan *workerDeclaration
+	// closeMtx guards closed and isClosed across concurrent Recv and Close calls.
+	closeMtx sync.Mutex
+	// closed unblocks Recv when Close runs before ctx ends.
+	closed chan struct{}
+	// isClosed records whether Close has run.
+	isClosed bool
+}
+
+// closedChan returns the stream's closure signal channel, initializing it once.
+func (s *changingWorkerDeclarationStream) closedChan() <-chan struct{} {
+	s.closeMtx.Lock()
+	defer s.closeMtx.Unlock()
+	if s.closed == nil {
+		s.closed = make(chan struct{})
+		if s.isClosed {
+			close(s.closed)
+		}
+	}
+	return s.closed
 }
 
 // Recv returns the current declaration before waiting for an update.
 func (s *changingWorkerDeclarationStream) Recv() (*workerDeclaration, error) {
 	// Return the next complete value when the test supplies them.
+	closed := s.closedChan()
 	if s.values != nil {
 		select {
 		case <-s.ctx.Done():
 			return nil, s.ctx.Err()
+		case <-closed:
+			return nil, context.Canceled
 		case value := <-s.values:
 			return value, nil
 		}
@@ -458,13 +553,25 @@ func (s *changingWorkerDeclarationStream) Recv() (*workerDeclaration, error) {
 	select {
 	case <-s.ctx.Done():
 		return nil, s.ctx.Err()
+	case <-closed:
+		return nil, context.Canceled
 	case declaration := <-s.updates:
 		return &workerDeclaration{declaration: declaration, deviceKey: "devices/self"}, nil
 	}
 }
 
-// Close leaves cancellation to the owning execution context.
-func (*changingWorkerDeclarationStream) Close() {}
+// Close ends any pending Recv wait.
+func (s *changingWorkerDeclarationStream) Close() {
+	s.closeMtx.Lock()
+	defer s.closeMtx.Unlock()
+	if s.isClosed {
+		return
+	}
+	s.isClosed = true
+	if s.closed != nil {
+		close(s.closed)
+	}
+}
 
 // workerExitBus stands in for the Worker controller. It reports its exit at
 // once, or its first start and release when started is non-nil.
@@ -568,8 +675,8 @@ func (testWorkerRuntime) ApplyDeclaration(context.Context, string, *s4wave_devic
 	return nil
 }
 
-// Renew keeps virtual lease deadlines from changing this test's focus.
-func (testWorkerRuntime) Renew(context.Context) error { return nil }
+// StartRenewing keeps virtual lease deadlines from changing this test's focus.
+func (testWorkerRuntime) StartRenewing(context.Context, func(error)) func() { return func() {} }
 
 // Close keeps lifecycle tests isolated from World admission.
 func (testWorkerRuntime) Close(context.Context) error { return nil }
@@ -599,3 +706,58 @@ func (s *testWorkerDeclarationStream) Recv() (*workerDeclaration, error) {
 
 // Close cancels the test stream's pending receive.
 func (s *testWorkerDeclarationStream) Close() { s.cancel() }
+
+// TestWorkerAdmissionStartRenewingExtendsLease proves StartRenewing renews the
+// Worker owner claim on a fast real ticker past at least one lease renewal and
+// stops cleanly when its stop callback runs.
+func TestWorkerAdmissionStartRenewingExtendsLease(t *testing.T) {
+	// Open an offline Worker admission testbed with a fast renewal interval.
+	admission, _, _ := newWorkerAdmissionTestbed(t)
+	initial, err := admission.admission.LookupWorkerCapacityAdmission(t.Context(), "worker/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := initial.OwnerLeaseExpiresAt.AsTime()
+	var tickCount atomic.Int32
+	renewed := make(chan struct{}, 4)
+	admission.admission.SetTimeNow(func() time.Time {
+		return base.Add(time.Duration(tickCount.Load()+1) * 5 * time.Second).UTC()
+	})
+	admission.SetRenewInterval(15 * time.Millisecond)
+	admission.afterRenew = func(err error) {
+		if err == nil {
+			if tickCount.Add(1) >= 2 {
+				select {
+				case renewed <- struct{}{}:
+				default:
+				}
+			}
+		}
+	}
+
+	// Start renewal and wait for at least two successful lease extensions.
+	var renewErr atomic.Pointer[error]
+	stopRenew := admission.StartRenewing(t.Context(), func(err error) {
+		renewErr.CompareAndSwap(nil, &err)
+	})
+	defer stopRenew()
+	select {
+	case <-renewed:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("StartRenewing completed only %d renewals", tickCount.Load())
+	}
+
+	// Stop renewal (verifying idempotent stop) and confirm the lease extended.
+	stopRenew()
+	stopRenew()
+	if errPtr := renewErr.Load(); errPtr != nil {
+		t.Fatalf("unexpected renewal error: %v", *errPtr)
+	}
+	updated, err := admission.admission.LookupWorkerCapacityAdmission(t.Context(), "worker/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !updated.OwnerLeaseExpiresAt.AsTime().After(base) {
+		t.Fatalf("owner lease did not advance: before=%v after=%v", base, updated.OwnerLeaseExpiresAt.AsTime())
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/world"
@@ -60,6 +61,20 @@ type WorkerAdmission struct {
 	// sandboxRegistry probes active s4fs-ns or kvm-qemu runtimes to advertise
 	// sandboxed plugin-build capability in WorkerCapacity.Backends.
 	sandboxRegistry *forge_sandbox.Registry
+	// renewInterval overrides the default lease renewal period when positive.
+	renewInterval time.Duration
+	// renewTick supplies a deterministic renewal clock in tests when non-nil.
+	renewTick <-chan time.Time
+	// afterRenew is an optional test hook invoked after each renewal attempt.
+	afterRenew func(error)
+}
+
+// SetRenewInterval overrides the periodic lease renewal interval used by
+// StartRenewing. A non-positive duration restores the default interval.
+func (w *WorkerAdmission) SetRenewInterval(interval time.Duration) {
+	w.mtx.Lock()
+	w.renewInterval = interval
+	w.mtx.Unlock()
 }
 
 // SetSandboxRegistry binds the host sandbox registry so WorkerAdmission
@@ -342,6 +357,78 @@ func (w *WorkerAdmission) Renew(ctx context.Context) error {
 		return pendingStopError(denied)
 	}
 	return deniedStopError(denied)
+}
+
+// StartRenewing renews the Worker claim and active reservation leases until
+// the returned stop function runs. Renewal runs on a detached context so
+// caller cancellation still lets leases renew while runtimes drain and stop.
+// Non-nil renewal errors while active are delivered to onErr when non-nil.
+func (w *WorkerAdmission) StartRenewing(ctx context.Context, onErr func(error)) func() {
+	// Snapshot renewal timing configuration under the Worker state lock.
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	w.mtx.Lock()
+	interval := w.renewInterval
+	tick := w.renewTick
+	afterRenew := w.afterRenew
+	w.mtx.Unlock()
+	if interval <= 0 {
+		interval = forge_runtime.DefaultOwnerLeaseDuration / 3
+	}
+
+	// Run the lease renewal loop on a detached context until stop runs.
+	renewCtx, cancelRenew := context.WithCancel(context.WithoutCancel(ctx))
+	renewDone := make(chan struct{})
+	go func() {
+		defer close(renewDone)
+		w.runRenewLoop(renewCtx, tick, interval, afterRenew, onErr)
+	}()
+
+	// Return an idempotent stop callback that cancels renewal and waits for exit.
+	var stopOnce sync.Once
+	return func() {
+		stopOnce.Do(func() {
+			cancelRenew()
+			<-renewDone
+		})
+	}
+}
+
+// runRenewLoop ticks on tick (or a deadline ticker of interval) and calls Renew
+// until renewCtx is canceled.
+func (w *WorkerAdmission) runRenewLoop(
+	renewCtx context.Context,
+	tick <-chan time.Time,
+	interval time.Duration,
+	afterRenew func(error),
+	onErr func(error),
+) {
+	// Start a deadline ticker when no deterministic test clock was injected.
+	if tick == nil {
+		//gostyle:timer deadline
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		tick = ticker.C
+	}
+
+	// Renew the Worker claim and active reservations on each deadline tick.
+	for {
+		select {
+		case <-renewCtx.Done():
+			return
+		case <-tick:
+			callCtx, cancelCall := context.WithTimeout(renewCtx, forge_runtime.DefaultOwnerLeaseDuration/4)
+			err := w.Renew(callCtx)
+			cancelCall()
+			if afterRenew != nil {
+				afterRenew(err)
+			}
+			if err != nil && renewCtx.Err() == nil && onErr != nil {
+				onErr(err)
+			}
+		}
+	}
 }
 
 // Close drains this Worker's remaining runtimes on a clean execution exit.

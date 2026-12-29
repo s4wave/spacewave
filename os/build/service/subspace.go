@@ -20,7 +20,6 @@ import (
 	exec_controller "github.com/s4wave/spacewave/forge/execution/controller"
 	forge_lib_sandbox "github.com/s4wave/spacewave/forge/lib/sandbox"
 	pass_controller "github.com/s4wave/spacewave/forge/pass/controller"
-	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	task_controller "github.com/s4wave/spacewave/forge/task/controller"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
@@ -357,6 +356,7 @@ func StartLocalSandboxWorker(
 		rollback()
 		return "", nil, nil, err
 	}
+	cleanups = append(cleanups, stopRenew)
 	cleanups = append(cleanups, func() {
 		stopCtx, cancelStop := context.WithTimeout(context.WithoutCancel(ctx), childWorkerCloseTimeout)
 		defer cancelStop()
@@ -364,7 +364,6 @@ func StartLocalSandboxWorker(
 			le.WithError(closeErr).Warn("drain child worker capacity on exit")
 		}
 	})
-	cleanups = append(cleanups, stopRenew)
 
 	// Register Forge and sandbox controller factories strictly on runBus.
 	sr.AddFactory(cluster_controller.NewFactory(runBus))
@@ -444,32 +443,9 @@ func startChildWorkerAdmission(
 	}
 
 	// Renew the Worker claim and active reservation leases across long-running builds.
-	renewCtx, cancelRenew := context.WithCancel(context.WithoutCancel(ctx))
-	renewDone := make(chan struct{})
-	go func() {
-		// Periodically renew the Worker claim and active leases until stopRenew runs.
-		defer close(renewDone)
-		//gostyle:timer deadline
-		ticker := time.NewTicker(forge_runtime.DefaultOwnerLeaseDuration / 3)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-renewCtx.Done():
-				return
-			case <-ticker.C:
-				callCtx, cancelCall := context.WithTimeout(renewCtx, forge_runtime.DefaultOwnerLeaseDuration/4)
-				err := workerAdm.Renew(callCtx)
-				cancelCall()
-				if err != nil && renewCtx.Err() == nil {
-					le.WithError(err).Warn("renew child worker admission lease")
-				}
-			}
-		}
-	}()
-	stopRenew := func() {
-		cancelRenew()
-		<-renewDone
-	}
+	stopRenew := workerAdm.StartRenewing(ctx, func(err error) {
+		le.WithError(err).Warn("renew child worker admission lease")
+	})
 	return workerAdm, stopRenew, nil
 }
 

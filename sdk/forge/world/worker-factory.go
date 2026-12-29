@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/rand"
 	"sync/atomic"
-	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
@@ -230,8 +229,6 @@ type forgeWorkerResource struct {
 	host *forge_hostaccess.Policy
 	// openDeclarationWatch connects the Worker to the daemon-owned declaration.
 	openDeclarationWatch func(context.Context, bus.Bus) (workerDeclarationStream, error)
-	// renewTick supplies a controlled renewal clock in tests.
-	renewTick <-chan time.Time
 }
 
 // workerRuntime is the Worker's capacity and Docker admission contract.
@@ -239,8 +236,8 @@ type workerRuntime interface {
 	forge_lib_docker.Admission
 	// ApplyDeclaration claims the declared capacity, or drains it when the declaration is nil.
 	ApplyDeclaration(context.Context, string, *s4wave_device.ForgeWorkerDeclaration) error
-	// Renew extends the Worker's owner claim.
-	Renew(context.Context) error
+	// StartRenewing renews the Worker's owner claim until the returned stop runs.
+	StartRenewing(context.Context, func(error)) func()
 	// Close drains the Worker's remaining runtimes on a clean exit.
 	Close(context.Context) error
 }
@@ -301,36 +298,14 @@ func (r *forgeWorkerResource) Execute(
 
 	// Keep the owner claim renewing through the bounded Docker stop and
 	// durable credit. Stream cancellation only stops new Worker work.
-	renewCtx, cancelRenew := context.WithCancel(context.WithoutCancel(ctx))
-	renewDone := make(chan struct{})
 	renewErr := make(chan error, 1)
-	go func() {
-		defer close(renewDone)
-		renewTick := r.renewTick
-		if renewTick == nil {
-			//gostyle:timer deadline
-			renew := time.NewTicker(forge_runtime.DefaultOwnerLeaseDuration / 3)
-			defer renew.Stop()
-			renewTick = renew.C
+	stopRenew := r.admission.StartRenewing(ctx, func(err error) {
+		select {
+		case renewErr <- err:
+		default:
 		}
-		for {
-			select {
-			case <-renewCtx.Done():
-				return
-			case <-renewTick:
-				if err := r.admission.Renew(renewCtx); err != nil {
-					select {
-					case renewErr <- err:
-					default:
-					}
-				}
-			}
-		}
-	}()
-	defer func() {
-		cancelRenew()
-		<-renewDone
-	}()
+	})
+	defer stopRenew()
 
 	// Stop the sandboxes an earlier daemon left running before this Worker counts
 	// or starts any. They hold the disks and memory the ledger is about to credit.
