@@ -42,8 +42,8 @@ type Typer struct {
 	ctx context.Context
 	// lookup types an Object no listing names from its World root.
 	lookup bool
-	// worlds holds the type of each World root by marshaled ref.
-	worlds map[string]*nodeType
+	// worlds holds the type of each World root by ref identity.
+	worlds map[block.RefKey]*nodeType
 	// objects holds the type ID of each object of the head by key. With
 	// lookup set it may lack objects.
 	objects map[string]string
@@ -62,8 +62,8 @@ type Typer struct {
 	// untyped counts the sightings of refs left without a type, by reason. A
 	// block reached from several holders counts once per holder.
 	untyped map[string]uint64
-	// worldRoots holds each World root by marshaled ref.
-	worldRoots map[string]*worldRoot
+	// worldRoots holds each World root by ref identity.
+	worldRoots map[block.RefKey]*worldRoot
 }
 
 // nodeType is the type of one block: what constructs it, what decodes its
@@ -172,12 +172,12 @@ func NewWithOptions(ctx context.Context, le *logrus.Entry, store block.StoreOps,
 		store:      store,
 		ctx:        ctx,
 		lookup:     opts != nil && opts.Lookup,
-		worlds:     make(map[string]*nodeType, len(heads)),
+		worlds:     make(map[block.RefKey]*nodeType, len(heads)),
 		objects:    make(map[string]string),
 		roots:      roots,
 		xfrms:      make(map[string]block.Transformer),
 		untyped:    make(map[string]uint64),
-		worldRoots: make(map[string]*worldRoot, len(heads)),
+		worldRoots: make(map[block.RefKey]*worldRoot, len(heads)),
 	}
 	for _, h := range heads {
 		if h.GetRootRef().GetEmpty() {
@@ -187,7 +187,7 @@ func NewWithOptions(ctx context.Context, le *logrus.Entry, store block.StoreOps,
 		if err != nil {
 			return nil, err
 		}
-		t.worlds[h.GetRootRef().MarshalString()] = &nodeType{
+		t.worlds[h.GetRootRef().Key()] = &nodeType{
 			ctor:      world_block.NewWorldBlock,
 			xfrm:      xfrm,
 			xfrmConf:  h.GetTransformConf(),
@@ -339,7 +339,7 @@ func (t *Typer) Untyped() map[string]uint64 {
 
 // RootType returns the World's type for a World root, nil for another root.
 func (t *Typer) RootType(ref *block.BlockRef) any {
-	if nt, ok := t.worlds[ref.MarshalString()]; ok {
+	if nt, ok := t.worlds[ref.Key()]; ok {
 		return nt
 	}
 	return nil
@@ -397,38 +397,39 @@ func (t *Typer) Decode(ctx context.Context, typ any, ref *block.BlockRef, data [
 
 	// Return each recorded ref with the type its holder gives it, then any
 	// typed child the write did not record.
-	types := make(map[string]any, len(kids))
+	types := make(map[block.RefKey]any, len(kids))
 	for _, kid := range kids {
-		types[kid.Ref.MarshalString()] = kid.Type
+		types[kid.Ref.Key()] = kid.Type
 	}
 	dec.Refs = make([]packcopy.TypedRef, 0, len(edges.Walk)+len(kids))
-	seen := make(map[string]struct{}, len(edges.Walk))
+	seen := make(map[block.RefKey]struct{}, len(edges.Walk))
 	for _, r := range edges.Walk {
-		k := r.MarshalString()
+		k := r.Key()
 		seen[k] = struct{}{}
 		dec.Refs = append(dec.Refs, packcopy.TypedRef{Ref: r, Type: types[k]})
 	}
 	for _, kid := range kids {
-		if _, ok := seen[kid.Ref.MarshalString()]; !ok {
-			seen[kid.Ref.MarshalString()] = struct{}{}
+		k := kid.Ref.Key()
+		if _, ok := seen[k]; !ok {
+			seen[k] = struct{}{}
 			dec.Refs = append(dec.Refs, kid)
 		}
 	}
 
 	// Keep the held-only refs that no walk follows.
 	for _, r := range edges.Held {
-		if _, ok := seen[r.MarshalString()]; !ok {
+		if _, ok := seen[r.Key()]; !ok {
 			dec.Held = append(dec.Held, r)
 		}
 	}
 
 	// Look for hashes that none of them names.
-	known := make(map[string]struct{}, len(dec.Refs)+len(dec.Held))
+	known := make(map[block.RefKey]struct{}, len(dec.Refs)+len(dec.Held))
 	for _, r := range dec.Refs {
-		known[block.IdentityRef(r.Ref).MarshalString()] = struct{}{}
+		known[r.Ref.Key()] = struct{}{}
 	}
 	for _, r := range dec.Held {
-		known[block.IdentityRef(r).MarshalString()] = struct{}{}
+		known[r.Key()] = struct{}{}
 	}
 	dec.Named = namedRefs(data, known)
 	return dec, true, nil

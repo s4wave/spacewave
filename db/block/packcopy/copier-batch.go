@@ -337,7 +337,7 @@ func (c *copier) streamFromSource(
 	type singleRes struct {
 		idx    int
 		stored *block.StoredBlock
-		kids   map[string]any
+		kids   map[block.RefKey]any
 		reason string
 		err    error
 	}

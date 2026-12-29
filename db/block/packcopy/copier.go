@@ -109,8 +109,8 @@ func Copy(ctx context.Context, opts *Options) (*Result, error) {
 		reads:   opts.Reads,
 		uploads: opts.Uploads,
 		limits:  opts.Target.GetBatchLimits(),
-		nodes:   make(map[string]*node),
-		proving: make(map[string]struct{}),
+		nodes:   make(map[block.RefKey]*node),
+		proving: make(map[block.RefKey]struct{}),
 		flushes: make(chan *flush, 1),
 		result:  Result{Holes: make(map[string]uint64)},
 	}
@@ -137,10 +137,10 @@ type copier struct {
 	// limits is the size of one pack.
 	limits block.BatchLimits
 
-	// nodes holds the blocks being walked by marshaled ref, and the blocks a
+	// nodes holds the blocks being walked by ref identity, and the blocks a
 	// hole sits under, which later parents must inherit. A proven block
 	// leaves it.
-	nodes map[string]*node
+	nodes map[block.RefKey]*node
 	// queue holds blocks waiting for a read, popped last in first out so the
 	// walk runs depth first and proves subtrees early.
 	queue []*node
@@ -158,7 +158,7 @@ type copier struct {
 	provingMtx sync.Mutex
 	// proving holds the blocks proven but not yet committed, so a later
 	// parent need not walk them again.
-	proving map[string]struct{}
+	proving map[block.RefKey]struct{}
 
 	// flushes carries packs to the flusher, in order.
 	flushes chan *flush
@@ -221,8 +221,8 @@ type readResult struct {
 	held bool
 	// reason says why the block is a hole.
 	reason string
-	// kids holds the types of the block's children by marshaled ref.
-	kids map[string]any
+	// kids holds the types of the block's children by ref identity.
+	kids map[block.RefKey]any
 	// err stops the walk: the block is neither read nor a hole.
 	err error
 }
@@ -274,7 +274,7 @@ func (c *copier) walk(ctx context.Context) error {
 		if ref.GetEmpty() {
 			continue
 		}
-		key := ref.MarshalString()
+		key := ref.Key()
 		if c.nodes[key] != nil {
 			continue
 		}
@@ -359,7 +359,7 @@ func (c *copier) read(ctx context.Context, n *node) readResult {
 }
 
 // readTyped reads a block from one store and decodes it by the node's type.
-func (c *copier) readTyped(ctx context.Context, src Source, n *node) (*block.StoredBlock, map[string]any, string, error) {
+func (c *copier) readTyped(ctx context.Context, src Source, n *node) (*block.StoredBlock, map[block.RefKey]any, string, error) {
 	stored, reason, err := readFrom(ctx, src, n.ref)
 	if err != nil || reason != "" {
 		return nil, nil, reason, err
@@ -516,14 +516,14 @@ func (c *copier) takeFlush() *flush {
 
 // expand links a read block to its children, queues those still to walk, and
 // finishes the block when none remain.
-func (c *copier) expand(ctx context.Context, n *node, refs []*block.BlockRef, kids map[string]any) error {
+func (c *copier) expand(ctx context.Context, n *node, refs []*block.BlockRef, kids map[block.RefKey]any) error {
 	// Link the children, collecting the ones not seen in this run.
 	var fresh []*node
 	for _, ref := range refs {
 		if ref.GetEmpty() {
 			continue
 		}
-		key := ref.MarshalString()
+		key := ref.Key()
 		child := c.nodes[key]
 		if child == nil {
 			child = &node{ref: ref, typ: kids[key], under: n}
@@ -589,7 +589,7 @@ func (c *copier) enqueue(ctx context.Context, nodes []*node) ([]*node, error) {
 	var skipped []*node
 	for i, n := range nodes {
 		if proven[i] {
-			delete(c.nodes, n.ref.MarshalString())
+			delete(c.nodes, n.ref.Key())
 			skipped = append(skipped, n)
 			continue
 		}
@@ -605,7 +605,7 @@ func (c *copier) proven(ctx context.Context, refs []*block.BlockRef) ([]bool, er
 	out := make([]bool, len(refs))
 	c.provingMtx.Lock()
 	for i, ref := range refs {
-		_, out[i] = c.proving[ref.MarshalString()]
+		_, out[i] = c.proving[ref.Key()]
 	}
 	c.provingMtx.Unlock()
 
@@ -659,7 +659,7 @@ func (c *copier) finish(n *node) {
 func (c *copier) prove(n *node) {
 	// Move the block from the walk to the proofs waiting for their blocks'
 	// places. Every block under it was popped before now.
-	key := n.ref.MarshalString()
+	key := n.ref.Key()
 	delete(c.nodes, key)
 	c.order.proofs = append(c.order.proofs, heldProof{ref: n.ref, need: c.order.next})
 	c.releaseProofs()
@@ -756,7 +756,7 @@ func (c *copier) commitProofs(ctx context.Context, f *flush) error {
 	// Forget the proofs the store now holds.
 	c.provingMtx.Lock()
 	for _, ref := range f.proofs {
-		delete(c.proving, ref.MarshalString())
+		delete(c.proving, ref.Key())
 	}
 	c.provingMtx.Unlock()
 

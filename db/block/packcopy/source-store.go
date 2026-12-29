@@ -1,7 +1,6 @@
 package packcopy
 
 import (
-	"container/list"
 	"context"
 	"sync"
 
@@ -26,34 +25,36 @@ var errSourceStoreWrite = errors.New("source store is read-only")
 type memBlockCache struct {
 	// limit bounds the cached payload bytes.
 	limit int
-	// mtx guards entries, order and held.
+	// mtx guards entries, head, tail, and held.
 	mtx sync.Mutex
-	// entries maps marshaled block ref to its list element.
-	entries map[string]*list.Element
-	// order holds entries from most-recently used (front) to oldest (back).
-	order list.List
+	// entries maps block ref identity to its intrusive LRU node.
+	entries map[block.RefKey]*memBlockEntry
+	// head is the most-recently used entry and tail is the oldest.
+	head, tail *memBlockEntry
 	// held is the total payload bytes currently cached.
 	held int
 }
 
-// memBlockEntry is one element in memBlockCache.
+// memBlockEntry is one intrusive LRU node in memBlockCache.
 type memBlockEntry struct {
-	// key is the marshaled block ref.
-	key string
+	// key is the block ref identity.
+	key block.RefKey
 	// stored is the verified block.
 	stored *block.StoredBlock
+	// prev and next link the entry from most- to least-recently used.
+	prev, next *memBlockEntry
 }
 
 // newMemBlockCache builds an empty LRU bounded to limit bytes.
 func newMemBlockCache(limit int) *memBlockCache {
 	return &memBlockCache{
 		limit:   limit,
-		entries: make(map[string]*list.Element),
+		entries: make(map[block.RefKey]*memBlockEntry),
 	}
 }
 
 // get returns the cached block for key, moving it to the front.
-func (c *memBlockCache) get(key string) (*block.StoredBlock, bool) {
+func (c *memBlockCache) get(key block.RefKey) (*block.StoredBlock, bool) {
 	// Skip disabled caches.
 	if c == nil || c.limit <= 0 {
 		return nil, false
@@ -62,16 +63,16 @@ func (c *memBlockCache) get(key string) (*block.StoredBlock, bool) {
 	// Promote a matching entry to the front of the LRU list.
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
-	el, ok := c.entries[key]
-	if !ok {
+	e := c.entries[key]
+	if e == nil {
 		return nil, false
 	}
-	c.order.MoveToFront(el)
-	return el.Value.(*memBlockEntry).stored, true
+	c.moveToFront(e)
+	return e.stored, true
 }
 
 // put caches stored under key when it fits within maxSourceCacheEntryBytes.
-func (c *memBlockCache) put(key string, stored *block.StoredBlock) {
+func (c *memBlockCache) put(key block.RefKey, stored *block.StoredBlock) {
 	// Skip disabled caches and oversized leaf blocks.
 	if c == nil || c.limit <= 0 || stored == nil || len(stored.Data) > maxSourceCacheEntryBytes {
 		return
@@ -80,23 +81,58 @@ func (c *memBlockCache) put(key string, stored *block.StoredBlock) {
 	// Touch existing entries without re-allocating.
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
-	if el, ok := c.entries[key]; ok {
-		c.order.MoveToFront(el)
+	if e := c.entries[key]; e != nil {
+		c.moveToFront(e)
 		return
 	}
 
 	// Evict oldest entries until the new block fits within limit, then insert.
 	size := len(stored.Data)
-	for c.held+size > c.limit && c.order.Len() != 0 {
-		back := c.order.Back()
-		old := back.Value.(*memBlockEntry)
-		c.order.Remove(back)
+	for c.held+size > c.limit && c.tail != nil {
+		old := c.tail
+		c.remove(old)
 		delete(c.entries, old.key)
 		c.held -= len(old.stored.Data)
 	}
-	el := c.order.PushFront(&memBlockEntry{key: key, stored: stored})
-	c.entries[key] = el
+	e := &memBlockEntry{key: key, stored: stored}
+	c.pushFront(e)
+	c.entries[key] = e
 	c.held += size
+}
+
+// pushFront inserts e as the most-recently used entry. Caller holds c.mtx.
+func (c *memBlockCache) pushFront(e *memBlockEntry) {
+	e.prev, e.next = nil, c.head
+	if c.head != nil {
+		c.head.prev = e
+	} else {
+		c.tail = e
+	}
+	c.head = e
+}
+
+// remove unlinks e from the intrusive LRU list. Caller holds c.mtx.
+func (c *memBlockCache) remove(e *memBlockEntry) {
+	if e.prev != nil {
+		e.prev.next = e.next
+	} else {
+		c.head = e.next
+	}
+	if e.next != nil {
+		e.next.prev = e.prev
+	} else {
+		c.tail = e.prev
+	}
+	e.prev, e.next = nil, nil
+}
+
+// moveToFront promotes e to the head of the LRU list. Caller holds c.mtx.
+func (c *memBlockCache) moveToFront(e *memBlockEntry) {
+	if c.head == e {
+		return
+	}
+	c.remove(e)
+	c.pushFront(e)
 }
 
 // SourceStore reads blocks from sources in order, for code that reads a
@@ -139,7 +175,7 @@ func (s *SourceStore) BeginReadOperation(context.Context) (block.StoreOps, func(
 // cancellation errors stop immediately instead of falling through.
 func (s *SourceStore) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
 	// Serve hot blocks directly from memory.
-	key := ref.MarshalString()
+	key := ref.Key()
 	if cached, ok := s.cache.get(key); ok {
 		return cached, nil
 	}
@@ -177,15 +213,15 @@ func (s *SourceStore) GetStoredBlockBatch(ctx context.Context, refs []*block.Blo
 
 	// Deduplicate refs and serve in-memory hits immediately.
 	results := make([]*block.StoredBlock, len(refs))
-	uniqueKeys := make([]string, 0, len(refs))
+	uniqueKeys := make([]block.RefKey, 0, len(refs))
 	uniqueRefs := make([]*block.BlockRef, 0, len(refs))
 	uniqueSlots := make([][]int, 0, len(refs))
-	keyToUnique := make(map[string]int, len(refs))
+	keyToUnique := make(map[block.RefKey]int, len(refs))
 	for i, ref := range refs {
 		if ref.GetEmpty() {
 			continue
 		}
-		key := ref.MarshalString()
+		key := ref.Key()
 		if cached, ok := s.cache.get(key); ok {
 			results[i] = cached
 			continue
@@ -233,7 +269,7 @@ func (s *SourceStore) fillBatchFromSource(
 	ctx context.Context,
 	src Source,
 	uniqueRefs []*block.BlockRef,
-	uniqueKeys []string,
+	uniqueKeys []block.RefKey,
 	uniqueSlots [][]int,
 	pending *[]int,
 	results []*block.StoredBlock,

@@ -15,7 +15,7 @@ import (
 // refsUnknown it serves every block with its refs unknown.
 type durable struct {
 	block.NopStoreOps
-	blocks      map[string][]byte
+	blocks      map[block.RefKey][]byte
 	reads       atomic.Int32
 	refsUnknown bool
 }
@@ -28,7 +28,7 @@ func (d *durable) GetHashType() hash.HashType {
 // GetBlock reads a block.
 func (d *durable) GetBlock(_ context.Context, ref *block.BlockRef) ([]byte, bool, error) {
 	d.reads.Add(1)
-	data, ok := d.blocks[cacheKey(ref)]
+	data, ok := d.blocks[ref.Key()]
 	return bytes.Clone(data), ok, nil
 }
 
@@ -49,7 +49,7 @@ func (d *durable) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*blo
 func TestCacheServesBoundsAndIsolates(t *testing.T) {
 	// Ten blocks of 1 KiB below a cache that holds about four.
 	ctx := t.Context()
-	lower := &durable{blocks: map[string][]byte{}}
+	lower := &durable{blocks: map[block.RefKey][]byte{}}
 	var refs []*block.BlockRef
 	for i := range 10 {
 		data := bytes.Repeat([]byte{byte(i)}, 1024)
@@ -57,7 +57,7 @@ func TestCacheServesBoundsAndIsolates(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		lower.blocks[cacheKey(ref)] = data
+		lower.blocks[ref.Key()] = data
 		refs = append(refs, ref)
 	}
 	c := New(4 * (1024 + entryOverhead))
@@ -65,7 +65,7 @@ func TestCacheServesBoundsAndIsolates(t *testing.T) {
 	read := func(i int) []byte {
 		t.Helper()
 		data, found, err := reads.GetBlock(ctx, refs[i])
-		if err != nil || !found || !bytes.Equal(data, lower.blocks[cacheKey(refs[i])]) {
+		if err != nil || !found || !bytes.Equal(data, lower.blocks[refs[i].Key()]) {
 			t.Fatalf("read %d: %v %v", i, found, err)
 		}
 		return data
@@ -116,13 +116,13 @@ func TestCacheServesBoundsAndIsolates(t *testing.T) {
 func TestCacheFillsBlocksWithUnknownRefs(t *testing.T) {
 	// Put a block in a durable store that serves it with unknown refs.
 	ctx := t.Context()
-	lower := &durable{blocks: map[string][]byte{}, refsUnknown: true}
+	lower := &durable{blocks: map[block.RefKey][]byte{}, refsUnknown: true}
 	data := bytes.Repeat([]byte("unknown refs"), 64)
 	ref, err := block.BuildBlockRef(data, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	lower.blocks[cacheKey(ref)] = data
+	lower.blocks[ref.Key()] = data
 
 	// Read the block through the cache.
 	c := New(0)

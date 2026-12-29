@@ -203,7 +203,7 @@ func (f *fetcher) decode(ctx context.Context, r *fetchRead, i int, stored *block
 	}
 	for _, ref := range stored.Refs {
 		if !ref.GetEmpty() {
-			r.reached = append(r.reached, TypedRef{Ref: ref, Type: kids[ref.MarshalString()]})
+			r.reached = append(r.reached, TypedRef{Ref: ref, Type: kids[ref.Key()]})
 		}
 	}
 	return nil

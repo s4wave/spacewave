@@ -378,8 +378,8 @@ type loadNode struct {
 	typed bool
 	// need marks a node read again to type a block the node references.
 	need bool
-	// kids types the node's children by ref, nil for none known.
-	kids map[string]any
+	// kids types the node's children by ref identity, nil for none known.
+	kids map[block.RefKey]any
 	// gone marks a needed node that could not be read again, or whose
 	// ancestor could not. The walk reads the first such node again.
 	gone bool
@@ -482,7 +482,7 @@ func (w *Walk) load(ctx context.Context) error {
 		}
 		typ := e.typ
 		if !e.typed {
-			typ = e.parent.kids[e.saved.GetRef().MarshalString()]
+			typ = e.parent.kids[e.saved.GetRef().Key()]
 		}
 		w.push(w.loadItem(e.parent, e.saved.GetRef(), typ, uint8(e.saved.GetStage()), e.saved.GetOkraValue())) //nolint:gosec // a stage is 0 or 1.
 	}
@@ -574,7 +574,7 @@ func (w *Walk) typeNode(ctx context.Context, n *loadNode) {
 			n.gone = true
 			return
 		}
-		n.typ = n.parent.kids[n.saved.GetRef().MarshalString()]
+		n.typ = n.parent.kids[n.saved.GetRef().Key()]
 	}
 	n.node.typ = n.typ
 	if n.typ == nil {
@@ -593,10 +593,10 @@ func (w *Walk) typeNode(ctx context.Context, n *loadNode) {
 	if err != nil || !ok {
 		return
 	}
-	n.kids = make(map[string]any, len(dec.Refs))
+	n.kids = make(map[block.RefKey]any, len(dec.Refs))
 	for _, kid := range dec.Refs {
 		if kid.Type != nil {
-			n.kids[kid.Ref.MarshalString()] = kid.Type
+			n.kids[kid.Ref.Key()] = kid.Type
 		}
 	}
 }

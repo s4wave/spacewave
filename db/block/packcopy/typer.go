@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"github.com/s4wave/spacewave/db/block"
-	"github.com/s4wave/spacewave/db/packfile"
 )
 
 // ReasonUndecodable is a block with unknown refs that its type does not
@@ -50,7 +49,7 @@ type TypedData struct {
 // recorded list may lack a child. It gains the held-only refs decoded from its
 // bytes, and its children gain their types. A block whose refs are unknown takes
 // the decoded refs, or stays a hole when its type cannot decode it.
-func typeBlock(ctx context.Context, typer Typer, typ any, ref *block.BlockRef, stored *block.StoredBlock) (*block.StoredBlock, map[string]any, string, error) {
+func typeBlock(ctx context.Context, typer Typer, typ any, ref *block.BlockRef, stored *block.StoredBlock) (*block.StoredBlock, map[block.RefKey]any, string, error) {
 	dec, err := decodeTyped(ctx, typer, typ, ref, stored)
 	if err != nil {
 		return nil, nil, "", err
@@ -75,7 +74,7 @@ func decodeTyped(ctx context.Context, typer Typer, typ any, ref *block.BlockRef,
 // applyDecoded merges what a block's bytes say of its refs, nil when they were
 // not decoded, with what its store says, as typeBlock describes. typed is set
 // for a block that has a type.
-func applyDecoded(stored *block.StoredBlock, dec *Decoded, typed bool) (*block.StoredBlock, map[string]any, string) {
+func applyDecoded(stored *block.StoredBlock, dec *Decoded, typed bool) (*block.StoredBlock, map[block.RefKey]any, string) {
 	// A block that was not decoded keeps what its store says.
 	if dec == nil {
 		switch {
@@ -88,10 +87,10 @@ func applyDecoded(stored *block.StoredBlock, dec *Decoded, typed bool) (*block.S
 	}
 
 	// Type the children.
-	kids := make(map[string]any, len(dec.Refs))
+	kids := make(map[block.RefKey]any, len(dec.Refs))
 	for _, t := range dec.Refs {
 		if t.Type != nil && !t.Ref.GetEmpty() {
-			kids[t.Ref.MarshalString()] = t.Type
+			kids[t.Ref.Key()] = t.Type
 		}
 	}
 	refs := make([]*block.BlockRef, 0, len(dec.Refs))
@@ -120,10 +119,10 @@ func applyDecoded(stored *block.StoredBlock, dec *Decoded, typed bool) (*block.S
 // lackedRefs returns the refs of want that have lacks.
 func lackedRefs(have, want []*block.BlockRef) []*block.BlockRef {
 	// Collect the refs held.
-	held := make(map[string]struct{}, len(have))
+	held := make(map[block.RefKey]struct{}, len(have))
 	for _, ref := range have {
 		if !ref.GetEmpty() {
-			held[string(packfile.BlockKey(ref.GetHash()))] = struct{}{}
+			held[ref.Key()] = struct{}{}
 		}
 	}
 
@@ -133,7 +132,7 @@ func lackedRefs(have, want []*block.BlockRef) []*block.BlockRef {
 		if ref.GetEmpty() {
 			continue
 		}
-		key := string(packfile.BlockKey(ref.GetHash()))
+		key := ref.Key()
 		if _, ok := held[key]; !ok {
 			held[key] = struct{}{}
 			out = append(out, ref)

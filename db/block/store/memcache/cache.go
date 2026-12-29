@@ -8,7 +8,6 @@
 package block_store_memcache
 
 import (
-	"container/list"
 	"context"
 	"slices"
 	"sync"
@@ -46,22 +45,24 @@ type Cache struct {
 
 	// mtx guards the fields below.
 	mtx sync.Mutex
-	// entries maps a block's hash to its element in order.
-	entries map[string]*list.Element
-	// order holds the entries, most recently read first.
-	order list.List
+	// entries maps a block's ref identity to its intrusive LRU node.
+	entries map[block.RefKey]*entry
+	// head is the most recently read entry and tail is the oldest.
+	head, tail *entry
 	// bytes is the memory the entries take.
 	bytes int64
 }
 
-// entry is one block held.
+// entry is one block held in the intrusive LRU list.
 type entry struct {
-	// key is the block's hash, its key in entries.
-	key string
+	// key is the block's ref identity, its key in entries.
+	key block.RefKey
 	// stored is the block's copy.
 	stored *block.StoredBlock
 	// size is the memory the entry counts against the bound.
 	size int64
+	// prev and next link the entry from most to least recently read.
+	prev, next *entry
 }
 
 // New builds a cache bounded at limitBytes. Zero or less uses
@@ -70,7 +71,7 @@ func New(limitBytes int64) *Cache {
 	if limitBytes <= 0 {
 		limitBytes = DefaultLimitBytes
 	}
-	c := &Cache{limit: limitBytes, entries: make(map[string]*list.Element)}
+	c := &Cache{limit: limitBytes, entries: make(map[block.RefKey]*entry)}
 	c.view = &view{cache: c}
 	return c
 }
@@ -99,7 +100,7 @@ func (c *Cache) Reads(lower block_store.StoreSource) block_store.StoreSource {
 // recently read blocks past the bound.
 func (c *Cache) Fill(_ context.Context, ref *block.BlockRef, stored *block.StoredBlock) {
 	// Copy the block, so no reader's change to its slices reaches the cache.
-	key := cacheKey(ref)
+	key := ref.Key()
 	copied := &block.StoredBlock{Data: slices.Clone(stored.Data), Refs: stored.Refs, RefsSource: stored.RefsSource}
 	size := int64(len(copied.Data)) + entryOverhead
 	if size > c.limit {
@@ -110,19 +111,20 @@ func (c *Cache) Fill(_ context.Context, ref *block.BlockRef, stored *block.Store
 	// holds the block.
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
-	if el, ok := c.entries[key]; ok {
-		c.order.MoveToFront(el)
+	if e := c.entries[key]; e != nil {
+		c.moveToFront(e)
 		return
 	}
-	c.entries[key] = c.order.PushFront(&entry{key: key, stored: copied, size: size})
+	e := &entry{key: key, stored: copied, size: size}
+	c.pushFront(e)
+	c.entries[key] = e
 	c.bytes += size
 	c.fills.Add(1)
 
 	// Evict from the back past the bound.
-	for c.bytes > c.limit {
-		back := c.order.Back()
-		old := back.Value.(*entry)
-		c.order.Remove(back)
+	for c.bytes > c.limit && c.tail != nil {
+		old := c.tail
+		c.remove(old)
 		delete(c.entries, old.key)
 		c.bytes -= old.size
 		c.evicted.Add(1)
@@ -133,13 +135,13 @@ func (c *Cache) Fill(_ context.Context, ref *block.BlockRef, stored *block.Store
 func (c *Cache) get(ref *block.BlockRef) *block.StoredBlock {
 	// Find the block and mark it read.
 	c.mtx.Lock()
-	el, ok := c.entries[cacheKey(ref)]
-	if !ok {
+	e := c.entries[ref.Key()]
+	if e == nil {
 		c.mtx.Unlock()
 		return nil
 	}
-	c.order.MoveToFront(el)
-	stored := el.Value.(*entry).stored
+	c.moveToFront(e)
+	stored := e.stored
 	c.mtx.Unlock()
 
 	// Hand out a copy of the bytes, which the reader may change.
@@ -155,7 +157,37 @@ func (c *Cache) Stats() Stats {
 	return Stats{Blocks: blocks, Bytes: bytes, Hits: c.hits.Load(), Fills: c.fills.Load(), Evicted: c.evicted.Load()}
 }
 
-// cacheKey keys a block by its hash.
-func cacheKey(ref *block.BlockRef) string {
-	return string(ref.GetHash().GetHash())
+// pushFront inserts e as the most recently read entry. Caller holds c.mtx.
+func (c *Cache) pushFront(e *entry) {
+	e.prev, e.next = nil, c.head
+	if c.head != nil {
+		c.head.prev = e
+	} else {
+		c.tail = e
+	}
+	c.head = e
+}
+
+// remove unlinks e from the intrusive LRU list. Caller holds c.mtx.
+func (c *Cache) remove(e *entry) {
+	if e.prev != nil {
+		e.prev.next = e.next
+	} else {
+		c.head = e.next
+	}
+	if e.next != nil {
+		e.next.prev = e.prev
+	} else {
+		c.tail = e.prev
+	}
+	e.prev, e.next = nil, nil
+}
+
+// moveToFront promotes e to the head of the LRU list. Caller holds c.mtx.
+func (c *Cache) moveToFront(e *entry) {
+	if c.head == e {
+		return
+	}
+	c.remove(e)
+	c.pushFront(e)
 }

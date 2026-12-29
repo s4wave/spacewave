@@ -41,7 +41,7 @@ type worldRoot struct {
 // worldRoot returns the World root of head, the same one for the same ref.
 func (t *Typer) worldRoot(head *bucket.ObjectRef) *worldRoot {
 	// Find the root by its ref, or add it.
-	key := head.GetRootRef().MarshalString()
+	key := head.GetRootRef().Key()
 	t.mtx.Lock()
 	defer t.mtx.Unlock()
 	root, ok := t.worldRoots[key]

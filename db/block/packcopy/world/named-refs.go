@@ -15,9 +15,9 @@ var digestField = []byte{0x12, 32}
 // bytes of a block, in the encoding of a BlockRef, less those in known. It needs
 // no type, so it finds a child that decoding by a wrong type hides. A hash found
 // may be no ref at all, such as a digest the block keeps as data.
-func namedRefs(data []byte, known map[string]struct{}) []*block.BlockRef {
+func namedRefs(data []byte, known map[block.RefKey]struct{}) []*block.BlockRef {
 	var out []*block.BlockRef
-	seen := make(map[string]struct{})
+	seen := make(map[block.RefKey]struct{})
 	for off := 0; ; {
 		// Find the next digest.
 		i := bytes.Index(data[off:], digestField)
@@ -37,7 +37,7 @@ func namedRefs(data []byte, known map[string]struct{}) []*block.BlockRef {
 			continue
 		}
 		ref := &block.BlockRef{Hash: &hash.Hash{HashType: typ, Hash: bytes.Clone(data[at+len(digestField) : end])}}
-		key := ref.MarshalString()
+		key := ref.Key()
 		if _, ok := known[key]; ok {
 			continue
 		}
