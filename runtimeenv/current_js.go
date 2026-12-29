@@ -14,10 +14,13 @@ func Current() Environment {
 
 // detectCurrent tolerates non-browser JavaScript hosts without a navigator.
 func detectCurrent() Environment {
+	// Require a browser navigator before inspecting its userAgent property.
 	navigator := js.Global().Get("navigator")
 	if navigator.IsUndefined() || navigator.IsNull() {
 		return Environment{Engine: EngineUnknown}
 	}
+
+	// Classify the browser engine when navigator.userAgent is a string.
 	userAgent := navigator.Get("userAgent")
 	if userAgent.Type() != js.TypeString {
 		return Environment{Engine: EngineUnknown}

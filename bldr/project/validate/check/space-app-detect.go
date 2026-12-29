@@ -1,4 +1,4 @@
-package bldr_project_validate
+package bldr_project_validate_check
 
 import (
 	"io/fs"

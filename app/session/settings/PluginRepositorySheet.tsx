@@ -1,4 +1,4 @@
-import { JsModuleKind } from '@go/github.com/s4wave/spacewave/bldr/plugin/compiler/js/compiler.pb.js'
+import { JsModuleKind } from '@go/github.com/s4wave/spacewave/bldr/plugin/modulekind/modulekind.pb.js'
 import type {
   Dependency,
   Plugin,

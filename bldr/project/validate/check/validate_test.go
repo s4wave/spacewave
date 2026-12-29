@@ -1,6 +1,6 @@
 //go:build !js
 
-package bldr_project_validate
+package bldr_project_validate_check
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"time"
 
 	bldr_project_starlark "github.com/s4wave/spacewave/bldr/project/starlark"
+	validate "github.com/s4wave/spacewave/bldr/project/validate"
 )
 
 // jsProject is a bldr.star declaring one JavaScript plugin.
@@ -129,7 +130,7 @@ func TestValidateRefusals(t *testing.T) {
 		// edit changes the accepted repository.
 		edit func(fstest.MapFS)
 		// kind is the expected refusal kind.
-		kind RefusalKind
+		kind validate.RefusalKind
 		// reason is a substring of the expected reason.
 		reason string
 	}{{
@@ -139,21 +140,21 @@ func TestValidateRefusals(t *testing.T) {
 manifest("acme-native", builder="bldr/plugin/compiler/go", config={"goPkgs": ["./native"]})
 `)}
 		},
-		kind:   RefusalKind_REFUSAL_KIND_GO_PLUGIN,
+		kind:   validate.RefusalKind_REFUSAL_KIND_GO_PLUGIN,
 		reason: `Plugin "acme-native" is a Go plugin`,
 	}, {
 		name: "state directory",
 		edit: func(files fstest.MapFS) {
 			files[".bldr/bun/1.3.0/bun"] = &fstest.MapFile{Data: []byte("#!/bin/sh\n")}
 		},
-		kind:   RefusalKind_REFUSAL_KIND_CONFIG,
+		kind:   validate.RefusalKind_REFUSAL_KIND_CONFIG,
 		reason: ".bldr",
 	}, {
 		name: "vite config file",
 		edit: func(files fstest.MapFS) {
 			files["vite.config.ts"] = &fstest.MapFile{Data: []byte("export default {}\n")}
 		},
-		kind:   RefusalKind_REFUSAL_KIND_VITE_CONFIG,
+		kind:   validate.RefusalKind_REFUSAL_KIND_VITE_CONFIG,
 		reason: "vite.config.ts",
 	}, {
 		name: "vite config path in a platform override",
@@ -161,7 +162,7 @@ manifest("acme-native", builder="bldr/plugin/compiler/go", config={"goPkgs": [".
 			files["bldr.star"] = &fstest.MapFile{Data: []byte(strings.Replace(jsProject, `"webPluginId": "web",`,
 				`"webPluginId": "web", "platformTypes": {"js": {"viteConfigPaths": ["./build.ts"]}},`, 1))}
 		},
-		kind:   RefusalKind_REFUSAL_KIND_VITE_CONFIG,
+		kind:   validate.RefusalKind_REFUSAL_KIND_VITE_CONFIG,
 		reason: "sets a Vite config",
 	}, {
 		name: "raw esbuild flags",
@@ -169,7 +170,7 @@ manifest("acme-native", builder="bldr/plugin/compiler/go", config={"goPkgs": [".
 			files["bldr.star"] = &fstest.MapFile{Data: []byte(strings.Replace(jsProject, `"webPluginId": "web",`,
 				`"webPluginId": "web", "esbuildFlags": ["--inject=../host.ts"],`, 1))}
 		},
-		kind:   RefusalKind_REFUSAL_KIND_CONFIG,
+		kind:   validate.RefusalKind_REFUSAL_KIND_CONFIG,
 		reason: "sets esbuild bundles or flags",
 	}, {
 		name: "host controllers in an override",
@@ -177,14 +178,14 @@ manifest("acme-native", builder="bldr/plugin/compiler/go", config={"goPkgs": [".
 			files["bldr.star"] = &fstest.MapFile{Data: []byte(strings.Replace(jsProject, `"webPluginId": "web",`,
 				`"webPluginId": "web", "buildTypes": {"dev": {"hostConfigSet": {"host": {"id": "privileged-controller"}}}},`, 1))}
 		},
-		kind:   RefusalKind_REFUSAL_KIND_CONFIG,
+		kind:   validate.RefusalKind_REFUSAL_KIND_CONFIG,
 		reason: "starts controllers on the plugin host",
 	}, {
 		name: "lifecycle script",
 		edit: func(files fstest.MapFS) {
 			files["package.json"] = &fstest.MapFile{Data: []byte(`{"scripts": {"postinstall": "node x.js"}, "dependencies": {"left-pad": "^1.3.0"}}`)}
 		},
-		kind:   RefusalKind_REFUSAL_KIND_LIFECYCLE_SCRIPT,
+		kind:   validate.RefusalKind_REFUSAL_KIND_LIFECYCLE_SCRIPT,
 		reason: "postinstall",
 	}, {
 		name: "unpinned git dependency",
@@ -193,7 +194,7 @@ manifest("acme-native", builder="bldr/plugin/compiler/go", config={"goPkgs": [".
 				`"@acme/util": ["@acme/util@1.0.0", "", {}, "sha512-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="],`,
 				`"@acme/util": ["@acme/util@github:acme/util#abc123", {}, "acme-util-abc123"],`, 1))}
 		},
-		kind:   RefusalKind_REFUSAL_KIND_UNPINNED_DEPENDENCY,
+		kind:   validate.RefusalKind_REFUSAL_KIND_UNPINNED_DEPENDENCY,
 		reason: "@acme/util@github:acme/util#abc123",
 	}, {
 		name: "malformed integrity digest",
@@ -201,56 +202,56 @@ manifest("acme-native", builder="bldr/plugin/compiler/go", config={"goPkgs": [".
 			files["bun.lock"] = &fstest.MapFile{Data: []byte(strings.ReplaceAll(bunLock,
 				"sha512-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==", "sha512-short"))}
 		},
-		kind:   RefusalKind_REFUSAL_KIND_UNPINNED_DEPENDENCY,
+		kind:   validate.RefusalKind_REFUSAL_KIND_UNPINNED_DEPENDENCY,
 		reason: "content hash",
 	}, {
 		name: "direct dependency absent from lock",
 		edit: func(files fstest.MapFS) {
 			files["bun.lock"] = &fstest.MapFile{Data: []byte(`{"lockfileVersion":1,"packages":{}}`)}
 		},
-		kind:   RefusalKind_REFUSAL_KIND_UNPINNED_DEPENDENCY,
+		kind:   validate.RefusalKind_REFUSAL_KIND_UNPINNED_DEPENDENCY,
 		reason: "direct dependency left-pad",
 	}, {
 		name: "missing lockfile",
 		edit: func(files fstest.MapFS) {
 			delete(files, "bun.lock")
 		},
-		kind:   RefusalKind_REFUSAL_KIND_UNPINNED_DEPENDENCY,
+		kind:   validate.RefusalKind_REFUSAL_KIND_UNPINNED_DEPENDENCY,
 		reason: "no bun.lock",
 	}, {
 		name: "load outside the repository",
 		edit: func(files fstest.MapFS) {
 			files["bldr.star"] = &fstest.MapFile{Data: []byte(`load("../outside.star", "VALUE")` + jsProject)}
 		},
-		kind:   RefusalKind_REFUSAL_KIND_CONFIG,
+		kind:   validate.RefusalKind_REFUSAL_KIND_CONFIG,
 		reason: "path escapes project root",
 	}, {
 		name: "load outside vendor",
 		edit: func(files fstest.MapFS) {
 			files["bldr.star"] = &fstest.MapFile{Data: []byte(`load("@go/../../outside.star", "VALUE")` + jsProject)}
 		},
-		kind:   RefusalKind_REFUSAL_KIND_CONFIG,
+		kind:   validate.RefusalKind_REFUSAL_KIND_CONFIG,
 		reason: "path escapes vendor root",
 	}, {
 		name: "module outside the repository",
 		edit: func(files fstest.MapFS) {
 			files["bldr.star"] = &fstest.MapFile{Data: []byte(strings.Replace(jsProject, "./plugin/backend.ts", "../backend.ts", 1))}
 		},
-		kind:   RefusalKind_REFUSAL_KIND_CONFIG,
+		kind:   validate.RefusalKind_REFUSAL_KIND_CONFIG,
 		reason: `names module "../backend.ts" outside the repository`,
 	}, {
 		name: "oversized package.json",
 		edit: func(files fstest.MapFS) {
 			files["package.json"] = &fstest.MapFile{Data: make([]byte, bldr_project_starlark.MaxFileSize+1)}
 		},
-		kind:   RefusalKind_REFUSAL_KIND_CONFIG,
+		kind:   validate.RefusalKind_REFUSAL_KIND_CONFIG,
 		reason: "package.json is too large",
 	}, {
 		name: "oversized lockfile",
 		edit: func(files fstest.MapFS) {
 			files["bun.lock"] = &fstest.MapFile{Data: make([]byte, bldr_project_starlark.MaxFileSize+1)}
 		},
-		kind:   RefusalKind_REFUSAL_KIND_UNPINNED_DEPENDENCY,
+		kind:   validate.RefusalKind_REFUSAL_KIND_UNPINNED_DEPENDENCY,
 		reason: "bun.lock is too large",
 	}, {
 		name: "oversized module",
@@ -258,7 +259,7 @@ manifest("acme-native", builder="bldr/plugin/compiler/go", config={"goPkgs": [".
 			files["big.star"] = &fstest.MapFile{Data: make([]byte, bldr_project_starlark.MaxFileSize+1)}
 			files["bldr.star"] = &fstest.MapFile{Data: []byte(`load("big.star", "VALUE")` + jsProject)}
 		},
-		kind:   RefusalKind_REFUSAL_KIND_CONFIG,
+		kind:   validate.RefusalKind_REFUSAL_KIND_CONFIG,
 		reason: "file is too large",
 	}, {
 		name: "remote",
@@ -267,7 +268,7 @@ manifest("acme-native", builder="bldr/plugin/compiler/go", config={"goPkgs": [".
 remote("devtool", engineId="e", objectKey="k")
 `)}
 		},
-		kind:   RefusalKind_REFUSAL_KIND_CONFIG,
+		kind:   validate.RefusalKind_REFUSAL_KIND_CONFIG,
 		reason: "build, remote or publish",
 	}}
 	for _, tc := range cases {

@@ -2,7 +2,6 @@
 // @generated from file github.com/s4wave/spacewave/bldr/plugin/compiler/js/compiler.proto (package bldr.plugin.compiler.js, syntax proto3)
 /* eslint-disable */
 
-import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import { EsbuildBundleMeta } from '../../../web/bundler/esbuild/compiler/compiler.pb.js'
 import { ViteBundleMeta } from '../../../web/bundler/vite/compiler/compiler.pb.js'
 import { WebPkgRefConfig } from '../../../web/bundler/bundler.pb.js'
@@ -12,44 +11,13 @@ import { createMessageType } from '@aptre/protobuf-es-lite/message'
 import { WebPkgRef } from '../../../web/pkg/pkg.pb.js'
 import { EsbuildOutputMeta } from '../../../web/bundler/esbuild/esbuild.pb.js'
 import { ViteOutputMeta } from '../../../web/bundler/vite/vite.pb.js'
+import type { JsModuleKind } from '../../modulekind/modulekind.pb.js'
+import { JsModuleKind_Enum } from '../../modulekind/modulekind.pb.js'
 import { StringFilter } from '@go/github.com/aperturerobotics/util/filter/filter.pb.js'
 import {
   SetHtmlLinksRequest,
   SetRenderModeRequest,
 } from '../../../web/view/view.pb.js'
-
-/**
- * JsModuleKind specifies the kind of the JS module.
- *
- * @generated from enum bldr.plugin.compiler.js.JsModuleKind
- */
-export enum JsModuleKind {
-  /**
-   * JS_MODULE_KIND_INVALID is the invalid value.
-   */
-  INVALID = 0,
-
-  /**
-   * JS_MODULE_KIND_BACKEND indicates the module runs on the plugin backend.
-   * The module should export a function matching the Plugin interface.
-   */
-  BACKEND = 1,
-
-  /**
-   * JS_MODULE_KIND_FRONTEND indicates the module runs on the plugin frontend.
-   * This usually means running within a WebView.
-   */
-  FRONTEND = 2,
-}
-
-export const JsModuleKind_Enum = /* @__PURE__ */ createEnumType(
-  'bldr.plugin.compiler.js.JsModuleKind',
-  [
-    [0, 'JS_MODULE_KIND_INVALID'],
-    [1, 'JS_MODULE_KIND_BACKEND'],
-    [2, 'JS_MODULE_KIND_FRONTEND'],
-  ],
-)
 
 /**
  * Config configures the Js/TypeScript plugin compiler controller.

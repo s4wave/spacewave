@@ -1,0 +1,16 @@
+syntax = "proto3";
+package bldr.plugin.compiler.js;
+
+option go_package = "github.com/s4wave/spacewave/bldr/plugin/modulekind;bldr_plugin_modulekind";
+
+// JsModuleKind specifies the kind of the JS module.
+enum JsModuleKind {
+  // JS_MODULE_KIND_INVALID is the invalid value.
+  JS_MODULE_KIND_INVALID = 0;
+  // JS_MODULE_KIND_BACKEND indicates the module runs on the plugin backend.
+  // The module should export a function matching the Plugin interface.
+  JS_MODULE_KIND_BACKEND = 1;
+  // JS_MODULE_KIND_FRONTEND indicates the module runs on the plugin frontend.
+  // This usually means running within a WebView.
+  JS_MODULE_KIND_FRONTEND = 2;
+}

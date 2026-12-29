@@ -13,6 +13,7 @@ import (
 	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/pkg/errors"
 	bldr_project_validate "github.com/s4wave/spacewave/bldr/project/validate"
+	bldr_project_validate_check "github.com/s4wave/spacewave/bldr/project/validate/check"
 	space_exec "github.com/s4wave/spacewave/core/forge/exec"
 	_ "github.com/s4wave/spacewave/core/space/world/optypes/git"
 	git_block "github.com/s4wave/spacewave/db/git/block"
@@ -328,7 +329,7 @@ func (r *SpaceResource) validatePluginRepository(ctx context.Context, ws world.W
 	defer handle.Release()
 
 	// Validate the project in the workdir.
-	validation, err := bldr_project_validate.Validate(ctx, unixfs_iofs.NewFS(ctx, handle))
+	validation, err := bldr_project_validate_check.Validate(ctx, unixfs_iofs.NewFS(ctx, handle))
 	if err != nil {
 		return "", nil, err
 	}

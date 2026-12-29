@@ -2,6 +2,7 @@ syntax = "proto3";
 package bldr.plugin.compiler.js;
 
 import "github.com/aperturerobotics/controllerbus/controller/configset/proto/configset.proto";
+import "github.com/s4wave/spacewave/bldr/plugin/modulekind/modulekind.proto";
 import "github.com/s4wave/spacewave/bldr/web/bundler/bundler.proto";
 import "github.com/s4wave/spacewave/bldr/web/bundler/esbuild/esbuild.proto";
 import "github.com/s4wave/spacewave/bldr/web/bundler/esbuild/compiler/compiler.proto";
@@ -166,18 +167,6 @@ message InputManifestMeta {
   // CompiledEntrypointPath is the path within the assets filesystem to the compiled plugin entrypoint script.
   // Usually: plugin.mjs
   string compiled_entrypoint_path = 10;
-}
-
-// JsModuleKind specifies the kind of the JS module.
-enum JsModuleKind {
-  // JS_MODULE_KIND_INVALID is the invalid value.
-  JS_MODULE_KIND_INVALID = 0;
-  // JS_MODULE_KIND_BACKEND indicates the module runs on the plugin backend.
-  // The module should export a function matching the Plugin interface.
-  JS_MODULE_KIND_BACKEND = 1;
-  // JS_MODULE_KIND_FRONTEND indicates the module runs on the plugin frontend.
-  // This usually means running within a WebView.
-  JS_MODULE_KIND_FRONTEND = 2;
 }
 
 // JsModule defines a high-level module to include in the plugin.

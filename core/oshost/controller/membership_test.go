@@ -1,6 +1,6 @@
 //go:build !js
 
-package oshost
+package oshost_controller
 
 import (
 	"context"

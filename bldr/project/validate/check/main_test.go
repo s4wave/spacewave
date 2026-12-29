@@ -1,6 +1,6 @@
 //go:build !js
 
-package bldr_project_validate
+package bldr_project_validate_check
 
 import (
 	"context"

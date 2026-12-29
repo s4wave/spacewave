@@ -12,7 +12,7 @@ import (
 	"github.com/pkg/errors"
 	manifest "github.com/s4wave/spacewave/bldr/manifest"
 	bldr_platform "github.com/s4wave/spacewave/bldr/platform"
-	bldr_project_validate "github.com/s4wave/spacewave/bldr/project/validate"
+	bldr_project_validate_check "github.com/s4wave/spacewave/bldr/project/validate/check"
 	space_exec "github.com/s4wave/spacewave/core/forge/exec"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	"github.com/s4wave/spacewave/db/unixfs"
@@ -586,7 +586,7 @@ func isBlockOnlyJSSource(
 			return err
 		}
 		defer handle.Release()
-		isSpaceApp, err = bldr_project_validate.IsSpaceAppFolder(unixfs_iofs.NewFS(ctx, handle))
+		isSpaceApp, err = bldr_project_validate_check.IsSpaceAppFolder(unixfs_iofs.NewFS(ctx, handle))
 		return err
 	})
 	return isSpaceApp, err

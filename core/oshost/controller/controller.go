@@ -1,6 +1,6 @@
 //go:build !js
 
-package oshost
+package oshost_controller
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
+	"github.com/s4wave/spacewave/core/oshost"
 	resource_space "github.com/s4wave/spacewave/core/resource/space"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/transport"
@@ -124,7 +125,7 @@ func NewController(
 // GetControllerInfo returns controller identity metadata.
 func (c *Controller) GetControllerInfo() *controller.Info {
 	return controller.NewInfo(
-		ControllerID,
+		oshost.ControllerID,
 		controllerVersion,
 		"Space-scoped Linux OS services host controller",
 	)

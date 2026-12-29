@@ -18,7 +18,7 @@ import (
 	"github.com/s4wave/spacewave/bldr/plugin/compiler/esbuild"
 	js "github.com/s4wave/spacewave/bldr/plugin/compiler/js"
 	"github.com/s4wave/spacewave/bldr/project/bunlock"
-	validate "github.com/s4wave/spacewave/bldr/project/validate"
+	validate_check "github.com/s4wave/spacewave/bldr/project/validate/check"
 	space_world_ops "github.com/s4wave/spacewave/core/space/world/ops"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
@@ -250,7 +250,7 @@ func (h *buildPluginHandler) buildRepository(ctx context.Context) error {
 		fsys := unixfs_iofs.NewFS(ctx, source)
 
 		// Read the admitted plugin configuration from the same immutable snapshot.
-		project, _, err := validate.ValidateProject(ctx, fsys)
+		project, _, err := validate_check.ValidateProject(ctx, fsys)
 		if err != nil {
 			return err
 		}
@@ -346,7 +346,7 @@ func (h *buildPluginHandler) isSpaceAppFolder(ctx context.Context) (bool, error)
 			return err
 		}
 		defer source.Release()
-		isApp, err = validate.IsSpaceAppFolder(unixfs_iofs.NewFS(ctx, source))
+		isApp, err = validate_check.IsSpaceAppFolder(unixfs_iofs.NewFS(ctx, source))
 		return err
 	})
 	return isApp, err
@@ -378,7 +378,7 @@ func (h *buildPluginHandler) buildSpaceApp(ctx context.Context) error {
 		fsys := unixfs_iofs.NewFS(ctx, source)
 
 		// Validate the two-file folder without evaluating any project code.
-		plugin, validation, err := validate.ValidateSpaceApp(fsys, h.manifestID)
+		plugin, validation, err := validate_check.ValidateSpaceApp(fsys, h.manifestID)
 		if err != nil {
 			return err
 		}
@@ -454,8 +454,8 @@ func (h *buildPluginHandler) buildSpaceApp(ctx context.Context) error {
 		// Compile the two-file app in process with synthesized entries, carried SDK, and style provenance.
 		opts := &esbuild.ModulesOptions{
 			VirtualFiles: map[string][]byte{
-				validate.SpaceAppBackendEntryPath: []byte(validate.SpaceAppBackendSource),
-				validate.SpaceAppViewEntryPath:    []byte(viewWrapperSource),
+				validate_check.SpaceAppBackendEntryPath: []byte(validate_check.SpaceAppBackendSource),
+				validate_check.SpaceAppViewEntryPath:    []byte(viewWrapperSource),
 			},
 			Carried:         carried.Modules(),
 			CarriedRevision: carried.Revision(),

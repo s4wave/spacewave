@@ -24,7 +24,7 @@ import (
 	"github.com/s4wave/spacewave/bldr/manifest/builder/resultworld"
 	manifest_world "github.com/s4wave/spacewave/bldr/manifest/world"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
-	validate "github.com/s4wave/spacewave/bldr/project/validate"
+	validate_check "github.com/s4wave/spacewave/bldr/project/validate/check"
 	"github.com/s4wave/spacewave/db/block"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	"github.com/s4wave/spacewave/db/unixfs"
@@ -144,7 +144,7 @@ func TestBuildSpaceAppTwoFiles(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			viewFile := fastjson.GetString(webManifest, validate.SpaceAppViewEntryPath, "file")
+			viewFile := fastjson.GetString(webManifest, validate_check.SpaceAppViewEntryPath, "file")
 			if viewFile == "" {
 				return errors.Errorf("web manifest does not name the view: %s", webManifest)
 			}

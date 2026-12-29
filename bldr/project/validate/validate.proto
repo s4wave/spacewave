@@ -1,7 +1,7 @@
 syntax = "proto3";
 package bldr.project.validate;
 
-import "github.com/s4wave/spacewave/bldr/plugin/compiler/js/compiler.proto";
+import "github.com/s4wave/spacewave/bldr/plugin/modulekind/modulekind.proto";
 
 // Validation is the result of checking an untrusted Bldr project before any
 // of its code runs. The project may build only when refusals is empty.

@@ -18,7 +18,7 @@ import (
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
 	"github.com/s4wave/spacewave/core/display"
 	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
-	"github.com/s4wave/spacewave/core/oshost"
+	oshost_controller "github.com/s4wave/spacewave/core/oshost/controller"
 	core_poserecorder "github.com/s4wave/spacewave/core/poserecorder"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
@@ -112,7 +112,7 @@ func composeNative(composition *compose.Composition) {
 		sessionOpts := append(append([]transport.SessionTransportOption(nil), transportOptions...),
 			transport.WithChildFactories(
 				func(_ bus.Bus) controller.Factory { return os_system_controller.NewFactory(b) },
-				func(sb bus.Bus) controller.Factory { return oshost.NewFactory(sb, b, devicePolicy) },
+				func(sb bus.Bus) controller.Factory { return oshost_controller.NewFactory(sb, b, devicePolicy) },
 			),
 		)
 		return []controller.Factory{

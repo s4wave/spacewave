@@ -25,7 +25,7 @@ import (
 	"github.com/s4wave/spacewave/bldr/manifest/builder/resultworld"
 	manifest_world "github.com/s4wave/spacewave/bldr/manifest/world"
 	js "github.com/s4wave/spacewave/bldr/plugin/compiler/js"
-	validate "github.com/s4wave/spacewave/bldr/project/validate"
+	validate_check "github.com/s4wave/spacewave/bldr/project/validate/check"
 	"github.com/s4wave/spacewave/db/block"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	"github.com/s4wave/spacewave/db/kvtx"
@@ -142,7 +142,7 @@ manifest("acme-fixture", builder="bldr/plugin/compiler/js", description="Pinned 
 			return err
 		}
 		defer handle.Release()
-		validation, err := validate.Validate(ctx, unixfs_iofs.NewFS(ctx, handle))
+		validation, err := validate_check.Validate(ctx, unixfs_iofs.NewFS(ctx, handle))
 		if err != nil {
 			return err
 		}

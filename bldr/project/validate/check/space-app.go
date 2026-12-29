@@ -1,11 +1,12 @@
 //go:build !js
 
-package bldr_project_validate
+package bldr_project_validate_check
 
 import (
 	"io/fs"
 
 	bldr_plugin_compiler_js "github.com/s4wave/spacewave/bldr/plugin/compiler/js"
+	validate "github.com/s4wave/spacewave/bldr/project/validate"
 	bldr_web_bundler "github.com/s4wave/spacewave/bldr/web/bundler"
 )
 
@@ -25,9 +26,9 @@ const SpaceAppBackendSource = "import { defineAppPlugin } from 'spacewave/app/pl
 
 // ValidateSpaceApp checks a two-file Space app folder without executing any
 // project code and derives its in-memory JavaScript plugin configuration.
-func ValidateSpaceApp(fsys fs.FS, manifestID string) (*bldr_plugin_compiler_js.Config, *Validation, error) {
+func ValidateSpaceApp(fsys fs.FS, manifestID string) (*bldr_plugin_compiler_js.Config, *validate.Validation, error) {
 	// Require both app.ts and view.tsx at the folder root.
-	v := &Validation{}
+	c := &checker{v: &validate.Validation{}}
 	hasApp, err := fileExists(fsys, "app.ts")
 	if err != nil {
 		return nil, nil, err
@@ -37,14 +38,14 @@ func ValidateSpaceApp(fsys fs.FS, manifestID string) (*bldr_plugin_compiler_js.C
 		return nil, nil, err
 	}
 	if !hasApp {
-		v.refuse(RefusalKind_REFUSAL_KIND_CONFIG, "The folder is missing app.ts. Add app.ts to declare the app's collections, queries, and mutations.")
+		c.refuse(validate.RefusalKind_REFUSAL_KIND_CONFIG, "The folder is missing app.ts. Add app.ts to declare the app's collections, queries, and mutations.")
 	}
 	if !hasView {
-		v.refuse(RefusalKind_REFUSAL_KIND_CONFIG, "The folder is missing view.tsx. Add view.tsx to draw the app's view.")
+		c.refuse(validate.RefusalKind_REFUSAL_KIND_CONFIG, "The folder is missing view.tsx. Add view.tsx to draw the app's view.")
 	}
 
 	// Refuse root build configs, stray bun.lock without package.json, lifecycle scripts, and unpinned deps.
-	if err := v.checkRootFiles(fsys); err != nil {
+	if err := c.checkRootFiles(fsys); err != nil {
 		return nil, nil, err
 	}
 	hasPkg, err := fileExists(fsys, "package.json")
@@ -56,13 +57,13 @@ func ValidateSpaceApp(fsys fs.FS, manifestID string) (*bldr_plugin_compiler_js.C
 		return nil, nil, err
 	}
 	if hasLock && !hasPkg {
-		v.refuse(RefusalKind_REFUSAL_KIND_CONFIG, "The folder has bun.lock without package.json. Add package.json or remove bun.lock.")
+		c.refuse(validate.RefusalKind_REFUSAL_KIND_CONFIG, "The folder has bun.lock without package.json. Add package.json or remove bun.lock.")
 	}
-	if err := v.checkPackage(fsys); err != nil {
+	if err := c.checkPackage(fsys); err != nil {
 		return nil, nil, err
 	}
-	if len(v.Refusals) != 0 {
-		return nil, v, nil
+	if len(c.v.Refusals) != 0 {
+		return nil, c.v, nil
 	}
 
 	// Derive the in-memory two-module JS plugin configuration.
@@ -85,12 +86,12 @@ func ValidateSpaceApp(fsys fs.FS, manifestID string) (*bldr_plugin_compiler_js.C
 			},
 		},
 	}
-	v.Plugins = append(v.Plugins, &Plugin{
+	c.v.Plugins = append(c.v.Plugins, &validate.Plugin{
 		ManifestId: manifestID,
-		Modules: []*Module{
+		Modules: []*validate.Module{
 			{Kind: bldr_plugin_compiler_js.JsModuleKind_JS_MODULE_KIND_BACKEND, Path: "./" + SpaceAppBackendEntryPath},
 			{Kind: bldr_plugin_compiler_js.JsModuleKind_JS_MODULE_KIND_FRONTEND, Path: "./" + SpaceAppViewEntryPath},
 		},
 	})
-	return conf, v, nil
+	return conf, c.v, nil
 }

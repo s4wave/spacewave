@@ -25,7 +25,7 @@ import (
 	manifest_world "github.com/s4wave/spacewave/bldr/manifest/world"
 	js "github.com/s4wave/spacewave/bldr/plugin/compiler/js"
 	"github.com/s4wave/spacewave/bldr/project/bunlock"
-	validate "github.com/s4wave/spacewave/bldr/project/validate"
+	validate_check "github.com/s4wave/spacewave/bldr/project/validate/check"
 	"github.com/s4wave/spacewave/bldr/testbed"
 	bundler "github.com/s4wave/spacewave/bldr/web/bundler"
 	bundle "github.com/s4wave/spacewave/bldr/web/bundler/esbuild"
@@ -314,7 +314,7 @@ export const lazy = () => import('./lazy.ts')
 	// Build the shared repository entrypoint and module assets directly.
 	t.Run("repository", func(t *testing.T) {
 		// Use the repository's evaluated module configuration and manifest metadata.
-		project, _, err := validate.ValidateProject(t.Context(), unixfs_iofs.NewFS(t.Context(), source))
+		project, _, err := validate_check.ValidateProject(t.Context(), unixfs_iofs.NewFS(t.Context(), source))
 		if err != nil {
 			t.Fatal(err)
 		}

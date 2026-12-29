@@ -1,11 +1,12 @@
 //go:build !js
 
-package oshost
+package oshost_controller
 
 import (
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
+	"github.com/s4wave/spacewave/core/oshost"
 	"github.com/sirupsen/logrus"
 )
 
@@ -15,12 +16,12 @@ import (
 func NewFactory(sessionBus, rootBus bus.Bus, policy *device_policy.PolicyStore) controller.Factory {
 	return bus.NewBusFactory(
 		sessionBus,
-		ConfigID,
+		oshost.ConfigID,
 		controllerVersion,
-		func() *Config {
-			return &Config{}
+		func() *oshost.Config {
+			return &oshost.Config{}
 		},
-		func(le *logrus.Entry, b bus.Bus, conf *Config) (controller.Controller, error) {
+		func(le *logrus.Entry, b bus.Bus, conf *oshost.Config) (controller.Controller, error) {
 			return NewController(le, b, rootBus, policy, conf.GetSpaceId())
 		},
 	)

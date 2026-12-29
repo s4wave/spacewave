@@ -998,7 +998,7 @@
           ]
         },
         "github.com/s4wave/spacewave/bldr/plugin/compiler/js": {
-          "hash": "5a3e1f8db44165159d951f9ee9f402261a31cd356d86bfbc4de7ded9143104e4",
+          "hash": "3f56ce69c27aef1fac750c169a2ddcf172d59359e978f294899a52ab7074fd19",
           "generatedFiles": [
             "bldr/plugin/compiler/js/compiler.pb.go",
             "bldr/plugin/compiler/js/compiler.pb.ts"
@@ -1119,6 +1119,16 @@
             "bldr/plugin/load/config.proto"
           ]
         },
+        "github.com/s4wave/spacewave/bldr/plugin/modulekind": {
+          "hash": "9a749aab45ac48b8b055d891d9e5aa9dd91221b595ba7a62d935510b7153f3dd",
+          "generatedFiles": [
+            "bldr/plugin/modulekind/modulekind.pb.go",
+            "bldr/plugin/modulekind/modulekind.pb.ts"
+          ],
+          "protoFiles": [
+            "bldr/plugin/modulekind/modulekind.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/bldr/plugin/vardef": {
           "hash": "11fc63019a50adde683cea403d4ceef8655ac5cda8cc31f157154305d6ddd5d3",
           "generatedFiles": [
@@ -1150,7 +1160,7 @@
           ]
         },
         "github.com/s4wave/spacewave/bldr/project/validate": {
-          "hash": "5c6e970922e76b540ab2831912113312fdc792b12b77b0dcd13d6d9fc9455c0c",
+          "hash": "211c385977f00128a7bb188a442c707ee9e7fadcb6c50694f9fbb0fa7f284490",
           "generatedFiles": [
             "bldr/project/validate/validate.pb.go",
             "bldr/project/validate/validate.pb.ts"

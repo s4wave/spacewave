@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { JsModuleKind } from '@go/github.com/s4wave/spacewave/bldr/plugin/compiler/js/compiler.pb.js'
+import { JsModuleKind } from '@go/github.com/s4wave/spacewave/bldr/plugin/modulekind/modulekind.pb.js'
 import type { ValidatePluginRepositoryResponse } from '@s4wave/sdk/space/space.pb.js'
 
 import { PluginRepositorySheet } from './PluginRepositorySheet.js'

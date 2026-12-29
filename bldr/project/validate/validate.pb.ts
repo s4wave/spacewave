@@ -5,8 +5,8 @@
 import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
-import type { JsModuleKind } from '../../plugin/compiler/js/compiler.pb.js'
-import { JsModuleKind_Enum } from '../../plugin/compiler/js/compiler.pb.js'
+import type { JsModuleKind } from '../../plugin/modulekind/modulekind.pb.js'
+import { JsModuleKind_Enum } from '../../plugin/modulekind/modulekind.pb.js'
 
 /**
  * RefusalKind is the rule a refused project breaks.

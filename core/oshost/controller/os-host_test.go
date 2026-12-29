@@ -1,6 +1,6 @@
 //go:build !js
 
-package oshost_test
+package oshost_controller_test
 
 import (
 	"context"
@@ -29,6 +29,7 @@ import (
 	"github.com/aperturerobotics/util/ccontainer"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
 	"github.com/s4wave/spacewave/core/oshost"
+	oshost_controller "github.com/s4wave/spacewave/core/oshost/controller"
 	"github.com/s4wave/spacewave/core/provider"
 	resource_space "github.com/s4wave/spacewave/core/resource/space"
 	resource_testbed "github.com/s4wave/spacewave/core/resource/testbed"
@@ -535,7 +536,7 @@ func newOSHostMesh(t *testing.T) *osHostMesh {
 		transport.WithSpaceAuthorizer(sharedObj.authorizeSpacePeer),
 		transport.WithSpaceMemberWatch(sharedObj.watchMembers),
 		transport.WithChildFactories(func(sb bus.Bus) controller.Factory {
-			return oshost.NewFactory(sb, hostTB.Bus, policyStore)
+			return oshost_controller.NewFactory(sb, hostTB.Bus, policyStore)
 		}),
 	)
 	if err != nil {

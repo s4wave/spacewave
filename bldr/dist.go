@@ -165,6 +165,7 @@ import (
 //go:embed web/bundler/vite/css-module-layer.ts
 //go:embed web/bundler/vite/go-ts-resolver.ts
 //go:embed plugin/compiler/js/compiler.pb.ts plugin/compiler/js/entrypoint.ts plugin/compiler/js/live-backend.ts
+//go:embed plugin/modulekind/modulekind.pb.ts
 //go:embed project/validate/validate.pb.ts
 //go:embed resource/resource.pb.ts resource/resource_srpc.pb.ts resource/view.pb.ts
 //go:embed resource/state/state.pb.ts resource/state/state_srpc.pb.ts
