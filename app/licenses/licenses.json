@@ -726,7 +726,7 @@
     },
     {
       "name": "github.com/aperturerobotics/controllerbus",
-      "version": "v0.53.6-0.20261229013112-122bc403e83a",
+      "version": "v0.53.6-0.20261229014806-5deff94691ab",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/aperturerobotics/controllerbus",
@@ -766,7 +766,7 @@
     },
     {
       "name": "github.com/aperturerobotics/go-kvfile",
-      "version": "v0.10.1-0.20261223094147-646fce19a3ba",
+      "version": "v0.10.1-0.20261229015237-534fa4236db5",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/aperturerobotics/go-kvfile",
@@ -853,7 +853,7 @@
     },
     {
       "name": "github.com/aperturerobotics/starpc",
-      "version": "v0.52.7-0.20261229013021-45bc8fb92802",
+      "version": "v0.52.7-0.20261229015237-233daad6c3c2",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/aperturerobotics/starpc",
