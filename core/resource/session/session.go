@@ -10,8 +10,8 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/starpc/srpc"
-	"github.com/aperturerobotics/util/broadcast"
 	"github.com/aperturerobotics/util/ccontainer"
+	"github.com/aperturerobotics/util/conc"
 	"github.com/aperturerobotics/util/ulid"
 	b58 "github.com/mr-tron/base58/base58"
 	"github.com/pkg/errors"
@@ -600,45 +600,9 @@ func (r *SessionResource) WatchResourcesList(
 	workers := make(map[string]resourcesListProjectionWorker)
 	var workerGeneration uint64
 
-	// goroutinesBcast guards the running projection goroutine count so the
-	// handler joins every worker before returning.
-	var goroutinesBcast broadcast.Broadcast
-	runningGoroutines := 0
-	startGoroutine := func(run func()) {
-		goroutinesBcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-			runningGoroutines++
-			broadcast()
-		})
-		go func() {
-			defer func() {
-				goroutinesBcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-					runningGoroutines--
-					broadcast()
-				})
-			}()
-			run()
-		}()
-	}
-	awaitGoroutinesIdle := func() {
-		for {
-			var waitCh <-chan struct{}
-			idle := false
-			goroutinesBcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
-				if runningGoroutines != 0 {
-					waitCh = getWaitCh()
-					return
-				}
-				idle = true
-			})
-			if idle {
-				return
-			}
-			<-waitCh
-		}
-	}
-
-	// Forward each SharedObject list revision to the projection loop.
-	startGoroutine(func() {
+	// Forward each SharedObject list revision on a tracked queue so the
+	// handler joins the watcher and every projection worker before returning.
+	goroutines := conc.NewConcurrentQueue(0, func() {
 		var current *sobject.SharedObjectList
 		for {
 			next, err := soListWatchable.WaitValueChange(ctx, current, nil)
@@ -662,7 +626,7 @@ func (r *SessionResource) WatchResourcesList(
 		for _, worker := range workers {
 			worker.cancel()
 		}
-		awaitGoroutinesIdle()
+		_ = goroutines.WaitIdle(context.WithoutCancel(ctx), nil)
 	}()
 
 	// Project each list revision and stream its current index ObjectTypes.
@@ -715,7 +679,7 @@ func (r *SessionResource) WatchResourcesList(
 						cancel:     workerCancel,
 						generation: workerGen,
 					}
-					startGoroutine(func() {
+					goroutines.Enqueue(func() {
 						r.watchSpaceIndexObjectType(workerCtx, ref.CloneVT(), id, workerGen, projectionCh)
 					})
 				}
