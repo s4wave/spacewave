@@ -22,6 +22,7 @@ import (
 	os_build_showinfo "github.com/s4wave/spacewave/os/build/showinfo"
 	os_sources "github.com/s4wave/spacewave/os/sources"
 	os_space "github.com/s4wave/spacewave/os/space"
+	os_space_subspace "github.com/s4wave/spacewave/os/space/subspace"
 )
 
 // TestRealBwrapShowInfoAndBoardInspectKbuildContractLinux verifies D5 and D6 in
@@ -71,7 +72,7 @@ func TestRealBwrapShowInfoAndBoardInspectKbuildContractLinux(t *testing.T) {
 	sender := childTB.Volume.GetPeerID()
 	clusterKey := "forge/cluster/svc-kbuild"
 	workerKey := "worker/svc-kbuild-1"
-	workerPeer, peerRel, err := seedChildClusterAndWorker(ctx, childTB.Logger, childTB.Bus, childTB.WorldState, clusterKey, workerKey, sender)
+	workerPeer, peerRel, err := os_space_subspace.SeedChildClusterAndWorker(ctx, childTB.Logger, childTB.Bus, childTB.WorldState, clusterKey, workerKey, "os-build", sender)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +88,14 @@ func TestRealBwrapShowInfoAndBoardInspectKbuildContractLinux(t *testing.T) {
 		MilliCPU:    4000,
 		MemoryBytes: 8 << 30,
 	}
-	workerAdm, stopRenew, err := startChildWorkerAdmission(ctx, childTB.Logger, childTB.Engine, childTB.EngineID, workerPeer.GetPeerID(), reg, dev)
+	workerAdm, stopRenew, err := os_space_subspace.StartChildWorkerAdmission(ctx, childTB.Logger, os_space_subspace.WorkerConfig{
+		Role:               "os-build",
+		ChildEngine:        childTB.Engine,
+		ChildEngineID:      childTB.EngineID,
+		Device:             dev,
+		DefaultMilliCPU:    defaultWorkerMilliCPU,
+		DefaultMemoryBytes: defaultWorkerMemoryBytes,
+	}, workerPeer.GetPeerID(), reg)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -34,6 +34,7 @@ import (
 	os_build_showinfo "github.com/s4wave/spacewave/os/build/showinfo"
 	os_sources_service "github.com/s4wave/spacewave/os/sources/service"
 	os_space "github.com/s4wave/spacewave/os/space"
+	os_space_subspace "github.com/s4wave/spacewave/os/space/subspace"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
 )
 
@@ -1154,7 +1155,7 @@ func verifyDownloadsObject(
 // exceeding the Worker's admission envelope.
 func deriveStepResources(mode os_build.BuildMode, dev *os_space.ApprovedDevice) (uint64, uint64, int) {
 	// Start from the approved Device's effective Worker capacity.
-	workerCPU, workerMem := effectiveWorkerCapacity(dev)
+	workerCPU, workerMem := os_space_subspace.EffectiveWorkerCapacity(dev, defaultWorkerMilliCPU, defaultWorkerMemoryBytes)
 	stepCPU := workerCPU
 	stepMem := min(workerMem, uint64(defaultWholeBuildMemoryCap))
 
