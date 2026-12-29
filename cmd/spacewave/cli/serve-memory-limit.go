@@ -15,9 +15,16 @@ import (
 )
 
 const (
-	// serveGCPercent is the daemon's default GOGC. It bounds the heap in normal
-	// use to one and a half times its live size.
+	// serveGCPercent is the daemon's default GOGC under tight memory budgets
+	// (2 GiB or less), bounding steady-state heap growth to 1.5x live size.
 	serveGCPercent = 50
+	// serveHighMemGCPercent is the daemon's default GOGC when the soft memory
+	// limit exceeds serveHighMemGCThreshold, cutting GC frequency roughly in
+	// half while GOMEMLIMIT caps heap spikes.
+	serveHighMemGCPercent = 100
+	// serveHighMemGCThreshold is the soft memory limit above which serve uses
+	// serveHighMemGCPercent instead of serveGCPercent.
+	serveHighMemGCThreshold int64 = 2 << 30
 
 	// serveMemoryShare is the divisor of physical memory that sets the daemon's
 	// default soft memory limit. The limit backs up serveGCPercent when the live
@@ -100,6 +107,17 @@ func serveLimitCacheBudgets(total uint64, limit int64) (s4dbCache, decodedCache 
 	return s4dbCache, decodedCache
 }
 
+// serveGCPercentForLimit returns the daemon's default GOGC for an effective
+// soft memory limit. Tight budgets (2 GiB or less) stay at GOGC=50 to cap
+// steady-state heap growth, while larger budgets keep Go's default GOGC=100 so
+// GOMEMLIMIT bounds spikes without doubling GC frequency.
+func serveGCPercentForLimit(limit int64) int {
+	if limit > serveHighMemGCThreshold {
+		return serveHighMemGCPercent
+	}
+	return serveGCPercent
+}
+
 // withObjectBodies adds the share for object bodies to a derived decoded-block
 // cache budget.
 func withObjectBodies(decodedCache int64) int64 {
@@ -125,20 +143,19 @@ func serveBudgetFromEnv(le *logrus.Entry, name string, derived int64) int64 {
 }
 
 // setServeMemoryLimit sizes the daemon's shared read caches, GC percent and soft
-// Go memory limit. At Go's default percent the heap grows to twice its live
-// size; without host-scaled caches an 18 GB laptop fills 768 MiB of caches on
-// startup. An operator's GOGC and GOMEMLIMIT stay in force. That GOMEMLIMIT also
-// sizes the caches, unless SPACEWAVE_S4DB_CACHE_BYTES and
-// SPACEWAVE_DECODED_CACHE_BYTES set them outright.
+// Go memory limit. Without host-scaled caches an 18 GB laptop fills 768 MiB of
+// caches on startup. Budgets above 2 GiB keep GOGC=100 and rely on GOMEMLIMIT
+// to cap spikes; tighter budgets use GOGC=50. An operator's GOGC and GOMEMLIMIT
+// stay in force. That GOMEMLIMIT also sizes the caches, unless
+// SPACEWAVE_S4DB_CACHE_BYTES and SPACEWAVE_DECODED_CACHE_BYTES set them
+// outright.
 func setServeMemoryLimit(le *logrus.Entry) {
-	// Bound the heap's growth unless the operator set GOGC.
-	if os.Getenv("GOGC") == "" {
-		debug.SetGCPercent(serveGCPercent)
-	}
-
 	// Read physical memory to derive proportional cache and heap budgets.
 	total, err := hostmem.Total()
 	if err != nil {
+		if os.Getenv("GOGC") == "" {
+			debug.SetGCPercent(serveGCPercent)
+		}
 		le.WithError(err).Warn("leaving memory limit and shared cache budgets at defaults")
 		return
 	}
@@ -152,6 +169,12 @@ func setServeMemoryLimit(le *logrus.Entry) {
 		if limit != math.MaxInt64 {
 			s4dbCache, decodedCache = serveLimitCacheBudgets(total, limit)
 		}
+	}
+
+	// Set the default GC percent from the effective memory limit unless the
+	// operator configured GOGC explicitly.
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(serveGCPercentForLimit(limit))
 	}
 
 	// Let an explicit budget replace the derived one.

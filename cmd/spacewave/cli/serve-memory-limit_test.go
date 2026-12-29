@@ -75,6 +75,27 @@ func TestServeLimitCacheBudgets(t *testing.T) {
 	}
 }
 
+// TestServeGCPercentForLimit verifies that small memory budgets keep GOGC=50
+// while budgets above 2 GiB use GOGC=100.
+func TestServeGCPercentForLimit(t *testing.T) {
+	const giB int64 = 1 << 30
+	cases := []struct {
+		name  string
+		limit int64
+		want  int
+	}{
+		{name: "1GiB", limit: giB, want: serveGCPercent},
+		{name: "2GiB", limit: 2 * giB, want: serveGCPercent},
+		{name: "2GiB+1", limit: 2*giB + 1, want: serveHighMemGCPercent},
+		{name: "4GiB", limit: 4 * giB, want: serveHighMemGCPercent},
+	}
+	for _, tc := range cases {
+		if got := serveGCPercentForLimit(tc.limit); got != tc.want {
+			t.Errorf("%s: got %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
 // TestSetServeMemoryLimit applies the budgets to the process's caches under an
 // operator's memory limit and explicit budgets, and checks that the limit stays
 // as the operator set it, that a malformed budget is ignored, and that only an
@@ -117,9 +138,16 @@ func TestSetServeMemoryLimit(t *testing.T) {
 		t.Errorf("decoded cache = %d, want %d", got, withObjectBodies(wantDecoded))
 	}
 
-	// Check the default percent, then that an operator's stays.
+	// Check the default percent under a 1 GiB limit, a 4 GiB limit, and an
+	// operator override.
 	if got := debug.SetGCPercent(80); got != serveGCPercent {
-		t.Errorf("GC percent = %d, want the default %d", got, serveGCPercent)
+		t.Errorf("GC percent (1GiB) = %d, want %d", got, serveGCPercent)
+	}
+	t.Setenv("GOMEMLIMIT", "4GiB")
+	debug.SetMemoryLimit(4 << 30)
+	setServeMemoryLimit(logrus.NewEntry(logrus.New()))
+	if got := debug.SetGCPercent(80); got != serveHighMemGCPercent {
+		t.Errorf("GC percent (4GiB) = %d, want %d", got, serveHighMemGCPercent)
 	}
 	t.Setenv("GOGC", "80")
 	setServeMemoryLimit(logrus.NewEntry(logrus.New()))
