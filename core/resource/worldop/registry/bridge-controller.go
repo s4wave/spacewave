@@ -11,6 +11,7 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
+	plugin_access "github.com/s4wave/spacewave/core/plugin/access"
 	resource_world "github.com/s4wave/spacewave/core/resource/world"
 	space_world "github.com/s4wave/spacewave/core/space/world"
 	space_world_optypes "github.com/s4wave/spacewave/core/space/world/optypes"
@@ -379,7 +380,13 @@ func (o *bridgeOperation) applyWorldOp(
 	}
 
 	// Attach the operation-scoped World services and detach them after the call.
-	worldStateResourceID, err := resources.AttachResource(ctx, "world-state", stateMux)
+	lentCaller := &bldr_plugin.PluginCaller{PluginId: o.reg.GetPluginId(), BindingKey: o.engineID}
+	worldStateResourceID, err := resources.AttachFilteredResource(
+		ctx,
+		"world-state",
+		stateMux,
+		plugin_access.NewBoundFilter(o.le, lentCaller, nil),
+	)
 	if err != nil {
 		return true, o.callErr(ctx, errors.Wrap(err, "attach world state resource"), false)
 	}
@@ -471,7 +478,13 @@ func (o *bridgeOperation) applyWorldObjectOp(
 	// The handler reaches only os, the object its caller targeted.
 	lookupOp := space_world_optypes.BuildSpaceLookupOp(o.b, o.le, o.engineID)
 	objResource := resource_world.NewObjectStateResource(o.le, o.b, os, lookupOp, resource_world.WithSessionPeerID(sender))
-	objectStateResourceID, err := resources.AttachResource(ctx, "object-state", objResource.GetMux())
+	lentCaller := &bldr_plugin.PluginCaller{PluginId: o.reg.GetPluginId(), BindingKey: o.engineID}
+	objectStateResourceID, err := resources.AttachFilteredResource(
+		ctx,
+		"object-state",
+		objResource.GetMux(),
+		plugin_access.NewBoundFilter(o.le, lentCaller, nil),
+	)
 	if err != nil {
 		return true, o.callErr(ctx, errors.Wrap(err, "attach object state resource"), false)
 	}

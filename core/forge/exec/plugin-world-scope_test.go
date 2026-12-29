@@ -9,6 +9,7 @@ import (
 	resource "github.com/s4wave/spacewave/bldr/resource"
 	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
+	plugin_access "github.com/s4wave/spacewave/core/plugin/access"
 	resource_registry "github.com/s4wave/spacewave/core/resource/objecttype/registry"
 	"github.com/s4wave/spacewave/core/resource/registration"
 	resource_world "github.com/s4wave/spacewave/core/resource/world"
@@ -193,6 +194,9 @@ func TestPluginExecBorrowedWorldRetainsRegistryScope(t *testing.T) {
 	if _, err := sdk_world.NewSRPCTypedObjectResourceServiceClient(globalRPC).AccessTypedObject(ctx, &sdk_world.AccessTypedObjectRequest{ObjectKey: objectKey}); err == nil {
 		t.Fatal("global mount inherited the parent lifecycle's scoped handler")
 	}
+
+	// Permit the test-only echo.Echoer service while testing borrowed-World scope.
+	t.Setenv(plugin_access.UnlistedServiceModeEnv, "log-only")
 
 	// Execute through the production bridge and its client-owned attached World tree.
 	service := &scopedWorldService{engineID: tb.EngineID, objectKey: objectKey}

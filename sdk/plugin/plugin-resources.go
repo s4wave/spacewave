@@ -6,6 +6,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/starpc/srpc"
 	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
+	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 )
 
 // PluginResources holds the resource client and directive reference for a cross-plugin connection.
@@ -55,6 +56,17 @@ func (p *PluginResources) OpenRootClient() (srpc.Client, resource_client.Resourc
 // The caller detaches the returned ID at the end of the capability's lifetime.
 func (p *PluginResources) AttachResource(ctx context.Context, label string, mux srpc.Invoker) (uint32, error) {
 	return p.client.AttachResource(ctx, label, mux)
+}
+
+// AttachFilteredResource lends a local resource to the connected plugin with
+// filter applied to the root and every child resource published beneath it.
+func (p *PluginResources) AttachFilteredResource(
+	ctx context.Context,
+	label string,
+	mux srpc.Invoker,
+	filter resource_server.InvokerFilter,
+) (uint32, error) {
+	return p.client.AttachFilteredResource(ctx, label, mux, filter)
 }
 
 // DetachResource withdraws a resource lent to the connected plugin.

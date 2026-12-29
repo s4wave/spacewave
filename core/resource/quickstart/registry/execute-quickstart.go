@@ -4,7 +4,9 @@ import (
 	"context"
 
 	"github.com/pkg/errors"
+	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
+	plugin_access "github.com/s4wave/spacewave/core/plugin/access"
 	resource_space "github.com/s4wave/spacewave/core/resource/space"
 	resource_world "github.com/s4wave/spacewave/core/resource/world"
 	space_world_optypes "github.com/s4wave/spacewave/core/space/world/optypes"
@@ -68,7 +70,13 @@ func (r *QuickstartRegistryResource) ExecuteQuickstart(
 		return nil, err
 	}
 	defer engineResource.Close()
-	engineResourceID, err := resources.AttachResource(ctx, "quickstart-world-engine", engineResource.GetMux())
+	lentCaller := &bldr_plugin.PluginCaller{PluginId: reg.GetPluginId(), BindingKey: spaceResource.GetWorldEngineID()}
+	engineResourceID, err := resources.AttachFilteredResource(
+		ctx,
+		"quickstart-world-engine",
+		engineResource.GetMux(),
+		plugin_access.NewBoundFilter(r.le, lentCaller, nil),
+	)
 	if err != nil {
 		return nil, errors.Wrap(err, "attach quickstart world engine")
 	}

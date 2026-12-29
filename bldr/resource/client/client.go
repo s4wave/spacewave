@@ -17,6 +17,7 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	pkgerrors "github.com/pkg/errors"
 	"github.com/s4wave/spacewave/bldr/resource"
+	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 )
 
 // ResourceRef is a reference to a remote resource.
@@ -274,6 +275,17 @@ func (c *Client) AttachResourceTree(
 	return c.AttachResource(ctx, label, mux)
 }
 
+// AttachFilteredResourceTree provides a Resource SDK tree root whose root and
+// every descendant published beneath it are wrapped with filter.
+func (c *Client) AttachFilteredResourceTree(
+	ctx context.Context,
+	label string,
+	mux srpc.Invoker,
+	filter resource_server.InvokerFilter,
+) (uint32, error) {
+	return c.AttachFilteredResource(ctx, label, mux, filter)
+}
+
 // AttachResource provides a mux that server-side handlers can invoke.
 // The mux is served over a yamux session inside the ResourceAttach bidi
 // stream. Returns the server-assigned resource ID. Multiple resources
@@ -284,7 +296,18 @@ func (c *Client) AttachResource(
 	label string,
 	mux srpc.Invoker,
 ) (uint32, error) {
-	resourceID, _, err := c.attachResource(ctx, label, mux)
+	return c.AttachFilteredResource(ctx, label, mux, nil)
+}
+
+// AttachFilteredResource provides a mux whose root and every child resource
+// published beneath it are wrapped with filter.
+func (c *Client) AttachFilteredResource(
+	ctx context.Context,
+	label string,
+	mux srpc.Invoker,
+	filter resource_server.InvokerFilter,
+) (uint32, error) {
+	resourceID, _, err := c.attachResource(ctx, label, mux, filter)
 	return resourceID, err
 }
 
@@ -292,6 +315,7 @@ func (c *Client) attachResource(
 	ctx context.Context,
 	label string,
 	mux srpc.Invoker,
+	filter resource_server.InvokerFilter,
 ) (uint32, *attachSession, error) {
 	// Ensure an attach session is open for the client.
 	sess, err := c.attach.ensureSession()
@@ -333,7 +357,7 @@ func (c *Client) attachResource(
 		if result.err != nil {
 			return 0, nil, result.err
 		}
-		if err := sess.setMux(result.resourceID, NewAttachedResourceInvoker(c, mux)); err != nil {
+		if err := sess.setMux(result.resourceID, NewFilteredAttachedResourceInvoker(c, mux, filter)); err != nil {
 			return 0, nil, err
 		}
 		return result.resourceID, sess, nil

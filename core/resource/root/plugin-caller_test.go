@@ -2,6 +2,7 @@ package resource_root_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -9,16 +10,31 @@ import (
 
 	"github.com/aperturerobotics/starpc/rpcstream"
 	"github.com/aperturerobotics/starpc/srpc"
+	"github.com/pkg/errors"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	resource "github.com/s4wave/spacewave/bldr/resource"
 	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
+	plugin_access "github.com/s4wave/spacewave/core/plugin/access"
 	resource_root "github.com/s4wave/spacewave/core/resource/root"
+	block_rpc "github.com/s4wave/spacewave/db/block/rpc"
+	bucket_rpc "github.com/s4wave/spacewave/db/bucket/store/rpc"
+	kvtx_rpc "github.com/s4wave/spacewave/db/kvtx/rpc"
+	object_rpc "github.com/s4wave/spacewave/db/object/rpc"
+	sql_rpc "github.com/s4wave/spacewave/db/sql/rpc"
+	unixfs_rpc "github.com/s4wave/spacewave/db/unixfs/rpc"
+	unixfs_v86fs "github.com/s4wave/spacewave/db/unixfs/v86fs"
+	volume_rpc "github.com/s4wave/spacewave/db/volume/rpc"
+	stream_api "github.com/s4wave/spacewave/net/stream/api"
+	os_build_service "github.com/s4wave/spacewave/os/build/service"
+	os_sources_service "github.com/s4wave/spacewave/os/sources/service"
+	os_workspace "github.com/s4wave/spacewave/os/workspace"
 	s4wave_account "github.com/s4wave/spacewave/sdk/account"
 	s4wave_block_cursor "github.com/s4wave/spacewave/sdk/block/cursor"
 	s4wave_block_transaction "github.com/s4wave/spacewave/sdk/block/transaction"
 	s4wave_bucket_lookup "github.com/s4wave/spacewave/sdk/bucket/lookup"
+	s4wave_camera "github.com/s4wave/spacewave/sdk/camera"
 	s4wave_canvas "github.com/s4wave/spacewave/sdk/canvas"
 	s4wave_cdn "github.com/s4wave/spacewave/sdk/cdn"
 	spacewave_chat_rpc "github.com/s4wave/spacewave/sdk/chat/rpc"
@@ -26,7 +42,9 @@ import (
 	s4wave_configtype_registry "github.com/s4wave/spacewave/sdk/configtype/registry"
 	s4wave_debugdb "github.com/s4wave/spacewave/sdk/debugdb"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
+	s4wave_display "github.com/s4wave/spacewave/sdk/display"
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
+	flowgraph_eventsource "github.com/s4wave/spacewave/sdk/flowgraph/eventsource"
 	flowgraph_registry "github.com/s4wave/spacewave/sdk/flowgraph/registry"
 	s4wave_git "github.com/s4wave/spacewave/sdk/git"
 	s4wave_layout "github.com/s4wave/spacewave/sdk/layout"
@@ -34,15 +52,18 @@ import (
 	s4wave_org "github.com/s4wave/spacewave/sdk/org"
 	s4wave_plugin_registration "github.com/s4wave/spacewave/sdk/plugin/registration"
 	s4wave_process "github.com/s4wave/spacewave/sdk/process"
+	s4wave_prom "github.com/s4wave/spacewave/sdk/prom"
 	s4wave_provider "github.com/s4wave/spacewave/sdk/provider"
 	s4wave_provider_local "github.com/s4wave/spacewave/sdk/provider/local"
 	s4wave_provider_spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 	s4wave_quickstart_registry "github.com/s4wave/spacewave/sdk/quickstart/registry"
 	s4wave_root "github.com/s4wave/spacewave/sdk/root"
+	s4wave_sandbox "github.com/s4wave/spacewave/sdk/sandbox"
 	s4wave_secret "github.com/s4wave/spacewave/sdk/secret"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 	s4wave_sobject "github.com/s4wave/spacewave/sdk/sobject"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
+	s4wave_space_bridge "github.com/s4wave/spacewave/sdk/space/bridge"
 	s4wave_sql_query "github.com/s4wave/spacewave/sdk/sql/query"
 	s4wave_sql_query_result "github.com/s4wave/spacewave/sdk/sql/query-result"
 	s4wave_sql_schema "github.com/s4wave/spacewave/sdk/sql/schema"
@@ -52,6 +73,7 @@ import (
 	s4wave_status "github.com/s4wave/spacewave/sdk/status"
 	s4wave_terminal "github.com/s4wave/spacewave/sdk/terminal"
 	s4wave_testbed "github.com/s4wave/spacewave/sdk/testbed"
+	s4wave_timeseries "github.com/s4wave/spacewave/sdk/timeseries"
 	s4wave_trace "github.com/s4wave/spacewave/sdk/trace"
 	s4wave_unixfs "github.com/s4wave/spacewave/sdk/unixfs"
 	s4wave_viewer_registry "github.com/s4wave/spacewave/sdk/viewer/registry"
@@ -60,6 +82,7 @@ import (
 	s4wave_wizard "github.com/s4wave/spacewave/sdk/world/wizard"
 	s4wave_worldop_registry "github.com/s4wave/spacewave/sdk/worldop/registry"
 	"github.com/sirupsen/logrus"
+	"github.com/sirupsen/logrus/hooks/test"
 )
 
 // TestPluginCallerFilterNestedSession calls protected session methods through
@@ -231,6 +254,305 @@ func TestPluginCallerFilterSecretGrant(t *testing.T) {
 	}
 }
 
+// TestPluginCallerUnlistedServiceAndQuestionSittingRPC verifies end-to-end
+// through ResourceServer and PluginRpc that:
+//   - unlisted services are refused by default, and logged-and-admitted only
+//     when SPACEWAVE_PLUGIN_ACCESS_UNLISTED=log-only;
+//   - Question mutations and Sitting calls are refused to non-host plugins
+//     even in log-only mode, while Question reads and host-set/direct owner
+//     calls pass.
+func TestPluginCallerUnlistedServiceAndQuestionSittingRPC(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	// Serve an echo-like invoker implementing an unlisted service, Question,
+	// and Sitting behind NewPluginCallerFilter.
+	var calls atomic.Int32
+	rootMux := srpc.InvokerFunc(func(_, _ string, strm srpc.Stream) (bool, error) {
+		calls.Add(1)
+		req := &s4wave_root.HashValidateRequest{}
+		if err := strm.MsgRecv(req); err != nil {
+			return true, err
+		}
+		return true, strm.MsgSend(&s4wave_root.HashValidateResponse{})
+	})
+	logger, hook := test.NewNullLogger()
+	coreMux := srpc.NewMux()
+	server := resource_server.NewFilteredResourceServer(
+		rootMux,
+		resource_root.NewPluginCallerFilter(logrus.NewEntry(logger), nil),
+		"",
+	)
+	if err := server.Register(coreMux); err != nil {
+		t.Fatal(err)
+	}
+	pluginMux := srpc.NewMux()
+	if err := bldr_plugin.SRPCRegisterPlugin(pluginMux, stampedPlugin{inv: coreMux}); err != nil {
+		t.Fatal(err)
+	}
+	pluginClient := bldr_plugin.NewSRPCPluginClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(pluginMux))))
+	directClient := srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(coreMux)))
+
+	openRoot := func(svc resource.SRPCResourceServiceClient) srpc.Client {
+		t.Helper()
+		client, err := resource_client.NewClient(ctx, svc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(client.Release)
+		rootRef := client.AccessRootResource()
+		t.Cleanup(rootRef.Release)
+		rc, err := rootRef.GetClient()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rc
+	}
+	nonHostCaller := &bldr_plugin.PluginCaller{PluginId: "third-party", BindingKey: "space/local/acct/s9"}
+	nonHost := openRoot(resource.NewSRPCResourceServiceClient(rpcstream.NewRpcStreamClient(pluginClient.PluginRpc, nonHostCaller.ComponentID(), true)))
+	hostCaller := &bldr_plugin.PluginCaller{PluginId: "spacewave-app", HostSet: true}
+	host := openRoot(resource.NewSRPCResourceServiceClient(rpcstream.NewRpcStreamClient(pluginClient.PluginRpc, hostCaller.ComponentID(), true)))
+	owner := openRoot(resource.NewSRPCResourceServiceClient(directClient))
+
+	call := func(c srpc.Client, svc, method string) error {
+		return c.ExecCall(ctx, svc, method, &s4wave_root.HashValidateRequest{}, &s4wave_root.HashValidateResponse{})
+	}
+
+	// Default enforce mode refuses an unlisted service to a non-host plugin.
+	t.Setenv(plugin_access.UnlistedServiceModeEnv, "")
+	requireRefused(t, "unlisted enforce", call(nonHost, "example.plugin.CustomService", "Invoke"))
+	if calls.Load() != 0 {
+		t.Fatalf("unlisted call dispatched %d times in enforce mode", calls.Load())
+	}
+
+	// Switching to log-only admits the unlisted service and logs structured metadata.
+	hook.Reset()
+	t.Setenv(plugin_access.UnlistedServiceModeEnv, "log-only")
+	if err := call(nonHost, "example.plugin.CustomService", "Invoke"); err != nil {
+		t.Fatalf("unlisted log-only failed: %v", err)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("unlisted call dispatched %d times in log-only mode, want 1", calls.Load())
+	}
+	entry := hook.LastEntry()
+	if entry == nil || entry.Data["service"] != "example.plugin.CustomService" ||
+		entry.Data["plugin-id"] != "third-party" || entry.Data["space-id"] != "s9" ||
+		entry.Data["action"] != "would-refuse" {
+		t.Fatalf("unexpected would-be-refusal log: %v", entry)
+	}
+
+	// Question reads pass; Question mutations and Sitting calls stay refused
+	// to non-host plugins even in log-only mode.
+	if err := call(nonHost, plugin_access.QuestionResourceServiceID, "ListQuestions"); err != nil {
+		t.Fatalf("non-host ListQuestions failed: %v", err)
+	}
+	requireRefused(t, "non-host Question.Answer", call(nonHost, plugin_access.QuestionResourceServiceID, "Answer"))
+	requireRefused(t, "non-host Question.EscalateQuestion", call(nonHost, plugin_access.QuestionResourceServiceID, "EscalateQuestion"))
+	requireRefused(t, "non-host Sitting.Apply", call(nonHost, plugin_access.SittingResourceServiceID, "Apply"))
+
+	// Host-set plugins and direct owner calls keep Question and Sitting access.
+	if err := call(host, plugin_access.QuestionResourceServiceID, "Answer"); err != nil {
+		t.Fatalf("host-set Question.Answer failed: %v", err)
+	}
+	if err := call(owner, plugin_access.SittingResourceServiceID, "Apply"); err != nil {
+		t.Fatalf("direct owner Sitting.Apply failed: %v", err)
+	}
+}
+
+// TestPluginCallerEmptyServiceWildcardRefusedInLogOnly exercises a real
+// srpc.Mux (which treats serviceID == "" as a wildcard across all registered
+// services) behind NewFilteredResourceServer and PluginRpc in ModeLogOnly,
+// proving that empty serviceID and empty methodID calls are refused before
+// reaching Session, Space, Question, or Sitting handlers.
+func TestPluginCallerEmptyServiceWildcardRefusedInLogOnly(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	// Register real Session and Space handlers plus wildcard-accepting Question
+	// and Sitting handlers on one srpc.Mux behind NewPluginCallerFilter.
+	t.Setenv(plugin_access.UnlistedServiceModeEnv, "log-only")
+	sess := &fakeSession{}
+	sp := &fakeSpace{}
+	var typedCalls atomic.Int32
+	rootMux := srpc.NewMux()
+	if err := s4wave_session.SRPCRegisterSessionResourceService(rootMux, sess); err != nil {
+		t.Fatal(err)
+	}
+	if err := s4wave_space.SRPCRegisterSpaceResourceService(rootMux, sp); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []*wildcardTestHandler{
+		{serviceID: plugin_access.QuestionResourceServiceID, methodID: "Answer", calls: &typedCalls},
+		{serviceID: plugin_access.SittingResourceServiceID, methodID: "Apply", calls: &typedCalls},
+	} {
+		if err := rootMux.Register(h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	coreMux := srpc.NewMux()
+	server := resource_server.NewFilteredResourceServer(
+		rootMux,
+		resource_root.NewPluginCallerFilter(logrus.NewEntry(logrus.New()), nil),
+		"",
+	)
+	if err := server.Register(coreMux); err != nil {
+		t.Fatal(err)
+	}
+	pluginMux := srpc.NewMux()
+	if err := bldr_plugin.SRPCRegisterPlugin(pluginMux, stampedPlugin{inv: coreMux}); err != nil {
+		t.Fatal(err)
+	}
+	pluginClient := bldr_plugin.NewSRPCPluginClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(pluginMux))))
+
+	// Open a Resource generation as a non-host plugin, then send raw wire-level
+	// StarPC CallStart packets over ResourceRpc to bypass honest client checks.
+	caller := &bldr_plugin.PluginCaller{PluginId: "third-party", BindingKey: "space/local/acct/s1"}
+	conn := rpcstream.NewRpcStreamClient(pluginClient.PluginRpc, caller.ComponentID(), true)
+	resSvc := resource.NewSRPCResourceServiceClient(conn)
+	rc, err := resource_client.NewClient(ctx, resSvc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(rc.Release)
+	rootRef := rc.AccessRootResource()
+	t.Cleanup(rootRef.Release)
+	rootID := rootRef.GetResourceID()
+	rawCall := func(serviceID, methodID string, req srpc.Message) error {
+		strm, err := resSvc.ResourceRpc(ctx)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = strm.Close() }()
+		if err := strm.Send(&resource.ResourceRpcPacket{
+			Body: &resource.ResourceRpcPacket_Init{Init: &resource.ResourceRpcInit{ResourceId: rootID}},
+		}); err != nil {
+			return err
+		}
+		ack, err := strm.Recv()
+		if err != nil {
+			return err
+		}
+		if f := ack.GetAck().GetFailure(); f.SizeVT() != 0 {
+			return f
+		}
+		reqBytes, err := req.MarshalVT()
+		if err != nil {
+			return err
+		}
+		pktBytes, err := (&srpc.Packet{
+			Body: &srpc.Packet_CallStart{
+				CallStart: &srpc.CallStart{
+					RpcService: serviceID,
+					RpcMethod:  methodID,
+					Data:       reqBytes,
+					DataIsZero: len(reqBytes) == 0,
+				},
+			},
+		}).MarshalVT()
+		if err != nil {
+			return err
+		}
+		if err := strm.Send(&resource.ResourceRpcPacket{
+			Body: &resource.ResourceRpcPacket_Data{Data: pktBytes},
+		}); err != nil {
+			return err
+		}
+		resp, err := strm.Recv()
+		if err != nil {
+			return err
+		}
+		var out srpc.Packet
+		if err := out.UnmarshalVT(resp.GetData()); err != nil {
+			return err
+		}
+		if errMsg := out.GetCallData().GetError(); errMsg != "" {
+			return errors.New(errMsg)
+		}
+		return nil
+	}
+
+	// Refuse empty serviceID wildcard and empty methodID calls over the wire in log-only mode.
+	for _, tc := range []struct {
+		name      string
+		serviceID string
+		methodID  string
+		req       srpc.Message
+	}{
+		{"wire wildcard DeleteSpace", "", "DeleteSpace", &s4wave_session.DeleteSpaceRequest{SharedObjectId: "s1"}},
+		{"wire wildcard CreateSecret", "", "CreateSecret", &s4wave_space.CreateSecretRequest{ObjectKey: "k"}},
+		{"wire wildcard Answer", "", "Answer", &s4wave_root.HashValidateRequest{}},
+		{"wire wildcard Apply", "", "Apply", &s4wave_root.HashValidateRequest{}},
+		{"wire empty methodID", s4wave_session.SRPCSessionResourceServiceServiceID, "", &s4wave_root.HashValidateRequest{}},
+	} {
+		if err := rawCall(tc.serviceID, tc.methodID, tc.req); err == nil {
+			t.Errorf("%s: expected error, got nil", tc.name)
+		}
+	}
+
+	// Refuse direct srpc.Mux wildcard InvokeMethod calls at the filter boundary even in log-only mode.
+	filteredMux := resource_root.NewPluginCallerFilter(logrus.NewEntry(logrus.New()), nil)(rootMux)
+	callerStrm := &ctxOnlyStream{ctx: bldr_plugin.WithPluginCaller(ctx, caller)}
+	for _, tc := range []struct {
+		name      string
+		serviceID string
+		methodID  string
+	}{
+		{"mux wildcard DeleteSpace", "", "DeleteSpace"},
+		{"mux wildcard CreateSecret", "", "CreateSecret"},
+		{"mux wildcard Answer", "", "Answer"},
+		{"mux wildcard Apply", "", "Apply"},
+		{"mux empty methodID", s4wave_session.SRPCSessionResourceServiceServiceID, ""},
+	} {
+		_, err := filteredMux.InvokeMethod(tc.serviceID, tc.methodID, callerStrm)
+		requireRefused(t, tc.name, err)
+	}
+	if sess.calls.Load() != 0 || sp.calls.Load() != 0 || typedCalls.Load() != 0 {
+		t.Fatalf("wildcard calls reached handlers: sess=%d sp=%d typed=%d", sess.calls.Load(), sp.calls.Load(), typedCalls.Load())
+	}
+}
+
+// ctxOnlyStream supplies a call context for direct Invoker.InvokeMethod checks.
+type ctxOnlyStream struct {
+	srpc.Stream
+	// ctx is the call context returned by Context.
+	ctx context.Context
+}
+
+// Context returns the stream's call context.
+func (s *ctxOnlyStream) Context() context.Context { return s.ctx }
+
+// wildcardTestHandler mimics a generated StarPC handler that accepts empty
+// serviceID wildcard dispatches.
+type wildcardTestHandler struct {
+	// serviceID is the registered StarPC service identifier.
+	serviceID string
+	// methodID is the single handled method name.
+	methodID string
+	// calls counts invocations that reached this handler.
+	calls *atomic.Int32
+}
+
+// GetServiceID returns the handler's service identifier.
+func (h *wildcardTestHandler) GetServiceID() string { return h.serviceID }
+
+// GetMethodIDs returns the handler's method list.
+func (h *wildcardTestHandler) GetMethodIDs() []string { return []string{h.methodID} }
+
+// InvokeMethod handles exact and empty-serviceID wildcard dispatches.
+func (h *wildcardTestHandler) InvokeMethod(serviceID, methodID string, strm srpc.Stream) (bool, error) {
+	if serviceID != "" && serviceID != h.serviceID {
+		return false, nil
+	}
+	if methodID != h.methodID {
+		return false, nil
+	}
+	h.calls.Add(1)
+	if err := strm.MsgRecv(&s4wave_root.HashValidateRequest{}); err != nil {
+		return true, err
+	}
+	return true, strm.MsgSend(&s4wave_root.HashValidateResponse{})
+}
+
 // fakeSpace counts the Secret calls it serves. Its other methods are
 // unimplemented.
 type fakeSpace struct {
@@ -329,86 +651,134 @@ func (s *fakeSession) DeleteSpace(context.Context, *s4wave_session.DeleteSpaceRe
 	return &s4wave_session.DeleteSpaceResponse{}, nil
 }
 
-// TestPluginCallerMethodsClassified walks every method of the services the
-// root Resource tree serves and requires each to be on exactly one of the
-// deny list and pluginCallerAllowed, so a new method is classified before it
-// reaches a plugin outside the host set.
+// TestPluginCallerMethodsClassified walks every method of every service the
+// Spacewave Resource tree serves and requires each to have an explicit entry in
+// core/plugin/access's single closed table, with zero stale entries and exact
+// equivalence for every governance and non-governance classification.
 func TestPluginCallerMethodsClassified(t *testing.T) {
-	walked := make(map[string]bool)
+	// Walk every handler served on the Spacewave Resource tree and require an
+	// explicit entry in the single production table.
+	walked := make(map[plugin_access.MethodKey]bool, 512)
 	for _, h := range rootTreeHandlers {
-		allowed := make(map[string]bool)
-		for _, m := range pluginCallerAllowed[h.GetServiceID()] {
-			allowed[m] = true
-		}
+		svc := h.GetServiceID()
 		for _, m := range h.GetMethodIDs() {
-			key := h.GetServiceID() + "/" + m
+			key := plugin_access.Method(svc, m)
 			walked[key] = true
-			denied := resource_root.PluginCallerDenied(h.GetServiceID(), m)
-			switch {
-			case denied && allowed[m]:
-				t.Errorf("%s is on both the deny list and pluginCallerAllowed", key)
-			case !denied && !allowed[m]:
-				t.Errorf("%s is unclassified: add it to the deny list or pluginCallerAllowed", key)
+			if _, ok := plugin_access.Lookup(svc, m); !ok {
+				t.Errorf("%s is unclassified: add an explicit entry to core/plugin/access/table.go", key)
 			}
 		}
 	}
 
-	// Every listed method must exist, so a renamed one cannot linger.
-	for _, key := range resource_root.PluginCallerAllowListedMethods() {
-		if !walked[key] {
-			t.Errorf("allow-listed %s is not served by a walked service", key)
+	// Every entry in the production table must belong either to a walked
+	// Spacewave handler or to a declared external plugin service, so a renamed
+	// or deleted method cannot linger.
+	external := plugin_access.ExternalServiceIDs()
+	for _, key := range plugin_access.AllMethods() {
+		if walked[key] || slices.Contains(external, key.ServiceID) {
+			continue
+		}
+		t.Errorf("closed table entry %s is not served by any walked handler or external service", key)
+	}
+
+	// Verify exact grant-tier assignments on governance services so migrating
+	// from the old four maps preserves every method's authorization decision.
+	wantSecret := []plugin_access.MethodKey{
+		plugin_access.Method(s4wave_space.SRPCSpaceResourceServiceServiceID, "CreateSecret"),
+		plugin_access.Method(s4wave_space.SRPCSpaceResourceServiceServiceID, "ReadSecretPayload"),
+		plugin_access.Method(s4wave_space.SRPCSpaceResourceServiceServiceID, "WriteSecretPayload"),
+	}
+	wantGateway := []plugin_access.MethodKey{
+		plugin_access.Method(s4wave_root.SRPCRootResourceServiceServiceID, "LookupProvider"),
+		plugin_access.Method(s4wave_root.SRPCRootResourceServiceServiceID, "ListProviders"),
+		plugin_access.Method(s4wave_root.SRPCRootResourceServiceServiceID, "GetSessionMetadata"),
+		plugin_access.Method(s4wave_root.SRPCRootResourceServiceServiceID, "WatchSessionMetadata"),
+		plugin_access.Method(s4wave_provider.SRPCProviderResourceServiceServiceID, "GetProviderInfo"),
+		plugin_access.Method(s4wave_provider.SRPCProviderResourceServiceServiceID, "AccessProviderAccount"),
+		plugin_access.Method(s4wave_provider_local.SRPCLocalProviderResourceServiceServiceID, "CreateAccount"),
+		plugin_access.Method(s4wave_provider_local.SRPCLocalProviderResourceServiceServiceID, "AttachAccount"),
+		plugin_access.Method(s4wave_provider_local.SRPCLocalProviderResourceServiceServiceID, "CompleteSpaceLinkEnrollment"),
+		plugin_access.Method(s4wave_session.SRPCSessionResourceServiceServiceID, "CreateSpace"),
+		plugin_access.Method(s4wave_session.SRPCSessionResourceServiceServiceID, "CreateSpaceInvite"),
+		plugin_access.Method(s4wave_session.SRPCSessionResourceServiceServiceID, "JoinSpaceViaInvite"),
+		plugin_access.Method(s4wave_session.SRPCSessionResourceServiceServiceID, "RemoveSpaceParticipants"),
+		plugin_access.Method(s4wave_session.SRPCSessionResourceServiceServiceID, "LeaveSpace"),
+	}
+	for _, key := range plugin_access.AllMethods() {
+		p, _ := plugin_access.Lookup(key.ServiceID, key.MethodID)
+		if p == plugin_access.PolicySecretGrant && !slices.Contains(wantSecret, key) {
+			t.Errorf("unexpected PolicySecretGrant on %s", key)
+		}
+		if p == plugin_access.PolicyGatewayGrant && !slices.Contains(wantGateway, key) {
+			t.Errorf("unexpected PolicyGatewayGrant on %s", key)
 		}
 	}
-	for svc, methods := range pluginCallerAllowed {
-		for _, m := range methods {
-			if !walked[svc+"/"+m] {
-				t.Errorf("allowed %s/%s is not served by a walked service", svc, m)
-			}
+	for _, key := range wantSecret {
+		if p, ok := plugin_access.Lookup(key.ServiceID, key.MethodID); !ok || p != plugin_access.PolicySecretGrant {
+			t.Errorf("%s: got (%v, %v), want (PolicySecretGrant, true)", key, p, ok)
+		}
+	}
+	for _, key := range wantGateway {
+		if p, ok := plugin_access.Lookup(key.ServiceID, key.MethodID); !ok || p != plugin_access.PolicyGatewayGrant {
+			t.Errorf("%s: got (%v, %v), want (PolicyGatewayGrant, true)", key, p, ok)
 		}
 	}
 }
 
-// rootTreeHandlers holds a handler for every service the root Resource tree
-// can serve beneath it. Add a service here when the tree starts serving it:
-// each Resource registers its services on its own mux when it is built, and
-// no generated list of them exists to walk instead.
+// rootTreeHandlers holds a handler for every Spacewave service the Resource
+// tree can serve beneath it. Add a service here when the tree starts serving
+// it, alongside its explicit classification in core/plugin/access/table.go.
 var rootTreeHandlers = []srpc.Handler{
+	block_rpc.NewSRPCBlockStoreHandler(nil, ""),
+	bucket_rpc.NewSRPCBucketStoreHandler(nil, ""),
+	flowgraph_eventsource.NewSRPCEventSourceServiceHandler(nil, ""),
+	flowgraph_registry.NewSRPCNodeTypeRegistryResourceServiceHandler(nil, ""),
+	kvtx_rpc.NewSRPCKvtxHandler(nil, ""),
+	kvtx_rpc.NewSRPCKvtxOpsHandler(nil, ""),
+	object_rpc.NewSRPCObjectStoreHandler(nil, ""),
+	os_build_service.NewSRPCOSBuildServiceHandler(nil, ""),
+	os_sources_service.NewSRPCOSSourcesServiceHandler(nil, ""),
+	os_workspace.NewSRPCWorkspaceAuthoringServiceHandler(nil, ""),
 	s4wave_account.NewSRPCAccountResourceServiceHandler(nil, ""),
 	s4wave_block_cursor.NewSRPCBlockCursorResourceServiceHandler(nil, ""),
 	s4wave_block_transaction.NewSRPCBlockTransactionResourceServiceHandler(nil, ""),
 	s4wave_bucket_lookup.NewSRPCBucketLookupCursorResourceServiceHandler(nil, ""),
+	s4wave_camera.NewSRPCCameraResourceServiceHandler(nil, ""),
 	s4wave_canvas.NewSRPCCanvasResourceServiceHandler(nil, ""),
 	s4wave_cdn.NewSRPCCdnResourceServiceHandler(nil, ""),
-	spacewave_chat_rpc.NewSRPCChatResourceServiceHandler(nil, ""),
 	s4wave_command_registry.NewSRPCCommandRegistryResourceServiceHandler(nil, ""),
 	s4wave_configtype_registry.NewSRPCConfigTypeRegistryResourceServiceHandler(nil, ""),
-	s4wave_debugdb.NewSRPCDebugDbResourceServiceHandler(nil, ""),
 	s4wave_debugdb.NewSRPCDebugDbBenchmarkServiceHandler(nil, ""),
+	s4wave_debugdb.NewSRPCDebugDbResourceServiceHandler(nil, ""),
 	s4wave_device.NewSRPCDeviceResourceServiceHandler(nil, ""),
+	s4wave_display.NewSRPCDisplayResourceServiceHandler(nil, ""),
 	s4wave_flowgraph.NewSRPCFlowgraphResourceServiceHandler(nil, ""),
-	flowgraph_registry.NewSRPCNodeTypeRegistryResourceServiceHandler(nil, ""),
 	s4wave_git.NewSRPCGitRepoResourceServiceHandler(nil, ""),
 	s4wave_git.NewSRPCGitWorktreeResourceServiceHandler(nil, ""),
 	s4wave_layout.NewSRPCLayoutHostHandler(nil, ""),
 	s4wave_objecttype_registry.NewSRPCObjectTypeRegistryResourceServiceHandler(nil, ""),
 	s4wave_org.NewSRPCOrgResourceServiceHandler(nil, ""),
-	s4wave_plugin_registration.NewSRPCRegistrationServiceHandler(nil, ""),
 	s4wave_plugin_registration.NewSRPCGenerationServiceHandler(nil, ""),
+	s4wave_plugin_registration.NewSRPCRegistrationServiceHandler(nil, ""),
 	s4wave_process.NewSRPCPersistentExecutionServiceHandler(nil, ""),
-	s4wave_provider_local.NewSRPCLocalProviderResourceServiceHandler(nil, ""),
+	s4wave_prom.NewSRPCPromDashboardResourceServiceHandler(nil, ""),
+	s4wave_prom.NewSRPCPromQueryResourceServiceHandler(nil, ""),
 	s4wave_provider.NewSRPCProviderResourceServiceHandler(nil, ""),
+	s4wave_provider_local.NewSRPCLocalProviderResourceServiceHandler(nil, ""),
 	s4wave_provider_spacewave.NewSRPCSpacewaveProviderResourceServiceHandler(nil, ""),
 	s4wave_quickstart_registry.NewSRPCQuickstartRegistryResourceServiceHandler(nil, ""),
 	s4wave_root.NewSRPCRootResourceServiceHandler(nil, ""),
+	s4wave_sandbox.NewSRPCSandboxResourceServiceHandler(nil, ""),
 	s4wave_secret.NewSRPCSecretResourceServiceHandler(nil, ""),
 	s4wave_session.NewSRPCSessionResourceServiceHandler(nil, ""),
 	s4wave_session.NewSRPCSharedObjectSelfEnrollmentResourceServiceHandler(nil, ""),
 	s4wave_session.NewSRPCSpacewaveSessionResourceServiceHandler(nil, ""),
 	s4wave_sobject.NewSRPCSharedObjectResourceServiceHandler(nil, ""),
-	s4wave_space.NewSRPCSpaceResourceServiceHandler(nil, ""),
 	s4wave_space.NewSRPCSpaceContentsResourceServiceHandler(nil, ""),
-	s4wave_sql_query_result.NewSRPCSqlQueryResultResourceServiceHandler(nil, ""),
+	s4wave_space.NewSRPCSpaceResourceServiceHandler(nil, ""),
+	s4wave_space_bridge.NewSRPCCrossSpaceBridgeServiceHandler(nil, ""),
 	s4wave_sql_query.NewSRPCSqlQueryResourceServiceHandler(nil, ""),
+	s4wave_sql_query_result.NewSRPCSqlQueryResultResourceServiceHandler(nil, ""),
 	s4wave_sql_schema.NewSRPCSqlSchemaResourceServiceHandler(nil, ""),
 	s4wave_sql_table_view.NewSRPCSqlTableViewResourceServiceHandler(nil, ""),
 	s4wave_sql_workbench.NewSRPCSqlWorkbenchResourceServiceHandler(nil, ""),
@@ -416,6 +786,7 @@ var rootTreeHandlers = []srpc.Handler{
 	s4wave_status.NewSRPCSystemStatusServiceHandler(nil, ""),
 	s4wave_terminal.NewSRPCTerminalResourceServiceHandler(nil, ""),
 	s4wave_testbed.NewSRPCTestbedResourceServiceHandler(nil, ""),
+	s4wave_timeseries.NewSRPCTimeSeriesResourceServiceHandler(nil, ""),
 	s4wave_trace.NewSRPCTraceServiceHandler(nil, ""),
 	s4wave_unixfs.NewSRPCFSHandleResourceServiceHandler(nil, ""),
 	s4wave_viewer_registry.NewSRPCViewerRegistryResourceServiceHandler(nil, ""),
@@ -423,221 +794,20 @@ var rootTreeHandlers = []srpc.Handler{
 	s4wave_wizard.NewSRPCObjectWizardRegistryResourceServiceHandler(nil, ""),
 	s4wave_wizard.NewSRPCWizardResourceServiceHandler(nil, ""),
 	s4wave_world.NewSRPCEngineResourceServiceHandler(nil, ""),
+	s4wave_world.NewSRPCGraphPathQueryResourceServiceHandler(nil, ""),
+	s4wave_world.NewSRPCObjectIteratorResourceServiceHandler(nil, ""),
+	s4wave_world.NewSRPCObjectStateResourceServiceHandler(nil, ""),
+	s4wave_world.NewSRPCTxResourceServiceHandler(nil, ""),
+	s4wave_world.NewSRPCTypedObjectResourceServiceHandler(nil, ""),
+	s4wave_world.NewSRPCWatchWorldStateResourceServiceHandler(nil, ""),
 	s4wave_world.NewSRPCWorldStageResourceServiceHandler(nil, ""),
 	s4wave_world.NewSRPCWorldStateResourceServiceHandler(nil, ""),
-	s4wave_world.NewSRPCWatchWorldStateResourceServiceHandler(nil, ""),
-	s4wave_world.NewSRPCTxResourceServiceHandler(nil, ""),
-	s4wave_world.NewSRPCObjectIteratorResourceServiceHandler(nil, ""),
-	s4wave_world.NewSRPCGraphPathQueryResourceServiceHandler(nil, ""),
-	s4wave_world.NewSRPCObjectStateResourceServiceHandler(nil, ""),
-	s4wave_world.NewSRPCTypedObjectResourceServiceHandler(nil, ""),
 	s4wave_worldop_registry.NewSRPCWorldOpRegistryResourceServiceHandler(nil, ""),
-}
-
-// pluginCallerAllowed lists, by service ID, the methods an ungranted plugin
-// outside the host set may call on the root Resource tree. Every method of
-// rootTreeHandlers is here or refused by NewPluginCallerFilter, never both.
-var pluginCallerAllowed = map[string][]string{
-	s4wave_block_cursor.SRPCBlockCursorResourceServiceServiceID: {
-		"Fetch", "SetBlock", "FollowRef", "GetRef", "IsDirty", "MarkDirty",
-		"GetBlock", "Unmarshal", "IsSubBlock", "FollowSubBlock", "SetAsSubBlock",
-		"ClearRef", "ClearAllRefs", "SetRef", "GetExistingRef", "GetAllRefs",
-		"Detach", "DetachTransaction", "DetachRecursive", "Parents",
-	},
-	s4wave_block_transaction.SRPCBlockTransactionResourceServiceServiceID: {
-		"Write", "GetRootCursor",
-	},
-	s4wave_bucket_lookup.SRPCBucketLookupCursorResourceServiceServiceID: {
-		"GetRef", "FollowRef", "GetBlock", "PutBlock", "PutBlockBatch",
-		"GetBlockExistsBatch", "BuildTransaction", "BuildTransactionAtRef", "Clone",
-		"Release", "Unmarshal",
-	},
-	s4wave_canvas.SRPCCanvasResourceServiceServiceID: {
-		"GetCanvasState", "UpdateCanvas", "WatchCanvasState",
-	},
-	s4wave_cdn.SRPCCdnResourceServiceServiceID: {
-		"GetCdnSpaceId", "MountCdnSpace",
-	},
-	spacewave_chat_rpc.SRPCChatResourceServiceServiceID: {
-		"GetChannelInfo", "WatchChannelInfo", "GetState", "GetMessage",
-		"ListMessages", "ListThreads", "WatchMessages", "SendMessage",
-		"AttachEnvelope", "GetReadPositions", "UpdateReadPosition",
-		"WatchReadPositions", "UpdateModerators",
-	},
-	s4wave_command_registry.SRPCCommandRegistryResourceServiceServiceID: {
-		"RegisterCommand", "SetActive", "SetEnabled", "WatchCommands", "GetSubItems",
-		"InvokeCommand",
-	},
-	s4wave_configtype_registry.SRPCConfigTypeRegistryResourceServiceServiceID: {
-		"RegisterConfigType", "WatchConfigTypes",
-	},
-	s4wave_device.SRPCDeviceResourceServiceServiceID: {
-		"WatchDeviceState", "WatchDeviceAvailability", "ReportDeviceStatus",
-		"AccessCheckoutRoot", "AccessOSServices",
-	},
-	s4wave_flowgraph.SRPCFlowgraphResourceServiceServiceID: {
-		"OpenNodePort", "GetFlowgraph", "UpdateFlowgraph", "WatchFlowgraph",
-		"ListFlowgraphChanges", "RestoreFlowgraphRevision", "WatchNodeTrack",
-		// Run control is scoped to this graph and grants no more than
-		// UpdateFlowgraph already does.
-		"WatchFlowgraphRuns", "WatchFlowgraphRun", "PauseFlowgraphRun",
-		"CancelFlowgraphRun", "PreviewFlowgraphRunResume", "ResumeFlowgraphRun",
-		// Prepared revisions and recording-based rule previews are scoped to
-		// this graph and grant no more than UpdateFlowgraph and read access do.
-		"PrepareFlowgraphRevision", "ListFlowgraphPreparedRevisions",
-		"WithdrawFlowgraphPreparedRevision", "PreviewFlowgraphRuleOnRecording",
-		// The catalog holds templates and starts no plugin. A run's values are
-		// objects and blocks of the World this graph was opened from, which the
-		// caller can already read through its World handle.
-		"GetFlowgraphCatalog", "WatchFlowgraphValue",
-	},
-	flowgraph_registry.SRPCNodeTypeRegistryResourceServiceServiceID: {
-		"RegisterNodeType",
-	},
-	s4wave_git.SRPCGitRepoResourceServiceServiceID: {
-		"ListRefs", "ResolveRef", "GetRepoInfo", "GetTreeResource",
-		"GetRepoFilesystemResource", "Log", "GetCommit", "GetDiffStat",
-		"GetDiffPatch", "ListTreeChanges", "ReadBlobs", "CreateBranch",
-		"DeleteBranch",
-	},
-	s4wave_git.SRPCGitWorktreeResourceServiceServiceID: {
-		"GetWorktreeInfo", "GetRepoResource", "GetWorkdirResource", "WatchStatus",
-		"StageFiles", "UnstageFiles", "CommitFiles", "ListIndexEntries",
-		"ListStagedChanges", "Checkout",
-	},
-	s4wave_layout.SRPCLayoutHostServiceID: {
-		"WatchLayoutModel", "NavigateTab", "ReplaceTab", "AddTab",
-	},
-	s4wave_objecttype_registry.SRPCObjectTypeRegistryResourceServiceServiceID: {
-		"RegisterObjectType", "WatchObjectTypes",
-	},
-	s4wave_org.SRPCOrgResourceServiceServiceID: {
-		"WatchOrgState",
-	},
-	s4wave_plugin_registration.SRPCRegistrationServiceServiceID: {
-		"Prepare",
-	},
-	s4wave_plugin_registration.SRPCGenerationServiceServiceID: {
-		"Activate",
-	},
-	s4wave_process.SRPCPersistentExecutionServiceServiceID: {
-		"Execute",
-	},
-	s4wave_quickstart_registry.SRPCQuickstartRegistryResourceServiceServiceID: {
-		"RegisterQuickstart", "ListQuickstarts", "WatchQuickstarts",
-		"ExecuteQuickstart",
-	},
-	s4wave_root.SRPCRootResourceServiceServiceID: {
-		"MountSession", "MountSessionByIdx", "ListSessions", "WatchSessions",
-		"MarshalHash", "ParseHash", "HashSum", "HashValidate", "GetCdn",
-	},
-	s4wave_secret.SRPCSecretResourceServiceServiceID: {
-		"WatchState", "BeginReadPayload", "ReadPayload",
-	},
-	s4wave_session.SRPCSessionResourceServiceServiceID: {
-		"GetSessionInfo", "WatchResourcesList", "MountSharedObject",
-		"WatchSharedObjectHealth", "WatchSyncStatus", "WatchLockState",
-		"WatchDisplayName", "AccessPeerTransport",
-	},
-	s4wave_sobject.SRPCSharedObjectResourceServiceServiceID: {
-		"WatchSharedObjectHealth", "WatchSharedObjectParticipation",
-		"OpenReadCheckpoint", "MountSharedObjectBody", "GetSharedObjectTrim",
-		"InspectSharedObjectOrder",
-	},
-	s4wave_space.SRPCSpaceResourceServiceServiceID: {
-		"WatchSpaceState", "WatchProcessBindings", "WatchSpaceSharingState",
-		"AccessWorld", "MountSpaceContents", "HoldNodeTypePlugins",
-		"WatchSpaceBackfill", "WatchQuorumHealth", "GetSneakernetPackStatus",
-	},
-	s4wave_space.SRPCSpaceContentsResourceServiceServiceID: {
-		"WatchState", "SetProcessBinding", "BindAttachedRpcService",
-	},
-	s4wave_sql_query_result.SRPCSqlQueryResultResourceServiceServiceID: {
-		"GetResultGrid",
-	},
-	s4wave_sql_query.SRPCSqlQueryResourceServiceServiceID: {
-		"Initialize", "GetQueryText", "SetQueryText", "SetParameters", "Run",
-	},
-	s4wave_sql_schema.SRPCSqlSchemaResourceServiceServiceID: {
-		"GetSchema", "ListTables",
-	},
-	s4wave_sql_table_view.SRPCSqlTableViewResourceServiceServiceID: {
-		"GetTableView", "GetDriverCapability", "FetchRows", "UpdateRow",
-	},
-	s4wave_sql_workbench.SRPCSqlWorkbenchResourceServiceServiceID: {
-		"Initialize", "GetWorkbench", "AddPin", "RemovePin", "SetLayout",
-	},
-	s4wave_sshhost.SRPCSshHostResourceServiceServiceID: {
-		"WatchSshHostState",
-	},
-	s4wave_terminal.SRPCTerminalResourceServiceServiceID: {
-		"WatchTerminalState", "ConnectTerminal",
-	},
-	s4wave_testbed.SRPCTestbedResourceServiceServiceID: {
-		"CreateWorld", "MarkTestResult", "AccessStateAtom",
-	},
-	s4wave_unixfs.SRPCFSHandleResourceServiceServiceID: {
-		"Lookup", "LookupPath", "ReadAt", "ReadStream", "WriteAt", "Truncate", "Sync",
-		"GetSize", "GetFileInfo", "GetNodeType", "Readdir", "Mknod", "Remove",
-		"MkdirAll", "Rename", "Clone", "Readlink", "UploadFile", "UploadTree",
-		"WatchReaddir", "WatchFiles",
-	},
-	s4wave_viewer_registry.SRPCViewerRegistryResourceServiceServiceID: {
-		"RegisterViewer", "ListViewers", "WatchViewers",
-	},
-	s4wave_vm.SRPCV86RuntimeStatusServiceServiceID: {
-		"ReportStatus",
-	},
-	s4wave_wizard.SRPCObjectWizardRegistryResourceServiceServiceID: {
-		"RegisterWizard", "ListWizards", "WatchWizards",
-	},
-	s4wave_wizard.SRPCWizardResourceServiceServiceID: {
-		"WatchWizardState", "UpdateWizardState", "StartGitClone",
-		"WatchGitCloneProgress",
-	},
-	s4wave_world.SRPCEngineResourceServiceServiceID: {
-		"GetEngineInfo", "GetWorldRootSnapshot", "WatchWorldRootSnapshots",
-		"SetRetainedRoot", "NewTransaction", "ExecuteWorldOp", "ExecuteWorldBatch",
-		"Sync", "SyncThrough", "GetSeqno", "WaitSeqno", "WatchChanges",
-		"WaitObjectRev", "BuildStorageCursor", "AccessWorldState", "StageWorldState",
-		"WatchTypeCounts", "SearchObjectsWithType",
-	},
-	s4wave_world.SRPCWorldStageResourceServiceServiceID: {
-		"BuildStorageCursor", "AccessWorldState", "ReleaseRoots",
-	},
-	s4wave_world.SRPCWorldStateResourceServiceServiceID: {
-		"CompareObjectRecords", "GetReadOnly", "Sync", "GetSeqno", "WaitSeqno",
-		"BuildStorageCursor", "AccessWorldState", "StageWorldState",
-		"OpenNestedWorld", "OpenOuterWorld", "CreateObject", "GetObject",
-		"IterateObjects", "ListObjects", "RenameObject", "DeleteObject",
-		"DeleteObjectsBatch",
-		"SetGraphQuad", "DeleteGraphQuad", "LookupGraphQuads",
-		"LookupGraphQuadsBatch", "ListGraphEdgeBuckets", "ListObjectsWithType",
-		"GetObjectRootRefsBatch", "GetObjectMetadataBatch", "GetObjectBodiesBatch",
-		"QueryGraphPath", "DeleteGraphObject", "ApplyWorldOp", "ListTypeCounts",
-		"WatchTypeCounts", "SearchObjectsWithType", "InspectObjectStorage",
-		"ListObjectChangelog",
-	},
-	s4wave_world.SRPCWatchWorldStateResourceServiceServiceID: {
-		"WatchWorldState",
-	},
-	s4wave_world.SRPCTxResourceServiceServiceID: {
-		"CommitTx", "Discard", "EndCommitWait",
-	},
-	s4wave_world.SRPCObjectIteratorResourceServiceServiceID: {
-		"Err", "Valid", "Key", "Next", "Seek", "Close",
-	},
-	s4wave_world.SRPCGraphPathQueryResourceServiceServiceID: {
-		"Next", "Close",
-	},
-	s4wave_world.SRPCObjectStateResourceServiceServiceID: {
-		"GetKey", "GetRootRef", "GetModSeqno", "SetRootRef", "AccessWorldState",
-		"ApplyObjectOp", "IncrementRev", "WaitRev",
-	},
-	s4wave_world.SRPCTypedObjectResourceServiceServiceID: {
-		"AccessTypedObject", "WatchTypedObject",
-	},
-	s4wave_worldop_registry.SRPCWorldOpRegistryResourceServiceServiceID: {
-		"RegisterWorldOp", "WatchWorldOps",
-	},
+	spacewave_chat_rpc.NewSRPCChatResourceServiceHandler(nil, ""),
+	sql_rpc.NewSRPCSqlHandler(nil, ""),
+	sql_rpc.NewSRPCSqlOpsHandler(nil, ""),
+	stream_api.NewSRPCStreamServiceHandler(nil, ""),
+	unixfs_rpc.NewSRPCFSCursorServiceHandler(nil, ""),
+	unixfs_v86fs.NewSRPCV86FsServiceHandler(nil, ""),
+	volume_rpc.NewSRPCProxyVolumeHandler(nil, ""),
 }

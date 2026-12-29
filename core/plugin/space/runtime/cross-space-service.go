@@ -14,6 +14,7 @@ import (
 	"github.com/s4wave/spacewave/bldr/resource"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
+	plugin_access "github.com/s4wave/spacewave/core/plugin/access"
 	resource_world "github.com/s4wave/spacewave/core/resource/world"
 	"github.com/s4wave/spacewave/core/sobject"
 	space "github.com/s4wave/spacewave/core/space"
@@ -249,7 +250,16 @@ func (s *crossSpaceBridgeService) resolve(ctx context.Context, handler directive
 	if err := s4wave_space_bridge.SRPCRegisterCrossSpaceBridgeService(rootMux, endpoint); err != nil {
 		return err
 	}
-	server := resource_server.NewResourceServer(rootMux, crossSpaceBridgeControllerID)
+	bindingKey := ""
+	if s.source != nil {
+		bindingKey = space.SpaceBodyType + "/" + s.source.GetProviderId() + "/" + s.source.GetAccountId() + "/" + s.source.GetSpaceId()
+	}
+	caller := &bldr_plugin.PluginCaller{PluginId: pluginID, BindingKey: bindingKey}
+	server := resource_server.NewFilteredResourceServer(
+		rootMux,
+		plugin_access.NewBoundFilter(s.le, caller, nil),
+		crossSpaceBridgeControllerID,
+	)
 
 	// Wrap the Resource server under CrossSpaceBridgeServiceID.
 	mux := srpc.NewMux()

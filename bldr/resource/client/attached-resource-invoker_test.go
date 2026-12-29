@@ -3,6 +3,7 @@ package resource_client
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/aperturerobotics/starpc/srpc"
@@ -271,4 +272,86 @@ func newAttachedInvocationTestClient(t *testing.T) (*Client, *resource_server.Re
 		t.Fatal(err)
 	}
 	return client, server
+}
+
+// TestAttachFilteredResourcePropagatesFilterToChildren verifies that
+// AttachFilteredResource enforces its InvokerFilter on both the attached root
+// resource and every child resource published beneath it.
+func TestAttachFilteredResourcePropagatesFilterToChildren(t *testing.T) {
+	// Open an attached resource tree behind a filter that allows only OpenChild
+	// and AllowedMethod and refuses DeniedMethod.
+	client, _ := newAttachedInvocationTestClient(t)
+	defer client.Release()
+	denyErr := errors.New("filtered out")
+	filter := func(next srpc.Invoker) srpc.Invoker {
+		return srpc.InvokerFunc(func(serviceID, methodID string, strm srpc.Stream) (bool, error) {
+			if methodID == "DeniedMethod" {
+				return true, denyErr
+			}
+			return next.InvokeMethod(serviceID, methodID, strm)
+		})
+	}
+	var childCalls int
+	childMux := srpc.InvokerFunc(func(serviceID, methodID string, strm srpc.Stream) (bool, error) {
+		if err := strm.MsgRecv(&resource.ResourceAttachAddAck{}); err != nil {
+			return true, err
+		}
+		childCalls++
+		return true, strm.MsgSend(&resource.ResourceAttachAddAck{})
+	})
+	rootMux := srpc.InvokerFunc(func(serviceID, methodID string, strm srpc.Stream) (bool, error) {
+		if err := strm.MsgRecv(&resource.ResourceAttachAddAck{}); err != nil {
+			return true, err
+		}
+		if methodID != "OpenChild" {
+			return true, strm.MsgSend(&resource.ResourceAttachAddAck{})
+		}
+		owner, err := resource_server.MustGetResourceClientContext(strm.Context())
+		if err != nil {
+			return true, err
+		}
+		childID, err := owner.AddResource(childMux, nil)
+		if err != nil {
+			return true, err
+		}
+		return true, strm.MsgSend(&resource.ResourceAttachAddAck{ResourceId: childID})
+	})
+
+	// Attach the filtered root and open both root and child clients on the connection.
+	rootID, err := client.AttachFilteredResource(t.Context(), "filtered-root", rootMux, filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootRef := client.CreateResourceReference(rootID)
+	defer rootRef.Release()
+	rootRPC, err := rootRef.GetClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Refuse DeniedMethod on the attached root, and allow OpenChild to mint a child.
+	if err := rootRPC.ExecCall(t.Context(), "test.Svc", "DeniedMethod", &resource.ResourceAttachAddAck{}, &resource.ResourceAttachAddAck{}); err == nil || !strings.Contains(err.Error(), denyErr.Error()) {
+		t.Fatalf("root DeniedMethod err = %v, want %v", err, denyErr)
+	}
+	var openResp resource.ResourceAttachAddAck
+	if err := rootRPC.ExecCall(t.Context(), "test.Svc", "OpenChild", &resource.ResourceAttachAddAck{}, &openResp); err != nil {
+		t.Fatal(err)
+	}
+	childRef := client.CreateResourceReference(openResp.GetResourceId())
+	defer childRef.Release()
+	childRPC, err := childRef.GetClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify the same filter refuses DeniedMethod on the child and allows AllowedMethod.
+	if err := childRPC.ExecCall(t.Context(), "test.Svc", "DeniedMethod", &resource.ResourceAttachAddAck{}, &resource.ResourceAttachAddAck{}); err == nil || !strings.Contains(err.Error(), denyErr.Error()) {
+		t.Fatalf("child DeniedMethod err = %v, want %v", err, denyErr)
+	}
+	if err := childRPC.ExecCall(t.Context(), "test.Svc", "AllowedMethod", &resource.ResourceAttachAddAck{}, &resource.ResourceAttachAddAck{}); err != nil {
+		t.Fatalf("child AllowedMethod err = %v, want nil", err)
+	}
+	if childCalls != 1 {
+		t.Fatalf("childCalls = %d, want 1", childCalls)
+	}
 }

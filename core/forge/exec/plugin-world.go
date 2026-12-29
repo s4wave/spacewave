@@ -5,8 +5,10 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
+	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	resource "github.com/s4wave/spacewave/bldr/resource"
 	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
+	plugin_access "github.com/s4wave/spacewave/core/plugin/access"
 	resource_world "github.com/s4wave/spacewave/core/resource/world"
 	space_world_optypes "github.com/s4wave/spacewave/core/space/world/optypes"
 	forge_target "github.com/s4wave/spacewave/forge/target"
@@ -139,7 +141,13 @@ func (h *pluginExecHandler) executeWithWorld(ctx context.Context, client SRPCPlu
 	}
 
 	// Attach the engine for this request only. Persisted targets contain no IDs.
-	engineID, err := resources.AttachResourceTree(ctx, "forge-world", engine.GetMux())
+	lentCaller := &bldr_plugin.PluginCaller{PluginId: h.conf.GetPluginId(), BindingKey: input.GetWorldEngineID()}
+	engineID, err := resources.AttachFilteredResourceTree(
+		ctx,
+		"forge-world",
+		engine.GetMux(),
+		plugin_access.NewBoundFilter(h.le, lentCaller, nil),
+	)
 	if err != nil {
 		return markPluginDisconnect(ctx, errors.Wrap(err, "attach plugin execution World"))
 	}

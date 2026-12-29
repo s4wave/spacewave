@@ -20,11 +20,22 @@ type AttachedResourceInvoker struct {
 	client *Client
 	// mux implements the attached resource's methods.
 	mux srpc.Invoker
+	// filter wraps mux and every child resource published beneath it, or is nil.
+	filter resource_server.InvokerFilter
 }
 
 // NewAttachedResourceInvoker wraps a mux with invocation-scoped child publication.
 func NewAttachedResourceInvoker(client *Client, mux srpc.Invoker) *AttachedResourceInvoker {
-	return &AttachedResourceInvoker{client: client, mux: mux}
+	return NewFilteredAttachedResourceInvoker(client, mux, nil)
+}
+
+// NewFilteredAttachedResourceInvoker wraps mux and every child resource
+// published beneath it with filter. A nil filter dispatches directly.
+func NewFilteredAttachedResourceInvoker(client *Client, mux srpc.Invoker, filter resource_server.InvokerFilter) *AttachedResourceInvoker {
+	if filter != nil {
+		mux = filter(mux)
+	}
+	return &AttachedResourceInvoker{client: client, mux: mux, filter: filter}
 }
 
 // InvokeMethod releases every child whose publication did not reach a response.
@@ -32,7 +43,7 @@ func (i *AttachedResourceInvoker) InvokeMethod(serviceID, methodID string, strm 
 	// Scope pending attachments to this invocation while preserving child lifetimes.
 	ctx, cancel := context.WithCancel(strm.Context())
 	defer cancel()
-	invocation := &attachedResourceInvocation{client: i.client, ctx: ctx}
+	invocation := &attachedResourceInvocation{client: i.client, ctx: ctx, filter: i.filter}
 	defer invocation.releasePending()
 
 	// Serve the method with a publication context and a response transfer boundary.
@@ -49,6 +60,8 @@ type attachedResourceInvocation struct {
 	client *Client
 	// ctx scopes attachment negotiation to the creating invocation.
 	ctx context.Context
+	// filter propagates the parent attachment's InvokerFilter to published children.
+	filter resource_server.InvokerFilter
 	// mtx serializes publication, response transfer, and invocation completion.
 	mtx sync.Mutex
 	// pending maps unsent children to their publishing session.
@@ -75,7 +88,7 @@ func (i *attachedResourceInvocation) AddResourceValue(mux srpc.Invoker, _ any, r
 	}
 
 	// Retain the successfully published child until a response transfers it.
-	id, sess, err := i.client.attachResource(i.ctx, "attached-child", mux)
+	id, sess, err := i.client.attachResource(i.ctx, "attached-child", mux, i.filter)
 	if err != nil {
 		return 0, err
 	}

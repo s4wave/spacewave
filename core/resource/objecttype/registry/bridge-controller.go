@@ -10,9 +10,11 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/aperturerobotics/util/csync"
 	"github.com/pkg/errors"
+	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	resource "github.com/s4wave/spacewave/bldr/resource"
 	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
+	plugin_access "github.com/s4wave/spacewave/core/plugin/access"
 	resource_world "github.com/s4wave/spacewave/core/resource/world"
 	"github.com/s4wave/spacewave/core/sobject"
 	space_world_optypes "github.com/s4wave/spacewave/core/space/world/optypes"
@@ -474,7 +476,13 @@ func (s *pluginResourceSession) openLocked(ctx, genCtx context.Context) error {
 			s.engine,
 			&sdk_world.EngineInfo{EngineId: s.engineID},
 		)
-		engineResourceID, err = client.AttachResource(ctx, "world-engine", s.engineResource.GetMux())
+		lentCaller := &bldr_plugin.PluginCaller{PluginId: s.reg.GetPluginId(), BindingKey: s.engineID}
+		engineResourceID, err = client.AttachFilteredResource(
+			ctx,
+			"world-engine",
+			s.engineResource.GetMux(),
+			plugin_access.NewBoundFilter(s.le, lentCaller, nil),
+		)
 		if err != nil {
 			return err
 		}

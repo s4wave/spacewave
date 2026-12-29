@@ -22,6 +22,7 @@ import (
 	s4wave_prom "github.com/s4wave/spacewave/sdk/prom"
 	s4wave_root "github.com/s4wave/spacewave/sdk/root"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
+	s4wave_world "github.com/s4wave/spacewave/sdk/world"
 	"github.com/sirupsen/logrus"
 )
 
@@ -313,18 +314,18 @@ type benchCtxStream struct {
 func (s benchCtxStream) Context() context.Context { return s.ctx }
 
 func BenchmarkPluginCallerInvoker(b *testing.B) {
-	inv := &pluginCallerInvoker{le: logrus.NewEntry(logrus.New()), inv: benchNopInvoker{}}
+	inv := NewPluginCallerFilter(logrus.NewEntry(logrus.New()), nil)(benchNopInvoker{})
 	caller := &bldr_plugin.PluginCaller{PluginId: "plugin-a", BindingKey: "space-1"}
 	var strm srpc.Stream = benchCtxStream{ctx: bldr_plugin.WithPluginCaller(b.Context(), caller)}
-	b.Run("Ungoverned", func(b *testing.B) {
+	b.Run("WorldAllowed", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			if _, err := inv.InvokeMethod("s4wave.world.v1.WorldStateResourceService", "GetObject", strm); err != nil {
+			if _, err := inv.InvokeMethod(s4wave_world.SRPCWorldStateResourceServiceServiceID, "GetObject", strm); err != nil {
 				b.Fatal(err)
 			}
 		}
 	})
-	b.Run("GovernedAllowed", func(b *testing.B) {
+	b.Run("SessionAllowed", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			if _, err := inv.InvokeMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "GetSessionInfo", strm); err != nil {

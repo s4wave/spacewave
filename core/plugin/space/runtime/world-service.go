@@ -11,6 +11,7 @@ import (
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/bldr/resource"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
+	plugin_access "github.com/s4wave/spacewave/core/plugin/access"
 	resource_world "github.com/s4wave/spacewave/core/resource/world"
 	space_world_optypes "github.com/s4wave/spacewave/core/space/world/optypes"
 	"github.com/s4wave/spacewave/db/world"
@@ -98,7 +99,12 @@ func (s *worldService) resolve(ctx context.Context, handler directive.ResolverHa
 		&s4wave_world.EngineInfo{EngineId: s.engineID},
 	)
 	defer root.Close()
-	server := resource_server.NewResourceServer(root.GetMux(), worldServiceControllerID)
+	caller := &bldr_plugin.PluginCaller{PluginId: pluginID, BindingKey: s.engineID}
+	server := resource_server.NewFilteredResourceServer(
+		root.GetMux(),
+		plugin_access.NewBoundFilter(s.le, caller, nil),
+		worldServiceControllerID,
+	)
 
 	// Register the attributed World resource service.
 	mux := srpc.NewMux()
