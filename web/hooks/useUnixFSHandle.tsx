@@ -200,7 +200,8 @@ export interface ReadFileResult {
   eof: boolean
 }
 
-export const unixFSHandleTextContentMaxBytes = 512 * 1024
+// Measured ceiling for editable UnixFS text files (4 MiB opens in ~38 ms in Chromium).
+export const unixFSHandleTextContentMaxBytes = 4 * 1024 * 1024
 
 // useUnixFSHandleReadFile reads file content from a handle.
 export function useUnixFSHandleReadFile(

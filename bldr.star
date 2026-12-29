@@ -515,7 +515,7 @@ manifest("spacewave",
 
 manifest("spacewave-web",
     builder="bldr/plugin/compiler/js",
-    rev=15,
+    rev=16,
     config={
         "webPluginId": "web",
         "modules": [
@@ -583,7 +583,7 @@ def js_plugin(name, rev, modules, extra_web_pkgs=None):
         },
     )
 
-js_plugin("spacewave-app", rev=228, modules=[
+js_plugin("spacewave-app", rev=229, modules=[
     js_module("JS_MODULE_KIND_FRONTEND", "./app/App.tsx",
               entrypoint=True,
               webViewParentId={"empty": True}),

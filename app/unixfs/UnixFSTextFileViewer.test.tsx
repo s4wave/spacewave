@@ -32,7 +32,7 @@ const handles = vi.hoisted(() => ({
 }))
 
 vi.mock('@s4wave/web/hooks/useUnixFSHandle.js', () => ({
-  unixFSHandleTextContentMaxBytes: 512 * 1024,
+  unixFSHandleTextContentMaxBytes: 4 * 1024 * 1024,
   useUnixFSHandle: () => ({
     value: handles.file,
     loading: false,
