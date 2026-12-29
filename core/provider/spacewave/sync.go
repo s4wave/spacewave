@@ -58,6 +58,8 @@ type syncController struct {
 	queueID string
 	// writing counts the cache writes between BeginWrite and its end.
 	writing atomic.Int64
+	// writingWaiters counts durability-fence callers waiting for writing to reach zero.
+	writingWaiters atomic.Int32
 	// client resolves the account's current session client for each request.
 	client func() (*SessionClient, error)
 	// resourceID is the cloud block store ID.
@@ -107,6 +109,10 @@ type syncController struct {
 	dirtyPendingAt time.Time
 	// publications tracks mounted hosts with durable pending cloud work.
 	publications map[*cloudSOHost]publicationDue
+	// publicationGen counts setPublication updates under bcast.
+	publicationGen uint64
+	// lastFlushErr is the last non-cancellation error from flushCheckpoint, under bcast.
+	lastFlushErr error
 	// compactDue records a successful flush since the last merge check, under
 	// bcast. Any flush path sets it, so the scheduler merges once the queue drains.
 	compactDue bool

@@ -257,7 +257,13 @@ func (s *syncController) AttestSettled(ctx context.Context, tx kvtx.Tx) (bool, e
 // BeginWrite counts a cache write as in flight until end, for AttestSettled.
 func (s *syncController) BeginWrite() (end func()) {
 	s.writing.Add(1)
-	return func() { s.writing.Add(-1) }
+	return func() {
+		if s.writing.Add(-1) == 0 && s.writingWaiters.Load() != 0 {
+			s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+				broadcast()
+			})
+		}
+	}
 }
 
 // writePendingUploadState records the summary in the marker transaction. A

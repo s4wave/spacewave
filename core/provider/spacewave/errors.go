@@ -29,3 +29,8 @@ var ErrSpaceLinkNonceConsumed = errors.New("spacelink nonce already consumed")
 // ErrSigningUnavailable indicates that a session client cannot sign requests
 // until its signing capability is installed.
 var ErrSigningUnavailable = errors.New("no private key or signing function configured for signing")
+
+// ErrDurabilityFenceUnavailable is returned when a block store cannot prove
+// remote upload durability because it is unconfigured, unmounted, disabled,
+// or closed.
+var ErrDurabilityFenceUnavailable = errors.New("durability fence unavailable")

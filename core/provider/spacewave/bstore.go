@@ -136,17 +136,19 @@ func (b *BlockStore) BeginReadOperation(ctx context.Context) (block.StoreOps, fu
 		scopedStore = block_store.NewStore(b.Store.GetID(), store)
 	}
 
-	// Share the cache, sync and retention state with the scope.
+	// Share the cache, sync, placement, and retention state with the scope.
 	return &BlockStore{
 		ForwardingStore: bstore.ForwardingStore{
 			Store:         scopedStore,
 			DecodedBlocks: b.DecodedBlocks,
 		},
-		forceSync: b.forceSync,
-		syncer:    b.syncer,
-		retention: b.retention,
-		files:     b.files,
-		holds:     b.holds,
+		forceSync:  b.forceSync,
+		syncer:     b.syncer,
+		retention:  b.retention,
+		files:      b.files,
+		holds:      b.holds,
+		wb:         b.wb,
+		byoBackend: b.byoBackend,
 	}, release, nil
 }
 

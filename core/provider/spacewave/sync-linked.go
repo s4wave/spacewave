@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/aperturerobotics/util/broadcast"
+	"github.com/aperturerobotics/util/csync"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/provider/spacewave/clouderror"
 	"github.com/s4wave/spacewave/core/provider/spacewave/synctelemetry"
@@ -64,6 +65,10 @@ type linkedLane struct {
 	// files serves the linked chunks from their files.
 	files *block_store_filesegment.Store
 
+	// passMtx serializes pass runs between Execute and explicit durability
+	// fence flushes. It is never taken while syncController.flushMtx is held,
+	// and flushMtx is never taken while passMtx is held.
+	passMtx csync.Mutex
 	// bcast wakes the lane when the fields below change.
 	bcast broadcast.Broadcast
 	// pending counts the queue entries, under bcast.
@@ -75,6 +80,25 @@ type linkedLane struct {
 	reconcile bool
 	// reconciling reports that a pass is running queueUnheld, under bcast.
 	reconciling bool
+	// lastErr is the last non-cancellation error from pass, under bcast.
+	lastErr error
+}
+
+// linkedLaneStatus snapshots the linked lane upload, reconcile, and error
+// state under one lock acquisition.
+type linkedLaneStatus struct {
+	// settled is true when no chunks, flush, reconcile, or pass error remain.
+	settled bool
+	// pending is the number of queued linked chunks awaiting upload.
+	pending int
+	// flushing is the number of active dirty-lane flushes holding pushes.
+	flushing int
+	// reconcile is true when a reconcile pass is due.
+	reconcile bool
+	// reconciling is true when queueUnheld is currently running.
+	reconciling bool
+	// lastErr is the last non-cancellation error recorded by pass.
+	lastErr error
 }
 
 // newLinkedLane opens the lane over store, which holds the linked file index
@@ -182,20 +206,96 @@ func (l *linkedLane) reportPending() {
 }
 
 // settledLocked reports whether the lane holds nothing to upload: an empty
-// queue, no flush running, no reconcile due and no reconcile running. Call
-// under bcast.
+// queue, no flush running, no reconcile due, no reconcile running, and no
+// recorded pass error. Call under bcast.
 func (l *linkedLane) settledLocked() bool {
-	return l.pending == 0 && l.flushing == 0 && !l.reconcile && !l.reconciling
+	return l.pending == 0 && l.flushing == 0 && !l.reconcile && !l.reconciling && l.lastErr == nil
 }
 
 // settled reports whether the lane holds nothing to upload: an empty queue,
-// no flush running, no reconcile due and no reconcile running.
+// no flush running, no reconcile due, no reconcile running, and no recorded
+// pass error.
 func (l *linkedLane) settled() bool {
 	var settled bool
 	l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		settled = l.settledLocked()
 	})
 	return settled
+}
+
+// status snapshots the lane queue, reconcile, and error state atomically.
+func (l *linkedLane) status() linkedLaneStatus {
+	var st linkedLaneStatus
+	l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		st = linkedLaneStatus{
+			settled:     l.settledLocked(),
+			pending:     l.pending,
+			flushing:    l.flushing,
+			reconcile:   l.reconcile,
+			reconciling: l.reconciling,
+			lastErr:     l.lastErr,
+		}
+	})
+	return st
+}
+
+// recordPassResult stores the last non-cancellation error from pass under
+// bcast and wakes waiters.
+func (l *linkedLane) recordPassResult(ctx context.Context, err error) {
+	// Ignore cancellation caused by the caller context ending so a bounded
+	// wait does not overwrite or clear the lane upload error.
+	if isCallerContextError(ctx, err) {
+		return
+	}
+	l.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		l.lastErr = err
+		broadcast()
+	})
+}
+
+// runPass serializes one linked-lane pass and records its outcome.
+func (l *linkedLane) runPass(ctx context.Context) error {
+	// Serialize with any concurrent background or explicit linked pass.
+	release, err := l.passMtx.Lock(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return err
+	}
+	defer release()
+
+	// Skip work when nothing is queued, due to reconcile, or errored.
+	if st := l.status(); st.pending == 0 && !st.reconcile && !st.reconciling && st.lastErr == nil {
+		return nil
+	}
+
+	// Run the pass and record its result under bcast.
+	err = l.pass(ctx)
+	l.recordPassResult(ctx, err)
+	return err
+}
+
+// flush drives the linked lane until its queue is empty, no reconcile is due,
+// no dirty-lane flush is running, and no pass error remains, returning any
+// upload or context error.
+func (l *linkedLane) flush(ctx context.Context) error {
+	for {
+		// Return once the lane reports settled.
+		if l.settled() {
+			return nil
+		}
+
+		// Yield to any dirty-lane flush before pushing linked packs.
+		if err := l.wait(ctx, false); err != nil {
+			return err
+		}
+
+		// Execute one serialized pass and fail closed on any error.
+		if err := l.runPass(ctx); err != nil {
+			return err
+		}
+	}
 }
 
 // startFlush marks a flush running until the returned release, so the lane
@@ -231,7 +331,7 @@ func (l *linkedLane) Execute(ctx context.Context) {
 		if l.wait(ctx, true) != nil {
 			return
 		}
-		err := l.pass(ctx)
+		err := l.runPass(ctx)
 		if err == nil {
 			bo.Reset()
 			continue
@@ -271,7 +371,7 @@ func (l *linkedLane) wait(ctx context.Context, work bool) error {
 		var ready bool
 		var changed <-chan struct{}
 		l.bcast.HoldLock(func(_ func(), getWait func() <-chan struct{}) {
-			ready = l.flushing == 0 && (!work || l.pending > 0 || l.reconcile)
+			ready = l.flushing == 0 && (!work || l.pending > 0 || l.reconcile || l.lastErr != nil)
 			changed = getWait()
 		})
 		if ready {

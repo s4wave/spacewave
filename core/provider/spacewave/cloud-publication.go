@@ -271,6 +271,7 @@ func (s *syncController) setPublication(h *cloudSOHost, pending *api.PendingSOPu
 				ops:   len(pending.GetOperations()) != 0 || len(pending.GetLanes().GetBatches()) != 0,
 			}
 		}
+		s.publicationGen++
 		if s.telemetry != nil {
 			s.telemetry.SetPendingPublications(s.resourceID, len(s.publications))
 		}
@@ -283,10 +284,13 @@ func (s *syncController) setPublication(h *cloudSOHost, pending *api.PendingSOPu
 // flush. A flush that held back a corrupt dirty block returns a *heldError
 // and, like any other flush failure, publishes nothing.
 func (s *syncController) flushCheckpoint(ctx context.Context, orderBlocks bool) (retErr error) {
-	// Record sync errors in telemetry for the resource.
-	if s.telemetry != nil {
-		defer func() { s.telemetry.RecordError(s.resourceID, retErr) }()
-	}
+	// Record sync errors in controller state and telemetry for the resource.
+	defer func() {
+		s.recordFlushResult(ctx, retErr)
+		if s.telemetry != nil {
+			s.telemetry.RecordError(s.resourceID, retErr)
+		}
+	}()
 
 	// Hold the linked lane's pushes until the flush ends.
 	if s.linked != nil {
