@@ -60,6 +60,9 @@ func startE2ECloudAuthConfigEndpoint(bindAddr string) (string, func(), error) {
 		return "", nil, err
 	}
 
+	// Serve loopback pairing codes for native Device pairing tests.
+	registerE2EPairingRelay(mux)
+
 	// Advertise only local endpoints to browser clients.
 	mux.HandleFunc(e2eCloudAuthConfigPath, func(w http.ResponseWriter, r *http.Request) {
 		// Answer CORS preflight and reject a non-GET.
