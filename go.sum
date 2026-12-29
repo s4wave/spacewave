@@ -28,8 +28,8 @@ github.com/aperturerobotics/cli v1.2.0 h1:Ix9eHjk/Nd4x8qFsFfXevoTyWxHwSBiZDJOB0w
 github.com/aperturerobotics/cli v1.2.0/go.mod h1:1SZzsdyfNK4sMviqdMDvKFukCrtTK6XLvtSfqaSE/s8=
 github.com/aperturerobotics/common v0.38.5-0.20261204201402-7a830351f5b5 h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=
 github.com/aperturerobotics/common v0.38.5-0.20261204201402-7a830351f5b5/go.mod h1:ILYhJ3+ZS1L+2WqWsB9+a3rRJzcX2bSyVgfCb1loDIU=
-github.com/aperturerobotics/controllerbus v0.53.6-0.20261229014806-5deff94691ab h1:B+1oXeaxR6gcLFT3R3VBid3cVURtTbiPgySfvywkp0Y=
-github.com/aperturerobotics/controllerbus v0.53.6-0.20261229014806-5deff94691ab/go.mod h1:v4oB4Tr6eNs3hDwMZSn56OOsWLLaDJCWswThMYCng/0=
+github.com/aperturerobotics/controllerbus v0.53.6-0.20261229021757-319e16cb679a h1:IBCxJp7JixpaqqY9rXEt1c+ggZigKlFfvIt1hD9Po58=
+github.com/aperturerobotics/controllerbus v0.53.6-0.20261229021757-319e16cb679a/go.mod h1:v4oB4Tr6eNs3hDwMZSn56OOsWLLaDJCWswThMYCng/0=
 github.com/aperturerobotics/cpp-yamux v0.0.0-20261024231300-09c82549af7a h1:1+aqnPBdCps2DXBoiQ9q586iwJSacGXdK3QI3Rk+Wg8=
 github.com/aperturerobotics/cpp-yamux v0.0.0-20261024231300-09c82549af7a/go.mod h1:z43wdjwvCS9HJwxnqEtWgedAqWpeK6c5vozJoGXtUug=
 github.com/aperturerobotics/esbuild v0.24.1-0.20260219011422-6d4b923e2023 h1:OFfw+2XQglhiej7liQM/YQneJTkJvENZLfR/H4zmZ8Q=
