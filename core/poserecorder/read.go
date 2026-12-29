@@ -77,6 +77,49 @@ func CompareAt(
 	return comparison, nil
 }
 
+// CompareAtInReference evaluates all persisted source observations and separate
+// estimates for frameKey at pinnedAt expressed in referenceFrameKey without
+// mutating stored records.
+func CompareAtInReference(
+	ctx context.Context,
+	r *timeseries.Reader,
+	frameKey string,
+	referenceFrameKey string,
+	parentToRef *s4wave_scene.Transform,
+	pinnedAt time.Time,
+) (*posetrack.PoseComparison, error) {
+	// Read the snapshot and gap flags in one pass over the frame's series.
+	observations, estimates, gapped, err := readSnapshotAt(ctx, r, frameKey, pinnedAt)
+	if err != nil {
+		return nil, err
+	}
+
+	// Build the reference-frame comparison and mark gapped streams stale.
+	comparison, err := posetrack.CompareAtInReference(
+		frameKey,
+		referenceFrameKey,
+		parentToRef,
+		pinnedAt,
+		observations,
+		estimates,
+		staleAfterMs*time.Millisecond,
+	)
+	if err != nil {
+		return nil, err
+	}
+	for _, obs := range comparison.GetObservations() {
+		if gapped[streamKey{frame: frameKey, source: obs.GetSource()}] && obs.GetStatus() == posetrack.ObservationStatus_OBSERVATION_STATUS_OBSERVED {
+			obs.Status = posetrack.ObservationStatus_OBSERVATION_STATUS_STALE
+		}
+	}
+	for _, est := range comparison.GetEstimates() {
+		if gapped[streamKey{frame: frameKey, source: est.GetSource(), kind: KindEstimate}] && est.GetStatus() == posetrack.ObservationStatus_OBSERVATION_STATUS_OBSERVED {
+			est.Status = posetrack.ObservationStatus_OBSERVATION_STATUS_STALE
+		}
+	}
+	return comparison, nil
+}
+
 // readSnapshotAt reads every persisted observation and separate estimate for
 // frameKey at pinnedAt along with the set of streams currently behind a gap.
 func readSnapshotAt(

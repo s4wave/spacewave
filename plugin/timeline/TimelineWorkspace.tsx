@@ -3,6 +3,7 @@ import {
   useEffect,
   useMemo,
   useReducer,
+  useRef,
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
@@ -19,9 +20,13 @@ import {
 } from '@s4wave/web/state/persist-store.js'
 
 import {
+  classifySaveFailure,
+  effectiveTracks,
   initialLaneEditorState,
   laneEditorReducer,
+  listPendingEdits,
   moveKeyframeInTrackWithIndex,
+  preparePendingRetry,
   setKeyframeInterpolationInTrack,
   type DragPreview,
   type KeyframeSelection,
@@ -30,7 +35,11 @@ import { OperatorConsole } from './OperatorConsole.js'
 import { PlayheadClock, type FrameScheduler } from './playhead-clock.js'
 import type { PoseReplaySeries } from './pose-gap-replay.js'
 import { buildTimelineModel, type TimelineModel } from './timeline-model.js'
-import { controlBlockedReasons, type TransportPress } from './timeline-run.js'
+import {
+  canEditKeyframes,
+  controlBlockedReasons,
+  type TransportPress,
+} from './timeline-run.js'
 import {
   TimelineTransport,
   type TimelineRunClient,
@@ -104,44 +113,101 @@ function resolveMovedTrack(
   return moved
 }
 
-// useLaneEditor manages keyframe selection, drag previews, undo history, and
-// optimistic PutTrack saves for TimelineWorkspace.
+// useLaneEditor manages keyframe selection, drag previews, undo history,
+// offline edit preservation, conflict recovery, and optimistic PutTrack saves.
 function useLaneEditor(
   tracks: readonly Track[] | undefined,
   timelineRevision: bigint | undefined,
   onPutTrack: ((track: Track, expectedRevision: bigint) => Promise<void>) | undefined,
+  editingAllowed: boolean,
+  online: boolean,
 ) {
   const [editor, dispatch] = useReducer(
     laneEditorReducer,
     initialLaneEditorState,
   )
+  const prevOnlineRef = useRef(online)
+  const shownTracks = useMemo(
+    () => effectiveTracks(tracks, editor.pendingEdits),
+    [tracks, editor.pendingEdits],
+  )
   const commitTrack = useCallback(
     async (
       nextTrack: Track,
       opts: {
+        expectedRevision?: bigint
+        previous?: Track
         pushUndo?: Track
         popUndo?: boolean
         selected?: KeyframeSelection
       },
-    ) => {
-      if (!onPutTrack) return
+    ): Promise<boolean> => {
+      // Skip saves when no writer callback is bound.
+      if (!onPutTrack) return false
+      const trackId = nextTrack.id ?? ''
+      const existing = editor.pendingEdits[trackId]
+      const expectedRev =
+        opts.expectedRevision ?? existing?.baseRevision ?? timelineRevision ?? 0n
+      const previousTrack =
+        existing?.previous ?? opts.previous ?? opts.pushUndo ?? nextTrack
       dispatch({ type: 'save-start' })
+
+      // Persist through PutTrackOp, preserving local work on offline or conflict.
       try {
-        await onPutTrack(nextTrack, timelineRevision ?? 0n)
+        await onPutTrack(nextTrack, expectedRev)
         const undoEntry = opts.pushUndo
-          ? { trackId: nextTrack.id ?? '', previous: opts.pushUndo }
+          ? { trackId, previous: opts.pushUndo }
           : undefined
         dispatch({
           type: 'save-ok',
+          savedTrackId: trackId,
           pushUndo: undoEntry,
           popUndo: opts.popUndo,
           selected: opts.selected,
         })
+        return true
       } catch (err) {
-        dispatch({ type: 'save-error', notice: formatSaveError(err) })
+        const failure = classifySaveFailure(err)
+        const message = formatSaveError(err)
+        if (failure === 'offline') {
+          dispatch({
+            type: 'save-queued-offline',
+            pending: {
+              trackId,
+              baseRevision: expectedRev,
+              previous: previousTrack,
+              next: nextTrack,
+              popUndo: opts.popUndo,
+              selected: opts.selected,
+              status: 'queued-offline',
+              error: 'Offline: edit saved locally and queued for reconnect.',
+            },
+            notice: 'Offline: edit saved locally and queued for reconnect.',
+          })
+          return false
+        }
+        if (failure === 'conflict') {
+          dispatch({
+            type: 'save-conflict',
+            pending: {
+              trackId,
+              baseRevision: expectedRev,
+              previous: previousTrack,
+              next: nextTrack,
+              popUndo: opts.popUndo,
+              selected: opts.selected,
+              status: 'conflict',
+              error: message,
+            },
+            notice: message,
+          })
+          return false
+        }
+        dispatch({ type: 'save-error', notice: message })
+        return false
       }
     },
-    [onPutTrack, timelineRevision],
+    [onPutTrack, timelineRevision, editor.pendingEdits],
   )
   const onSelectKeyframe = useCallback((selection: KeyframeSelection) => {
     dispatch({ type: 'select', selection })
@@ -157,13 +223,14 @@ function useLaneEditor(
   }, [])
   const onDragEnd = useCallback(
     (drag: DragPreview) => {
-      const previous = (tracks ?? []).find((t) => t.id === drag.trackId)
+      const previous = shownTracks.find((t) => t.id === drag.trackId)
       const moved = previous ? resolveMovedTrack(previous, drag) : null
       if (!previous || !moved) {
         dispatch({ type: 'drag-cancel' })
         return
       }
       void commitTrack(moved.track, {
+        previous,
         pushUndo: previous,
         selected: {
           trackId: drag.trackId,
@@ -172,13 +239,13 @@ function useLaneEditor(
         },
       })
     },
-    [tracks, commitTrack],
+    [shownTracks, commitTrack],
   )
   const onChangeInterpolation = useCallback(
     (mode: CurveInterpolation) => {
       const sel = editor.selected
       const previous = sel
-        ? (tracks ?? []).find((t) => t.id === sel.trackId)
+        ? shownTracks.find((t) => t.id === sel.trackId)
         : undefined
       if (!sel || !previous) return
       const nextTrack = setKeyframeInterpolationInTrack(
@@ -187,25 +254,105 @@ function useLaneEditor(
         sel.keyframeIndex,
         mode,
       )
-      void commitTrack(nextTrack, { pushUndo: previous })
+      void commitTrack(nextTrack, { previous, pushUndo: previous })
     },
-    [editor.selected, tracks, commitTrack],
+    [editor.selected, shownTracks, commitTrack],
   )
   const onUndo = useCallback(() => {
     const entry = editor.undoStack[editor.undoStack.length - 1]
     if (!entry) return
-    void commitTrack(entry.previous, { popUndo: true })
+    void commitTrack(entry.previous, { previous: entry.previous, popUndo: true })
   }, [editor.undoStack, commitTrack])
+  const retryTrack = useCallback(
+    async (trackId: string) => {
+      const pending = editor.pendingEdits[trackId]
+      if (!pending) return
+      const remoteTrack = (tracks ?? []).find((t) => t.id === pending.trackId)
+      const retry = preparePendingRetry(
+        pending,
+        timelineRevision ?? 0n,
+        remoteTrack,
+        'strict',
+      )
+      await commitTrack(retry.track, {
+        expectedRevision: retry.expectedRevision,
+        previous: pending.previous,
+        pushUndo: retry.pushUndo,
+        popUndo: retry.popUndo,
+        selected: pending.selected,
+      })
+    },
+    [editor.pendingEdits, tracks, timelineRevision, commitTrack],
+  )
+  const onRetryPending = useCallback(
+    (trackId?: string) => {
+      const queued = trackId
+        ? editor.pendingEdits[trackId]
+          ? [editor.pendingEdits[trackId]!]
+          : []
+        : listPendingEdits(editor.pendingEdits).filter(
+            (p) => p.status === 'queued-offline',
+          )
+      void queued.reduce<Promise<void>>(
+        (chain, item) => chain.then(() => retryTrack(item.trackId)),
+        Promise.resolve(),
+      )
+    },
+    [editor.pendingEdits, retryTrack],
+  )
+  const onResolveConflictKeepMine = useCallback(
+    (trackId?: string) => {
+      const pending = trackId
+        ? editor.pendingEdits[trackId]
+        : listPendingEdits(editor.pendingEdits).find(
+            (p) => p.status === 'conflict',
+          )
+      if (!pending) return
+      const remoteTrack = (tracks ?? []).find((t) => t.id === pending.trackId)
+      const retry = preparePendingRetry(
+        pending,
+        timelineRevision ?? 0n,
+        remoteTrack,
+        'overwrite-latest',
+      )
+      void commitTrack(retry.track, {
+        expectedRevision: retry.expectedRevision,
+        previous: remoteTrack ?? pending.previous,
+        pushUndo: retry.pushUndo,
+        popUndo: retry.popUndo,
+        selected: pending.selected,
+      })
+    },
+    [editor.pendingEdits, tracks, timelineRevision, commitTrack],
+  )
+  const onDiscardPending = useCallback((trackId?: string) => {
+    dispatch({ type: 'discard-pending', trackId })
+  }, [])
 
+  // Flush queued offline edits strictly on an offline-to-online edge so an
+  // offline save error while online is already true never loops.
+  useEffect(() => {
+    const wasOnline = prevOnlineRef.current
+    prevOnlineRef.current = online
+    if (!wasOnline && online && editingAllowed) {
+      onRetryPending()
+    }
+  }, [online, editingAllowed, onRetryPending])
+
+  const canEdit = Boolean(onPutTrack) && editingAllowed
   return {
     editor,
+    shownTracks,
     onSelectKeyframe,
-    onDragStart: onPutTrack ? onDragStart : undefined,
-    onDragMove: onPutTrack ? onDragMove : undefined,
-    onDragEnd: onPutTrack ? onDragEnd : undefined,
-    onDragCancel: onPutTrack ? onDragCancel : undefined,
-    onChangeInterpolation: onPutTrack ? onChangeInterpolation : undefined,
-    onUndo: onPutTrack ? onUndo : undefined,
+    onDragStart: canEdit ? onDragStart : undefined,
+    onDragMove: canEdit ? onDragMove : undefined,
+    onDragEnd: canEdit ? onDragEnd : undefined,
+    onDragCancel: canEdit ? onDragCancel : undefined,
+    onChangeInterpolation: canEdit ? onChangeInterpolation : undefined,
+    onUndo: canEdit ? onUndo : undefined,
+    onRetryPending: canEdit ? onRetryPending : undefined,
+    onResolveConflictKeepMine: canEdit ? onResolveConflictKeepMine : undefined,
+    onDiscardPending: canEdit ? onDiscardPending : undefined,
   }
 }
 
@@ -220,6 +367,7 @@ export function TimelineWorkspace({
   scenePane,
   frames,
   poseReplay,
+  online = true,
 }: {
   timeline: Timeline
   timelineRevision?: bigint
@@ -231,8 +379,8 @@ export function TimelineWorkspace({
   scenePane?: ReactNode
   frames?: FrameScheduler
   poseReplay?: PoseReplaySeries
+  online?: boolean
 }) {
-  const model = useMemo(() => buildTimelineModel(timeline), [timeline])
   const transport = useMemo(
     () =>
       new TimelineTransport(emptyTimelineModel, runClient, {
@@ -253,7 +401,23 @@ export function TimelineWorkspace({
   const [picked, setPicked] = useStateAtom<WorkspaceMode | ''>(ns, 'mode', '')
   const phone = useMediaQuery(phoneQuery)
   const mode: WorkspaceMode = picked || (phone ? 'console' : 'editor')
-  const lane = useLaneEditor(timeline.tracks, timelineRevision, onPutTrack)
+  const lane = useLaneEditor(
+    timeline.tracks,
+    timelineRevision,
+    onPutTrack,
+    canEditKeyframes(run),
+    online,
+  )
+  const hasPending = Object.keys(lane.editor.pendingEdits).length > 0
+  const displayTimeline = useMemo(
+    () =>
+      hasPending ? { ...timeline, tracks: lane.shownTracks } : timeline,
+    [timeline, hasPending, lane.shownTracks],
+  )
+  const model = useMemo(
+    () => buildTimelineModel(displayTimeline),
+    [displayTimeline],
+  )
 
   // Hand an edited Timeline to the watching transport, and abort its watch
   // stream when the workspace unmounts or switches runner clients.
@@ -370,6 +534,9 @@ export function TimelineWorkspace({
             onDragCancel={lane.onDragCancel}
             onChangeInterpolation={lane.onChangeInterpolation}
             onUndo={lane.onUndo}
+            onRetryPending={lane.onRetryPending}
+            onResolveConflictKeepMine={lane.onResolveConflictKeepMine}
+            onDiscardPending={lane.onDiscardPending}
             loopRange={loopRange}
             poseReplay={poseReplay}
           />

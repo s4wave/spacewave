@@ -20,6 +20,17 @@ import (
 // declares no tracks so lease loss still marks outputs unknown until reported.
 const defaultOutputID = "run/outputs"
 
+// validateRawControlBytes rejects raw ASCII control bytes before any trimming.
+func validateRawControlBytes(field, raw string) error {
+	for i := range len(raw) {
+		b := raw[i]
+		if b < 0x20 || b == 0x7f {
+			return errors.Errorf("%s contains control byte 0x%02x", field, b)
+		}
+	}
+	return nil
+}
+
 // RunServiceOption configures optional behavior on a RunService.
 type RunServiceOption func(*RunService)
 
@@ -522,10 +533,16 @@ func (s *RunService) WatchRunState(_ *WatchRunStateRequest, strm SRPCTimelineRun
 // already owns an unexpired lease, the request is refused and the response
 // includes the current holder in Snapshot.Lease.
 func (s *RunService) AcquireControl(ctx context.Context, req *AcquireControlRequest) (*AcquireControlResponse, error) {
-	// Require a non-empty caller identity.
+	// Require a clean non-empty caller identity.
 	holderID := req.GetHolderId()
 	if holderID == "" {
 		return nil, errors.New("holder_id is required")
+	}
+	if err := validateRawControlBytes("holder_id", holderID); err != nil {
+		return nil, err
+	}
+	if err := validateRawControlBytes("holder_name", req.GetHolderName()); err != nil {
+		return nil, err
 	}
 	holderName := cmp.Or(req.GetHolderName(), holderID)
 	ttl := s.defaultTTL
@@ -589,10 +606,16 @@ func (s *RunService) AcquireControl(ctx context.Context, req *AcquireControlRequ
 // immediately to CONTROL_LEASE_STATUS_LOST, halts any armed outputs, persists
 // the disarmed checkpoint, and broadcasts the lost state to every watcher.
 func (s *RunService) HoldControl(req *HoldControlRequest, strm SRPCTimelineRunService_HoldControlStream) error {
-	// Require a non-empty caller identity and resolve the requested TTL.
+	// Require a clean non-empty caller identity and resolve the requested TTL.
 	holderID := req.GetHolderId()
 	if holderID == "" {
 		return errors.New("holder_id is required")
+	}
+	if err := validateRawControlBytes("holder_id", holderID); err != nil {
+		return err
+	}
+	if err := validateRawControlBytes("holder_name", req.GetHolderName()); err != nil {
+		return err
 	}
 	holderName := cmp.Or(req.GetHolderName(), holderID)
 	ttl := s.defaultTTL
@@ -755,10 +778,16 @@ func (s *RunService) HoldControl(req *HoldControlRequest, strm SRPCTimelineRunSe
 // ReleaseControl voluntarily releases an active control lease once the run is
 // STOPPED or in ESTOP.
 func (s *RunService) ReleaseControl(ctx context.Context, req *ReleaseControlRequest) (*ReleaseControlResponse, error) {
-	// Require a caller identity.
+	// Require a clean caller identity and lease ID.
 	holderID := req.GetHolderId()
 	if holderID == "" {
 		return nil, errors.New("holder_id is required")
+	}
+	if err := validateRawControlBytes("holder_id", holderID); err != nil {
+		return nil, err
+	}
+	if err := validateRawControlBytes("lease_id", req.GetLeaseId()); err != nil {
+		return nil, err
 	}
 
 	// Serialize release with deadlines and live commands under s.opMtx.
@@ -825,10 +854,24 @@ func (s *RunService) ReleaseControl(ctx context.Context, req *ReleaseControlRequ
 // during live phases; all other commands require the active control lease
 // holder, and live commands execute atomically in strict order under s.opMtx.
 func (s *RunService) SendCommand(ctx context.Context, req *SendCommandRequest) (*SendCommandResponse, error) {
-	// Require a command kind and handle Arm and CheckReadiness via dedicated flows.
+	// Validate command kind and raw string identifiers before taking locks.
 	cmd := req.GetCommand()
 	if cmd == RunCommandKind_RUN_COMMAND_KIND_UNKNOWN {
 		return nil, errors.New("command is required")
+	}
+	if err := validateRawControlBytes("holder_id", req.GetHolderId()); err != nil {
+		return nil, err
+	}
+	if err := validateRawControlBytes("lease_id", req.GetLeaseId()); err != nil {
+		return nil, err
+	}
+	if err := validateRawControlBytes("gate_segment_id", req.GetGateSegmentId()); err != nil {
+		return nil, err
+	}
+	for _, id := range req.GetOutputIds() {
+		if err := validateRawControlBytes("output_id", id); err != nil {
+			return nil, err
+		}
 	}
 	if cmd == RunCommandKind_RUN_COMMAND_KIND_ARM {
 		return s.handleArmCommand(ctx, req)
@@ -900,10 +943,16 @@ func (s *RunService) SendCommand(ctx context.Context, req *SendCommandRequest) (
 // blocking once every tracked output has reported (when readiness check is not
 // separately required after an unconfirmed stop or live-run restart).
 func (s *RunService) ReportOutput(ctx context.Context, req *ReportOutputRequest) (*ReportOutputResponse, error) {
-	// Require a non-empty output identity.
+	// Require a clean non-empty output identity and name.
 	outputID := req.GetOutputId()
 	if outputID == "" {
 		return nil, errors.New("output_id is required")
+	}
+	if err := validateRawControlBytes("output_id", outputID); err != nil {
+		return nil, err
+	}
+	if err := validateRawControlBytes("output name", req.GetName()); err != nil {
+		return nil, err
 	}
 
 	// Serialize under s.opMtx with an uncancellable context so UNKNOWN safety halts finish.
@@ -971,6 +1020,19 @@ func (s *RunService) ReportOutput(ctx context.Context, req *ReportOutputRequest)
 // CheckReadiness probes tracked outputs and clears unknown and
 // readiness-required blocks once every output confirms ready.
 func (s *RunService) CheckReadiness(ctx context.Context, req *CheckReadinessRequest) (*CheckReadinessResponse, error) {
+	// Reject control bytes on caller and output identifiers before locking.
+	if err := validateRawControlBytes("holder_id", req.GetHolderId()); err != nil {
+		return nil, err
+	}
+	if err := validateRawControlBytes("lease_id", req.GetLeaseId()); err != nil {
+		return nil, err
+	}
+	for _, id := range req.GetOutputIds() {
+		if err := validateRawControlBytes("output_id", id); err != nil {
+			return nil, err
+		}
+	}
+
 	// Serialize readiness probes with live output commands under s.opMtx.
 	unlock, err := s.opMtx.Lock(ctx)
 	if err != nil {
@@ -1688,7 +1750,9 @@ func (s *RunService) applySeekLocked(now time.Time, atNs uint64) (bool, string) 
 		return false, err.Error()
 	}
 
-	// Rebase the playhead clock to the sought position.
+	// Clear any stale simulation gate hold and reopen gates at or after clamped.
+	s.clearSimHoldLocked()
+	s.run.ReopenGatesFrom(clamped)
 	s.playheadBaseNs = clamped
 	s.playheadStartedAt = now
 	return true, ""
@@ -2189,7 +2253,8 @@ func (s *RunService) saveCheckpointOp(ctx context.Context, cp *RunCheckpoint) {
 func (s *RunService) applyRecoveryLocked(now time.Time, cp *RunCheckpoint) *RunCheckpoint {
 	// Reset process-local lease and preview timers on every daemon restart.
 	s.lease = ControlLease{
-		Status: ControlLeaseStatus_CONTROL_LEASE_STATUS_AVAILABLE,
+		Status:    ControlLeaseStatus_CONTROL_LEASE_STATUS_AVAILABLE,
+		DeviceKey: s.deviceKey,
 	}
 	s.playheadRunning = false
 	s.replayMode = false
@@ -2285,6 +2350,9 @@ func (s *RunService) resolveArmTargetsLocked(requested []string) ([]string, erro
 		targets := s.run.ActiveTrackIDs()
 		if len(targets) == 0 {
 			targets = slices.Sorted(maps.Keys(s.outputs))
+		}
+		if len(targets) == 0 {
+			return nil, errors.New("at least one output is required to arm")
 		}
 		return targets, nil
 	}

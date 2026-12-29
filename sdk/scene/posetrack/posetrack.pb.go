@@ -596,6 +596,10 @@ type PoseComparison struct {
 	// MissingCalibration is true when any compared observation or linked
 	// estimate input lacks calibration.
 	MissingCalibration bool `protobuf:"varint,6,opt,name=missing_calibration,json=missingCalibration,proto3" json:"missingCalibration,omitempty"`
+	// ReferenceFrameKey optionally names the coordinate frame of reference in
+	// which observations and estimates transforms are expressed. Empty means
+	// transforms remain local to frame_key's immediate parent frame.
+	ReferenceFrameKey string `protobuf:"bytes,7,opt,name=reference_frame_key,json=referenceFrameKey,proto3" json:"referenceFrameKey,omitempty"`
 }
 
 func (x *PoseComparison) Reset() {
@@ -644,6 +648,13 @@ func (x *PoseComparison) GetMissingCalibration() bool {
 		return x.MissingCalibration
 	}
 	return false
+}
+
+func (x *PoseComparison) GetReferenceFrameKey() string {
+	if x != nil {
+		return x.ReferenceFrameKey
+	}
+	return ""
 }
 
 func (m *Poses) CloneVT() *Poses {
@@ -803,6 +814,7 @@ func (m *PoseComparison) CloneVT() *PoseComparison {
 	r := new(PoseComparison)
 	r.FrameKey = m.FrameKey
 	r.MissingCalibration = m.MissingCalibration
+	r.ReferenceFrameKey = m.ReferenceFrameKey
 	r.PinnedAt = protobuf_go_lite.CloneVTValue(m.PinnedAt)
 	r.Observations = protobuf_go_lite.CloneVTSlice(m.Observations)
 	r.Estimates = protobuf_go_lite.CloneVTSlice(m.Estimates)
@@ -1093,6 +1105,9 @@ func (this *PoseComparison) EqualVT(that *PoseComparison) bool {
 		return false
 	}
 	if this.MissingCalibration != that.MissingCalibration {
+		return false
+	}
+	if this.ReferenceFrameKey != that.ReferenceFrameKey {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1944,6 +1959,11 @@ func (x *PoseComparison) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("missingCalibration")
 		s.WriteBool(x.MissingCalibration)
 	}
+	if x.ReferenceFrameKey != "" || s.HasField("referenceFrameKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("referenceFrameKey")
+		s.WriteString(x.ReferenceFrameKey)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -2028,6 +2048,9 @@ func (x *PoseComparison) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "missing_calibration", "missingCalibration":
 			s.AddField("missing_calibration")
 			x.MissingCalibration = s.ReadBool()
+		case "reference_frame_key", "referenceFrameKey":
+			s.AddField("reference_frame_key")
+			x.ReferenceFrameKey = s.ReadString()
 		}
 	})
 }
@@ -2590,6 +2613,11 @@ func (m *PoseComparison) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.ReferenceFrameKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ReferenceFrameKey)
+		i--
+		dAtA[i] = 0x3a
+	}
 	if m.MissingCalibration {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.MissingCalibration)
 		i--
@@ -2827,6 +2855,7 @@ func (m *PoseComparison) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.MissingCalibration)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ReferenceFrameKey)
 	n += len(m.unknownFields)
 	return n
 }
@@ -3195,6 +3224,10 @@ func (x *PoseComparison) MarshalProtoText() string {
 	if x.MissingCalibration != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "missing_calibration")
 		protobuf_go_lite.TextWriteBool(&sb, x.MissingCalibration)
+	}
+	if x.ReferenceFrameKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "reference_frame_key")
+		protobuf_go_lite.TextWriteString(&sb, x.ReferenceFrameKey)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -4119,6 +4152,16 @@ func (m *PoseComparison) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.MissingCalibration = bool(v)
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReferenceFrameKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ReferenceFrameKey = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

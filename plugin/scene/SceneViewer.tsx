@@ -339,8 +339,10 @@ export default function SceneViewer({
       past.history,
       live.poses,
       time.kind === 'live',
+      frames.value,
+      root,
     )
-  }, [compareState, effectivePinnedAt, past, live, time.kind])
+  }, [compareState, effectivePinnedAt, past, live, time.kind, frames.value, root])
 
   const openCompare = useCallback(
     (frameKey: string) => {

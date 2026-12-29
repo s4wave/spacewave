@@ -252,6 +252,50 @@ export function isControlHolder(run: RunState, viewerId: string): boolean {
   )
 }
 
+// canScrubPlayhead reports whether scrubbing is permitted in run's current
+// phase, matching TimelineRun.tla PreviewActivity and Go TimelineRun.Seek.
+export function canScrubPlayhead(run: RunState): boolean {
+  return (
+    !run.estopLatched && (run.phase === 'stopped' || run.phase === 'simulate')
+  )
+}
+
+// canEditKeyframes reports whether keyframe editing is permitted in run's
+// current phase without mutating a live pinned revision.
+export function canEditKeyframes(run: RunState): boolean {
+  return (
+    !run.estopLatched && (run.phase === 'stopped' || run.phase === 'simulate')
+  )
+}
+
+// editBlockedReason explains why keyframe editing is blocked in a live or
+// faulted run phase, or returns null while preview editing is allowed.
+export function editBlockedReason(run: RunState): string | null {
+  if (canEditKeyframes(run)) return null
+  if (run.estopLatched || run.phase === 'estop') {
+    return 'Clear E-stop before editing keyframes'
+  }
+  return 'Stop or disarm the run before editing keyframes'
+}
+
+// canArmOutputs reports whether viewerId satisfies every TimelineRun.tla
+// ArmTimeline precondition for arming named outputs from STOPPED.
+export function canArmOutputs(
+  run: RunState,
+  viewerId: string,
+  connected: boolean,
+): boolean {
+  return (
+    connected &&
+    isControlHolder(run, viewerId) &&
+    run.phase === 'stopped' &&
+    !run.estopLatched &&
+    run.outputsKnown &&
+    !run.readinessRequired &&
+    run.outputs.every((o) => o.status !== 'unknown')
+  )
+}
+
 // checkRunInvariants returns the names of any TimelineRun.tla invariants run
 // breaks, or an empty list when all invariants hold.
 export function checkRunInvariants(run: RunState): string[] {

@@ -5456,7 +5456,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/scene/posetrack": {
-          "hash": "90589a7fc81724bb7819c892b4fbed7190d86bf981e154273049d6df77d7ae50",
+          "hash": "3d410a965b47059f9e36e81756fc2e7d5ab33ee43a4365fc3d2073786bf3dc1f",
           "generatedFiles": [
             "sdk/scene/posetrack/posetrack.pb.go",
             "sdk/scene/posetrack/posetrack.pb.ts"

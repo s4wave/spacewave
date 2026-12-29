@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"testing"
+	"time"
 
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/s4wave/spacewave/db/world"
@@ -223,4 +224,157 @@ func TestCompareTrackRecordingClockGapsAndMaxDiff(t *testing.T) {
 	tl, err := ReadTimeline(ctx, ws, key)
 	assert.NilError(t, err)
 	assert.Assert(t, tl.GetTracks()[0].GetRecordingRef().EqualVT(track.GetRecordingRef()))
+}
+
+// TestEvaluateRecordingAtGapAndOfflineEditConflictRecovery verifies scrubbing
+// across missing samples never fabricates interpolated observations and that
+// offline PutTrack edits recover cleanly or surface revision conflicts safely.
+func TestEvaluateRecordingAtGapAndOfflineEditConflictRecovery(t *testing.T) {
+	// Build a control track with an aligned recording containing explicit and distance gaps.
+	const sec = int64(time.Second)
+	track := &Track{
+		Id:   "trk/dim",
+		Name: "Dimmer",
+		Kind: TrackKind_TRACK_KIND_CONTROL,
+		Clips: []*Clip{{
+			Id:         "clip/1",
+			Name:       "Fade",
+			StartNs:    0,
+			DurationNs: uint64(4 * sec),
+			Body: &Clip_Control{Control: &ControlClip{
+				Channel: "dimmer",
+				Keyframes: []*ControlKeyframe{
+					{OffsetNs: 0, Value: 0, Interpolation: CurveInterpolation_CURVE_INTERPOLATION_LINEAR},
+					{OffsetNs: uint64(4 * sec), Value: 1, Interpolation: CurveInterpolation_CURVE_INTERPOLATION_LINEAR},
+				},
+			}},
+		}},
+		RecordingRef: &TrackRecordingRef{
+			SourceKey:     "rec/stage",
+			Label:         "Stage capture",
+			Channel:       "dimmer",
+			ClockOffsetNs: 500_000_000,
+			MaxGapNs:      sec,
+			Samples: []*RecordingSample{
+				{OffsetNs: 0, Value: 0.15, Present: true},
+				{OffsetNs: 500_000_000, Value: 0.60, Present: true},
+				{OffsetNs: sec, Value: 0, Present: false},
+				{OffsetNs: 1_500_000_000, Value: 0.50, Present: true},
+				{OffsetNs: 3_000_000_000, Value: 0.90, Present: true},
+			},
+		},
+	}
+
+	// Exact hit at 1.0 s returns the real sample; midpoint 0.75 s returns preceding real sample without interpolating.
+	exact := EvaluateRecordingAt(track, sec)
+	if exact == nil || exact.InGap || !exact.HasRecorded || !exact.ExactMatch || exact.Recorded != 0.60 {
+		t.Fatalf("exact sample mismatch: %+v", exact)
+	}
+	between := EvaluateRecordingAt(track, 750_000_000)
+	if between == nil || between.InGap || !between.HasRecorded || between.ExactMatch || between.SampleOffsetNs != 500_000_000 || between.Recorded != 0.15 {
+		t.Fatalf("between sample must return real preceding observation without interpolating: %+v", between)
+	}
+
+	// Explicit missing sample at 1.5 s and distance gap at 2.75 s both report InGap with zero fabricated recorded value.
+	explicitGap := EvaluateRecordingAt(track, 1_500_000_000)
+	if explicitGap == nil || !explicitGap.InGap || explicitGap.HasRecorded || !explicitGap.HasLastObserved || explicitGap.LastObservedOffsetNs != sec || explicitGap.LastRecorded != 0.60 {
+		t.Fatalf("explicit gap mismatch: %+v", explicitGap)
+	}
+	distanceGap := EvaluateRecordingAt(track, 2_750_000_000)
+	if distanceGap == nil || !distanceGap.InGap || distanceGap.HasRecorded || !distanceGap.HasLastObserved || distanceGap.LastObservedOffsetNs != 2*sec || distanceGap.LastRecorded != 0.50 {
+		t.Fatalf("distance gap mismatch: %+v", distanceGap)
+	}
+
+	// Exercise offline edit recovery and concurrent revision conflict in a real World.
+	ctx := t.Context()
+	tb, err := world_testbed.Default(ctx, world_testbed.WithWorldVerbose(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tb.Release)
+	opc := world.NewLookupOpController("test-timeline-offline", tb.EngineID, world.NewSchema(TimelineTypes).LookupOp)
+	if _, err := tb.Bus.AddController(ctx, opc, nil); err != nil {
+		t.Fatal(err)
+	}
+	ws := world.NewEngineWorldState(tb.Engine, true)
+	now := timestamppb.Now()
+	if _, _, err := ws.ApplyWorldOp(ctx, &CreateTimelineOp{
+		ObjectKey: "timeline/offline",
+		Name:      "Offline Test",
+		Timebase:  &SmpteTimebase{FpsNum: 30, FpsDen: 1},
+		Timestamp: now,
+	}, ""); err != nil {
+		t.Fatalf("create timeline: %v", err)
+	}
+	if _, _, err := ws.ApplyWorldOp(ctx, &PutTrackOp{
+		ObjectKey: "timeline/offline",
+		Track:     track,
+		Timestamp: now,
+	}, ""); err != nil {
+		t.Fatalf("initial put track: %v", err)
+	}
+	baseRev, found, err := world.GetObjectRev(ctx, ws, "timeline/offline")
+	if err != nil || !found {
+		t.Fatalf("get rev: %v %v", found, err)
+	}
+
+	// Editor A reconnects cleanly when no concurrent edit occurred (rev matches baseRev).
+	editA1 := track.CloneVT()
+	editA1.Name = "Dimmer A1"
+	if _, _, err := ws.ApplyWorldOp(ctx, &PutTrackOp{
+		ObjectKey:        "timeline/offline",
+		Track:            editA1,
+		ExpectedRevision: baseRev,
+		Timestamp:        now,
+	}, ""); err != nil {
+		t.Fatalf("clean reconnect edit failed: %v", err)
+	}
+	midRev, _, err := world.GetObjectRev(ctx, ws, "timeline/offline")
+	if err != nil {
+		t.Fatalf("get mid rev: %v", err)
+	}
+
+	// Editor B commits while Editor A is offline from midRev; Editor A's reconnect write is refused safely.
+	editB := editA1.CloneVT()
+	editB.Name = "Dimmer B"
+	if _, _, err := ws.ApplyWorldOp(ctx, &PutTrackOp{
+		ObjectKey:        "timeline/offline",
+		Track:            editB,
+		ExpectedRevision: midRev,
+		Timestamp:        now,
+	}, ""); err != nil {
+		t.Fatalf("editor B edit failed: %v", err)
+	}
+	editA2 := editA1.CloneVT()
+	editA2.Name = "Dimmer A2"
+	if _, _, err := ws.ApplyWorldOp(ctx, &PutTrackOp{
+		ObjectKey:        "timeline/offline",
+		Track:            editA2,
+		ExpectedRevision: midRev,
+		Timestamp:        now,
+	}, ""); !errors.Is(err, ErrStaleRevision) {
+		t.Fatalf("expected ErrStaleRevision on conflicting reconnect, got %v", err)
+	}
+	latest, err := ReadTimeline(ctx, ws, "timeline/offline")
+	if err != nil || latest.GetTracks()[0].GetName() != "Dimmer B" {
+		t.Fatalf("expected Editor B preserved without silent overwrite, got %+v err=%v", latest, err)
+	}
+
+	// After reading latestRev, Editor A resolves explicitly at latestRev and commits cleanly.
+	latestRev, _, err := world.GetObjectRev(ctx, ws, "timeline/offline")
+	if err != nil {
+		t.Fatalf("get latest rev: %v", err)
+	}
+	if _, _, err := ws.ApplyWorldOp(ctx, &PutTrackOp{
+		ObjectKey:        "timeline/offline",
+		Track:            editA2,
+		ExpectedRevision: latestRev,
+		Timestamp:        now,
+	}, ""); err != nil {
+		t.Fatalf("resolved conflict edit failed: %v", err)
+	}
+	finalTL, err := ReadTimeline(ctx, ws, "timeline/offline")
+	if err != nil || finalTL.GetTracks()[0].GetName() != "Dimmer A2" {
+		t.Fatalf("expected resolved edit A2, got %+v err=%v", finalTL, err)
+	}
 }

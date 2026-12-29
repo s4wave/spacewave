@@ -258,3 +258,108 @@ export function compareTrackRecording(
     maxDiffSimulated,
   }
 }
+
+// RecordingSampleAtView describes one scrubbed timeline offset against a
+// Track's recording reference, returning either a real recorded sample or an
+// explicit gap without fabricating interpolated observations.
+export type RecordingSampleAtView =
+  | {
+      kind: 'sample'
+      sourceKey: string
+      label: string
+      channel: string
+      offsetNs: bigint
+      sampleOffsetNs: bigint
+      exactMatch: boolean
+      recorded: number
+      simulated?: number
+    }
+  | {
+      kind: 'gap'
+      sourceKey: string
+      label: string
+      channel: string
+      offsetNs: bigint
+      lastObservedOffsetNs?: bigint
+      lastRecorded?: number
+      simulated?: number
+    }
+
+// recordingSampleAt evaluates track's linked recording at atNs on the single
+// timeline clock without interpolating across missing samples. It mirrors Go
+// sdk/timeline.EvaluateRecordingAt.
+export function recordingSampleAt(
+  track: Track,
+  atNs: bigint,
+): RecordingSampleAtView | null {
+  // Return null when no recording reference is attached.
+  const ref = track.recordingRef
+  if (!ref || !ref.sourceKey) return null
+  const clockOffset = ref.clockOffsetNs ?? 0n
+  const maxGap = ref.maxGapNs ?? 0n
+  const channel = ref.channel ?? ''
+  const label = ref.label || ref.sourceKey
+  const simulated = evaluateControlTrack(track, atNs, channel || undefined)
+
+  // Scan aligned samples for an exact hit, contiguous present coverage, or gap.
+  let havePrev = false
+  let prevT = 0n
+  let prevVal = 0
+  let gapAfter = false
+  for (const sample of ref.samples ?? []) {
+    const t = (sample.offsetNs ?? 0n) + clockOffset
+    if (!sample.present) {
+      if (t < atNs) {
+        gapAfter = true
+        continue
+      }
+      break
+    }
+    if (t === atNs) {
+      return {
+        kind: 'sample',
+        sourceKey: ref.sourceKey,
+        label,
+        channel,
+        offsetNs: atNs,
+        sampleOffsetNs: t,
+        exactMatch: true,
+        recorded: sample.value ?? 0,
+        simulated,
+      }
+    }
+    if (t < atNs) {
+      havePrev = true
+      prevT = t
+      prevVal = sample.value ?? 0
+      gapAfter = false
+      continue
+    }
+    if (havePrev && !gapAfter && (maxGap <= 0n || t - prevT <= maxGap)) {
+      return {
+        kind: 'sample',
+        sourceKey: ref.sourceKey,
+        label,
+        channel,
+        offsetNs: atNs,
+        sampleOffsetNs: prevT,
+        exactMatch: false,
+        recorded: prevVal,
+        simulated,
+      }
+    }
+    break
+  }
+
+  // Return an explicit gap with the last real observation before atNs, if any.
+  return {
+    kind: 'gap',
+    sourceKey: ref.sourceKey,
+    label,
+    channel,
+    offsetNs: atNs,
+    lastObservedOffsetNs: havePrev ? prevT : undefined,
+    lastRecorded: havePrev ? prevVal : undefined,
+    simulated,
+  }
+}

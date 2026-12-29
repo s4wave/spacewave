@@ -13,18 +13,33 @@ import (
 // World from looping a reader.
 const maxFrameDepth = 256
 
-// Validate requires the Flowgraph, the node and the port.
+// validateRawIdentifier rejects empty strings and raw ASCII control bytes
+// before any trimming so delimiters such as newlines cannot corrupt keys.
+func validateRawIdentifier(field, raw string) error {
+	if len(raw) == 0 {
+		return errors.Errorf("%s is empty", field)
+	}
+	for i := range len(raw) {
+		b := raw[i]
+		if b < 0x20 || b == 0x7f {
+			return errors.Errorf("%s contains control byte 0x%02x", field, b)
+		}
+	}
+	return nil
+}
+
+// Validate requires the Flowgraph, the node and the port with no control bytes.
 func (l *LivePose) Validate() error {
 	if len(l.GetFlowgraphKey()) == 0 {
 		return errors.Wrap(world.ErrEmptyObjectKey, "live pose flowgraph")
 	}
-	if len(l.GetNodeId()) == 0 {
-		return errors.New("live pose node id is empty")
+	if err := validateRawIdentifier("live pose flowgraph", l.GetFlowgraphKey()); err != nil {
+		return err
 	}
-	if len(l.GetPort()) == 0 {
-		return errors.New("live pose port is empty")
+	if err := validateRawIdentifier("live pose node id", l.GetNodeId()); err != nil {
+		return err
 	}
-	return nil
+	return validateRawIdentifier("live pose port", l.GetPort())
 }
 
 // AllLivePoses returns the deduplicated live pose feeds attached to f,
@@ -136,6 +151,96 @@ func ResolveFrame(ctx context.Context, ws world.WorldState, key string) (*Resolv
 		key = parent
 	}
 	return nil, errors.Errorf("spatial frame %q is more than %d frames below its root", key, maxFrameDepth)
+}
+
+// ResolveFrameInReference resolves frameKey into referenceFrameKey using only
+// read-only World lookups. Both frames must belong to the same SpatialFrame
+// tree; ToRoot maps frameKey directly into referenceFrameKey's coordinates.
+func ResolveFrameInReference(
+	ctx context.Context,
+	ws world.WorldState,
+	frameKey string,
+	referenceFrameKey string,
+) (*ResolvedFrame, error) {
+	// Reject empty or control-byte frame keys before reading World state.
+	if err := validateRawIdentifier("spatial frame key", frameKey); err != nil {
+		return nil, err
+	}
+	if err := validateRawIdentifier("reference frame key", referenceFrameKey); err != nil {
+		return nil, err
+	}
+
+	// Resolve both frames up to their common tree root without mutating World.
+	frameRes, err := ResolveFrame(ctx, ws, frameKey)
+	if err != nil {
+		return nil, err
+	}
+	refRes, err := ResolveFrame(ctx, ws, referenceFrameKey)
+	if err != nil {
+		return nil, err
+	}
+	if frameRes.Root != refRes.Root {
+		return nil, errors.Errorf("spatial frames %q and %q do not share a root frame", frameKey, referenceFrameKey)
+	}
+
+	// Compose inverse(ref->root) * (frame->root) to express frame in ref coordinates.
+	return &ResolvedFrame{
+		Root:   referenceFrameKey,
+		ToRoot: refRes.ToRoot.Inverse().Compose(frameRes.ToRoot),
+		Live:   frameRes.Live || refRes.Live,
+	}, nil
+}
+
+// ResolveParentInReference resolves the parent frame of frameKey into
+// referenceFrameKey using only read-only World lookups. Composing the returned
+// transform with a live Pose of frameKey expresses that observation in
+// referenceFrameKey's coordinates.
+func ResolveParentInReference(
+	ctx context.Context,
+	ws world.WorldState,
+	frameKey string,
+	referenceFrameKey string,
+) (*Transform, error) {
+	// Validate both keys before querying the frame tree.
+	if err := validateRawIdentifier("spatial frame key", frameKey); err != nil {
+		return nil, err
+	}
+	if err := validateRawIdentifier("reference frame key", referenceFrameKey); err != nil {
+		return nil, err
+	}
+
+	// Look up frameKey's parent frame; a root frame maps through itself.
+	parent, found, err := world.LookupGraphObjectKey(ctx, ws, frameKey, PredSpatialParent.String())
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		if frameKey == referenceFrameKey {
+			if _, err := ReadSpatialFrame(ctx, ws, frameKey); err != nil {
+				return nil, err
+			}
+			return IdentityTransform(), nil
+		}
+		res, err := ResolveFrameInReference(ctx, ws, frameKey, referenceFrameKey)
+		if err != nil {
+			return nil, err
+		}
+		return res.ToRoot, nil
+	}
+	if parent == referenceFrameKey {
+		if _, err := ReadSpatialFrame(ctx, ws, frameKey); err != nil {
+			return nil, err
+		}
+		if _, err := ReadSpatialFrame(ctx, ws, referenceFrameKey); err != nil {
+			return nil, err
+		}
+		return IdentityTransform(), nil
+	}
+	res, err := ResolveFrameInReference(ctx, ws, parent, referenceFrameKey)
+	if err != nil {
+		return nil, err
+	}
+	return res.ToRoot, nil
 }
 
 // PlacedFrame returns the SpatialFrame the object at key is placed in.

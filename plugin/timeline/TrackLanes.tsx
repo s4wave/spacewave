@@ -12,9 +12,11 @@ import { cn } from '@s4wave/web/style/utils.js'
 
 import {
   isNormalizedControlClip,
+  listPendingEdits,
   type DragPreview,
   type KeyframeSelection,
   type LaneEditorState,
+  type PendingTrackEdit,
 } from './lane-editor.js'
 import type { PlayheadClock } from './playhead-clock.js'
 import { PoseGapReplayBand } from './PoseGapReplayBand.js'
@@ -421,20 +423,111 @@ function RecordingOverlay({
   )
 }
 
+// PendingEditRow renders recovery buttons for one preserved offline or
+// conflicted track edit.
+function PendingEditRow({
+  pending,
+  showTrackLabel,
+  saving,
+  onRetryPending,
+  onResolveConflictKeepMine,
+  onDiscardPending,
+}: {
+  pending: PendingTrackEdit
+  showTrackLabel: boolean
+  saving: boolean
+  onRetryPending?: (trackId?: string) => void
+  onResolveConflictKeepMine?: (trackId?: string) => void
+  onDiscardPending?: (trackId?: string) => void
+}) {
+  const suffix = showTrackLabel ? ` (${pending.trackId})` : ''
+  return (
+    <span className="inline-flex items-center gap-1">
+      {pending.status === 'queued-offline' && onRetryPending && (
+        <button
+          type="button"
+          disabled={saving}
+          className="border-border bg-background text-foreground hover:bg-background-deep rounded border px-2 py-0.5 disabled:opacity-50"
+          onClick={() => onRetryPending(pending.trackId)}
+        >
+          Retry save{suffix}
+        </button>
+      )}
+      {pending.status === 'conflict' && onResolveConflictKeepMine && (
+        <button
+          type="button"
+          disabled={saving}
+          className="border-border bg-background text-foreground hover:bg-background-deep rounded border px-2 py-0.5 disabled:opacity-50"
+          onClick={() => onResolveConflictKeepMine(pending.trackId)}
+        >
+          Save over latest{suffix}
+        </button>
+      )}
+      {onDiscardPending && (
+        <button
+          type="button"
+          disabled={saving}
+          className="border-border bg-background text-foreground hover:bg-background-deep rounded border px-2 py-0.5 disabled:opacity-50"
+          onClick={() => onDiscardPending(pending.trackId)}
+        >
+          Discard local{suffix}
+        </button>
+      )}
+    </span>
+  )
+}
+
+// PendingEditActions renders recovery controls for all preserved offline or
+// conflicted local track edits.
+function PendingEditActions({
+  editor,
+  onRetryPending,
+  onResolveConflictKeepMine,
+  onDiscardPending,
+}: {
+  editor?: LaneEditorState
+  onRetryPending?: (trackId?: string) => void
+  onResolveConflictKeepMine?: (trackId?: string) => void
+  onDiscardPending?: (trackId?: string) => void
+}) {
+  const list = editor ? listPendingEdits(editor.pendingEdits) : []
+  if (list.length === 0) return null
+  return (
+    <>
+      {list.map((pending) => (
+        <PendingEditRow
+          key={pending.trackId}
+          pending={pending}
+          showTrackLabel={list.length > 1}
+          saving={Boolean(editor?.saving)}
+          onRetryPending={onRetryPending}
+          onResolveConflictKeepMine={onResolveConflictKeepMine}
+          onDiscardPending={onDiscardPending}
+        />
+      ))}
+    </>
+  )
+}
+
 // LaneToolbar renders curve interpolation buttons, undo, and save notices.
 function LaneToolbar({
   editor,
   onChangeInterpolation,
   onUndo,
+  onRetryPending,
+  onResolveConflictKeepMine,
+  onDiscardPending,
 }: {
   editor?: LaneEditorState
   onChangeInterpolation?: (mode: CurveInterpolation) => void
   onUndo?: () => void
+  onRetryPending?: (trackId?: string) => void
+  onResolveConflictKeepMine?: (trackId?: string) => void
+  onDiscardPending?: (trackId?: string) => void
 }) {
   const show =
     Boolean(onChangeInterpolation || onUndo) ||
-    Boolean(editor?.selected) ||
-    Boolean(editor?.notice)
+    Boolean(editor?.selected || editor?.notice || (editor && Object.keys(editor.pendingEdits).length > 0))
   if (!show) return null
   return (
     <div className="border-border bg-background-secondary flex flex-wrap items-center gap-2 border-b px-2 py-1">
@@ -468,6 +561,12 @@ function LaneToolbar({
           Undo
         </button>
       )}
+      <PendingEditActions
+        editor={editor}
+        onRetryPending={onRetryPending}
+        onResolveConflictKeepMine={onResolveConflictKeepMine}
+        onDiscardPending={onDiscardPending}
+      />
       {editor?.notice && (
         <div role="alert" className="text-danger text-xs font-medium">
           {editor.notice}
@@ -526,6 +625,9 @@ export function TrackLanes({
   onDragCancel,
   onChangeInterpolation,
   onUndo,
+  onRetryPending,
+  onResolveConflictKeepMine,
+  onDiscardPending,
   loopRange,
   poseReplay,
 }: {
@@ -541,6 +643,9 @@ export function TrackLanes({
   onDragCancel?: () => void
   onChangeInterpolation?: (mode: CurveInterpolation) => void
   onUndo?: () => void
+  onRetryPending?: (trackId?: string) => void
+  onResolveConflictKeepMine?: (trackId?: string) => void
+  onDiscardPending?: (trackId?: string) => void
   loopRange?: { startNs: bigint; endNs: bigint } | null
   poseReplay?: PoseReplaySeries
 }) {
@@ -570,6 +675,9 @@ export function TrackLanes({
         editor={editor}
         onChangeInterpolation={onChangeInterpolation}
         onUndo={onUndo}
+        onRetryPending={onRetryPending}
+        onResolveConflictKeepMine={onResolveConflictKeepMine}
+        onDiscardPending={onDiscardPending}
       />
       <div className="flex min-h-0 flex-1 overflow-auto">
         <div className="border-border bg-background-secondary sticky left-0 z-30 w-32 shrink-0 border-r">

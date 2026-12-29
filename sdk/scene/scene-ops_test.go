@@ -507,3 +507,107 @@ func TestAnchorAccuracyAndSource(t *testing.T) {
 		}
 	}
 }
+
+// TestResolveFrameInReferenceReadOnlyAndControlBytes verifies resolving one
+// tracked frame into two different Scene reference frames leaves World state
+// untouched and enforces pre-trim raw control-byte checks on LivePose and keys.
+func TestResolveFrameInReferenceReadOnlyAndControlBytes(t *testing.T) {
+	// Start a World with Scene ops and create two Scenes with distinct roots.
+	ctx := t.Context()
+	tb, err := world_testbed.Default(ctx, world_testbed.WithWorldVerbose(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tb.Release)
+	opc := world.NewLookupOpController("test-scene-ref", tb.EngineID, world.NewSchema(SceneTypes).LookupOp)
+	if _, err := tb.Bus.AddController(ctx, opc, nil); err != nil {
+		t.Fatal(err)
+	}
+	ws := world.NewEngineWorldState(tb.Engine, true)
+	now := timestamppb.Now()
+	if _, _, err := ws.ApplyWorldOp(ctx, &CreateSceneOp{ObjectKey: "scene/lab", Name: "Lab", Timestamp: now}, ""); err != nil {
+		t.Fatalf("create scene lab: %v", err)
+	}
+	if _, _, err := ws.ApplyWorldOp(ctx, &CreateSceneOp{ObjectKey: "scene/other", Name: "Other", Timestamp: now}, ""); err != nil {
+		t.Fatalf("create scene other: %v", err)
+	}
+
+	// Place frame/bench offset (10, 0, 0) under scene/lab/root and frame/rover under frame/bench.
+	labRoot := RootFrameKey("scene/lab")
+	otherRoot := RootFrameKey("scene/other")
+	if _, _, err := ws.ApplyWorldOp(ctx, &PlaceSpatialFrameOp{
+		FrameKey:  "frame/bench",
+		ParentKey: labRoot,
+		Transform: &Transform{Position: &Vec3{X: 10, Y: 0, Z: 0}, Orientation: &Quat{W: 1}, Scale: 1},
+		Timestamp: now,
+	}, ""); err != nil {
+		t.Fatalf("place bench: %v", err)
+	}
+	if _, _, err := ws.ApplyWorldOp(ctx, &PlaceSpatialFrameOp{
+		FrameKey:  "frame/rover",
+		ParentKey: "frame/bench",
+		Transform: &Transform{Position: &Vec3{X: 1, Y: 2, Z: 0}, Orientation: &Quat{W: 1}, Scale: 1},
+		LivePose:  &LivePose{FlowgraphKey: "fg/lab", NodeId: "tracker", Port: "poses"},
+		Timestamp: now,
+	}, ""); err != nil {
+		t.Fatalf("place rover: %v", err)
+	}
+
+	// Capture the World seqno before read-only reference resolution.
+	beforeSeqno, err := ws.GetSeqno(ctx)
+	if err != nil {
+		t.Fatalf("get seqno before: %v", err)
+	}
+
+	// Resolve frame/rover and its parent into both scene/lab/root and frame/bench.
+	parentInLab, err := ResolveParentInReference(ctx, ws, "frame/rover", labRoot)
+	if err != nil {
+		t.Fatalf("resolve parent in lab: %v", err)
+	}
+	parentInBench, err := ResolveParentInReference(ctx, ws, "frame/rover", "frame/bench")
+	if err != nil {
+		t.Fatalf("resolve parent in bench: %v", err)
+	}
+	if math.Abs(parentInLab.GetPosition().GetX()-10) > 1e-9 || math.Abs(parentInBench.GetPosition().GetX()) > 1e-9 {
+		t.Fatalf("parent offsets: lab=%v bench=%v", parentInLab.GetPosition(), parentInBench.GetPosition())
+	}
+	inLab, err := ResolveFrameInReference(ctx, ws, "frame/rover", labRoot)
+	if err != nil {
+		t.Fatalf("resolve frame in lab: %v", err)
+	}
+	inBench, err := ResolveFrameInReference(ctx, ws, "frame/rover", "frame/bench")
+	if err != nil {
+		t.Fatalf("resolve frame in bench: %v", err)
+	}
+	if math.Abs(inLab.ToRoot.GetPosition().GetX()-11) > 1e-9 || math.Abs(inBench.ToRoot.GetPosition().GetX()-1) > 1e-9 {
+		t.Fatalf("frame positions: lab=%v bench=%v", inLab.ToRoot.GetPosition(), inBench.ToRoot.GetPosition())
+	}
+	if _, err := ResolveFrameInReference(ctx, ws, "frame/rover", otherRoot); err == nil {
+		t.Fatal("expected error for disconnected frame trees")
+	}
+	if _, err := ResolveParentInReference(ctx, ws, "frame/nonexistent", "frame/nonexistent"); err == nil {
+		t.Fatal("expected error for nonexistent frame when frameKey == referenceFrameKey")
+	}
+
+	// Confirm read-only opens left World state completely unmutated.
+	afterSeqno, err := ws.GetSeqno(ctx)
+	if err != nil {
+		t.Fatalf("get seqno after: %v", err)
+	}
+	if afterSeqno != beforeSeqno {
+		t.Fatalf("read-only resolution mutated World seqno: before=%d after=%d", beforeSeqno, afterSeqno)
+	}
+
+	// Enforce pre-trim raw control-byte checks on LivePose and reference keys.
+	for _, bad := range []string{"\nfg/lab", "fg/lab\n", "fg\x00lab", "fg\x1blab", "fg\x7flab"} {
+		if err := (&LivePose{FlowgraphKey: bad, NodeId: "tracker", Port: "poses"}).Validate(); err == nil {
+			t.Fatalf("expected LivePose control-byte error for %q", bad)
+		}
+		if _, err := ResolveFrameInReference(ctx, ws, bad, labRoot); err == nil {
+			t.Fatalf("expected ResolveFrameInReference control-byte error for %q", bad)
+		}
+		if _, err := ResolveParentInReference(ctx, ws, "frame/rover", bad); err == nil {
+			t.Fatalf("expected ResolveParentInReference control-byte error for %q", bad)
+		}
+	}
+}

@@ -442,6 +442,12 @@ export interface PoseComparison {
    * estimate input lacks calibration.
    */
   missingCalibration?: boolean
+  /**
+   * ReferenceFrameKey optionally names the coordinate frame of reference in
+   * which observations and estimates transforms are expressed. Empty means
+   * transforms remain local to frame_key's immediate parent frame.
+   */
+  referenceFrameKey?: string
 }
 
 export const PoseComparison: MessageType<PoseComparison> =
@@ -454,5 +460,6 @@ export const PoseComparison: MessageType<PoseComparison> =
       [4, 'estimates', 11, 1, ComparedEstimate.codec],
       [5, 'disagreements', 11, 1, SourceDisagreement.codec],
       [6, 'missing_calibration', 8],
+      [7, 'reference_frame_key', 9],
     ],
   )

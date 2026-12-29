@@ -9,8 +9,95 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
+	"github.com/pkg/errors"
 	s4wave_scene "github.com/s4wave/spacewave/sdk/scene"
 )
+
+// validateRawControlBytes rejects raw ASCII control bytes before any trimming.
+func validateRawControlBytes(field, raw string) error {
+	for i := range len(raw) {
+		b := raw[i]
+		if b < 0x20 || b == 0x7f {
+			return errors.Errorf("%s contains control byte 0x%02x", field, b)
+		}
+	}
+	return nil
+}
+
+// CompareAtInReference builds a PoseComparison for frameKey expressed in
+// referenceFrameKey by composing parentToRef onto cloned observation and
+// estimate transforms without mutating caller inputs.
+func CompareAtInReference(
+	frameKey string,
+	referenceFrameKey string,
+	parentToRef *s4wave_scene.Transform,
+	pinnedAt time.Time,
+	observations []*Pose,
+	estimates []*PoseEstimate,
+	staleAfter time.Duration,
+) (*PoseComparison, error) {
+	// Validate frame and reference keys against empty or control-byte values.
+	if len(frameKey) == 0 {
+		return nil, errors.New("frame key is empty")
+	}
+	if err := validateRawControlBytes("frame key", frameKey); err != nil {
+		return nil, err
+	}
+	if err := validateRawControlBytes("reference frame key", referenceFrameKey); err != nil {
+		return nil, err
+	}
+
+	// Clone and map raw observations into referenceFrameKey without mutating inputs.
+	mappedObs := make([]*Pose, 0, len(observations))
+	for _, obs := range observations {
+		if obs == nil || (obs.GetFrameKey() != "" && obs.GetFrameKey() != frameKey) {
+			continue
+		}
+		if err := validateRawControlBytes("observation source", obs.GetSource()); err != nil {
+			return nil, err
+		}
+		if err := validateRawControlBytes("observation calibration rev", obs.GetCalibrationRev()); err != nil {
+			return nil, err
+		}
+		cloned := obs.CloneVT()
+		if parentToRef.SizeVT() != 0 && cloned.GetTransform().SizeVT() != 0 {
+			cloned.Transform = parentToRef.Compose(cloned.GetTransform())
+		}
+		mappedObs = append(mappedObs, cloned)
+	}
+
+	// Clone and map separate estimates into referenceFrameKey without mutating inputs.
+	mappedEst := make([]*PoseEstimate, 0, len(estimates))
+	for _, est := range estimates {
+		if est == nil || (est.GetFrameKey() != "" && est.GetFrameKey() != frameKey) {
+			continue
+		}
+		if err := validateRawControlBytes("estimate source", est.GetSource()); err != nil {
+			return nil, err
+		}
+		if err := validateRawControlBytes("estimate rule", est.GetRule()); err != nil {
+			return nil, err
+		}
+		for _, in := range est.GetInputs() {
+			if err := validateRawControlBytes("estimate input source", in.GetSource()); err != nil {
+				return nil, err
+			}
+			if err := validateRawControlBytes("estimate input calibration rev", in.GetCalibrationRev()); err != nil {
+				return nil, err
+			}
+		}
+		cloned := est.CloneVT()
+		if parentToRef.SizeVT() != 0 && cloned.GetTransform().SizeVT() != 0 {
+			cloned.Transform = parentToRef.Compose(cloned.GetTransform())
+		}
+		mappedEst = append(mappedEst, cloned)
+	}
+
+	// Build the comparison and stamp the reference frame key.
+	comparison := CompareAt(frameKey, pinnedAt, mappedObs, mappedEst, staleAfter)
+	comparison.ReferenceFrameKey = referenceFrameKey
+	return comparison, nil
+}
 
 // CompareAt builds a PoseComparison for frameKey at pinnedAt from the raw
 // source observations and separate estimates. Observations older than
@@ -23,15 +110,25 @@ func CompareAt(
 	estimates []*PoseEstimate,
 	staleAfter time.Duration,
 ) *PoseComparison {
-	// Evaluate each raw observation against pinnedAt in sorted source order.
-	pinnedMs := pinnedAt.UnixMilli()
-	obsList := make([]*ComparedObservation, 0, len(observations))
-	missingBySource := make(map[string]bool, len(observations))
-	anyMissingCal := false
+	// Deduplicate observations per source keeping the newest capture time.
+	latestObs := make(map[string]*Pose, len(observations))
 	for _, obs := range observations {
 		if obs == nil || (obs.GetFrameKey() != "" && obs.GetFrameKey() != frameKey) {
 			continue
 		}
+		prev := latestObs[obs.GetSource()]
+		if prev != nil && obs.GetCapturedAt().AsTime().Before(prev.GetCapturedAt().AsTime()) {
+			continue
+		}
+		latestObs[obs.GetSource()] = obs
+	}
+
+	// Evaluate each raw observation against pinnedAt in sorted source order.
+	pinnedMs := pinnedAt.UnixMilli()
+	obsList := make([]*ComparedObservation, 0, len(latestObs))
+	missingBySource := make(map[string]bool, len(latestObs))
+	anyMissingCal := false
+	for _, obs := range latestObs {
 		co := buildComparedObservation(obs, pinnedMs, staleAfter)
 		obsList = append(obsList, co)
 		missingBySource[co.GetSource()] = co.GetMissingCalibration()
@@ -43,12 +140,22 @@ func CompareAt(
 		return cmp.Compare(a.GetSource(), b.GetSource())
 	})
 
-	// Evaluate each separate estimate and flag missing calibration on any input.
-	estList := make([]*ComparedEstimate, 0, len(estimates))
+	// Deduplicate separate estimates per source keeping the newest capture time.
+	latestEst := make(map[string]*PoseEstimate, len(estimates))
 	for _, est := range estimates {
 		if est == nil || (est.GetFrameKey() != "" && est.GetFrameKey() != frameKey) {
 			continue
 		}
+		prev := latestEst[est.GetSource()]
+		if prev != nil && est.GetCapturedAt().AsTime().Before(prev.GetCapturedAt().AsTime()) {
+			continue
+		}
+		latestEst[est.GetSource()] = est
+	}
+
+	// Evaluate each separate estimate and flag missing calibration on any input.
+	estList := make([]*ComparedEstimate, 0, len(latestEst))
+	for _, est := range latestEst {
 		ce := buildComparedEstimate(est, pinnedMs, staleAfter, missingBySource)
 		estList = append(estList, ce)
 		if ce.GetMissingCalibration() {
@@ -198,11 +305,16 @@ func FormatAge(ageMs int64) string {
 // showing the frame, pinned time, sources, positions, ages, confidence,
 // calibration status, pairwise distances apart and separate estimates.
 func FormatComparison(c *PoseComparison) string {
-	// Write header with frame key, pinned time and units.
+	// Write header with frame key, optional reference frame, pinned time and units.
 	var b strings.Builder
 	b.WriteString("Frame: ")
 	b.WriteString(c.GetFrameKey())
 	b.WriteByte('\n')
+	if ref := c.GetReferenceFrameKey(); ref != "" {
+		b.WriteString("Reference frame: ")
+		b.WriteString(ref)
+		b.WriteByte('\n')
+	}
 	b.WriteString("Pinned at: ")
 	if c.GetPinnedAt().SizeVT() != 0 {
 		b.WriteString(c.GetPinnedAt().AsTime().UTC().Format("2006-01-02T15:04:05.000Z"))
@@ -211,17 +323,28 @@ func FormatComparison(c *PoseComparison) string {
 	}
 	b.WriteString(" (units: m)\n")
 
-	// Surface missing calibration up front when any source lacks calibration.
+	// Surface missing calibration up front across both raw observations and estimate inputs.
 	var uncalibrated []string
 	for _, obs := range c.GetObservations() {
 		if obs.GetMissingCalibration() {
 			uncalibrated = append(uncalibrated, sourceLabel(obs.GetSource()))
 		}
 	}
+	for _, est := range c.GetEstimates() {
+		for _, in := range est.GetInputs() {
+			if in.GetCalibrationRev() == "" {
+				uncalibrated = append(uncalibrated, sourceLabel(in.GetSource()))
+			}
+		}
+	}
+	slices.Sort(uncalibrated)
+	uncalibrated = slices.Compact(uncalibrated)
 	if len(uncalibrated) != 0 {
 		b.WriteString("Warning: missing calibration on ")
 		b.WriteString(strings.Join(uncalibrated, ", "))
 		b.WriteByte('\n')
+	} else if c.GetMissingCalibration() {
+		b.WriteString("Warning: missing calibration\n")
 	}
 
 	// Write raw observations with position, age, confidence, calibration and status.

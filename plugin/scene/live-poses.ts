@@ -86,7 +86,19 @@ export interface LiveFeedSnapshot {
   capturedAt?: number
   ageMs?: number
   source?: string
+  calibrationRev?: string
+  missingCalibration?: boolean
   message?: string
+}
+
+// hasRawControlBytes reports whether raw contains any ASCII control byte
+// before trimming, protecting composite track keys from delimiter injection.
+export function hasRawControlBytes(raw: string): boolean {
+  for (let i = 0; i < raw.length; i += 1) {
+    const code = raw.charCodeAt(i)
+    if (code < 0x20 || code === 0x7f) return true
+  }
+  return false
 }
 
 // isStoppedLiveState reports whether view represents a stopped, offline or
@@ -109,6 +121,13 @@ export function allLivePoses(frame: SpatialFrame | undefined): LivePose[] {
   const out: LivePose[] = []
   const add = (live: LivePose | undefined) => {
     if (!live?.flowgraphKey || !live.nodeId || !live.port) return
+    if (
+      hasRawControlBytes(live.flowgraphKey) ||
+      hasRawControlBytes(live.nodeId) ||
+      hasRawControlBytes(live.port)
+    ) {
+      return
+    }
     const key = trackKey(live)
     if (seen.has(key)) return
     seen.add(key)
@@ -358,6 +377,8 @@ export class LivePoses {
       capturedAt: obs.capturedAt,
       ageMs,
       source: obs.source,
+      calibrationRev: obs.calibrationRev,
+      missingCalibration: obs.calibrationRev === '',
       message,
     }
   }
@@ -462,6 +483,7 @@ export class LivePoses {
         this.newest = capturedAt
         this.newestReceivedAt = now
       }
+      const calibrationRev = pose.calibrationRev ?? ''
       const prev = track.observations.get(frameKey)?.get(source)
       let freshUntil = prev?.freshUntil ?? 0
       let receivedAt = prev?.receivedAt ?? now
@@ -469,6 +491,9 @@ export class LivePoses {
         if (freshUntil <= now) turned = true
         freshUntil = now + FRESH_MS
         receivedAt = now
+      }
+      if (prev && prev.calibrationRev !== calibrationRev) {
+        turned = true
       }
       let bySource = observations.get(frameKey)
       if (!bySource) {
@@ -483,7 +508,7 @@ export class LivePoses {
         receivedAt,
         freshUntil,
         confidence: pose.confidence,
-        calibrationRev: pose.calibrationRev ?? '',
+        calibrationRev,
       })
     }
 
@@ -497,6 +522,7 @@ export class LivePoses {
         this.newest = capturedAt
         this.newestReceivedAt = now
       }
+      const inputs = est.inputs ?? []
       const prev = track.estimates.get(frameKey)?.get(source)
       let freshUntil = prev?.freshUntil ?? 0
       let receivedAt = prev?.receivedAt ?? now
@@ -504,6 +530,17 @@ export class LivePoses {
         if (freshUntil <= now) turned = true
         freshUntil = now + FRESH_MS
         receivedAt = now
+      }
+      if (
+        prev &&
+        (prev.inputs.length !== inputs.length ||
+          prev.inputs.some(
+            (item, idx) =>
+              (item.calibrationRev ?? '') !==
+              (inputs[idx]?.calibrationRev ?? ''),
+          ))
+      ) {
+        turned = true
       }
       let bySource = estimates.get(frameKey)
       if (!bySource) {
@@ -519,7 +556,7 @@ export class LivePoses {
         freshUntil,
         confidence: est.confidence,
         rule: est.rule ?? '',
-        inputs: est.inputs ?? [],
+        inputs,
         flowgraphKey: est.flowgraphKey ?? '',
         nodeId: est.nodeId ?? '',
       })

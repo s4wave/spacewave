@@ -357,3 +357,102 @@ func TestContinuousFittedStreamRemainsObserved(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestCompareAtInReferencePersistedTwoScenesSignalLoss verifies persisted
+// multi-source observations and estimates evaluate cleanly across two reference
+// frames after signal loss without mutating World state on read-only open.
+func TestCompareAtInReferencePersistedTwoScenesSignalLoss(t *testing.T) {
+	// Start an isolated World testbed and record two sources plus a separate estimate.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	tb, err := testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Release()
+
+	const key = "timeseries/two-scenes"
+	conf := timeseries.Config{StatusKey: s4wave_timeseries.StatusKey(), Encoding: encoding(0.001, 0.1)}
+	store, rec, err := openStore(ctx, tb.Engine, key, conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.UnixMilli(10_000).UTC()
+	cam := &posetrack.Pose{
+		FrameKey:       "frame/rover",
+		Source:         "cam-ceiling",
+		Transform:      &s4wave_scene.Transform{Position: &s4wave_scene.Vec3{X: 1.0, Y: 0.5, Z: 0.0}, Orientation: &s4wave_scene.Quat{W: 1}, Scale: 1},
+		CapturedAt:     timestamppb.New(base),
+		Confidence:     new(0.92),
+		CalibrationRev: "cal-1",
+	}
+	odom := &posetrack.Pose{
+		FrameKey:       "frame/rover",
+		Source:         "rover-odom",
+		Transform:      &s4wave_scene.Transform{Position: &s4wave_scene.Vec3{X: 1.5, Y: 0.5, Z: 0.0}, Orientation: &s4wave_scene.Quat{W: 1}, Scale: 1},
+		CapturedAt:     timestamppb.New(base),
+		CalibrationRev: "",
+	}
+	est := &posetrack.PoseEstimate{
+		FrameKey:   "frame/rover",
+		Source:     "est/fused",
+		Rule:       "prefer-calibrated",
+		Transform:  &s4wave_scene.Transform{Position: &s4wave_scene.Vec3{X: 1.0, Y: 0.5, Z: 0.0}, Orientation: &s4wave_scene.Quat{W: 1}, Scale: 1},
+		CapturedAt: timestamppb.New(base),
+		Inputs: []*posetrack.PoseEstimateInput{
+			{FrameKey: "frame/rover", Source: "cam-ceiling", CapturedAt: timestamppb.New(base), CalibrationRev: "cal-1"},
+			{FrameKey: "frame/rover", Source: "rover-odom", CapturedAt: timestamppb.New(base), CalibrationRev: ""},
+		},
+	}
+	if err := rec.applyUnit([]*posetrack.Pose{cam, odom}, []*posetrack.PoseEstimate{est}); err != nil {
+		t.Fatalf("apply unit: %v", err)
+	}
+	if _, err := timeseries.CommitStores(ctx, tb.Engine, store); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+
+	// Reopen read-only in two different reference frames after 4 s signal loss and verify seqno unchanged.
+	seqBefore, err := tb.WorldState.GetSeqno(ctx)
+	if err != nil {
+		t.Fatalf("seq before: %v", err)
+	}
+	pinned := base.Add(4 * time.Second)
+	labOffset := &s4wave_scene.Transform{Position: &s4wave_scene.Vec3{X: 10, Y: 0, Z: 0}, Orientation: &s4wave_scene.Quat{W: 1}, Scale: 1}
+	var cmpLab, cmpBench *posetrack.PoseComparison
+	err = world.ExecTransaction(ctx, tb.Engine, false, func(ctx context.Context, ws world.WorldState) error {
+		return s4wave_timeseries.Access(ctx, ws, key, func(kv kvtx.Tx) error {
+			r := timeseries.NewReader(kv)
+			var readErr error
+			cmpLab, readErr = CompareAtInReference(ctx, r, "frame/rover", "scene/lab/root", labOffset, pinned)
+			if readErr != nil {
+				return readErr
+			}
+			cmpBench, readErr = CompareAtInReference(ctx, r, "frame/rover", "frame/bench", s4wave_scene.IdentityTransform(), pinned)
+			return readErr
+		})
+	})
+	if err != nil {
+		t.Fatalf("read-only compare: %v", err)
+	}
+	seqAfter, err := tb.WorldState.GetSeqno(ctx)
+	if err != nil {
+		t.Fatalf("seq after: %v", err)
+	}
+	if seqAfter != seqBefore {
+		t.Fatalf("read-only persisted comparison mutated World seqno: %d -> %d", seqBefore, seqAfter)
+	}
+
+	// Verify both reference frames report stale status, 4.0 s age, distinct positions, and missing calibration.
+	if len(cmpLab.GetObservations()) != 2 || len(cmpLab.GetEstimates()) != 1 {
+		t.Fatalf("lab counts: obs=%d est=%d", len(cmpLab.GetObservations()), len(cmpLab.GetEstimates()))
+	}
+	if cmpLab.GetObservations()[0].GetStatus() != posetrack.ObservationStatus_OBSERVATION_STATUS_STALE || cmpLab.GetObservations()[0].GetAgeMs() != 4000 {
+		t.Fatalf("expected stale 4000 ms, got %v %d", cmpLab.GetObservations()[0].GetStatus(), cmpLab.GetObservations()[0].GetAgeMs())
+	}
+	if math.Abs(cmpLab.GetObservations()[0].GetTransform().GetPosition().GetX()-11.0) > 1e-2 || math.Abs(cmpBench.GetObservations()[0].GetTransform().GetPosition().GetX()-1.0) > 1e-2 {
+		t.Fatalf("positions mismatch: lab=%v bench=%v", cmpLab.GetObservations()[0].GetTransform().GetPosition().GetX(), cmpBench.GetObservations()[0].GetTransform().GetPosition().GetX())
+	}
+	if !cmpLab.GetMissingCalibration() || !cmpBench.GetMissingCalibration() {
+		t.Fatal("expected missing calibration warning in both scenes")
+	}
+}

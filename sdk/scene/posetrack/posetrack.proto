@@ -188,4 +188,8 @@ message PoseComparison {
   // MissingCalibration is true when any compared observation or linked
   // estimate input lacks calibration.
   bool missing_calibration = 6;
+  // ReferenceFrameKey optionally names the coordinate frame of reference in
+  // which observations and estimates transforms are expressed. Empty means
+  // transforms remain local to frame_key's immediate parent frame.
+  string reference_frame_key = 7;
 }

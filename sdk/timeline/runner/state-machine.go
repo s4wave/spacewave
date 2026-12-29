@@ -182,6 +182,22 @@ func (r *TimelineRun) MarkGateReleased(gateID string) {
 	r.releasedGates[gateID] = struct{}{}
 }
 
+// ReopenGatesFrom clears released gates at or after atNs while STOPPED or
+// SIMULATING so scrubbing backward in preview re-evaluates upcoming gates.
+func (r *TimelineRun) ReopenGatesFrom(atNs uint64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.state != TimelineRunState_TIMELINE_RUN_STATE_STOPPED &&
+		r.state != TimelineRunState_TIMELINE_RUN_STATE_SIMULATING {
+		return
+	}
+	for _, gate := range r.gates {
+		if gate.GetStartNs() >= atNs {
+			delete(r.releasedGates, gate.GetId())
+		}
+	}
+}
+
 // WrapTo moves the playhead to timelineNs while RUNNING or SIMULATING during a
 // loop wrap and clears released gates at or after reopenFromNs so gates inside
 // the loop interval are re-evaluated on each lap.

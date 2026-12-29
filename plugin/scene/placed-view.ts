@@ -1,3 +1,5 @@
+import { Matrix4, Quaternion, Vector3 } from 'three'
+
 import { CameraTypeID } from '@s4wave/sdk/camera/camera_typeid.pb.js'
 import type { PoseComparison } from '@s4wave/sdk/scene/posetrack/posetrack.pb.js'
 import type { LivePose, Transform } from '@s4wave/sdk/scene/scene.pb.js'
@@ -22,6 +24,7 @@ import {
   comparePosesAt,
   formatAgeMs,
   formatPosition,
+  transformInReferenceFrame,
 } from './pose-compare.js'
 import type { SceneHistory } from './pose-history.js'
 import type { SceneClock } from './scene-clock.js'
@@ -44,6 +47,10 @@ export interface PlacedView {
 // stopped, offline or stale.
 export interface LabelledMarker extends FrameMarker {
   label: string
+  referenceFrame?: string
+  liveSource?: string
+  liveCalibrationRev?: string
+  liveMissingCalibration?: boolean
   liveMessage?: string
   liveLastPosition?: Transform
   liveAgeMs?: number
@@ -66,34 +73,49 @@ export const liveLabels: Record<FrameView, string> = {
   gap: 'Not recorded',
 }
 
+// isNewerFeedSnapshot reports whether candidate supersedes current among feeds
+// with the same liveness tier, preferring a transform and newer capture time.
+function isNewerFeedSnapshot(
+  candidate: LiveFeedSnapshot,
+  current: LiveFeedSnapshot | undefined,
+): boolean {
+  if (!current) return true
+  if (candidate.transform && !current.transform) return true
+  if (!candidate.transform && current.transform) return false
+  const candAt = candidate.capturedAt ?? -Infinity
+  const currAt = current.capturedAt ?? -Infinity
+  if (candAt !== currAt) return candAt > currAt
+  return (candidate.source ?? '') < (current.source ?? '')
+}
+
 // selectFeedSnapshot chooses the representative live feed snapshot for a
-// tracked frame across all attached pose feeds: a live feed first, otherwise
-// the first feed that holds a last known transform, or the first feed.
+// tracked frame across all attached pose feeds: the newest live feed first,
+// otherwise the newest feed that holds a last known transform.
 function selectFeedSnapshot(
   poses: LivePoses,
   feeds: readonly LivePose[],
   frameKey: string,
 ): LiveFeedSnapshot | undefined {
+  let bestLive: LiveFeedSnapshot | undefined
   let fallback: LiveFeedSnapshot | undefined
   for (const feed of feeds) {
     const snap = poses.snapshot(feed, frameKey)
-    if (snap.state === 'live') return snap
-    if (!fallback || (!fallback.transform && snap.transform)) {
+    if (snap.state === 'live') {
+      if (isNewerFeedSnapshot(snap, bestLive)) bestLive = snap
+    } else if (isNewerFeedSnapshot(snap, fallback)) {
       fallback = snap
     }
   }
-  return fallback
+  return bestLive ?? fallback
 }
 
-// liveTransform reads each live frame's newest pose from poses.
+// liveTransform reads each live frame's pose from the exact winning feed
+// selected by selectFeedSnapshot so spatial matrices and readouts agree.
 function liveTransform(poses: LivePoses): LiveTransform {
   return (key, frame) => {
     const feeds = allLivePoses(frame)
-    for (const feed of feeds) {
-      const tr = poses.transform(feed, key)
-      if (tr) return tr
-    }
-    return undefined
+    if (feeds.length === 0) return undefined
+    return selectFeedSnapshot(poses, feeds, key)?.transform
   }
 }
 
@@ -108,11 +130,7 @@ function historyTransform(
     if (feeds.length === 0) return undefined
     const t = clock.time()
     if (t === undefined) {
-      for (const feed of feeds) {
-        const tr = poses.transform(feed, key)
-        if (tr) return tr
-      }
-      return undefined
+      return selectFeedSnapshot(poses, feeds, key)?.transform
     }
     for (const feed of feeds) {
       const tr = history.at(poses.recorder(feed), key, t)
@@ -180,16 +198,19 @@ export function placedView(
       ? selectFeedSnapshot(poses, feeds, source.key)
       : undefined
     if (feeds.length > 0) moved.add(frameKey)
-    const lastPosition: Transform | undefined = snap?.transform
-      ? {
-          position: {
-            x: pose.elements[12] ?? 0,
-            y: pose.elements[13] ?? 0,
-            z: pose.elements[14] ?? 0,
-          },
-          scale: 1,
-        }
-      : undefined
+    let lastPosition: Transform | undefined
+    if (snap?.transform) {
+      const pos = new Vector3()
+      const quat = new Quaternion()
+      const scl = new Vector3()
+      pose.decompose(pos, quat, scl)
+      const scale = (scl.x + scl.y + scl.z) / 3
+      lastPosition = {
+        position: { x: pos.x, y: pos.y, z: pos.z },
+        orientation: { x: quat.x, y: quat.y, z: quat.z, w: quat.w },
+        scale: Number.isFinite(scale) && scale > 0 ? scale : 1,
+      }
+    }
     for (const object of objects) {
       view.markers.push({
         id: `${frameKey} ${object.key}`,
@@ -199,6 +220,10 @@ export function placedView(
         matrix: pose,
         shape: markerShape(object),
         label: object.tag ? tagLabel(object.tag) : object.key,
+        referenceFrame: root,
+        liveSource: snap?.source,
+        liveCalibrationRev: snap?.calibrationRev,
+        liveMissingCalibration: snap?.missingCalibration,
         live: snap?.state,
         liveMessage: snap?.message,
         liveLastPosition: lastPosition,
@@ -264,10 +289,42 @@ export function buildSceneComparison(
   history: SceneHistory,
   poses: LivePoses,
   liveMode: boolean,
+  frames?: KeyedSet<PlacedFrame> | null,
+  root?: string,
 ): PoseComparison {
+  // Resolve the parent-to-root matrix when a Scene frame tree and root are supplied.
+  let parentMatrix: Matrix4 | null = null
+  let referenceFrameKey = ''
+  if (frames && root) {
+    const row = frames.rows.get(frameKey)
+    if (row) {
+      referenceFrameKey = root
+      if (frameKey === root || !row.parent || row.parent === root) {
+        parentMatrix = new Matrix4()
+      } else {
+        const parentTransform: LiveTransform = liveMode
+          ? liveTransform(poses)
+          : (key, frame) => {
+              const feeds = allLivePoses(frame)
+              if (feeds.length === 0) return undefined
+              for (const feed of feeds) {
+                const tr = history.at(poses.recorder(feed), key, pinnedAtMs)
+                if (tr) return tr
+              }
+              return history.observationsAt(key, pinnedAtMs)[0]?.transform
+            }
+        const resolved = composeFrames(frames, root, parentTransform, [
+          row.parent,
+        ]).get(row.parent)
+        if (resolved) parentMatrix = resolved
+      }
+    }
+  }
+
+  // Read recorded or live raw observations and map into root when resolved.
   const histObs = liveMode ? [] : history.observationsAt(frameKey, pinnedAtMs)
   const histEst = liveMode ? [] : history.estimatesAt(frameKey, pinnedAtMs)
-  const observations =
+  const rawObservations =
     histObs.length > 0
       ? histObs
       : poses.observations(frameKey).map((obs) => ({
@@ -278,7 +335,7 @@ export function buildSceneComparison(
           calibrationRev: obs.calibrationRev,
           stopped: poses.observationStopped(frameKey, obs.source),
         }))
-  const estimates =
+  const rawEstimates =
     histEst.length > 0
       ? histEst
       : poses.estimates(frameKey).map((est) => ({
@@ -292,7 +349,32 @@ export function buildSceneComparison(
           nodeId: est.nodeId,
           stopped: poses.estimateStopped(frameKey, est.source),
         }))
-  return comparePosesAt(frameKey, pinnedAtMs, observations, estimates)
+
+  // Express observation and estimate transforms in the Scene's reference frame.
+  const observations = parentMatrix
+    ? rawObservations.map((obs) => ({
+        ...obs,
+        transform: obs.transform
+          ? transformInReferenceFrame(parentMatrix, obs.transform)
+          : undefined,
+      }))
+    : rawObservations
+  const estimates = parentMatrix
+    ? rawEstimates.map((est) => ({
+        ...est,
+        transform: est.transform
+          ? transformInReferenceFrame(parentMatrix, est.transform)
+          : undefined,
+      }))
+    : rawEstimates
+  return comparePosesAt(
+    frameKey,
+    pinnedAtMs,
+    observations,
+    estimates,
+    undefined,
+    parentMatrix ? referenceFrameKey : '',
+  )
 }
 
 // stoppedFeedSummary formats one stopped, offline or stale marker's last

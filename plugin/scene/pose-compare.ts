@@ -1,3 +1,5 @@
+import { Matrix4, Quaternion, Vector3 } from 'three'
+
 import {
   ObservationStatus,
   type ComparedEstimate,
@@ -47,17 +49,50 @@ export interface EstimateSample {
 // comparePosesAt builds a PoseComparison for frameKey at pinnedAtMs from raw
 // source observations and separate linked estimates. The resulting proto
 // drives both the 3D Scene comparison overlay and the canonical text readout.
+// transformInReferenceFrame maps a parent-local Transform into a Scene's
+// reference frame using parentMatrix without mutating tr.
+export function transformInReferenceFrame(
+  parentMatrix: Matrix4,
+  tr: Transform,
+): Transform {
+  // Compose parentMatrix * localMatrix(tr) and decompose in 64-bit floats.
+  const composed = parentMatrix.clone().multiply(localMatrix(tr))
+  const pos = new Vector3()
+  const quat = new Quaternion()
+  const scl = new Vector3()
+  composed.decompose(pos, quat, scl)
+  const scale = (scl.x + scl.y + scl.z) / 3
+  return {
+    position: { x: pos.x, y: pos.y, z: pos.z },
+    orientation: { x: quat.x, y: quat.y, z: quat.z, w: quat.w },
+    scale: Number.isFinite(scale) && scale > 0 ? scale : 1,
+  }
+}
+
+// comparePosesAt builds a PoseComparison for frameKey at pinnedAtMs from raw
+// source observations and separate linked estimates, optionally recording the
+// referenceFrameKey in which transforms are expressed.
 export function comparePosesAt(
   frameKey: string,
   pinnedAtMs: number,
   observations: readonly ObservationSample[],
   estimates: readonly EstimateSample[],
   staleAfterMs: number = FRESH_MS,
+  referenceFrameKey = '',
 ): PoseComparison {
+  // Deduplicate observations per source keeping the newest observed timestamp.
+  const latestObs = new Map<string, ObservationSample>()
+  for (const obs of observations) {
+    const prev = latestObs.get(obs.source)
+    if (!prev || obs.observedAt >= prev.observedAt) {
+      latestObs.set(obs.source, obs)
+    }
+  }
+
   // Project each raw observation against pinnedAtMs in sorted source order.
   const missingBySource = new Map<string, boolean>()
   let anyMissingCal = false
-  const obsList: ComparedObservation[] = [...observations]
+  const obsList: ComparedObservation[] = [...latestObs.values()]
     .sort((a, b) => a.source.localeCompare(b.source))
     .map((obs) => {
       const missingCal = obs.calibrationRev === ''
@@ -83,8 +118,17 @@ export function comparePosesAt(
       }
     })
 
+  // Deduplicate separate estimates per source keeping the newest timestamp.
+  const latestEst = new Map<string, EstimateSample>()
+  for (const est of estimates) {
+    const prev = latestEst.get(est.source)
+    if (!prev || est.observedAt >= prev.observedAt) {
+      latestEst.set(est.source, est)
+    }
+  }
+
   // Project each separate estimate and propagate missing input calibration.
-  const estList: ComparedEstimate[] = [...estimates]
+  const estList: ComparedEstimate[] = [...latestEst.values()]
     .sort((a, b) => a.source.localeCompare(b.source))
     .map((est) => {
       const missingCal = est.inputs.some(
@@ -147,6 +191,7 @@ export function comparePosesAt(
     estimates: estList,
     disagreements,
     missingCalibration: anyMissingCal,
+    referenceFrameKey,
   }
 }
 
@@ -181,19 +226,22 @@ export function formatPosition(tr: Transform | undefined): string {
 // with the Go SDK so the Scene and text readout report identical positions,
 // ages, sources, distances apart and missing-calibration flags.
 export function formatPoseComparison(comparison: PoseComparison): string {
-  // Format header with frame key, pinned timestamp and units.
-  const lines: string[] = [
-    `Frame: ${comparison.frameKey ?? ''}`,
+  // Format header with frame key, optional reference frame, pinned time and units.
+  const lines: string[] = [`Frame: ${comparison.frameKey ?? ''}`]
+  if (comparison.referenceFrameKey) {
+    lines.push(`Reference frame: ${comparison.referenceFrameKey}`)
+  }
+  lines.push(
     `Pinned at: ${comparison.pinnedAt ? comparison.pinnedAt.toISOString() : 'unset'} (units: m)`,
-  ]
+  )
 
-  // Surface missing calibration prominently when any source lacks calibration.
+  // Surface missing calibration prominently across observations and estimate inputs.
   const observations = comparison.observations ?? []
-  const uncalibrated = observations
-    .filter((obs) => obs.missingCalibration)
-    .map((obs) => sourceLabel(obs.source))
+  const uncalibrated = uncalibratedSources(comparison)
   if (uncalibrated.length > 0) {
     lines.push(`Warning: missing calibration on ${uncalibrated.join(', ')}`)
+  } else if (comparison.missingCalibration) {
+    lines.push('Warning: missing calibration')
   }
 
   // Format each raw observation row.
@@ -239,6 +287,23 @@ export function formatPoseComparison(comparison: PoseComparison): string {
   return `${lines.join('\n')}\n`
 }
 
+// uncalibratedSources returns sorted unique source labels lacking calibration
+// across both raw observations and linked estimate inputs.
+export function uncalibratedSources(comparison: PoseComparison): string[] {
+  const names = new Set<string>()
+  for (const obs of comparison.observations ?? []) {
+    if (obs.missingCalibration) names.add(sourceLabel(obs.source))
+  }
+  for (const est of comparison.estimates ?? []) {
+    for (const input of est.inputs ?? []) {
+      if ((input.calibrationRev ?? '') === '') {
+        names.add(sourceLabel(input.source))
+      }
+    }
+  }
+  return [...names].sort((a, b) => a.localeCompare(b))
+}
+
 // sourceLabel returns source or "(default)" when empty.
 export function sourceLabel(source: string | undefined): string {
   return source ? source : '(default)'
@@ -269,16 +334,17 @@ export function buildComparisonMarkers(
   transformFn: LiveTransform,
   comparison: PoseComparison | null,
 ): FrameMarker[] {
-  // Resolve the compared frame, its primary placed object and its parent matrix.
+  // Resolve the compared frame, its primary placed object, and its base frame matrix.
   if (!comparison?.frameKey) return []
   const comparedRow = set.rows.get(comparison.frameKey)
   const primaryObject = comparedRow?.objects[0]
   if (!comparedRow || !primaryObject) return []
-  const parentKey = comparedRow.parent ?? root
-  const parentMatrix = composeFrames(set, root, transformFn, [parentKey]).get(
-    parentKey,
-  )
-  if (!parentMatrix) return []
+  const baseKey = comparison.referenceFrameKey || comparedRow.parent || root
+  const baseMatrix =
+    baseKey === root
+      ? new Matrix4()
+      : composeFrames(set, root, transformFn, [baseKey]).get(baseKey)
+  if (!baseMatrix) return []
 
   // Emit one marker per competing raw observation with a distinct synthetic key.
   const out: FrameMarker[] = []
@@ -290,7 +356,7 @@ export function buildComparisonMarkers(
       frameKey: `${comparison.frameKey}#source:${source}`,
       objectKey: primaryObject.key,
       objectType: primaryObject.type,
-      matrix: parentMatrix.clone().multiply(localMatrix(obs.transform)),
+      matrix: baseMatrix.clone().multiply(localMatrix(obs.transform)),
       shape: { kind: 'dot' },
       live: obs.status === ObservationStatus.STALE ? 'stale' : 'history',
     })
@@ -305,7 +371,7 @@ export function buildComparisonMarkers(
       frameKey: `${comparison.frameKey}#estimate:${source}`,
       objectKey: primaryObject.key,
       objectType: primaryObject.type,
-      matrix: parentMatrix.clone().multiply(localMatrix(est.transform)),
+      matrix: baseMatrix.clone().multiply(localMatrix(est.transform)),
       shape: { kind: 'dot' },
       live: est.status === ObservationStatus.STALE ? 'stale' : 'history',
     })

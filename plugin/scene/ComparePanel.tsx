@@ -7,6 +7,7 @@ import {
   formatPosition,
   sourceLabel,
   statusLabel,
+  uncalibratedSources,
 } from './pose-compare.js'
 import type { PickedObject } from './SceneCanvas.js'
 
@@ -33,10 +34,8 @@ export function ComparePanel({
     ? comparison.pinnedAt.toISOString()
     : 'unset'
 
-  // Collect uncalibrated source names for the top-level warning banner.
-  const uncalibrated = observations
-    .filter((obs) => obs.missingCalibration)
-    .map((obs) => sourceLabel(obs.source))
+  // Collect uncalibrated source names across raw observations and estimate inputs.
+  const uncalibrated = uncalibratedSources(comparison)
 
   return (
     <section
@@ -48,6 +47,9 @@ export function ComparePanel({
         <div>
           <strong className="font-medium">
             Compare sources: {comparison.frameKey}
+            {comparison.referenceFrameKey
+              ? ` (in ${comparison.referenceFrameKey})`
+              : ''}
           </strong>
           <span className="text-foreground-alt ml-2 tabular-nums">
             Pinned {pinnedLabel} (m)

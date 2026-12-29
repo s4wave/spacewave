@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useState, useSyncExternalStore } from 'react'
 import { LuClapperboard } from 'react-icons/lu'
 
 import {
@@ -32,6 +32,23 @@ const RUN_PORT = 'run'
 
 // viewerCounter numbers fallback viewer IDs when crypto.randomUUID is absent.
 let viewerCounter = 0
+
+// subscribeBrowserOnline subscribes to browser online/offline transitions
+// without polling timers.
+function subscribeBrowserOnline(onStoreChange: () => void): () => void {
+  if (typeof window === 'undefined') return () => {}
+  window.addEventListener('online', onStoreChange)
+  window.addEventListener('offline', onStoreChange)
+  return () => {
+    window.removeEventListener('online', onStoreChange)
+    window.removeEventListener('offline', onStoreChange)
+  }
+}
+
+// readBrowserOnline returns navigator.onLine or true outside a browser DOM.
+function readBrowserOnline(): boolean {
+  return typeof navigator === 'undefined' ? true : navigator.onLine
+}
 
 // createViewerId mints a stable identity for one mounted TimelineViewer tab.
 function createViewerId(): string {
@@ -85,6 +102,11 @@ export default function TimelineViewer({
   const timeline = useObjectQuery(worldState, timelineKey, readTimeline)
   const world = useResourceValue(worldState)
   const [viewerId] = useState(createViewerId)
+  const browserOnline = useSyncExternalStore(
+    subscribeBrowserOnline,
+    readBrowserOnline,
+    () => true,
+  )
   const onPutTrack = useCallback(
     async (track: Track, expectedRevision: bigint) => {
       if (!world) throw new Error('World state is unavailable.')
@@ -164,6 +186,8 @@ export default function TimelineViewer({
     )
   }
 
+  const online = browserOnline && Boolean(world) && !runnerResource.error
+
   return (
     <TimelineWorkspace
       timeline={timeline.value.timeline}
@@ -173,6 +197,7 @@ export default function TimelineViewer({
       holderId={viewerId}
       holderName="Operator"
       serviceNotice={serviceNotice}
+      online={online}
       scenePane={<ScenePreview worldState={worldState} />}
     />
   )

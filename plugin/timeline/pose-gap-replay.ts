@@ -54,6 +54,8 @@ export interface PoseReplaySnapshot {
   offsetNs: bigint
   comparison: PoseComparison
   inGap: boolean
+  chosenSource: string | null
+  missingSources: string[]
   estimateLabel: string
 }
 
@@ -148,16 +150,41 @@ export function buildPoseGapReplay(series: PoseReplaySeries): PoseGapReplayView 
   }
 }
 
-// poseReplayAt evaluates the nearest frame at or before atNs (or the first
-// frame) and labels the estimate when any raw source is in a tracking gap.
+// poseReplayAt evaluates the replay series at the exact scrubbed offset atNs,
+// surfacing the chosen observed source or explicit tracking gap without
+// fabricating interpolated observations across missing samples.
 export function poseReplayAt(
   series: PoseReplaySeries,
   atNs: bigint,
 ): PoseReplaySnapshot | null {
+  // Return null when no replay frames exist.
   if (series.frames.length === 0) return null
   const ordered = [...series.frames].sort((a, b) =>
     a.offsetNs < b.offsetNs ? -1 : a.offsetNs > b.offsetNs ? 1 : 0,
   )
+
+  // Report an explicit gap when scrubbing before the earliest recorded sample.
+  if (atNs < ordered[0]!.offsetNs) {
+    const pinnedMs = Number(atNs) / NS_PER_MS
+    const comparison = comparePosesAt(
+      series.frameKey,
+      pinnedMs,
+      [],
+      [],
+      series.staleAfterMs,
+    )
+    return {
+      offsetNs: atNs,
+      comparison,
+      inGap: true,
+      chosenSource: null,
+      missingSources: [...series.sources],
+      estimateLabel: 'Gap: no reading',
+    }
+  }
+
+  // Locate the latest recorded frame at or before atNs and evaluate at atNs so
+  // gaps exceeding staleAfterMs surface honestly with true elapsed age.
   let picked = ordered[0]!
   for (const frame of ordered) {
     if (frame.offsetNs <= atNs) {
@@ -166,7 +193,7 @@ export function poseReplayAt(
       break
     }
   }
-  const pinnedMs = Number(picked.offsetNs) / NS_PER_MS
+  const pinnedMs = Number(atNs) / NS_PER_MS
   const comparison = comparePosesAt(
     series.frameKey,
     pinnedMs,
@@ -174,19 +201,36 @@ export function poseReplayAt(
     picked.estimates,
     series.staleAfterMs,
   )
+
+  // Identify observed sources, missing sources, and the chosen source or gap.
   const obsBySource = new Map(
     (comparison.observations ?? []).map((o) => [o.source ?? '', o]),
   )
-  const inGap = series.sources.some(
+  const observedSources = series.sources.filter(
+    (s) => obsBySource.get(s)?.status === ObservationStatus.OBSERVED,
+  )
+  const missingSources = series.sources.filter(
     (s) => obsBySource.get(s)?.status !== ObservationStatus.OBSERVED,
   )
+  const inGap = missingSources.length > 0
+  const freshEstimate = (comparison.estimates ?? []).find(
+    (est) =>
+      est.transform !== undefined &&
+      est.status === ObservationStatus.OBSERVED,
+  )
+  const chosenSource =
+    observedSources[0] ?? freshEstimate?.source ?? null
   const estimateLabel = inGap
-    ? `Estimate (${series.estimateRule}) through tracking gap`
+    ? freshEstimate
+      ? `Estimate (${series.estimateRule}) through tracking gap`
+      : 'Gap: no reading'
     : `Estimate (${series.estimateRule})`
   return {
-    offsetNs: picked.offsetNs,
+    offsetNs: atNs,
     comparison,
     inGap,
+    chosenSource,
+    missingSources,
     estimateLabel,
   }
 }

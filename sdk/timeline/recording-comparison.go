@@ -114,3 +114,81 @@ func evaluateControlSampleAt(track *Track, timelineNs int64, channel string) (fl
 	}
 	return 0, false
 }
+
+// EvaluateRecordingAt evaluates track's linked recording at timelineNs on the
+// single timeline clock without interpolating across missing samples. When
+// timelineNs lands on an explicit missing sample, inside a gap exceeding
+// max_gap_ns, or outside recorded coverage, InGap is true and HasRecorded is
+// false while preserving the last real observation before timelineNs.
+func EvaluateRecordingAt(track *Track, timelineNs int64) *RecordingSampleAt {
+	// Return nil when the track carries no recording reference.
+	if track == nil || track.GetRecordingRef().SizeVT() == 0 {
+		return nil
+	}
+	ref := track.GetRecordingRef()
+	out := &RecordingSampleAt{
+		SourceKey: ref.GetSourceKey(),
+		Label:     ref.GetLabel(),
+		Channel:   ref.GetChannel(),
+		OffsetNs:  timelineNs,
+		InGap:     true,
+	}
+	if sim, ok := evaluateControlSampleAt(track, timelineNs, ref.GetChannel()); ok {
+		out.HasSimulated = true
+		out.Simulated = sim
+	}
+
+	// Scan aligned samples to find an exact sample, covering real segment, or gap.
+	var (
+		havePrev   bool
+		prevT      int64
+		prevVal    float64
+		gapAfter   bool
+		maxGap     = ref.GetMaxGapNs()
+		clockShift = ref.GetClockOffsetNs()
+	)
+	for _, sample := range ref.GetSamples() {
+		t := sample.GetOffsetNs() + clockShift
+		if !sample.GetPresent() {
+			if t < timelineNs {
+				gapAfter = true
+				continue
+			}
+			break
+		}
+		if t == timelineNs {
+			out.InGap = false
+			out.HasRecorded = true
+			out.ExactMatch = true
+			out.SampleOffsetNs = t
+			out.Recorded = sample.GetValue()
+			return out
+		}
+		if t < timelineNs {
+			havePrev = true
+			prevT = t
+			prevVal = sample.GetValue()
+			gapAfter = false
+			continue
+		}
+
+		// First present sample after timelineNs: cover only if contiguous with prev.
+		if havePrev && !gapAfter && (maxGap <= 0 || t-prevT <= maxGap) {
+			out.InGap = false
+			out.HasRecorded = true
+			out.ExactMatch = false
+			out.SampleOffsetNs = prevT
+			out.Recorded = prevVal
+			return out
+		}
+		break
+	}
+
+	// Preserve the last real observation prior to timelineNs when in an explicit gap.
+	if havePrev {
+		out.HasLastObserved = true
+		out.LastObservedOffsetNs = prevT
+		out.LastRecorded = prevVal
+	}
+	return out
+}
