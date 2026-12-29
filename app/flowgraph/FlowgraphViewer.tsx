@@ -14,6 +14,9 @@ import {
   resourceStatus,
   type ViewerStatusProps,
 } from '@s4wave/web/object/viewer-status.js'
+import type { ReopenedEvidence } from '@s4wave/sdk/flowgraph/evidence.js'
+import type { BrokenConnectionRecord } from '@s4wave/sdk/flowgraph/ownership.js'
+import type { AttemptArtifact } from '@s4wave/sdk/flowgraph/script.js'
 import type {
   FlowgraphRun,
   FlowgraphRunList,
@@ -37,6 +40,7 @@ import { buildGraph, type FlowgraphGraph } from './flowgraphGraph.js'
 import {
   parseFlowgraphPath,
   targetNode,
+  targetPort,
   type FlowgraphTarget,
 } from './flowgraphPath.js'
 import {
@@ -95,7 +99,7 @@ function FlowgraphViewerAt({
     () => (snapshot ? buildGraph(snapshot) : null),
     [snapshot],
   )
-  const editor = useFlowgraphEditor(handle.value)
+  const editor = useFlowgraphEditor(handle.value, snapshot?.revision ?? 0n)
   const runs = useFlowgraphRuns(
     handle,
     target.kind === 'run'
@@ -150,6 +154,11 @@ export interface FlowgraphViewerBodyProps {
   // target is what a link into the graph shows first.
   target: FlowgraphTarget
   onNavigate: (keys: string[]) => void
+  brokenConnections?: readonly BrokenConnectionRecord[]
+  reopenedEvidence?: ReopenedEvidence | null
+  attemptArtifacts?:
+    | ReadonlyMap<string, AttemptArtifact>
+    | Record<string, AttemptArtifact>
 }
 
 /**
@@ -166,6 +175,9 @@ export function FlowgraphViewerBody({
   world,
   target,
   onNavigate,
+  brokenConnections,
+  reopenedEvidence,
+  attemptArtifacts,
 }: FlowgraphViewerBodyProps) {
   const pendingTrial = activePendingTrial(snapshot)
 
@@ -176,10 +188,7 @@ export function FlowgraphViewerBody({
     () => (shownRun ? nodeRuns(shownRun) : null),
     [shownRun],
   )
-  const summary =
-    shownKey && shownRun
-      ? summarizeRun(shownKey, shownRun)
-      : (runs.list?.runs?.find((r) => r.runKey === shownKey) ?? null)
+  const summary = resolveShownRunSummary(shownKey, shownRun, runs.list)
   const runList = (
     <RunList
       list={runs.list}
@@ -196,21 +205,14 @@ export function FlowgraphViewerBody({
     <div className="bg-background-primary flex h-full w-full flex-col">
       <ViewerBar
         icon={<LuGitBranch />}
-        title={snapshot?.state?.name || flowgraphKey || 'Flowgraph'}
+        title={flowgraphBarTitle(snapshot, flowgraphKey)}
         description={snapshot ? graphSummary(snapshot) : undefined}
         details={{ label: 'Runs', facts: runList, narrow: true }}
-        actions={
-          pendingTrial
-            ? [
-                {
-                  id: 'confirm-trial',
-                  label: 'Confirm trial',
-                  icon: <LuCheck />,
-                  onClick: () => void editor.confirmTrial(pendingTrial),
-                },
-              ]
-            : []
-        }
+        actions={trialBarActions(pendingTrial, editor)}
+      />
+      <StaleConflictBanner
+        conflict={editor.staleConflict ?? null}
+        onDismiss={editor.dismissStaleConflict}
       />
       {pendingTrial ? (
         <TrialBanner
@@ -247,8 +249,15 @@ export function FlowgraphViewerBody({
             runKey={shownKey}
             values={runs.values}
             focusNodeId={targetNode(target, shownRun)}
+            focusPort={targetPort(target)}
             nodeRuns={shownNodes}
             onNavigate={onNavigate}
+            flowgraphKey={flowgraphKey}
+            snapshot={snapshot}
+            brokenConnections={brokenConnections}
+            shownRun={shownRun}
+            reopenedEvidence={reopenedEvidence}
+            attemptArtifacts={attemptArtifacts}
           />
         </ViewerSide>
       ) : null}
@@ -324,4 +333,69 @@ function graphSummary(snapshot: FlowgraphSnapshot): string {
     plural(nodes, 'node'),
     plural(cables, 'cable'),
   ].join(', ')
+}
+
+// StaleConflictBanner reports an optimistic-concurrency edit rejection.
+function StaleConflictBanner({
+  conflict,
+  onDismiss,
+}: {
+  conflict: NonNullable<FlowgraphEditor['staleConflict']> | null
+  onDismiss?: () => void
+}) {
+  if (!conflict) return null
+  return (
+    <div
+      role="alert"
+      className="bg-warning/10 border-warning/30 viewer-inset-x flex shrink-0 items-center justify-between gap-2 border-b py-1.5 text-xs"
+    >
+      <span className="text-warning">
+        Stale edit rejected: expected rev {conflict.expectedRevision.toString()}
+        , current graph is at rev {conflict.currentRevision.toString()}.
+      </span>
+      {onDismiss ? (
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="focus-ring text-foreground-alt hover:text-foreground rounded px-2 py-0.5 font-medium"
+        >
+          Dismiss
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+// flowgraphBarTitle chooses the viewer bar heading from snapshot or key.
+function flowgraphBarTitle(
+  snapshot: FlowgraphSnapshot | null,
+  flowgraphKey: string,
+): string {
+  return snapshot?.state?.name || flowgraphKey || 'Flowgraph'
+}
+
+// resolveShownRunSummary derives the run strip summary from live state or list row.
+function resolveShownRunSummary(
+  shownKey: string | null,
+  shownRun: FlowgraphRun | null,
+  list: FlowgraphRunList | null,
+) {
+  if (shownKey && shownRun) return summarizeRun(shownKey, shownRun)
+  return list?.runs?.find((r) => r.runKey === shownKey) ?? null
+}
+
+// trialBarActions returns the ViewerBar confirm action when a trial is pending.
+function trialBarActions(
+  pendingTrial: FlowgraphTrial | null,
+  editor: FlowgraphEditor,
+) {
+  if (!pendingTrial) return []
+  return [
+    {
+      id: 'confirm-trial',
+      label: 'Confirm trial',
+      icon: <LuCheck />,
+      onClick: () => void editor.confirmTrial(pendingTrial),
+    },
+  ]
 }

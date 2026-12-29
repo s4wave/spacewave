@@ -14,6 +14,7 @@ import {
 } from '@s4wave/web/object/ViewerStatus.js'
 import { resourceStatus } from '@s4wave/web/object/viewer-status.js'
 import { ViewerRailGlyph, ViewerSide } from '@s4wave/web/object/ViewerSide.js'
+import { ObjectFlowgraphs } from '@s4wave/web/object/relations/ObjectFlowgraphs.js'
 import { FactRow } from '@s4wave/web/ui/FactList.js'
 import { useCallback, useState } from 'react'
 import {
@@ -231,7 +232,16 @@ export function DeviceViewer({
       {state && (
         <ViewerSide
           label="Device"
-          facts={facts}
+          facts={
+            <>
+              {facts}
+              <ObjectFlowgraphs
+                world={worldState}
+                objectKey={deviceObjectKey}
+                onOpenObject={(route) => navigateToObjects([route])}
+              />
+            </>
+          }
           rail={
             updateFailed ? (
               <ViewerRailGlyph

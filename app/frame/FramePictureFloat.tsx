@@ -1,5 +1,5 @@
 import { type RefObject, useCallback, useSyncExternalStore } from 'react'
-import { LuMaximize, LuMinimize, LuServer } from 'react-icons/lu'
+import { LuGitBranch, LuMaximize, LuMinimize, LuServer } from 'react-icons/lu'
 
 import {
   ViewerFloat,
@@ -39,14 +39,17 @@ function useFullscreen(el: RefObject<HTMLElement | null>) {
 export function FramePictureFloat({
   pane,
   device,
+  onOpenFlowgraph,
 }: {
   // pane is the element Fullscreen fills: the picture and its floats.
   pane: RefObject<HTMLElement | null>
   // device names the Device the picture comes from.
   device?: string
+  // onOpenFlowgraph opens the producing Flowgraph node without starting work.
+  onOpenFlowgraph?: () => void
 }) {
   const fullscreen = useFullscreen(pane)
-  if (!device && !fullscreen.toggle) return null
+  if (!device && !fullscreen.toggle && !onOpenFlowgraph) return null
   return (
     <ViewerFloat at="tl" label="Picture">
       {device ? (
@@ -56,6 +59,14 @@ export function FramePictureFloat({
             {device}
           </span>
         </span>
+      ) : null}
+      {onOpenFlowgraph ? (
+        <ViewerFloatPress
+          label="Open in Flowgraph"
+          icon={<LuGitBranch aria-hidden />}
+          essential
+          onClick={onOpenFlowgraph}
+        />
       ) : null}
       {fullscreen.toggle ? (
         <ViewerFloatPress

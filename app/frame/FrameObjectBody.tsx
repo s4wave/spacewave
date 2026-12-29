@@ -10,10 +10,12 @@ export function FrameObjectBody({
   view,
   source,
   label,
+  onOpenFlowgraph,
 }: {
   view: FrameObjectState
   source?: FrameSource
   label: string
+  onOpenFlowgraph?: () => void
 }) {
   switch (view.body) {
     case 'status':
@@ -40,6 +42,7 @@ export function FrameObjectBody({
           source={source}
           label={`${view.name || label} picture`}
           device={view.device?.label}
+          onOpenFlowgraph={onOpenFlowgraph}
         />
       )
   }

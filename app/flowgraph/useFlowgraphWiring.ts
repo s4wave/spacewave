@@ -1,7 +1,14 @@
-import { useCallback, useRef, type Dispatch, type PointerEvent } from 'react'
+import {
+  useCallback,
+  useRef,
+  useState,
+  type Dispatch,
+  type PointerEvent,
+} from 'react'
 
 import { toast } from '@s4wave/web/ui/toast.js'
 
+import type { InputSocketState } from './FlowgraphNodeCard.js'
 import type { CanvasEvent, Wiring } from './flowgraphCanvasState.js'
 import {
   connectProblem,
@@ -10,7 +17,6 @@ import {
   type PortRef,
 } from './flowgraphGraph.js'
 import type { Point } from './flowgraphLayout.js'
-import type { InputSocketState } from './FlowgraphNodeCard.js'
 import type { FlowgraphEditor } from './useFlowgraphEditor.js'
 
 // WIRE_SLOP is how far, in screen pixels, a press on an output pin travels
@@ -27,6 +33,8 @@ export interface FlowgraphWiring {
   onOutputClick: (from: PortRef, typeId: string) => void
   onInputClick: (to: PortRef) => void
   inputState: (nodeId: string, port: GraphPort) => InputSocketState
+  wiringError: string | null
+  clearWiringError: () => void
 }
 
 /**
@@ -34,7 +42,7 @@ export interface FlowgraphWiring {
  * drop on an input pin, or click an output pin and then an input pin. An
  * input takes the cable only when connectProblem finds none, which mirrors the
  * backend's check, so every target shown accepts the write. A refused input
- * says why in a toast. A click leaves the output armed for another input.
+ * surfaces the exact port-type mismatch both inline and in a toast.
  *
  * toGraph converts a screen point to graph coordinates for the loose end.
  */
@@ -45,15 +53,20 @@ export function useFlowgraphWiring(
   dispatch: Dispatch<CanvasEvent>,
   toGraph: (clientX: number, clientY: number) => Point,
 ): FlowgraphWiring {
+  const [wiringError, setWiringError] = useState<string | null>(null)
+  const clearWiringError = useCallback(() => setWiringError(null), [])
+
   // connectTo adds the cable and ends the wiring, or says why the input refuses
   // it and returns false.
   const connectTo = useCallback(
     (from: PortRef, to: PortRef): boolean => {
       const problem = connectProblem(graph, from, to)
       if (problem !== null) {
+        setWiringError(problem)
         toast.error(problem)
         return false
       }
+      setWiringError(null)
       dispatch({ kind: 'cancel' })
       void editor.connect(from, to)
       return true
@@ -68,6 +81,7 @@ export function useFlowgraphWiring(
     (e: PointerEvent, from: PortRef, typeId: string) => {
       if (e.button !== 0) return
       e.stopPropagation()
+      setWiringError(null)
       const start = { x: e.clientX, y: e.clientY }
       let dragged = false
       const move = (ev: globalThis.PointerEvent) => {
@@ -105,6 +119,7 @@ export function useFlowgraphWiring(
   const onOutputClick = useCallback(
     (from: PortRef, typeId: string) => {
       if (performance.now() < suppressClickUntil.current) return
+      setWiringError(null)
       const same =
         wiring.kind === 'wiring' &&
         wiring.from.nodeId === from.nodeId &&
@@ -132,7 +147,14 @@ export function useFlowgraphWiring(
     [graph, wiring],
   )
 
-  return { onOutputPress, onOutputClick, onInputClick, inputState }
+  return {
+    onOutputPress,
+    onOutputClick,
+    onInputClick,
+    inputState,
+    wiringError,
+    clearWiringError,
+  }
 }
 
 // inputAt returns the input socket under a screen point while a cable is drawn.

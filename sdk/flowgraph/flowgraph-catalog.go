@@ -30,6 +30,7 @@ func (r *FlowgraphResource) readCatalog(ctx context.Context) (*GetFlowgraphCatal
 		{Name: "Read changed file", Description: "Reads the file an event names", Node: readFileNode()},
 		{Name: "Pack a Drive", Description: "Writes its input as a file named latest in a new Drive", Node: packDriveNode()},
 		{Name: "Subgraph", Description: "Runs another Flowgraph as one Step", Node: subgraphNode()},
+		{Name: "Script command", Description: "Runs a script and compares text logs with structured output", Node: NewScriptStepNode(ScriptBindingSpec{Command: "echo '{}'"})},
 	}
 
 	// Add each core service type a controller here supplies, with its ports.

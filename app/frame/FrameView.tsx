@@ -110,6 +110,8 @@ export interface FrameViewProps {
   // device names the Device the picture comes from, in a view-only track's
   // float.
   device?: string
+  // onOpenFlowgraph opens the producing Flowgraph node without starting work.
+  onOpenFlowgraph?: () => void
 }
 
 // FrameView draws a frame track's pictures on a canvas fitted to the pane,
@@ -119,7 +121,12 @@ export interface FrameViewProps {
 // floats its Device and Fullscreen over the picture, and the floats leave
 // while the picture is live and the pointer is still or gone. A controlled
 // display floats nothing, so every point of the picture takes input.
-export function FrameView({ source, label, device }: FrameViewProps) {
+export function FrameView({
+  source,
+  label,
+  device,
+  onOpenFlowgraph,
+}: FrameViewProps) {
   // Hold the elements, cached canvas geometry, and the track's state.
   const paneRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -361,7 +368,13 @@ export function FrameView({ source, label, device }: FrameViewProps) {
           />
         ) : null}
         {track.kind === 'stalled' ? <FrameStalledNote /> : null}
-        {control ? null : <FramePictureFloat pane={paneRef} device={device} />}
+        {control ? null : (
+          <FramePictureFloat
+            pane={paneRef}
+            device={device}
+            onOpenFlowgraph={onOpenFlowgraph}
+          />
+        )}
       </div>
     </ViewerStage>
   )

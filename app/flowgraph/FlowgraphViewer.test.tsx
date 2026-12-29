@@ -209,6 +209,7 @@ describe('FlowgraphViewer', () => {
       within(banner).getByRole('button', { name: 'Confirm trial' }),
     )
     expect(h.update).toHaveBeenCalledWith({
+      expectedRevision: 4n,
       setTrial: expect.objectContaining({
         trialId: 'trial-4',
         confirmed: true,
@@ -232,6 +233,7 @@ describe('FlowgraphViewer', () => {
       fireEvent.click(screen.getByLabelText('Connect to design.retry'))
     })
     expect(h.update).toHaveBeenCalledWith({
+      expectedRevision: 4n,
       setConnections: {
         'ops.message->design.retry': {
           outputNode: 'ops',
@@ -250,6 +252,7 @@ describe('FlowgraphViewer', () => {
       fireEvent.click(screen.getByLabelText('Disconnect ops-to-design'))
     })
     expect(h.update).toHaveBeenCalledWith({
+      expectedRevision: 4n,
       removeConnectionIds: ['ops-to-design'],
     })
   })

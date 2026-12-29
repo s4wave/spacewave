@@ -1,22 +1,34 @@
 import { useCallback, useMemo, useState } from 'react'
 
-import { toast } from '@s4wave/web/ui/toast.js'
 import type {
+  FlowgraphSnapshot,
   FlowgraphTrial,
   GetFlowgraphCatalogResponse,
   UpdateFlowgraphRequest,
 } from '@s4wave/sdk/flowgraph/flowgraph.pb.js'
 import type { FlowgraphHandle } from '@s4wave/sdk/flowgraph/flowgraph.js'
+import { StaleRevisionError } from '@s4wave/sdk/flowgraph/stale-revision-error.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
 import { cableId, type PortRef } from './flowgraphGraph.js'
 
-// FlowgraphEditor writes authored changes to a Flowgraph. busy is true while
-// one write is in flight; each action is a no-op until it settles.
+// StaleEditConflict records an optimistic-concurrency rejection from the backend.
+export interface StaleEditConflict {
+  expectedRevision: bigint
+  currentRevision: bigint
+  current: FlowgraphSnapshot
+}
+
+// FlowgraphEditor is the writes and catalog reads the patch bay performs.
 export interface FlowgraphEditor {
   busy: boolean
-  // catalog reads the nodes and presets the graph may add.
+  // staleConflict is non-null after the backend rejects a stale edit.
+  staleConflict?: StaleEditConflict | null
+  dismissStaleConflict?: () => void
+  // catalog lists the node templates and presets this graph may add.
   catalog: (signal: AbortSignal) => Promise<GetFlowgraphCatalogResponse>
-  // apply commits one authored change and reports whether it landed.
+  // apply commits one UpdateFlowgraphRequest against the graph's current state
+  // and reports whether it landed.
   apply: (update: UpdateFlowgraphRequest) => Promise<boolean>
   connect: (from: PortRef, to: PortRef) => Promise<void>
   disconnect: (connectionId: string) => Promise<void>
@@ -26,12 +38,19 @@ export interface FlowgraphEditor {
   resumeRun: (runKey: string) => Promise<void>
 }
 
-// useFlowgraphEditor returns the editor for a Flowgraph handle. A failed
-// write shows its error as a toast; the watched snapshot stays the truth.
+// useFlowgraphEditor returns the editor for a Flowgraph handle. When revision
+// is nonzero, connect, disconnect, and removeNode supply expectedRevision so
+// concurrent edits are rejected cleanly rather than silently overwritten.
 export function useFlowgraphEditor(
   handle: FlowgraphHandle | null | undefined,
+  revision = 0n,
 ): FlowgraphEditor {
   const [busy, setBusy] = useState(false)
+  const [staleConflict, setStaleConflict] = useState<StaleEditConflict | null>(
+    null,
+  )
+
+  const dismissStaleConflict = useCallback(() => setStaleConflict(null), [])
 
   // write runs one write unless another is in flight.
   const write = useCallback(
@@ -43,8 +62,16 @@ export function useFlowgraphEditor(
       setBusy(true)
       try {
         await apply(handle)
+        setStaleConflict(null)
         return true
       } catch (err) {
+        if (err instanceof StaleRevisionError) {
+          setStaleConflict({
+            expectedRevision: err.expected,
+            currentRevision: err.current.revision ?? 0n,
+            current: err.current,
+          })
+        }
         toast.error(err instanceof Error ? err.message : errMessage)
         return false
       } finally {
@@ -54,12 +81,22 @@ export function useFlowgraphEditor(
     [busy, handle],
   )
 
-  // commit applies one authored update.
+  // attachRevision preserves any caller-supplied expectedRevision (such as a
+  // form draft revision) and otherwise guards against concurrent edits.
+  const attachRevision = useCallback(
+    (update: UpdateFlowgraphRequest): UpdateFlowgraphRequest =>
+      update.expectedRevision !== undefined || revision === 0n
+        ? update
+        : { ...update, expectedRevision: revision },
+    [revision],
+  )
+
+  // commit applies one authored update, attaching expectedRevision when set.
   const commit = useCallback(
     async (update: UpdateFlowgraphRequest, errMessage: string) => {
-      await write((h) => h.update(update), errMessage)
+      await write((h) => h.update(attachRevision(update)), errMessage)
     },
-    [write],
+    [attachRevision, write],
   )
 
   const catalog = useCallback(
@@ -72,8 +109,11 @@ export function useFlowgraphEditor(
 
   const apply = useCallback(
     (update: UpdateFlowgraphRequest) =>
-      write((h) => h.update(update), 'Failed to change the Flowgraph'),
-    [write],
+      write(
+        (h) => h.update(attachRevision(update)),
+        'Failed to change the Flowgraph',
+      ),
+    [attachRevision, write],
   )
 
   const connect = useCallback(
@@ -132,6 +172,8 @@ export function useFlowgraphEditor(
   return useMemo(
     () => ({
       busy,
+      staleConflict,
+      dismissStaleConflict,
       catalog,
       apply,
       connect,
@@ -143,6 +185,8 @@ export function useFlowgraphEditor(
     }),
     [
       busy,
+      staleConflict,
+      dismissStaleConflict,
       catalog,
       apply,
       connect,

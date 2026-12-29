@@ -205,6 +205,7 @@ import "embed"
 //go:embed object/relations/ObjectRelations.ts
 //go:embed object/relations/RelationGraph.tsx
 //go:embed object/relations/index.ts
+//go:embed object/relations/object-flowgraphs-state.ts
 //go:embed object/relations/relation-graph.ts
 //go:embed object/relations/relations.ts
 //go:embed object/relations/useObjectRelations.ts

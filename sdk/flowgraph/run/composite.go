@@ -132,9 +132,9 @@ func (r *runner) routeComposite(ctx context.Context, activation *s4wave_flowgrap
 			childRun,
 		)
 	case s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED:
-		failure = "composite run paused: " + childRun.GetPauseReason()
+		failure = formatCompositeFailure(activation.GetNodeId(), childRun.GetFlowgraphKey(), childRun, "paused")
 	case s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_CANCELLED:
-		failure = "composite run cancelled"
+		failure = formatCompositeFailure(activation.GetNodeId(), childRun.GetFlowgraphKey(), childRun, "cancelled")
 	default:
 		failure = "composite run ended in state " + childRun.GetState().String()
 	}
@@ -289,4 +289,44 @@ func (r *runner) newChildRunKey(ctx context.Context) (string, error) {
 		}
 		n++
 	}
+}
+
+// formatCompositeFailure builds a full causal failure path across nested
+// composite subgraphs so every ancestor Step and the failing leaf Step stay
+// visible from the root run.
+func formatCompositeFailure(parentNodeID, childGraphKey string, childRun *s4wave_flowgraph.FlowgraphRun, outcome string) string {
+	// Extract the child Step and reason from the child run's pause state.
+	childNode := childRun.GetPausedNode()
+	reason := childRun.GetPauseReason()
+	if childNode == "" || reason == "" {
+		for _, branch := range childRun.GetPausedBranches() {
+			if childNode == "" {
+				childNode = branch.GetNodeId()
+			}
+			if reason == "" {
+				reason = branch.GetReason()
+			}
+			if childNode != "" && reason != "" {
+				break
+			}
+		}
+	}
+
+	// Preserve any deeper causal chain already built by a grandchild composite.
+	const prefix = "composite run paused at "
+	if strings.HasPrefix(reason, prefix) {
+		nested := strings.TrimPrefix(reason, prefix)
+		return prefix + parentNodeID + " -> " + childGraphKey + "/" + nested
+	}
+	if outcome == "cancelled" {
+		return "composite run cancelled at " + parentNodeID + " -> " + childGraphKey
+	}
+	target := childGraphKey
+	if childNode != "" {
+		target = childGraphKey + "/" + childNode
+	}
+	if reason == "" {
+		return prefix + parentNodeID + " -> " + target
+	}
+	return prefix + parentNodeID + " -> " + target + ": " + reason
 }

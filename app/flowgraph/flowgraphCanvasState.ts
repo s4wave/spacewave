@@ -1,10 +1,13 @@
 import type { FlowgraphGraph, PortRef } from './flowgraphGraph.js'
 import type { Point } from './flowgraphLayout.js'
 
-// Selection is what the inspector describes.
+// Selection is what the inspector describes. A pinned port selection preserves
+// its original nodeId, port, and optional revision even if a newer graph
+// revision replaced that node, rather than silently jumping to a replacement.
 export type Selection =
   | { kind: 'none' }
   | { kind: 'node'; nodeId: string }
+  | { kind: 'port'; nodeId: string; port: string; revision?: bigint }
   | { kind: 'cable'; cableId: string }
 
 // Wiring is the cable being drawn from an output socket. pointer is the
@@ -85,7 +88,8 @@ export function reduceCanvas(
 /**
  * liveSelection is the selection as the current graph sees it. A node or
  * cable another writer removed reads as nothing selected, so the inspector
- * never offers actions on something gone.
+ * never offers actions on something gone. A pinned port selection stays pinned
+ * to its original node and port rather than silently jumping to a replacement.
  */
 export function liveSelection(
   selection: Selection,
@@ -96,6 +100,8 @@ export function liveSelection(
       return selection
     case 'node':
       return graph.byId.has(selection.nodeId) ? selection : { kind: 'none' }
+    case 'port':
+      return selection
     case 'cable':
       return graph.cables.some((c) => c.id === selection.cableId)
         ? selection

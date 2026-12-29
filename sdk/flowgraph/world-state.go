@@ -328,6 +328,12 @@ func UpdateBoundFlowgraph(ctx context.Context, ws world.WorldState, b bus.Bus, e
 		return nil, err
 	}
 
+	// Record orphaned user connections when managed nodes are removed and clear
+	// broken-connection records once their target input is repaired or removed.
+	if err := syncBrokenConnections(ctx, ws, key, previous, next, request); err != nil {
+		return nil, err
+	}
+
 	// Read back the transaction-local revision.
 	_, next.Revision, err = obj.GetRootRef(ctx)
 	return next, err
