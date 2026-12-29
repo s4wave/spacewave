@@ -68,7 +68,7 @@ func (s *BufferedStore) drainQueuePrefix(ctx context.Context, n int) error {
 
 	// Set the rest aside, drain the prefix, and queue the rest ahead of any
 	// block put meanwhile, so it keeps its children-first order.
-	var rest []string
+	var rest []RefKey
 	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		rest = slices.Clone(s.queue[n:])
 		s.queue = s.queue[:n]
@@ -90,14 +90,15 @@ func (s *BufferedStore) keepReachable(ctx context.Context, roots []*BlockRef) (i
 	if err != nil {
 		return 0, err
 	}
-	var under []string
+	var under []RefKey
 	s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		// Walk the pending graph from the roots, ordering children first,
 		// and mark each visit reached through a written block.
-		keep := make(map[string]struct{})
+		keep := make(map[RefKey]struct{}, len(s.pending))
 		type visit struct {
 			ref   *BlockRef
-			key   string
+			key   RefKey
+			emit  bool
 			under bool
 		}
 
@@ -111,14 +112,14 @@ func (s *BufferedStore) keepReachable(ctx context.Context, roots []*BlockRef) (i
 		}
 
 		// Pop each visit, retaining reachable pending blocks in order.
-		var queue []string
+		queue := make([]RefKey, 0, len(s.pending))
 		for len(stack) != 0 {
 			if err = ctx.Err(); err != nil {
 				return
 			}
 			next := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
-			if next.key != "" {
+			if next.emit {
 				if next.under {
 					under = append(under, next.key)
 				} else {
@@ -130,26 +131,29 @@ func (s *BufferedStore) keepReachable(ctx context.Context, roots []*BlockRef) (i
 			if ref.GetEmpty() {
 				continue
 			}
-			var key string
-			key, err = marshalRefKey(ref)
-			if err != nil {
-				return
+			key := ref.Key()
+			pending := s.pending[key]
+			if pending == nil {
+				// Walk through a block a capacity drain already wrote, so its
+				// pending children survive. Durable blocks outside both maps
+				// have no pending children to retain and do not need keep space.
+				written := s.written[key]
+				if written == nil {
+					continue
+				}
+				if _, seen := keep[key]; seen {
+					continue
+				}
+				keep[key] = struct{}{}
+				for _, childRef := range slices.Backward(written.refs) {
+					stack = append(stack, visit{ref: childRef, under: true})
+				}
+				continue
 			}
 			if _, seen := keep[key]; seen {
 				continue
 			}
 			keep[key] = struct{}{}
-			pending := s.pending[key]
-			if pending == nil {
-				// Walk through a block a capacity drain already wrote, so its
-				// pending children survive.
-				if written := s.written[key]; written != nil {
-					for _, childRef := range slices.Backward(written.refs) {
-						stack = append(stack, visit{ref: childRef, under: true})
-					}
-				}
-				continue
-			}
 			if pending.tombstone {
 				err = fmt.Errorf("pending tombstone under the committed root: %w", NotFoundError(ref))
 				return
@@ -157,7 +161,7 @@ func (s *BufferedStore) keepReachable(ctx context.Context, roots []*BlockRef) (i
 			// Emit children immediately before their parent. Keeping a DAG
 			// neighborhood in one storage batch avoids temporary ownership
 			// edges that a later batch would immediately remove.
-			stack = append(stack, visit{key: key, under: next.under})
+			stack = append(stack, visit{key: key, emit: true, under: next.under})
 			for _, childRef := range slices.Backward(pending.refs) {
 				stack = append(stack, visit{ref: childRef, under: next.under})
 			}

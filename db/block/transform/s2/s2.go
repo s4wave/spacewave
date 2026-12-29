@@ -61,5 +61,11 @@ func isGzip(data []byte) bool {
 	return len(data) >= 3 && data[0] == 0x1f && data[1] == 0x8b && data[2] == 8
 }
 
+// ReadOnlyEncodeBlock reports that s2 encoding never modifies its input slice.
+func (s *S2) ReadOnlyEncodeBlock() bool { return true }
+
 // _ is a type assertion
-var _ block_transform.Step = (*S2)(nil)
+var (
+	_ block_transform.Step               = (*S2)(nil)
+	_ block_transform.ReadOnlyEncodeStep = (*S2)(nil)
+)

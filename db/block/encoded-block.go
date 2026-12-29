@@ -49,12 +49,16 @@ func (t *Transaction) encodeBlock(blk any) (*encodedBlock, error) {
 		}
 	}
 
-	// Take the block's own bytes when they never change. A transformer may
-	// encode in place, so it gets a copy.
+	// Take the block's own bytes when they never change and no transformer
+	// modifies them in place. Cap capacity so an append cannot touch backing
+	// bytes past the slice length.
 	shared, owned := bk.(BlockWithSharedEncoding)
 	var data []byte
-	if owned && t.xfrm == nil {
+	if owned && (t.xfrm == nil || readOnlyEncodeTransformer(t.xfrm)) {
 		data, err = shared.SharedEncoding()
+		if err == nil && t.xfrm != nil {
+			data = data[:len(data):len(data)]
+		}
 	} else {
 		data, err = bk.MarshalVT()
 	}
@@ -79,7 +83,7 @@ func (t *Transaction) encodeBlock(blk any) (*encodedBlock, error) {
 	if err != nil {
 		return nil, err
 	}
-	opts := t.putOpts.CloneVT()
+	opts := clonePutOpts(t.putOpts)
 	opts.HashType = hashType
 	opts.ForceBlockRef = NewBlockRef(sum)
 	opts.Refs, opts.HeldRefs, opts.RefsKnown = IdentityRefs(edges.Walk), IdentityRefs(edges.Held), true
@@ -111,4 +115,11 @@ func (t *Transaction) StageBlock(ctx context.Context, inner StoreOps, blk Block)
 		return nil, err
 	}
 	return enc.opts.GetForceBlockRef(), nil
+}
+
+// readOnlyEncodeTransformer reports whether xfrm promises not to modify its
+// EncodeBlock input slice.
+func readOnlyEncodeTransformer(xfrm Transformer) bool {
+	ro, ok := xfrm.(ReadOnlyEncodeTransformer)
+	return ok && ro.ReadOnlyEncodeBlock()
 }

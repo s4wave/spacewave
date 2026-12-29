@@ -27,3 +27,12 @@ type Step interface {
 	// May reuse the same byte slice if possible.
 	DecodeBlock([]byte) ([]byte, error)
 }
+
+// ReadOnlyEncodeStep is implemented by a Step whose EncodeBlock never modifies
+// its input slice in place.
+type ReadOnlyEncodeStep interface {
+	Step
+	// ReadOnlyEncodeBlock reports whether EncodeBlock leaves its input bytes
+	// untouched.
+	ReadOnlyEncodeBlock() bool
+}

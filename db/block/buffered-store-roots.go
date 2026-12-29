@@ -36,10 +36,7 @@ func (s *BufferedStore) SetRoots(ctx context.Context, entries []*PutBatchEntry, 
 // then costs the inner store nothing.
 func (s *BufferedStore) PinRoot(ctx context.Context, ref *BlockRef) (func(), error) {
 	// Defer the pin while its root is pending.
-	key, err := marshalRefKey(ref)
-	if err != nil {
-		return nil, err
-	}
+	key := ref.Key()
 	pin := &bufferedPin{ref: ref.Clone()}
 	var deferred bool
 	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
@@ -68,7 +65,7 @@ type bufferedPin struct {
 }
 
 // unpin releases pin, the inner pin when the drain acquired one.
-func (s *BufferedStore) unpin(key string, pin *bufferedPin) {
+func (s *BufferedStore) unpin(key RefKey, pin *bufferedPin) {
 	var release func()
 	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		if pin.release != nil {
@@ -94,7 +91,7 @@ func (s *BufferedStore) unpin(key string, pin *bufferedPin) {
 func (s *BufferedStore) takeWrittenPinsLocked(batch *drainBatch) []*bufferedPin {
 	var written []*bufferedPin
 	for _, p := range batch.pending {
-		key, _ := marshalRefKey(p.ref)
+		key := p.key
 		pins := s.pins[key]
 		if len(pins) == 0 {
 			continue

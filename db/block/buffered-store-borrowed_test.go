@@ -517,10 +517,7 @@ func TestBufferedStoreSupersededWriteKeepsSuccessorRefs(t *testing.T) {
 	if drained, err := store.drainNextBatch(ctx); err != nil || !drained {
 		t.Fatalf("drain E2: %v %v", drained, err)
 	}
-	key, err := marshalRefKey(parent)
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := parent.Key()
 	recorded := func() int {
 		var n int
 		store.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {

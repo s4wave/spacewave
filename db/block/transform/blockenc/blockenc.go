@@ -93,5 +93,11 @@ func (s *BlockEnc) relCrypt(c blockenc.Method) {
 	s.cryptArena.Put(c)
 }
 
+// ReadOnlyEncodeBlock reports that block encryption never modifies its input slice.
+func (s *BlockEnc) ReadOnlyEncodeBlock() bool { return true }
+
 // _ is a type assertion
-var _ block_transform.Step = (*BlockEnc)(nil)
+var (
+	_ block_transform.Step               = (*BlockEnc)(nil)
+	_ block_transform.ReadOnlyEncodeStep = (*BlockEnc)(nil)
+)

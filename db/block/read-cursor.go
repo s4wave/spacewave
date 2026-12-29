@@ -215,12 +215,7 @@ func UnmarshalReadBlock[T any, PT Ptr[T]](ctx context.Context, reader ReadCursor
 		return nil, err
 	}
 
-	// A writer's own reads skip its private scope. A reader on the writer reads
-	// through the transaction's current reader scope, so a later scope change
-	// still bypasses what the old scope retained.
-	if !reader.source.t.readOnly.Load() && decodedBlockCacheFromContext(ctx) == nil {
-		ctx = WithDecodedBlockCache(ctx, reader.source.t.readerCache())
-	}
+	// Refresh the store state before reusing any cached decoded block.
 	store := reader.source.readStore(ctx)
 	if freshener, ok := store.(DecodedBlockCacheFreshener); ok {
 		if err := freshener.EnsureDecodedBlockCacheFresh(withoutReadOperationStore(ctx)); err != nil {
@@ -242,6 +237,8 @@ func UnmarshalReadBlock[T any, PT Ptr[T]](ctx context.Context, reader ReadCursor
 	}
 
 	// Reuse a node only when its concrete decoded type matches this request.
+	// scopeCurrent resolves a missing context cache to the transaction's
+	// readerCache, so a writer's cache hit avoids wrapping ctx.
 	if data := reader.current(ctx); data != nil {
 		if out, ok := data.block.(PT); ok {
 			observeDecodedBlockHit(ctx, reader.ref)
@@ -251,6 +248,13 @@ func UnmarshalReadBlock[T any, PT Ptr[T]](ctx context.Context, reader ReadCursor
 			}
 			return out, nil
 		}
+	}
+
+	// A writer's own reads skip its private scope. A reader on the writer reads
+	// through the transaction's current reader scope, so a later scope change
+	// still bypasses what the old scope retained.
+	if !reader.source.t.readOnly.Load() && decodedBlockCacheFromContext(ctx) == nil {
+		ctx = WithDecodedBlockCache(ctx, reader.source.t.readerCache())
 	}
 
 	// Load through the normal verified decoder, and attach and memoize only a

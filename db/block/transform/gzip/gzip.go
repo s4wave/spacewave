@@ -146,5 +146,11 @@ func decodedSizeHint(data []byte) int {
 	return min(recorded, len(data)*maxDeflateRatio, block.MaxBlockSize)
 }
 
+// ReadOnlyEncodeBlock reports that gzip encoding never modifies its input slice.
+func (g *Gzip) ReadOnlyEncodeBlock() bool { return true }
+
 // _ is a type assertion
-var _ block_transform.Step = (*Gzip)(nil)
+var (
+	_ block_transform.Step               = (*Gzip)(nil)
+	_ block_transform.ReadOnlyEncodeStep = (*Gzip)(nil)
+)

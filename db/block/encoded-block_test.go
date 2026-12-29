@@ -170,3 +170,69 @@ func TestStageBlockEmpty(t *testing.T) {
 		t.Fatal("an empty block created a stage")
 	}
 }
+
+// spyReadOnlyTransformer records the input slice backing pointer passed to EncodeBlock.
+type spyReadOnlyTransformer struct {
+	// seenPtr is the first byte pointer received by EncodeBlock.
+	seenPtr *byte
+	// seenCap is the capacity of the slice received by EncodeBlock.
+	seenCap int
+	// readOnly controls whether ReadOnlyEncodeBlock reports true.
+	readOnly bool
+}
+
+// EncodeBlock records the input slice and returns a fresh encoded copy.
+func (s *spyReadOnlyTransformer) EncodeBlock(data []byte) ([]byte, error) {
+	if len(data) > 0 {
+		s.seenPtr = &data[0]
+		s.seenCap = cap(data)
+	}
+	return append([]byte{0x42}, data...), nil
+}
+
+// DecodeBlock strips the test prefix byte.
+func (s *spyReadOnlyTransformer) DecodeBlock(data []byte) ([]byte, error) {
+	if len(data) == 0 {
+		return nil, nil
+	}
+	return bytes.Clone(data[1:]), nil
+}
+
+// ReadOnlyEncodeBlock reports whether this test transformer promises read-only input.
+func (s *spyReadOnlyTransformer) ReadOnlyEncodeBlock() bool { return s.readOnly }
+
+// TestStageBlockReadOnlyEncodeKeepsSharedEncoding checks that read-only
+// transformers receive the capped shared slice while mutating ones get a copy.
+func TestStageBlockReadOnlyEncodeKeepsSharedEncoding(t *testing.T) {
+	// Prepare a shared block with spare capacity after its encoded length.
+	ctx := t.Context()
+	shared := newSharedBlock(t, "shared-ro")
+	padded := make([]byte, len(shared.data), len(shared.data)+16)
+	copy(padded, shared.data)
+	shared.data = padded
+
+	// A read-only transformer receives shared.data capped to its length.
+	ro := &spyReadOnlyTransformer{readOnly: true}
+	roStore := newPutRecorder()
+	roTx, _ := block.NewTransaction(roStore, ro, nil, nil)
+	if _, err := roTx.StageBlock(ctx, roStore, shared); err != nil {
+		t.Fatal(err)
+	}
+	if ro.seenPtr != &shared.data[0] {
+		t.Fatal("read-only transformer copied shared encoding")
+	}
+	if ro.seenCap != len(shared.data) {
+		t.Fatalf("read-only transformer received cap=%d, want %d", ro.seenCap, len(shared.data))
+	}
+
+	// A mutating transformer receives a copy instead of shared.data.
+	rw := &spyReadOnlyTransformer{readOnly: false}
+	rwStore := newPutRecorder()
+	rwTx, _ := block.NewTransaction(rwStore, rw, nil, nil)
+	if _, err := rwTx.StageBlock(ctx, rwStore, shared); err != nil {
+		t.Fatal(err)
+	}
+	if rw.seenPtr == &shared.data[0] {
+		t.Fatal("mutating transformer received shared encoding without a copy")
+	}
+}

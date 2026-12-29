@@ -157,3 +157,49 @@ func TestRefKeyNestedHashUnknownFields(t *testing.T) {
 		t.Fatal("plain 32-byte Hash should take fast digest path")
 	}
 }
+
+// TestCloneBlockRefsEdgeCases verifies arena-backed cloning preserves nil
+// entries, nil hashes, empty slices, transform IDs, and digest isolation.
+func TestCloneBlockRefsEdgeCases(t *testing.T) {
+	// Empty input returns nil.
+	if got := CloneBlockRefs(nil); got != nil {
+		t.Fatalf("CloneBlockRefs(nil) = %v, want nil", got)
+	}
+	if got := CloneBlockRefs([]*BlockRef{}); got != nil {
+		t.Fatalf("CloneBlockRefs(empty) = %v, want nil", got)
+	}
+
+	// Mix standard refs, nil entries, nil hashes, and empty non-nil digests.
+	d1 := []byte("0123456789abcdef0123456789abcdef")
+	d2 := []byte("fedcba9876543210fedcba9876543210")
+	src := []*BlockRef{
+		nil,
+		{Hash: &hash.Hash{HashType: hash.HashType_HashType_BLAKE3, Hash: d1}, TransformId: 3},
+		{Hash: nil, TransformId: 5},
+		{Hash: &hash.Hash{HashType: hash.HashType_HashType_SHA256, Hash: []byte{}}, TransformId: 7},
+		{Hash: &hash.Hash{HashType: hash.HashType_HashType_SHA256, Hash: d2}, TransformId: 9},
+	}
+	cloned := CloneBlockRefs(src)
+	if len(cloned) != len(src) {
+		t.Fatalf("len(cloned) = %d, want %d", len(cloned), len(src))
+	}
+	if cloned[0] != nil {
+		t.Fatalf("cloned[0] = %v, want nil", cloned[0])
+	}
+	if cloned[2] == nil || !cloned[2].GetEmpty() || cloned[2].TransformId != 5 {
+		t.Fatalf("cloned[2] = %+v, want empty ref with TransformId 5", cloned[2])
+	}
+	if cloned[3] == nil || cloned[3].GetHash().GetHashType() != hash.HashType_HashType_SHA256 || len(cloned[3].GetHash().GetHash()) != 0 || cloned[3].TransformId != 7 {
+		t.Fatalf("cloned[3] = %+v, want SHA256 empty digest with TransformId 7", cloned[3])
+	}
+
+	// Mutating the source digests must not affect the cloned references.
+	d1[0] ^= 0xff
+	d2[0] ^= 0xff
+	if cloned[1].GetHash().GetHash()[0] != '0' || cloned[1].TransformId != 3 {
+		t.Fatalf("cloned[1] aliased source or lost TransformId: %+v", cloned[1])
+	}
+	if cloned[4].GetHash().GetHash()[0] != 'f' || cloned[4].TransformId != 9 {
+		t.Fatalf("cloned[4] aliased source or lost TransformId: %+v", cloned[4])
+	}
+}

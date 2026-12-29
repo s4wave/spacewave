@@ -68,5 +68,11 @@ func (s *LZ4) DecodeBlock(data []byte) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// ReadOnlyEncodeBlock reports that lz4 encoding never modifies its input slice.
+func (s *LZ4) ReadOnlyEncodeBlock() bool { return true }
+
 // _ is a type assertion
-var _ block_transform.Step = (*LZ4)(nil)
+var (
+	_ block_transform.Step               = (*LZ4)(nil)
+	_ block_transform.ReadOnlyEncodeStep = (*LZ4)(nil)
+)

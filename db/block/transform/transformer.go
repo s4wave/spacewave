@@ -312,6 +312,18 @@ func (t *Transformer) Authenticates() bool {
 	return false
 }
 
+// ReadOnlyEncodeBlock reports whether every configured step leaves its input
+// slice untouched during EncodeBlock.
+func (t *Transformer) ReadOnlyEncodeBlock() bool {
+	for _, step := range t.steps {
+		s, ok := step.(ReadOnlyEncodeStep)
+		if !ok || !s.ReadOnlyEncodeBlock() {
+			return false
+		}
+	}
+	return true
+}
+
 // EncodeBlock encodes the block according to the config.
 // May reuse the same byte slice if possible.
 func (t *Transformer) EncodeBlock(data []byte) ([]byte, error) {
@@ -419,6 +431,7 @@ func decodedBlockCacheTransformKeyForConfig(c *Config) (string, error) {
 var (
 	_ Step                               = (*Transformer)(nil)
 	_ block.Transformer                  = (*Transformer)(nil)
+	_ block.ReadOnlyEncodeTransformer    = (*Transformer)(nil)
 	_ block.DecodedBlockCacheTransformer = (*Transformer)(nil)
 	_ block.TransformerSet               = (*Transformer)(nil)
 )

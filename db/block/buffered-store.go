@@ -15,6 +15,8 @@ import (
 )
 
 type pendingBlock struct {
+	// key is the identity map key of ref.
+	key       RefKey
 	ref       *BlockRef
 	data      []byte
 	refs      []*BlockRef
@@ -39,8 +41,9 @@ func (p *pendingBlock) covers(refs, heldRefs []*BlockRef, refsKnown bool) bool {
 }
 
 type drainBatch struct {
-	keys    []string
+	// entries are the borrowed put entries for the inner store.
 	entries []*PutBatchEntry
+	// pending are the borrowed pending blocks matching entries.
 	pending []*pendingBlock
 }
 
@@ -54,8 +57,8 @@ type BufferedStore struct {
 	bcast broadcast.Broadcast
 	// drainMu serializes drain batches against concurrent drainers.
 	drainMu csync.Mutex
-	// pending holds queued blocks keyed by ref id.
-	pending map[string]*pendingBlock
+	// pending holds queued blocks keyed by ref identity.
+	pending map[RefKey]*pendingBlock
 	// pendingBytes is the total size of queued blocks.
 	pendingBytes int
 	// pendingMetadataBytes includes reference content and fixed entry overhead.
@@ -69,7 +72,7 @@ type BufferedStore struct {
 	drainBatchEntries int
 
 	// queue preserves block arrival order across the pending map.
-	queue []string
+	queue []RefKey
 
 	// inFlight counts borrowed batches, which remain readable and capacity-accounted.
 	inFlight int
@@ -88,11 +91,11 @@ type BufferedStore struct {
 
 	// pins holds the reader pins of pending roots by ref key until the drain
 	// writes each root.
-	pins map[string][]*bufferedPin
+	pins map[RefKey][]*bufferedPin
 
 	// written maps the ref key of each block written to inner to its outgoing
 	// refs. Nil unless the store records writes.
-	written map[string]*writtenBlock
+	written map[RefKey]*writtenBlock
 	// wrote records that the store wrote a block to inner.
 	wrote bool
 }
@@ -117,15 +120,15 @@ func NewBufferedStoreWithSettings(
 	settings = normalizeBufferedStoreSettings(settings)
 	s := &BufferedStore{
 		inner:                   inner,
-		pending:                 make(map[string]*pendingBlock),
-		pins:                    make(map[string][]*bufferedPin),
+		pending:                 make(map[RefKey]*pendingBlock),
+		pins:                    make(map[RefKey][]*bufferedPin),
 		maxPendingBytes:         settings.MaxPendingBytes,
 		maxPendingMetadataBytes: settings.MaxPendingMetadataBytes,
 		maxPendingBlocks:        settings.MaxPendingEntries,
 		drainBatchEntries:       settings.DrainBatchEntries,
 	}
 	if settings.RecordWrites {
-		s.written = make(map[string]*writtenBlock)
+		s.written = make(map[RefKey]*writtenBlock)
 	}
 	return s
 }
@@ -164,11 +167,7 @@ func (s *BufferedStore) putBlock(ctx context.Context, data []byte, opts *PutOpts
 	}
 
 	// Prepare private write options with the destination hash type.
-	if opts == nil {
-		opts = &PutOpts{}
-	} else {
-		opts = opts.CloneVT()
-	}
+	opts = clonePutOpts(opts)
 	opts.HashType = opts.SelectHashType(s.inner.GetHashType())
 
 	// Verify the block content against its requested reference.
@@ -196,7 +195,7 @@ func (s *BufferedStore) putEncoded(ctx context.Context, enc *encodedBlock) error
 	RecordWrite(ctx, len(enc.data))
 	opts := enc.opts
 	if !enc.owned {
-		opts = opts.CloneVT()
+		opts = clonePutOpts(opts)
 	}
 
 	// Buffer the block without an existence probe.
@@ -220,11 +219,8 @@ func (s *BufferedStore) enqueue(ctx context.Context, ref *BlockRef, data []byte,
 		return ref, existed, nil
 	}
 
-	// Encode the block reference for the pending queue.
-	key, err := marshalRefKey(ref)
-	if err != nil {
-		return nil, false, err
-	}
+	// Key the block reference for the pending queue.
+	key := ref.Key()
 
 	// Reuse pending content that already covers the requested dependencies.
 	// A borrowed entry never covers a write: its publication may already have
@@ -247,6 +243,7 @@ func (s *BufferedStore) enqueue(ctx context.Context, ref *BlockRef, data []byte,
 
 	// A pending tombstone means this put must restore the block, even if it drains now.
 	if checkExists && existingPending == nil {
+		var err error
 		exists, err = s.inner.GetBlockExists(ctx, ref)
 		if err != nil {
 			return nil, false, err
@@ -256,7 +253,7 @@ func (s *BufferedStore) enqueue(ctx context.Context, ref *BlockRef, data []byte,
 	// A single entry larger than the buffer cannot make progress by draining an
 	// empty queue. Persist it through the existing durable preparation path.
 	// This deliberately reports extra I/O rather than exceeding the memory cap.
-	metadataBytes := bufferedMetadataSize(key, ref, opts.GetRefs(), s.maxPendingMetadataBytes)
+	metadataBytes := bufferedMetadataSize(ref, opts.GetRefs(), s.maxPendingMetadataBytes)
 	if (s.maxPendingBytes > 0 && len(data) > s.maxPendingBytes) ||
 		metadataBytes > s.maxPendingMetadataBytes {
 		// Drain queued blocks before writing an oversized entry directly.
@@ -286,6 +283,7 @@ func (s *BufferedStore) enqueue(ctx context.Context, ref *BlockRef, data []byte,
 		data = bytes.Clone(data)
 	}
 	pendingClone := &pendingBlock{
+		key:           key,
 		ref:           ref.Clone(),
 		data:          data,
 		refs:          opts.GetRefs(),
@@ -336,7 +334,7 @@ func (s *BufferedStore) enqueue(ctx context.Context, ref *BlockRef, data []byte,
 							merged.heldRefs = append(merged.heldRefs, child.Clone())
 						}
 					}
-					merged.metadataBytes = bufferedMetadataSize(key, ref, merged.refs, s.maxPendingMetadataBytes)
+					merged.metadataBytes = bufferedMetadataSize(ref, merged.refs, s.maxPendingMetadataBytes)
 					notify, putErr = s.putPendingLocked(key, &merged)
 				}
 			} else {
@@ -393,11 +391,10 @@ func containsBlockRefs(have, want []*BlockRef) bool {
 	if len(want) < len(have) {
 		indexed, scanned = want, have
 	}
-	keys := make(map[string]struct{}, len(indexed))
+	keys := make(map[RefKey]struct{}, len(indexed))
 	for _, ref := range indexed {
 		if !ref.GetEmpty() {
-			key, _ := marshalRefKey(ref)
-			keys[key] = struct{}{}
+			keys[ref.Key()] = struct{}{}
 		}
 	}
 
@@ -406,7 +403,7 @@ func containsBlockRefs(have, want []*BlockRef) bool {
 		if ref.GetEmpty() {
 			continue
 		}
-		key, _ := marshalRefKey(ref)
+		key := ref.Key()
 		if len(want) < len(have) {
 			delete(keys, key)
 			if len(keys) == 0 {
@@ -546,14 +543,11 @@ func (s *BufferedStore) GetBlockExistsBatch(ctx context.Context, refs []*BlockRe
 
 // RmBlock deletes a block by reference.
 func (s *BufferedStore) RmBlock(ctx context.Context, ref *BlockRef) error {
-	// Encode the reference for the buffered deletion.
-	key, err := marshalRefKey(ref)
-	if err != nil {
-		return err
-	}
+	// Key the reference for the buffered deletion.
+	key := ref.Key()
 
 	// Delete oversized references directly after draining pending content.
-	metadataBytes := bufferedMetadataSize(key, ref, nil, s.maxPendingMetadataBytes)
+	metadataBytes := bufferedMetadataSize(ref, nil, s.maxPendingMetadataBytes)
 	if metadataBytes > s.maxPendingMetadataBytes {
 		if err := s.drainAll(ctx); err != nil {
 			return err
@@ -563,6 +557,7 @@ func (s *BufferedStore) RmBlock(ctx context.Context, ref *BlockRef) error {
 
 	// Retain a tombstone while acquiring capacity for the deletion.
 	pendingClone := &pendingBlock{
+		key:           key,
 		ref:           ref.Clone(),
 		tombstone:     true,
 		metadataBytes: metadataBytes,
@@ -840,17 +835,18 @@ func (s *BufferedStore) takeDrainBatchLocked(maxEntries int) *drainBatch {
 	// Remove a bounded set of keys from the pending queue.
 	keys := s.queue
 	if maxEntries > 0 && len(keys) > maxEntries {
-		keys = slices.Clone(keys[:maxEntries])
+		keys = keys[:maxEntries]
 		s.queue = s.queue[maxEntries:]
 	} else {
-		keys = slices.Clone(keys)
 		s.queue = nil
 	}
 
-	// Borrow immutable pending content for the selected queue keys.
+	// Borrow immutable pending content for the selected queue keys, backing
+	// PutBatchEntry values with one contiguous slab.
+	entrySlab := make([]PutBatchEntry, len(keys))
 	batch := &drainBatch{
-		keys:    keys,
 		entries: make([]*PutBatchEntry, 0, len(keys)),
+		pending: make([]*pendingBlock, 0, len(keys)),
 	}
 	for _, key := range keys {
 		// Select queued blocks that are available for borrowing.
@@ -865,12 +861,13 @@ func (s *BufferedStore) takeDrainBatchLocked(maxEntries int) *drainBatch {
 		// Retain each selected block as borrowed batch content.
 		pending.queued = false
 		pending.borrowed = true
+		idx := len(batch.pending)
 		batch.pending = append(batch.pending, pending)
 
 		// Pending content is immutable after enqueue. Replacements
 		// allocate a new pendingBlock. The drain borrows the same
 		// content as its data bytes.
-		batch.entries = append(batch.entries, &PutBatchEntry{
+		entrySlab[idx] = PutBatchEntry{
 			Ref:       pending.ref,
 			Data:      pending.data,
 			Refs:      pending.refs,
@@ -878,7 +875,8 @@ func (s *BufferedStore) takeDrainBatchLocked(maxEntries int) *drainBatch {
 			RefsKnown: pending.refsKnown,
 			Tombstone: pending.tombstone,
 			Kind:      pending.kind,
-		})
+		}
+		batch.entries = append(batch.entries, &entrySlab[idx])
 	}
 
 	// Discard empty batches before accounting for an active borrow.
@@ -898,9 +896,9 @@ func (s *BufferedStore) takeDrainBatchLocked(maxEntries int) *drainBatch {
 // so a reused buffer reports only drains it made.
 func (s *BufferedStore) completeBatchLocked(batch *drainBatch, err error, drained bool) {
 	s.inFlight--
-	var retry []string
+	var retry []RefKey
 	for _, p := range batch.pending {
-		key, _ := marshalRefKey(p.ref)
+		key := p.key
 		p.borrowed = false
 		if err == nil {
 			s.wrote = s.wrote || (drained && !p.tombstone)
@@ -929,7 +927,9 @@ func (s *BufferedStore) completeBatchLocked(batch *drainBatch, err error, draine
 			delete(s.pending, key)
 		}
 	}
-	s.queue = append(retry, s.queue...)
+	if len(retry) != 0 {
+		s.queue = append(retry, s.queue...)
+	}
 }
 
 // writeBatch writes the entries to the inner store as one put batch.
@@ -946,24 +946,10 @@ func (s *BufferedStore) writeBatch(ctx context.Context, entries []*PutBatchEntry
 	return err
 }
 
-// marshalRefKey marshals the ref into its queue key.
-func marshalRefKey(ref *BlockRef) (string, error) {
-	dat, err := ref.MarshalKey()
-	if err != nil {
-		return "", err
-	}
-	return string(dat), nil
-}
-
 // getPending returns the queued block for the ref, or nil.
 func (s *BufferedStore) getPending(ref *BlockRef) (*pendingBlock, error) {
-	// Encode the reference for a pending block lookup.
-	key, err := marshalRefKey(ref)
-	if err != nil {
-		return nil, err
-	}
-
 	// Read pending content under the buffered store state lock.
+	key := ref.Key()
 	locked := s.bcast.Lock()
 	pending := s.pending[key]
 	locked.Unlock()
@@ -974,13 +960,8 @@ func (s *BufferedStore) getPending(ref *BlockRef) (*pendingBlock, error) {
 // ref to its inner store. Both are content this store's writer has not
 // published: a drained block is stored but may still be released unreached.
 func (s *BufferedStore) getStaged(ref *BlockRef) (*pendingBlock, bool, error) {
-	// Encode the reference for a pending block lookup.
-	key, err := marshalRefKey(ref)
-	if err != nil {
-		return nil, false, err
-	}
-
 	// Read pending content and the write record under the state lock.
+	key := ref.Key()
 	locked := s.bcast.Lock()
 	pending := s.pending[key]
 	var written bool
@@ -993,7 +974,7 @@ func (s *BufferedStore) getStaged(ref *BlockRef) (*pendingBlock, bool, error) {
 
 // putPendingLocked queues or replaces a pending block and reports whether the
 // caller must broadcast. Caller must hold bcast lock.
-func (s *BufferedStore) putPendingLocked(key string, pending *pendingBlock) (bool, error) {
+func (s *BufferedStore) putPendingLocked(key RefKey, pending *pendingBlock) (bool, error) {
 	// Find the pending entry being replaced by this write.
 	prev := s.pending[key]
 
@@ -1051,15 +1032,40 @@ func (s *BufferedStore) putPendingLocked(key string, pending *pendingBlock) (boo
 	return enqueue, nil
 }
 
+// clonePutOpts copies opts, using RefArena-backed ref cloning for its slices.
+func clonePutOpts(opts *PutOpts) *PutOpts {
+	if opts == nil {
+		return &PutOpts{}
+	}
+	return &PutOpts{
+		HashType:      opts.HashType,
+		ForceBlockRef: opts.ForceBlockRef.Clone(),
+		Refs:          CloneBlockRefs(opts.Refs),
+		Sync:          opts.Sync,
+		CacheFill:     opts.CacheFill,
+		RefsKnown:     opts.RefsKnown,
+		Background:    opts.Background,
+		HeldRefs:      CloneBlockRefs(opts.HeldRefs),
+	}
+}
+
 // bufferedMetadataSize charges reference bytes and conservative fixed object,
 // slice/map, and queue overhead. This size is an admission accounting bound,
 // not a claim about allocator RSS. Stop once oversized rather than overflow
 // the sum.
-func bufferedMetadataSize(key string, ref *BlockRef, refs []*BlockRef, limit int) int {
-	size := len(key) + ref.SizeVT() + 256
+func bufferedMetadataSize(ref *BlockRef, refs []*BlockRef, limit int) int {
+	// Charge the key identity, reference, and fixed map/queue overhead.
+	keySize := 0
+	if ref != nil {
+		id := ref.identity()
+		keySize = id.SizeVT()
+	}
+	size := keySize + ref.SizeVT() + 256
 	if size > limit {
 		return limit + 1
 	}
+
+	// Add the cost of each outgoing reference up to the admission limit.
 	for _, r := range refs {
 		charge := r.SizeVT() + 128
 		if charge > limit-size {

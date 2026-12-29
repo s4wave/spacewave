@@ -94,14 +94,37 @@ func (b *BlockRef) Clone() *BlockRef {
 // CloneBlockRefs returns a deep copy of refs, preserving nil entries.
 // Returns nil for empty input.
 func CloneBlockRefs(refs []*BlockRef) []*BlockRef {
+	// Return nil for an empty reference slice.
 	if len(refs) == 0 {
 		return nil
 	}
-	cloned := make([]*BlockRef, len(refs))
-	for i, ref := range refs {
-		if ref != nil {
-			cloned[i] = ref.Clone()
+
+	// Size one RefArena when multiple non-empty references can share it.
+	var arenaRefs, digestBytes int
+	for _, ref := range refs {
+		if digest := ref.GetHash().GetHash(); len(digest) > 0 {
+			arenaRefs++
+			digestBytes += len(digest)
 		}
+	}
+
+	// Copy standard references out of the arena and fall back for edge cases.
+	cloned := make([]*BlockRef, len(refs))
+	var arena RefArena
+	if arenaRefs > 1 {
+		arena = NewRefArena(arenaRefs, digestBytes)
+	}
+	for i, ref := range refs {
+		if ref == nil {
+			continue
+		}
+		if digest := ref.GetHash().GetHash(); arenaRefs > 1 && len(digest) > 0 {
+			out := arena.Ref(ref.GetHash().GetHashType(), digest)
+			out.TransformId = ref.TransformId
+			cloned[i] = out
+			continue
+		}
+		cloned[i] = ref.Clone()
 	}
 	return cloned
 }

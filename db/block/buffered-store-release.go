@@ -9,7 +9,7 @@ import "context"
 // it does and has already recorded them. Its narrower refs then join the
 // record instead of replacing it, so no reference the successor wrote is lost.
 // Caller holds bcast.
-func (s *BufferedStore) recordWriteLocked(key string, ref *BlockRef, refs []*BlockRef, tombstone, superseded bool) {
+func (s *BufferedStore) recordWriteLocked(key RefKey, ref *BlockRef, refs []*BlockRef, tombstone, superseded bool) {
 	// Skip a store that records no writes, and drop a deleted block's record.
 	if s.written == nil {
 		return
@@ -33,19 +33,14 @@ func (s *BufferedStore) recordWriteLocked(key string, ref *BlockRef, refs []*Blo
 // one pass over both lists.
 func unionBlockRefs(have, add []*BlockRef) []*BlockRef {
 	// Index the refs already held.
-	seen := make(map[string]struct{}, len(have)+len(add))
+	seen := make(map[RefKey]struct{}, len(have)+len(add))
 	for _, r := range have {
-		if k, err := marshalRefKey(r); err == nil {
-			seen[k] = struct{}{}
-		}
+		seen[r.Key()] = struct{}{}
 	}
 
 	// Append each added ref the held refs lack.
 	for _, r := range add {
-		k, err := marshalRefKey(r)
-		if err != nil {
-			continue
-		}
+		k := r.Key()
 		if _, ok := seen[k]; ok {
 			continue
 		}
@@ -70,11 +65,11 @@ func (s *BufferedStore) ReleaseUnreached(ctx context.Context, roots ...*BlockRef
 	if err != nil {
 		return err
 	}
-	var written map[string]*writtenBlock
+	var written map[RefKey]*writtenBlock
 	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		written = s.written
 		if written != nil {
-			s.written = make(map[string]*writtenBlock)
+			s.written = make(map[RefKey]*writtenBlock)
 		}
 	})
 	release()
@@ -90,10 +85,7 @@ func (s *BufferedStore) ReleaseUnreached(ctx context.Context, roots ...*BlockRef
 		if ref.GetEmpty() {
 			continue
 		}
-		key, err := marshalRefKey(ref)
-		if err != nil {
-			return err
-		}
+		key := ref.Key()
 		blk, ok := written[key]
 		if !ok {
 			continue

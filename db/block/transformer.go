@@ -10,3 +10,12 @@ type Transformer interface {
 	// May reuse the same byte slice if possible.
 	DecodeBlock([]byte) ([]byte, error)
 }
+
+// ReadOnlyEncodeTransformer is implemented by a Transformer whose EncodeBlock
+// never modifies its input slice in place.
+type ReadOnlyEncodeTransformer interface {
+	Transformer
+	// ReadOnlyEncodeBlock reports whether EncodeBlock leaves its input bytes
+	// untouched.
+	ReadOnlyEncodeBlock() bool
+}

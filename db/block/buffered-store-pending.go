@@ -94,7 +94,7 @@ func (s *BufferedStore) CopyPendingTo(ctx context.Context, dst *BufferedStore) e
 	// Read the unwritten blocks by value under the store's state lock: the
 	// borrowed ones, which a publisher took first, then the queued ones in order.
 	type copied struct {
-		key     string
+		key     RefKey
 		pending pendingBlock
 	}
 	if err := ctx.Err(); err != nil {

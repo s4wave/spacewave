@@ -1044,3 +1044,12 @@ func TestBufferedStoreCopiesPendingTo(t *testing.T) {
 		}
 	}
 }
+
+// marshalRefKey marshals ref into a string key for test store fixtures.
+func marshalRefKey(ref *BlockRef) (string, error) {
+	dat, err := ref.MarshalKey()
+	if err != nil {
+		return "", err
+	}
+	return string(dat), nil
+}

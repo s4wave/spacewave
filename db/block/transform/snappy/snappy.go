@@ -25,5 +25,11 @@ func (s *Snappy) DecodeBlock(data []byte) ([]byte, error) {
 	return snappy.Decode(nil, data)
 }
 
+// ReadOnlyEncodeBlock reports that snappy encoding never modifies its input slice.
+func (s *Snappy) ReadOnlyEncodeBlock() bool { return true }
+
 // _ is a type assertion
-var _ block_transform.Step = (*Snappy)(nil)
+var (
+	_ block_transform.Step               = (*Snappy)(nil)
+	_ block_transform.ReadOnlyEncodeStep = (*Snappy)(nil)
+)
