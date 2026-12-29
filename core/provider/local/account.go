@@ -19,6 +19,7 @@ import (
 	provider "github.com/s4wave/spacewave/core/provider"
 	"github.com/s4wave/spacewave/core/provider/accountsettings"
 	provider_gccleanup "github.com/s4wave/spacewave/core/provider/gccleanup"
+	"github.com/s4wave/spacewave/core/provider/local/peersync"
 	provider_spacebackup "github.com/s4wave/spacewave/core/provider/spacebackup"
 	"github.com/s4wave/spacewave/core/provider/spacewave/entitykeystore"
 	provider_storage "github.com/s4wave/spacewave/core/provider/storage"
@@ -28,7 +29,6 @@ import (
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	"github.com/s4wave/spacewave/db/volume"
 	volume_controller "github.com/s4wave/spacewave/db/volume/controller"
-	"github.com/s4wave/spacewave/net/peer"
 	"github.com/sirupsen/logrus"
 )
 
@@ -91,36 +91,10 @@ type ProviderAccount struct {
 	// linkedCopiesGen counts the changes of the keep-full-copy setting, so
 	// each account replica copy copies its head again under the new one.
 	linkedCopiesGen ccontainer.CContainer[uint64]
-	// p2pSyncBcast guards p2pSync lifecycle and wakes status watchers.
-	p2pSyncBcast broadcast.Broadcast
-	// p2pSync holds current P2P sync startup or running state, nil when inactive.
-	p2pSync *p2pSyncState
-	// p2pSyncCur mirrors p2pSync for block reads that resolve their store
-	// without p2pSyncBcast. Set with p2pSync under p2pSyncBcast.
-	p2pSyncCur atomic.Pointer[p2pSyncState]
-	// p2pNotNeeded records that AutoStartP2PSyncIfNeeded found no paired
-	// Device, other Session or shared Space while no P2P sync generation was
-	// current, so no peer holds a block this account lacks. Written only
-	// under p2pSyncBcast: set by recordP2PSyncNotNeeded and cleared by
-	// setP2PSyncLocked when a generation becomes current, so it holds only
-	// while p2pSync is nil. Block reads load it without p2pSyncBcast.
-	p2pNotNeeded atomic.Bool
-	// serveStores holds each mounted block store's reads for a peer's request,
-	// keyed by bucket ID: the store without peers, filling nothing. Each value
-	// is a *serveStore its block store sets on mount and deletes on exit.
-	serveStores rwMap[string, *serveStore]
-	// p2pPeerIDs are enrollment peers retained across P2P sync state restarts.
-	p2pPeerIDs map[string]peer.ID
-	// p2pHeldPeers are the peers each holder, such as one Space's hosting,
-	// keeps links to, by holder and then peer ID. A peer's link is released
-	// once neither p2pPeerIDs nor any holder lists it. Guarded by
-	// p2pSyncBcast.
-	p2pHeldPeers map[string]map[string]peer.ID
-	// p2pPendingEnrollPeers are device peers recorded by SpaceLink approval that
-	// have not joined through their invite yet. The Device dials the owner via
-	// the invite, so auto-start must not dial these peers first. Memory-only:
-	// after a daemon restart the devices are dialed again for recovery.
-	p2pPendingEnrollPeers map[string]struct{}
+	// peerSync keeps the account in sync with its peers.
+	peerSync *peersync.Sync
+	// copyProgress shows how far the local copy of each Space is.
+	copyProgress copyProgressBoard
 	// sessionTransport holds the transport of the account's Session.
 	sessionTransport *sessionTransportSlot
 	// accountSettingsCloudSync mirrors local account settings to a linked cloud
@@ -405,6 +379,7 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 	// initialize the shared object list and the enrollments in flight
 	providerAcc.enrolling = make(map[string]int)
 	providerAcc.soListCtr = ccontainer.NewCContainer[*sobject.SharedObjectList](nil)
+	providerAcc.peerSync = providerAcc.newPeerSync(ctx)
 
 	// Load the shared object soList
 	soList, err := providerAcc.readSharedObjectList(ctx)

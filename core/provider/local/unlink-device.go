@@ -90,7 +90,7 @@ func (a *ProviderAccount) UnlinkDevice(ctx context.Context, remotePeerID peer.ID
 			identities = append(identities, member.GetStoragePeerId())
 		}
 	}
-	a.releaseAccountReplicaPeer(remotePeerID)
+	a.peerSync.DropPeer(remotePeerID)
 
 	// Revoke the peer on every shared object, then forget the paired device in
 	// the account settings, which come last.

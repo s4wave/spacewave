@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/s4wave/spacewave/core/provider/local/peersync"
 	"github.com/s4wave/spacewave/db/block"
 	dex_solicit "github.com/s4wave/spacewave/db/dex/solicit"
 	"github.com/sirupsen/logrus"
@@ -99,13 +100,23 @@ type peerMisses struct {
 	last time.Time
 }
 
+// peerStores is what a placed store reads of the account's peers.
+type peerStores interface {
+	// Store returns the store that reads a bucket from peers, or nil.
+	Store(bucketID string) block.StoreOps
+	// WaitStore waits for such a store, and returns nil when ctx ends first or
+	// none will come.
+	WaitStore(ctx context.Context, bucketID string) block.StoreOps
+	// Status returns how ready the peers are.
+	Status() peersync.Status
+}
+
 // newPeerMissSource wraps peers so the blocks that reach them are reported.
-// While peers serves no store, status, which may be nil for a source that is
-// always running, decides the read. An account that needs no P2P sync reads
+// While peers serves no store, its status decides the read. An account that needs no P2P sync reads
 // no peers, so a block every other source lacks is not found. Once the bucket
 // had peers in this process, a read while it has none, as across a Session
 // transport restart or before the next P2P sync lifecycle publishes the
-// bucket's store, waits for them through wait within the peer read bound,
+// bucket's store, waits for them within the peer read bound,
 // rather than finding no peers and reporting a block missing that a peer
 // still holds. Otherwise a starting source reports the block unavailable at
 // once, as startingPeers describes, and a running source that serves no store
@@ -113,9 +124,8 @@ type peerMisses struct {
 // counts, which may be nil.
 func newPeerMissSource(
 	le *logrus.Entry,
-	peers func() block.StoreOps,
-	wait func(context.Context) block.StoreOps,
-	status func() p2pSourceStatus,
+	bucketID string,
+	peers peerStores,
 	counts *peerReadCounts,
 ) func() block.StoreOps {
 	// Share the miss log and the refused refs across the source's reads, and
@@ -126,19 +136,19 @@ func newPeerMissSource(
 	// Resolve the peer store of each read.
 	return func() block.StoreOps {
 		// Read the peers' store, or decide the read by the source's status.
-		store := peers()
-		state := p2pSourceRunning
-		if store == nil && status != nil {
-			state = status()
+		store := peers.Store(bucketID)
+		status := peersync.StatusRunning
+		if store == nil {
+			status = peers.Status()
 		}
 		switch {
 		case store != nil:
 			hadPeers.Store(true)
-		case state == p2pSourceNotNeeded:
+		case status == peersync.StatusNotNeeded:
 			return nil
 		case hadPeers.Load():
-			store = &returningPeers{wait: wait}
-		case state == p2pSourceStarting:
+			store = &returningPeers{peers: peers, bucketID: bucketID}
+		case status == peersync.StatusStarting:
 			return startingPeers{}
 		default:
 			return nil
@@ -198,8 +208,10 @@ func (p startingPeers) StatBlock(ctx context.Context, ref *block.BlockRef) (*blo
 // empty store.
 type returningPeers struct {
 	block.NopStoreOps
-	// wait returns the next lifecycle's store, or nil when its context ends.
-	wait func(context.Context) block.StoreOps
+	// peers waits for the bucket's store.
+	peers peerStores
+	// bucketID is the bucket.
+	bucketID string
 }
 
 // BeginReadOperation returns the store itself.
@@ -228,7 +240,7 @@ func (p *returningPeers) GetStoredBlock(ctx context.Context, ref *block.BlockRef
 	}
 
 	// Wait for the next lifecycle's store and read from it.
-	store := p.wait(ctx)
+	store := p.peers.WaitStore(ctx, p.bucketID)
 	if store == nil {
 		if ctx.Err() == nil {
 			return nil, nil

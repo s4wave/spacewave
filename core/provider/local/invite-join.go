@@ -70,7 +70,7 @@ func (a *ProviderAccount) JoinViaInvite(
 		if err := a.StartPersistentP2PSync(ctx, st); err != nil {
 			return nil, errors.Wrap(err, "start P2P sync")
 		}
-		if err := a.dialJoiningOwner(ownerPeerID, ownerUDPAddr); err != nil {
+		if err := a.peerSync.DialOwner(ownerPeerID, ownerUDPAddr); err != nil {
 			return nil, errors.Wrap(err, "dial invite owner over udp")
 		}
 	}

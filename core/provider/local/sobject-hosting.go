@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"slices"
-	"strings"
 	"sync/atomic"
 
 	"github.com/s4wave/spacewave/core/sobject"
@@ -126,44 +125,10 @@ func (a *ProviderAccount) reconcileSOHosting(ctx context.Context, soID string, s
 			links = append(links, remote)
 		}
 	}
-	if err := a.setHeldP2PPeers(ctx, soLinkHolder(soID), links); err != nil {
+	if err := a.peerSync.HoldObjectPeers(ctx, soID, links); err != nil {
 		a.le.WithError(err).WithField("so-id", soID).Debug("deferred retaining the shared object peers")
 	}
 	return nil
-}
-
-// soLinkHolderPrefix begins the name of each Space hosting's link holder.
-const soLinkHolderPrefix = "shared-object/"
-
-// soLinkHolder returns the name of the holder of the links the hosting of so
-// keeps.
-func soLinkHolder(soID string) string {
-	return soLinkHolderPrefix + soID
-}
-
-// dropMissingSOLinkHolders releases the links of each Space hosting whose
-// Space left the list, such as one this account left or deleted. Its hosting
-// stopped with its sync, so no reconcile would release them.
-func (a *ProviderAccount) dropMissingSOLinkHolders(ctx context.Context, list *sobject.SharedObjectList) {
-	// Collect the holders of Spaces no longer listed.
-	listed := make(map[string]struct{}, len(list.GetSharedObjects()))
-	for _, entry := range list.GetSharedObjects() {
-		listed[soLinkHolder(entry.GetRef().GetProviderResourceRef().GetId())] = struct{}{}
-	}
-	var stale []string
-	a.p2pSyncBcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		for holder := range a.p2pHeldPeers {
-			if _, ok := listed[holder]; !ok && strings.HasPrefix(holder, soLinkHolderPrefix) {
-				stale = append(stale, holder)
-			}
-		}
-	})
-
-	// Drop the stale holders. Dropping retains nothing, so dropping cannot
-	// fail on a running generation.
-	for _, holder := range stale {
-		_ = a.setHeldP2PPeers(ctx, holder, nil)
-	}
 }
 
 // soLinkPeers returns the peers this account keeps links to for so, leaving

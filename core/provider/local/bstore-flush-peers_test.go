@@ -173,10 +173,7 @@ func TestPeerReadForegroundReturnsAtOnce(t *testing.T) {
 		// While P2P sync restarts, a foreground read fails at once rather
 		// than waiting for the next lifecycle.
 		restarting := newSessionPeerLog(&sessionPeers{})
-		restarting.StoreOps = &returningPeers{wait: func(ctx context.Context) block.StoreOps {
-			<-ctx.Done()
-			return nil
-		}}
+		restarting.StoreOps = &returningPeers{peers: newTestPeerStores(testPeers{}), bucketID: "b"}
 		start = time.Now()
 		if _, err := restarting.GetStoredBlock(ctx, ref); !errors.Is(err, block.ErrUnavailable) || time.Since(start) != 0 {
 			t.Fatalf("foreground read during a restart = %v after %v, want unavailable at once", err, time.Since(start))
@@ -233,23 +230,14 @@ func TestFlushAbsentRootOverSolicitStore(t *testing.T) {
 	mounted := so.(*SharedObject).GetBlockStore()
 
 	// Start P2P sync with no peer, and wait for the object's solicit exchange.
-	if err := acc.StartP2PSync(ctx, acc.GetSessionTransport()); err != nil {
+	if err := acc.StartPersistentP2PSync(ctx, acc.GetSessionTransport()); err != nil {
 		t.Fatal(err)
 	}
 	defer acc.StopP2PSync()
-	provRef := ref.GetProviderResourceRef()
-	bucketID := BlockStoreBucketID(provRef.GetProviderId(), provRef.GetProviderAccountId(), ref.GetBlockStoreId())
 	var exchange *dex_solicit.Controller
-	for exchange == nil {
-		var state *p2pSyncState
-		acc.p2pSyncBcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-			state = acc.p2pSync
-		})
-		if state == nil {
-			t.Fatal("P2P sync did not start")
-		}
-		_, wait := state.getExchangesWithWait()
-		if exchange = state.getExchange(bucketID); exchange != nil {
+	for {
+		exchanges, wait := acc.peerSync.Exchanges()
+		if exchange = exchanges[peerSyncBucketID(ref)]; exchange != nil {
 			break
 		}
 		select {

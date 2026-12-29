@@ -270,7 +270,7 @@ func (a *ProviderAccount) enrollInvitee(
 	// Keep the invitee connected once enrolled, whether or not the invite
 	// targeted it: the invitee's own dial does not hold the link open. The
 	// storage peer enrolls here too and waits in signaling until it dials.
-	a.clearP2PPendingEnrollPeer(inviteePeerID)
+	a.peerSync.EndEnrolling(inviteePeerID)
 	if err := a.RetainP2PPeer(ctx, inviteePeerID); err != nil {
 		return nil, 0, 0, errors.Wrap(err, "retain enrolled peer")
 	}

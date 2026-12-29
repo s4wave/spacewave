@@ -28,7 +28,7 @@ func (a *ProviderAccount) RecordPairedDevice(
 	if err != nil {
 		return errors.Wrap(err, "parse paired Device peer id")
 	}
-	a.markP2PPendingEnrollPeer(pendingPeerID)
+	a.peerSync.BeginEnrolling(pendingPeerID)
 
 	// Keep the storage peers of an earlier approval, which may still have
 	// access. The lock orders this with the admission that records them.

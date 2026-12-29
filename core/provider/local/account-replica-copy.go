@@ -40,7 +40,7 @@ import (
 func (a *ProviderAccount) runAccountReplicaCopy(
 	ctx context.Context,
 	so sobject.SharedObject,
-	state *p2pSyncState,
+	board *copyProgressBoard,
 	exchange *dex_solicit.Controller,
 ) (rerr error) {
 	// Publish a failure, such as exhausted storage, where the sync status
@@ -48,7 +48,7 @@ func (a *ProviderAccount) runAccountReplicaCopy(
 	// retries without returning here.
 	publishErr := func(ctx context.Context, err error) error {
 		if err != nil && ctx.Err() == nil {
-			state.publishCopyError(so.GetSharedObjectID(), err)
+			board.fail(so.GetSharedObjectID(), err)
 		}
 		return err
 	}
@@ -118,7 +118,7 @@ func (a *ProviderAccount) runAccountReplicaCopy(
 	// Run the copier, retrying after a failed copy.
 	copier := routine.NewRoutineContainerWithLogger(a.le.WithField("routine", "copy-world-head"), routine.WithRetry(providerBackoff))
 	copier.SetRoutine(func(ctx context.Context) error {
-		err := publishErr(ctx, a.copyAccountWorldHeads(ctx, so, state, local, latest, absent, exchange))
+		err := publishErr(ctx, a.copyAccountWorldHeads(ctx, so, board, local, latest, absent, exchange))
 		if errors.Is(err, volume.ErrReserve) {
 			// Retry once the volume leaves its disk reserve, not on a timer.
 			if werr := volume.WaitWritable(ctx, a.vol); werr != nil {
@@ -216,7 +216,7 @@ type replicaHead struct {
 func (a *ProviderAccount) copyAccountWorldHeads(
 	ctx context.Context,
 	so sobject.SharedObject,
-	state *p2pSyncState,
+	board *copyProgressBoard,
 	local kvtx.Store,
 	latest *ccontainer.CContainer[*replicaHead],
 	absent *knownAbsent,
@@ -245,7 +245,7 @@ func (a *ProviderAccount) copyAccountWorldHeads(
 				return err
 			}
 		}
-		err = a.copyAccountWorldHead(ctx, so, state, local, latest, next, absent, exchange)
+		err = a.copyAccountWorldHead(ctx, so, board, local, latest, next, absent, exchange)
 		release()
 		if err != nil {
 			return err
@@ -285,7 +285,7 @@ func (a *ProviderAccount) copyAccountWorldHeads(
 func (a *ProviderAccount) copyAccountWorldHead(
 	ctx context.Context,
 	so sobject.SharedObject,
-	state *p2pSyncState,
+	board *copyProgressBoard,
 	local kvtx.Store,
 	latest *ccontainer.CContainer[*replicaHead],
 	cur *replicaHead,
@@ -300,7 +300,7 @@ func (a *ProviderAccount) copyAccountWorldHead(
 		// for the member, within the peer read bound, rather than failing at
 		// once as a foreground read does.
 		gen := absent.generation()
-		err := a.copyAndPersistAccountWorld(block.WithWaitingRead(ctx), so, state, local, cur.head, absent)
+		err := a.copyAndPersistAccountWorld(block.WithWaitingRead(ctx), so, board, local, cur.head, absent)
 
 		// A block this Volume hides until it is put again, as a park while
 		// the collector settles leaves it, is no peer's to serve: walk again
@@ -469,7 +469,7 @@ func (e *worldHolesError) probe(ctx context.Context, store block.StoreOps, absen
 func (a *ProviderAccount) copyAndPersistAccountWorld(
 	ctx context.Context,
 	so sobject.SharedObject,
-	state *p2pSyncState,
+	board *copyProgressBoard,
 	local kvtx.Store,
 	head *bucket.ObjectRef,
 	absent *knownAbsent,
@@ -507,7 +507,7 @@ func (a *ProviderAccount) copyAndPersistAccountWorld(
 			if err := holdAccountWorld(ctx, so.GetBlockStore(), head.GetRootRef()); err != nil {
 				return err
 			}
-			state.publishCopyProgress(progress)
+			board.publish(progress)
 			return nil
 		}
 	}
@@ -523,7 +523,7 @@ func (a *ProviderAccount) copyAndPersistAccountWorld(
 	// heads, since the proofs do.
 	prevComplete := progress.GetComplete()
 	if prevComplete {
-		state.publishCopyProgress(progress)
+		board.publish(progress)
 	}
 	progress = &AccountReplicaCopyState{
 		ObjectId:     so.GetSharedObjectID(),
@@ -543,9 +543,9 @@ func (a *ProviderAccount) copyAndPersistAccountWorld(
 	// slow remote copy still publishes progress via the 250ms callback, and any
 	// error publishes below.
 	if !prevComplete {
-		state.publishCopyProgress(progress)
+		board.publish(progress)
 	}
-	err = a.copyAccountWorld(ctx, so, progress, absent, func() { state.publishCopyProgress(progress) }, mode)
+	err = a.copyAccountWorld(ctx, so, progress, absent, func() { board.publish(progress) }, mode)
 
 	// Record the outcome in the progress state. A full copy that completed
 	// rechecked every block, so no proof counts a linked chunk any more.
@@ -574,7 +574,7 @@ func (a *ProviderAccount) copyAndPersistAccountWorld(
 	}
 
 	// Publish the final progress and report the copy or persistence error.
-	state.publishCopyProgress(progress)
+	board.publish(progress)
 	if err != nil {
 		return err
 	}
@@ -642,60 +642,4 @@ func (a *ProviderAccount) copyAccountWorld(
 		return holes
 	}
 	return nil
-}
-
-// publishCopyProgress snapshots mutable worker progress under the state lock.
-func (s *p2pSyncState) publishCopyProgress(progress *AccountReplicaCopyState) {
-	s.bcast.HoldLock(func(bcast func(), _ func() <-chan struct{}) {
-		if s.copyProgress == nil {
-			s.copyProgress = make(map[string]*AccountReplicaCopyState)
-		}
-		s.copyProgress[progress.GetObjectId()] = progress.CloneVT()
-		bcast()
-	})
-}
-
-// publishCopyError records err on the object's latest copy progress. A
-// complete copy stays complete: its blocks are durable.
-func (s *p2pSyncState) publishCopyError(objectID string, err error) {
-	s.bcast.HoldLock(func(bcast func(), _ func() <-chan struct{}) {
-		// Mark the latest progress failed and wake the status watchers.
-		progress := s.copyProgress[objectID].CloneVT()
-		if progress == nil {
-			progress = &AccountReplicaCopyState{ObjectId: objectID}
-		}
-		progress.Error = err.Error()
-		if s.copyProgress == nil {
-			s.copyProgress = make(map[string]*AccountReplicaCopyState)
-		}
-		s.copyProgress[objectID] = progress
-		bcast()
-	})
-}
-
-// copyProgressWithWait returns isolated snapshots of the generation's copy
-// progress and a channel that closes at its next change.
-func (s *p2pSyncState) copyProgressWithWait() ([]*AccountReplicaCopyState, <-chan struct{}) {
-	var out []*AccountReplicaCopyState
-	var wait <-chan struct{}
-	s.bcast.HoldLock(func(_ func(), getWait func() <-chan struct{}) {
-		wait = getWait()
-		for _, progress := range s.copyProgress {
-			out = append(out, progress.CloneVT())
-		}
-	})
-	return out, wait
-}
-
-// GetAccountCopyProgress returns isolated progress snapshots and the next change.
-func (a *ProviderAccount) GetAccountCopyProgress() ([]*AccountReplicaCopyState, <-chan struct{}) {
-	var out []*AccountReplicaCopyState
-	var wait <-chan struct{}
-	a.p2pSyncBcast.HoldLock(func(_ func(), getWait func() <-chan struct{}) {
-		wait = getWait()
-		if state := a.p2pSync; state != nil {
-			out, wait = state.copyProgressWithWait()
-		}
-	})
-	return out, wait
 }

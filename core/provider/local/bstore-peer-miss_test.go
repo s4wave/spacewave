@@ -1,11 +1,11 @@
 package provider_local
 
 import (
-	"context"
 	"errors"
 	"testing"
 	"testing/synctest"
 
+	"github.com/s4wave/spacewave/core/provider/local/peersync"
 	"github.com/s4wave/spacewave/db/block"
 	block_store_inmem "github.com/s4wave/spacewave/db/block/store/inmem"
 	store_kvkey "github.com/s4wave/spacewave/db/store/kvkey"
@@ -24,14 +24,8 @@ func TestPeerReadsWaitAcrossRestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Build an account and the peer source of one bucket.
 		ctx := t.Context()
-		account := &ProviderAccount{}
-		source := newPeerMissSource(
-			logrus.NewEntry(logrus.New()),
-			func() block.StoreOps { return account.getP2PStore("b") },
-			func(ctx context.Context) block.StoreOps { return account.waitP2PStore(ctx, "b") },
-			account.p2pSourceStatus,
-			nil,
-		)
+		served := newTestPeerStores(testPeers{})
+		source := newPeerMissSource(logrus.NewEntry(logrus.New()), "b", served, nil)
 		early, err := block.BuildBlockRef([]byte("early block"), nil)
 		if err != nil {
 			t.Fatal(err)
@@ -46,21 +40,8 @@ func TestPeerReadsWaitAcrossRestart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		lifecycle := func(store block.StoreOps) *p2pSyncState {
-			state := &p2pSyncState{phase: p2pSyncRunning, stores: map[string]block.StoreOps{"b": store}}
-			account.p2pSyncBcast.HoldLock(func(bcast func(), _ func() <-chan struct{}) {
-				state.publishStoreViewLocked()
-				account.setP2PSyncLocked(state)
-				bcast()
-			})
-			return state
-		}
-		stop := func() {
-			account.p2pSyncBcast.HoldLock(func(bcast func(), _ func() <-chan struct{}) {
-				account.setP2PSyncLocked(nil)
-				bcast()
-			})
-		}
+		lifecycle := func(store block.StoreOps) { served.SetValue(testPeers{store: store, status: peersync.StatusRunning}) }
+		stop := func() { served.SetValue(testPeers{}) }
 		lifecycle(peers)
 		if source() == nil {
 			t.Fatal("a source with peers reads none")

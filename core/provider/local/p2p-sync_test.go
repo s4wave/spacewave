@@ -121,11 +121,11 @@ func TestBlockSyncDEX(t *testing.T) {
 
 	// Start P2P sync on both accounts (starting SOSync + DEX solicit for
 	// each SO).
-	if err := accA.StartP2PSync(ctx, stA); err != nil {
+	if err := accA.StartPersistentP2PSync(ctx, stA); err != nil {
 		t.Fatal(err)
 	}
 	defer accA.StopP2PSync()
-	if err := accB.StartP2PSync(ctx, stB); err != nil {
+	if err := accB.StartPersistentP2PSync(ctx, stB); err != nil {
 		t.Fatal(err)
 	}
 	defer accB.StopP2PSync()
@@ -199,7 +199,7 @@ func TestStartP2PSyncSameTransportRestartAddsDesiredWork(t *testing.T) {
 
 	firstDone := make(chan error, 1)
 	go func() {
-		firstDone <- acc.StartP2PSync(ctx, st)
+		firstDone <- acc.StartPersistentP2PSync(ctx, st)
 	}()
 
 	select {
@@ -210,7 +210,7 @@ func TestStartP2PSyncSameTransportRestartAddsDesiredWork(t *testing.T) {
 
 	secondDone := make(chan error, 1)
 	go func() {
-		secondDone <- acc.StartP2PSync(ctx, st)
+		secondDone <- acc.StartPersistentP2PSync(ctx, st)
 	}()
 
 	newRef, err := acc.CreateSharedObject(
@@ -309,7 +309,7 @@ func TestStartP2PSyncAddsSharedObjectAfterStartup(t *testing.T) {
 	}
 	defer removeHandler()
 
-	if err := acc.StartP2PSync(ctx, st); err != nil {
+	if err := acc.StartPersistentP2PSync(ctx, st); err != nil {
 		t.Fatal(err)
 	}
 	defer acc.StopP2PSync()
@@ -396,7 +396,7 @@ func TestStartP2PSyncCoalescedCallerOwnsLifecycle(t *testing.T) {
 	defer firstCancel()
 	firstDone := make(chan error, 1)
 	go func() {
-		firstDone <- acc.StartP2PSync(firstCtx, st)
+		firstDone <- acc.StartPersistentP2PSync(firstCtx, st)
 	}()
 
 	select {
@@ -415,7 +415,7 @@ func TestStartP2PSyncCoalescedCallerOwnsLifecycle(t *testing.T) {
 	}
 	secondDone := make(chan error, 1)
 	go func() {
-		secondDone <- acc.StartP2PSync(secondCtx, st)
+		secondDone <- acc.StartPersistentP2PSync(secondCtx, st)
 	}()
 
 	select {
@@ -518,7 +518,7 @@ func TestStartP2PSyncDoesNotCoalesceAcrossTransports(t *testing.T) {
 
 	firstDone := make(chan error, 1)
 	go func() {
-		firstDone <- acc.StartP2PSync(ctx, first)
+		firstDone <- acc.StartPersistentP2PSync(ctx, first)
 	}()
 	select {
 	case <-firstLoadStarted:
@@ -558,7 +558,7 @@ func TestStartP2PSyncDoesNotCoalesceAcrossTransports(t *testing.T) {
 
 	secondDone := make(chan error, 1)
 	go func() {
-		secondDone <- acc.StartP2PSync(ctx, second)
+		secondDone <- acc.StartPersistentP2PSync(ctx, second)
 	}()
 	defer acc.StopP2PSync()
 
@@ -568,45 +568,6 @@ func TestStartP2PSyncDoesNotCoalesceAcrossTransports(t *testing.T) {
 		t.Fatalf("start for the replacement transport finished without loading controllers on it: %v", err)
 	case <-ctx.Done():
 		t.Fatal("the replacement transport never received its DEX solicit controller")
-	}
-}
-
-func TestP2PSyncRetiresWhenFinalOwnerExits(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-
-	tb, sessRef, acc, sess, release := setupProviderAndSession(ctx, t)
-	defer release()
-
-	accountID := sessRef.GetProviderResourceRef().GetProviderAccountId()
-	_, soRelease := mountAccountSettingsSO(ctx, t, tb.Bus, accountID)
-	soRelease()
-
-	if err := acc.EnsureConfiguredSessionTransport(ctx, sess.GetPrivKey()); err != nil {
-		t.Fatal(err)
-	}
-	defer acc.StopSessionTransport()
-	defer acc.StopP2PSync()
-
-	st := acc.GetSessionTransport()
-	ownerCtx, ownerCancel := context.WithCancel(ctx)
-	if err := acc.StartP2PSync(ownerCtx, st); err != nil {
-		t.Fatal(err)
-	}
-
-	running, lifecycleChanged := acc.GetP2PSyncSnapshotWithWait()
-	if !running {
-		t.Fatal("expected P2P sync to be running before its final owner exits")
-	}
-	ownerCancel()
-
-	select {
-	case <-lifecycleChanged:
-	case <-ctx.Done():
-		t.Fatal("P2P sync did not retire after its final owner exited")
-	}
-	if running, _ := acc.GetP2PSyncSnapshotWithWait(); running {
-		t.Fatal("expected P2P sync to stop after its final owner exited")
 	}
 }
 
@@ -691,7 +652,7 @@ func TestStopP2PSyncReleasesResourceRegisteredDuringStartup(t *testing.T) {
 
 	startDone := make(chan error, 1)
 	go func() {
-		startDone <- acc.StartP2PSync(ctx, st)
+		startDone <- acc.StartPersistentP2PSync(ctx, st)
 	}()
 	select {
 	case <-controllerSelected:

@@ -487,7 +487,7 @@ func (t *bstoreTracker) executeBlockStoreTracker(rctx context.Context) error {
 	// A primary SQL backend takes the writes and holds the roots.
 	if sqlStore != nil {
 		localStore, reads = sqlPrimaryStores(blockStoreLocalID, localBucket, sqlStore, func() block.StoreOps {
-			return t.a.getP2PStore(bucketID)
+			return t.a.peerSync.Store(bucketID)
 		})
 		copies = reads
 	}
@@ -505,9 +505,7 @@ func (t *bstoreTracker) executeBlockStoreTracker(rctx context.Context) error {
 	} else {
 		serve = placement.serveReads(placement.withLinkedFiles(local), placement.remoteReads, fallbackStore)
 	}
-	served := &serveStore{reads: serve}
-	t.a.serveStores.Store(bucketID, served)
-	defer t.a.serveStores.CompareAndDelete(bucketID, served)
+	defer t.a.peerSync.Serve(bucketID, serve)()
 
 	// Build the handle over the local store and its read paths.
 	bstoreHandle := &BlockStore{

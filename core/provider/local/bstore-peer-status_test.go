@@ -6,6 +6,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/s4wave/spacewave/core/provider/local/peersync"
 	"github.com/s4wave/spacewave/db/block"
 	block_store "github.com/s4wave/spacewave/db/block/store"
 	block_store_inmem "github.com/s4wave/spacewave/db/block/store/inmem"
@@ -17,8 +18,8 @@ import (
 // peerStatusChain is a placed store's read chain under test: an empty local
 // store read through to the peer source of bucket "b" on one account.
 type peerStatusChain struct {
-	// account owns the P2P sync lifecycle and the not needed record.
-	account *ProviderAccount
+	// peers is what the account's peers offer.
+	peers testPeerStores
 	// reads reads the local store, then the peers.
 	reads *block_store.StoreReadThrough
 }
@@ -27,52 +28,20 @@ type peerStatusChain struct {
 // bucket "b" over a fresh peer source.
 func newPeerStatusChain() *peerStatusChain {
 	// Build the account and the bucket's peer source as peerSource does.
-	account := &ProviderAccount{}
-	peers := newPeerMissSource(
-		logrus.NewEntry(logrus.New()),
-		func() block.StoreOps { return account.getP2PStore("b") },
-		func(ctx context.Context) block.StoreOps { return account.waitP2PStore(ctx, "b") },
-		account.p2pSourceStatus,
-		nil,
-	)
+	peers := newTestPeerStores(testPeers{})
+	source := newPeerMissSource(logrus.NewEntry(logrus.New()), "b", peers, nil)
 
 	// Read an empty local store first, then the peers.
 	local := newPeerStatusStore()
 	return &peerStatusChain{
-		account: account,
-		reads:   block_store.NewStoreReadThrough(func() block.StoreOps { return local }, peers, nil),
+		peers: peers,
+		reads: block_store.NewStoreReadThrough(func() block.StoreOps { return local }, source, nil),
 	}
 }
 
 // newPeerStatusStore returns an empty in-memory block store.
 func newPeerStatusStore() block.StoreOps {
 	return block_store_inmem.NewInmemBlock(store_kvkey.NewDefaultKVKey(), store_kvtx_inmem.NewStore(), 0)
-}
-
-// setGeneration makes a generation in phase, serving store for bucket "b"
-// when store is set, the account's current one, and returns it.
-func (c *peerStatusChain) setGeneration(phase p2pSyncPhase, store block.StoreOps) *p2pSyncState {
-	// Build the generation's store view in its phase.
-	state := &p2pSyncState{phase: phase}
-	if store != nil {
-		state.stores = map[string]block.StoreOps{"b": store}
-	}
-
-	// Publish it as current under the account's lifecycle lock.
-	c.account.p2pSyncBcast.HoldLock(func(bcast func(), _ func() <-chan struct{}) {
-		state.publishStoreViewLocked()
-		c.account.setP2PSyncLocked(state)
-		bcast()
-	})
-	return state
-}
-
-// clearGeneration detaches the current generation, as a stop does.
-func (c *peerStatusChain) clearGeneration() {
-	c.account.p2pSyncBcast.HoldLock(func(bcast func(), _ func() <-chan struct{}) {
-		c.account.setP2PSyncLocked(nil)
-		bcast()
-	})
 }
 
 // requireUnavailable checks that GetBlock, GetStoredBlock, the batch read and
@@ -156,27 +125,13 @@ func buildPeerStatusRef(t *testing.T, data string) *block.BlockRef {
 }
 
 // TestPeerSourceStartingIsUnavailable checks that a block the local store
-// lacks reads as unavailable before auto-start decided whether the account
-// needs P2P sync, and while a generation runs its startup pass, so a starting
-// source never reads as a miss.
+// lacks reads as unavailable while the peers start, so a starting source never
+// reads as a miss.
 func TestPeerSourceStartingIsUnavailable(t *testing.T) {
-	// Build a chain whose account has not decided on P2P sync.
+	// Read a block from peers that did not start.
 	ctx := t.Context()
 	chain := newPeerStatusChain()
 	ref := buildPeerStatusRef(t, "starting")
-	if st := chain.account.p2pSourceStatus(); st != p2pSourceStarting {
-		t.Fatalf("undecided status = %v, want starting", st)
-	}
-
-	// Undecided reads are unavailable.
-	chain.requireUnavailable(ctx, t, ref)
-
-	// A generation still in its startup pass, serving no store yet, keeps
-	// the reads unavailable.
-	chain.setGeneration(p2pSyncStarting, nil)
-	if st := chain.account.p2pSourceStatus(); st != p2pSourceStarting {
-		t.Fatalf("startup status = %v, want starting", st)
-	}
 	chain.requireUnavailable(ctx, t, ref)
 
 	// The unavailable read names the block it stopped at.
@@ -185,41 +140,18 @@ func TestPeerSourceStartingIsUnavailable(t *testing.T) {
 	}
 }
 
-// TestPeerSourceNotNeededIsNotFound checks that auto-start's not needed record
-// turns a starting source's unavailable reads into misses, that a current
-// generation refuses the record, and that a generation becoming current
-// clears it again.
+// TestPeerSourceNotNeededIsNotFound checks that a block the local store lacks
+// reads as missing while the account needs no peers.
 func TestPeerSourceNotNeededIsNotFound(t *testing.T) {
-	// Build a chain with a generation still starting.
+	// Without peers the miss is final.
 	ctx := t.Context()
 	chain := newPeerStatusChain()
 	ref := buildPeerStatusRef(t, "not needed")
-	chain.setGeneration(p2pSyncStarting, nil)
-
-	// A current generation keeps the record clear: pairing started P2P sync
-	// while auto-start read the settings.
-	if chain.account.recordP2PSyncNotNeeded() {
-		t.Fatal("recorded not needed over a current generation")
-	}
-	chain.requireUnavailable(ctx, t, ref)
-
-	// With no generation, the record makes the miss final.
-	chain.clearGeneration()
-	chain.requireUnavailable(ctx, t, ref)
-	if !chain.account.recordP2PSyncNotNeeded() {
-		t.Fatal("not needed was not recorded")
-	}
-	if st := chain.account.p2pSourceStatus(); st != p2pSourceNotNeeded {
-		t.Fatalf("status = %v, want not needed", st)
-	}
+	chain.peers.SetValue(testPeers{status: peersync.StatusNotNeeded})
 	chain.requireNotFound(ctx, t, ref)
 
-	// A generation that becomes current clears the record, so its startup
-	// reads unavailable again.
-	chain.setGeneration(p2pSyncStarting, nil)
-	if chain.account.p2pNotNeeded.Load() {
-		t.Fatal("a current generation kept the not needed record")
-	}
+	// Once they start, one of them may hold the block.
+	chain.peers.SetValue(testPeers{})
 	chain.requireUnavailable(ctx, t, ref)
 }
 
@@ -238,10 +170,7 @@ func TestPeerSourceRunning(t *testing.T) {
 
 	// A running generation serving the bucket reads the peers.
 	chain := newPeerStatusChain()
-	chain.setGeneration(p2pSyncRunning, peers)
-	if st := chain.account.p2pSourceStatus(); st != p2pSourceRunning {
-		t.Fatalf("status = %v, want running", st)
-	}
+	chain.peers.SetValue(testPeers{store: peers, status: peersync.StatusRunning})
 	data, found, err := chain.reads.GetBlock(ctx, held)
 	if err != nil || !found || string(data) != "held by a peer" {
 		t.Fatalf("GetBlock of a held block = %q, %v, %v", data, found, err)
@@ -254,7 +183,7 @@ func TestPeerSourceRunning(t *testing.T) {
 
 	// A running generation without the bucket's store has no peer to ask.
 	other := newPeerStatusChain()
-	other.setGeneration(p2pSyncRunning, nil)
+	other.peers.SetValue(testPeers{status: peersync.StatusRunning})
 	other.requireNotFound(ctx, t, absent)
 }
 
@@ -266,10 +195,10 @@ func TestPeerSourceRestartWakesOnNotNeeded(t *testing.T) {
 		// Read once through a running generation, then stop it.
 		ctx := t.Context()
 		chain := newPeerStatusChain()
-		chain.setGeneration(p2pSyncRunning, newPeerStatusStore())
+		chain.peers.SetValue(testPeers{store: newPeerStatusStore(), status: peersync.StatusRunning})
 		ref := buildPeerStatusRef(t, "restart")
 		chain.requireNotFound(ctx, t, ref)
-		chain.clearGeneration()
+		chain.peers.SetValue(testPeers{})
 
 		// A waiting read during the restart waits for the next generation.
 		type answer struct {
@@ -289,9 +218,7 @@ func TestPeerSourceRestartWakesOnNotNeeded(t *testing.T) {
 		}
 
 		// Recording not needed wakes the read, which misses.
-		if !chain.account.recordP2PSyncNotNeeded() {
-			t.Fatal("not needed was not recorded")
-		}
+		chain.peers.SetValue(testPeers{status: peersync.StatusNotNeeded})
 		if a := <-read; a.found || a.err != nil {
 			t.Fatalf("the woken read = %+v, want not found", a)
 		}

@@ -230,7 +230,7 @@ func (a *ProviderAccount) fetchPlacedBlocks(
 	}
 	remote := block_store.NewStoreReadThrough(
 		func() block.StoreOps { return source },
-		func() block.StoreOps { return a.getP2PStore(bucketID) },
+		func() block.StoreOps { return a.peerSync.Store(bucketID) },
 		nil,
 	)
 	refs, err := a.ListBlockStoreRefs(ctx, tkr.id)

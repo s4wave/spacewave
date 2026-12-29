@@ -3,7 +3,6 @@ package provider_local
 import (
 	"context"
 	stderrors "errors"
-	"maps"
 
 	"github.com/pkg/errors"
 	sobject "github.com/s4wave/spacewave/core/sobject"
@@ -117,7 +116,7 @@ func (a *ProviderAccount) AutoStartP2PSyncIfNeeded(
 
 	// Stay idle when nothing needs P2P sync, and record it for block reads.
 	if len(devices) == 0 && len(accountPeers) == 0 && sharedSpaceCount == 0 {
-		a.recordP2PSyncNotNeeded()
+		a.peerSync.RecordNotNeeded()
 		return nil
 	}
 
@@ -137,27 +136,17 @@ func (a *ProviderAccount) AutoStartP2PSyncIfNeeded(
 		}
 	}
 
-	// Snapshot pending enrollments after the invitation scan. Approval
-	// marks a Device pending before storing its invite, so every scanned
-	// SpaceLink invite has its mark here. The Device dials the owner
-	// through that invite. The owner must not dial a Device that has not
-	// connected once in this process.
-	var pendingEnroll map[string]struct{}
-	a.p2pSyncBcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		if len(a.p2pPendingEnrollPeers) != 0 {
-			pendingEnroll = make(map[string]struct{}, len(a.p2pPendingEnrollPeers))
-			maps.Copy(pendingEnroll, a.p2pPendingEnrollPeers)
-		}
-	})
-
 	// Both ends of a shared Space retain the link so deterministic WebRTC offers
-	// can start and the link outlives each dial.
+	// can start and the link outlives each dial. A Device that was approved but
+	// has not joined yet dials the owner through its invite, and the owner must
+	// not dial it first. Approval marks the Device before it stores the invite,
+	// so every invite scanned above has its mark.
 	for remote := range spacePeers {
 		remotePeer, err := peer.IDB58Decode(remote)
 		if err != nil {
 			return errors.Wrap(err, "parse Space peer")
 		}
-		if _, pending := pendingEnroll[remotePeer.String()]; pending {
+		if a.peerSync.Enrolling(remotePeer) {
 			continue
 		}
 		if err := a.RetainP2PPeer(ctx, remotePeer); err != nil {
@@ -174,7 +163,7 @@ func (a *ProviderAccount) AutoStartP2PSyncIfNeeded(
 		if remotePeerID == st.GetPeerID() {
 			continue
 		}
-		if _, pending := pendingEnroll[remotePeerID.String()]; pending {
+		if a.peerSync.Enrolling(remotePeerID) {
 			a.le.WithField("peer-id", remotePeerID.String()).Debug("skipping auto-start retain for pending enrollment")
 			continue
 		}

@@ -69,7 +69,7 @@ func TestAccountReplicaCopyFollowsParticipantGrants(t *testing.T) {
 		t.Fatal("source object is absent from account")
 	}
 	leaf, payload := seedProviderReplicaPayload(ctx, t, peers.accounts[0], peers.accounts[0], entries[i].GetRef())
-	state := &p2pSyncState{}
+	state := &copyProgressBoard{}
 	done := make(chan error, 1)
 	go func() {
 		done <- peers.accounts[1].runAccountReplicaCopy(ctx, replica, state, peers.exchanges[1])
@@ -129,7 +129,7 @@ func TestAccountReplicaCopyRereadsHolesOnSessionStart(t *testing.T) {
 	}
 
 	// Copy until the walk records the leaf as a hole.
-	state := &p2pSyncState{}
+	state := &copyProgressBoard{}
 	done := make(chan error, 1)
 	go func() {
 		done <- peers.accounts[1].runAccountReplicaCopy(ctx, replica, state, peers.exchanges[1])
@@ -172,14 +172,14 @@ func TestAccountReplicaCopyRereadsHolesOnSessionStart(t *testing.T) {
 
 // waitReplicaCopyProgress waits until the copy of id publishes a completed
 // walk, or a failed one when complete is false, and returns its progress.
-func waitReplicaCopyProgress(ctx context.Context, t *testing.T, state *p2pSyncState, id string, complete bool) *AccountReplicaCopyState {
+func waitReplicaCopyProgress(ctx context.Context, t *testing.T, state *copyProgressBoard, id string, complete bool) *AccountReplicaCopyState {
 	t.Helper()
 	for {
 		// Read progress and subscribe to its next change under one lock.
 		var progress *AccountReplicaCopyState
 		var wait <-chan struct{}
 		state.bcast.HoldLock(func(_ func(), getWait func() <-chan struct{}) {
-			progress = state.copyProgress[id].CloneVT()
+			progress = state.progress[id].CloneVT()
 			wait = getWait()
 		})
 
@@ -394,7 +394,7 @@ func TestAccountReplicaCopyWaitsOnUnknownRefs(t *testing.T) {
 	absent := &knownAbsent{}
 	done := make(chan error, 1)
 	go func() {
-		done <- account.copyAccountWorldHead(ctx, destination, &p2pSyncState{}, local, latest, cur, absent, nil)
+		done <- account.copyAccountWorldHead(ctx, destination, &copyProgressBoard{}, local, latest, cur, absent, nil)
 	}()
 	latest.SetValue(&replicaHead{head: head.CloneVT()})
 	select {
@@ -542,7 +542,7 @@ func TestAccountReplicaCopyBlockedWaitsOutHeads(t *testing.T) {
 
 	// run copies the heads in latest until stop is called, as one process
 	// lifetime does.
-	run := func(state *p2pSyncState, latest *ccontainer.CContainer[*replicaHead], absent *knownAbsent) (stop func()) {
+	run := func(state *copyProgressBoard, latest *ccontainer.CContainer[*replicaHead], absent *knownAbsent) (stop func()) {
 		runCtx, cancelRun := context.WithCancel(ctx)
 		done := make(chan error, 1)
 		go func() {
@@ -556,7 +556,7 @@ func TestAccountReplicaCopyBlockedWaitsOutHeads(t *testing.T) {
 
 	// waitsOut publishes three heads to a blocked copy and checks that it
 	// walks none of them and still reports the blocked head.
-	waitsOut := func(state *p2pSyncState, latest *ccontainer.CContainer[*replicaHead], blocked *bucket.ObjectRef) {
+	waitsOut := func(state *copyProgressBoard, latest *ccontainer.CContainer[*replicaHead], blocked *bucket.ObjectRef) {
 		t.Helper()
 		reads := source.reads.Load()
 		for range 3 {
@@ -576,7 +576,7 @@ func TestAccountReplicaCopyBlockedWaitsOutHeads(t *testing.T) {
 	// the newer heads.
 	id := so.GetSharedObjectID()
 	latest := ccontainer.NewCContainer(&replicaHead{head: head})
-	first := &p2pSyncState{}
+	first := &copyProgressBoard{}
 	stop := run(first, latest, &knownAbsent{})
 	waitReplicaCopyProgress(ctx, t, first, id, false)
 	waitsOut(first, latest, head)
@@ -586,7 +586,7 @@ func TestAccountReplicaCopyBlockedWaitsOutHeads(t *testing.T) {
 	stop()
 	restarted := latest.GetValue().head
 	reads := source.reads.Load()
-	second, absent := &p2pSyncState{}, &knownAbsent{}
+	second, absent := &copyProgressBoard{}, &knownAbsent{}
 	stop = run(second, latest, absent)
 	defer func() { stop() }()
 	if blocked := waitReplicaCopyProgress(ctx, t, second, id, false); !blocked.GetHead().EqualVT(restarted) {
@@ -1097,7 +1097,7 @@ func TestAccountReplicaCopyPreservesCompleteAcrossLocalHeadUpdate(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer releaseLocal()
-	state := &p2pSyncState{}
+	state := &copyProgressBoard{}
 	absent := &knownAbsent{}
 	if err := account.copyAndPersistAccountWorld(ctx, so, state, local, head1, absent); err != nil {
 		t.Fatalf("first copyAndPersistAccountWorld: %v", err)
@@ -1110,7 +1110,7 @@ func TestAccountReplicaCopyPreservesCompleteAcrossLocalHeadUpdate(t *testing.T) 
 	go func() {
 		defer close(watchDone)
 		for {
-			items, waitCh := state.copyProgressWithWait()
+			items, waitCh := state.snapshot()
 			for _, item := range items {
 				if item.GetObjectId() == so.GetSharedObjectID() && !item.GetComplete() {
 					sawIncomplete = true
@@ -1139,7 +1139,7 @@ func TestAccountReplicaCopyPreservesCompleteAcrossLocalHeadUpdate(t *testing.T) 
 	if sawIncomplete {
 		t.Fatal("already-complete Space flickered to Complete=false during local head update")
 	}
-	items, _ := state.copyProgressWithWait()
+	items, _ := state.snapshot()
 	if len(items) != 1 || !items[0].GetComplete() || !items[0].GetHead().EqualVT(head2) {
 		t.Fatalf("final progress = %+v, want complete at head2", items)
 	}

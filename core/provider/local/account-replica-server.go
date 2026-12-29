@@ -8,6 +8,7 @@ import (
 	"github.com/aperturerobotics/util/routine"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/pairing"
+	"github.com/s4wave/spacewave/core/provider/local/peersync"
 	provider_migration "github.com/s4wave/spacewave/core/provider/migration"
 	"github.com/s4wave/spacewave/net/link"
 	"github.com/s4wave/spacewave/net/protocol"
@@ -83,32 +84,32 @@ func (a *ProviderAccount) FetchObject(ctx context.Context, request *AccountRepli
 // startAccountReplicaSync attaches the replica, migration and participant
 // object services and reconciliation to the captured P2P generation bus. Its
 // ordinary stop path joins reconciliation before releasing mounts.
-func (a *ProviderAccount) startAccountReplicaSync(state *p2pSyncState) error {
+func (a *ProviderAccount) startAccountReplicaSync(ctx context.Context, g *peersync.Generation) error {
 	// Attach the replica, migration and participant object services to the
 	// transport's bus.
 	server, err := stream_srpc_server.NewServer(
-		state.childBus, a.le,
+		g.Bus(), a.le,
 		controller.NewInfo("alpha/account-replica", controller.MustParseVersion("0.0.1"), "account replica service"),
 		[]stream_srpc_server.RegisterFn{
 			func(mux srpc.Mux) error { return SRPCRegisterAccountReplicaService(mux, a) },
 			func(mux srpc.Mux) error { return provider_migration.SRPCRegisterAccountMigrationService(mux, a) },
 			func(mux srpc.Mux) error { return SRPCRegisterParticipantObjectService(mux, a) },
 		},
-		[]protocol.ID{accountReplicaProtocol, provider_migration.RecoveryProtocol, participantObjectProtocol}, []string{state.peerKey}, false,
+		[]protocol.ID{accountReplicaProtocol, provider_migration.RecoveryProtocol, participantObjectProtocol}, []string{g.PeerID().String()}, false,
 	)
 	if err != nil {
 		return err
 	}
 
 	// Retain the service until generation cleanup after all workers have stopped.
-	if err := state.addController(server); err != nil {
+	if err := g.AddController(ctx, server); err != nil {
 		return err
 	}
 
 	// Run replica reconciliation against the settings state.
 	reconcile := routine.NewRoutineContainerWithLogger(a.le.WithField("routine", "account-replica"), routine.WithRetry(providerBackoff))
-	reconcile.SetRoutine(func(ctx context.Context) error { return a.runAccountReplicaSync(ctx, state) })
-	state.startReplicaSync(reconcile)
+	reconcile.SetRoutine(func(ctx context.Context) error { return a.runAccountReplicaSync(ctx, g) })
+	g.AddWorker(ctx, reconcile)
 	return nil
 }
 

@@ -91,11 +91,9 @@ func newDEXRolePeers(t *testing.T, ctx context.Context) *dexRolePeers {
 		t.Cleanup(release)
 		peers.objects[i] = mounted.(*SharedObject)
 
-		// Read the exchange under the provider's lifecycle lock.
-		account.p2pSyncBcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-			providerRef := ref.GetProviderResourceRef()
-			peers.exchanges[i] = account.p2pSync.getExchange(BlockStoreBucketID(providerRef.GetProviderId(), providerRef.GetProviderAccountId(), ref.GetBlockStoreId()))
-		})
+		// Read the object's exchange.
+		exchanges, _ := account.peerSync.Exchanges()
+		peers.exchanges[i] = exchanges[peerSyncBucketID(ref)]
 		if peers.exchanges[i] == nil {
 			t.Fatal("provider did not start the object's DEX")
 		}

@@ -51,7 +51,7 @@ func TestStartP2PSyncConfiguresOneForwardHop(t *testing.T) {
 	t.Cleanup(removeHandler)
 
 	// Start P2P sync and require its first DEX controller to allow one relay.
-	if err := account.StartP2PSync(ctx, account.GetSessionTransport()); err != nil {
+	if err := account.StartPersistentP2PSync(ctx, account.GetSessionTransport()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(account.StopP2PSync)

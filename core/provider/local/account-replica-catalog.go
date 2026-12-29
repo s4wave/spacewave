@@ -11,7 +11,9 @@ import (
 	"github.com/pkg/errors"
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
 	"github.com/s4wave/spacewave/core/pairing"
+	"github.com/s4wave/spacewave/core/provider/local/peersync"
 	"github.com/s4wave/spacewave/core/sobject"
+	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/net/peer"
 	stream_srpc "github.com/s4wave/spacewave/net/stream/srpc"
 )
@@ -47,13 +49,14 @@ func (a *ProviderAccount) publishAccountCatalogEntry(ctx context.Context, entry 
 // runAccountReplicaSync reacts to settings and local inventory changes. Network
 // failures use the owning routine's backoff. Unchanged accounts produce no
 // traffic.
-func (a *ProviderAccount) runAccountReplicaSync(ctx context.Context, state *p2pSyncState) error {
+func (a *ProviderAccount) runAccountReplicaSync(ctx context.Context, g *peersync.Generation) error {
 	// Deliver account transitions as the settings change.
 	delivery := routine.NewStateRoutineContainerWithLoggerVT[*account_settings.AccountSettings](
-		a.le.WithField("routine", "account-transition-delivery"), routine.WithRetry(providerBackoff),
+		a.le.WithField("routine", "account-transition-delivery"),
+		routine.WithRetry(providerBackoff),
 	)
 	delivery.SetStateRoutine(func(ctx context.Context, settings *account_settings.AccountSettings) error {
-		return a.deliverAccountTransitions(ctx, state.sessionTransport, settings)
+		return a.deliverAccountTransitions(ctx, g.Transport(), settings)
 	})
 	delivery.SetContext(ctx, false)
 	defer func() {
@@ -91,7 +94,7 @@ func (a *ProviderAccount) runAccountReplicaSync(ctx context.Context, state *p2pS
 			if err != nil {
 				return err
 			}
-			if err := a.reconcileAccountReplica(ctx, state, ref.GetProviderResourceRef().GetId(), settings, a.soListCtr.GetValue()); err != nil {
+			if err := a.reconcileAccountReplica(ctx, g, ref.GetProviderResourceRef().GetId(), settings, a.soListCtr.GetValue()); err != nil {
 				return err
 			}
 			delivery.SetState(settings)
@@ -103,57 +106,28 @@ func (a *ProviderAccount) runAccountReplicaSync(ctx context.Context, state *p2pS
 // through their native owner service. Inventory metadata never supplies trust.
 func (a *ProviderAccount) reconcileAccountReplica(
 	ctx context.Context,
-	state *p2pSyncState,
+	g *peersync.Generation,
 	settingsID string,
 	settings *account_settings.AccountSettings,
 	list *sobject.SharedObjectList,
 ) error {
-	// Only an active Session of the account follows its membership.
-	localPeer := state.peerKey
+	// Only an active Session of the account follows its membership and keeps
+	// links for it.
+	localPeer := g.PeerID().String()
 	self := settings.FindAccountSession(localPeer)
 	if self == nil || self.GetRevoked() {
-		return nil
+		return a.peerSync.HoldAccountPeers(ctx, nil)
+	}
+	members, revoked, err := a.linkAccountSessions(ctx, localPeer, settings)
+	if err != nil {
+		return err
 	}
 
-	// A moved account's offline clients already have approved Session keys.
-	// Retain their endpoints so the signed recovery object can deliver the
-	// redirect before they know the destination account's current peer mesh.
-	for _, migration := range settings.GetAcceptedMigrations() {
-		for _, id := range migration.GetSessionPeerIds() {
-			if id == localPeer || settings.FindAccountSession(id).GetRevoked() {
-				continue
-			}
-			remote, err := peer.ParsePeerID(id)
-			if err != nil {
-				return err
-			}
-			if err := state.retainPeer(ctx, remote); err != nil {
-				return err
-			}
-		}
-	}
-
-	// Every active Session retains every other Session, producing the account mesh.
-	var members []*account_settings.AccountSession
-	for _, member := range settings.GetSessions() {
-		if member.GetPeerId() == localPeer {
-			continue
-		}
-		remote, err := peer.ParsePeerID(member.GetPeerId())
-		if err != nil {
+	// Take the revoked Sessions out of the account's objects.
+	for _, member := range revoked {
+		if err := a.revokeAccountReplicaAccess(ctx, settings, member); err != nil {
 			return err
 		}
-		if member.GetRevoked() {
-			a.releaseAccountReplicaPeer(remote)
-			if err := a.revokeAccountReplicaAccess(ctx, settings, member); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := state.retainPeer(ctx, remote); err != nil {
-			return err
-		}
-		members = append(members, member)
 	}
 
 	// Apply the catalog to the local list, then fetch the objects it lacks.
@@ -168,7 +142,7 @@ func (a *ProviderAccount) reconcileAccountReplica(
 	installed := false
 	var failed []error
 	for _, entry := range missing {
-		if err := a.fetchAccountReplicaObject(ctx, state, settingsID, entry, members); err != nil {
+		if err := a.fetchAccountReplicaObject(ctx, g, settingsID, entry, members); err != nil {
 			failed = append(failed, errors.Wrapf(err, "install shared object %s", entry.GetRef().GetProviderResourceRef().GetId()))
 			continue
 		}
@@ -284,7 +258,7 @@ func (a *ProviderAccount) replayCatalogMeta(ctx context.Context, id string, entr
 // request, allowing a third replica to serve while the original client is offline.
 func (a *ProviderAccount) fetchAccountReplicaObject(
 	ctx context.Context,
-	state *p2pSyncState,
+	g *peersync.Generation,
 	settingsID string,
 	entry *sobject.SharedObjectListEntry,
 	members []*account_settings.AccountSession,
@@ -300,7 +274,7 @@ func (a *ProviderAccount) fetchAccountReplicaObject(
 		}
 		peers = append(peers, remote)
 	}
-	online := state.onlinePeers(peers)
+	online := onlinePeers(g.Transport(), peers)
 	slices.SortStableFunc(members, func(a, b *account_settings.AccountSession) int {
 		if online[a.GetPeerId()] == online[b.GetPeerId()] {
 			return 0
@@ -319,7 +293,7 @@ func (a *ProviderAccount) fetchAccountReplicaObject(
 			return err
 		}
 		requestCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		open := stream_srpc.NewOpenStreamFunc(state.childBus, accountReplicaProtocol, state.peerID, remote, 0)
+		open := stream_srpc.NewOpenStreamFunc(g.Bus(), accountReplicaProtocol, g.PeerID(), remote, 0)
 		object, err := NewSRPCAccountReplicaServiceClient(srpc.NewClient(open)).FetchObject(requestCtx, &AccountReplicaObjectRequest{
 			SettingsId: settingsID, ObjectId: entry.GetRef().GetProviderResourceRef().GetId(),
 		})
@@ -339,24 +313,63 @@ func (a *ProviderAccount) fetchAccountReplicaObject(
 	return errors.Wrap(lastErr, "fetch account object "+entry.GetRef().GetProviderResourceRef().GetId())
 }
 
-// releaseAccountReplicaPeer removes reconnect demand after membership
-// revocation. The link stays while a holder, such as a Space that lists the
-// peer as a participant, still references the peer.
-func (a *ProviderAccount) releaseAccountReplicaPeer(remote peer.ID) {
-	// Drop the reconnect demand and, unless a holder references the peer,
-	// its running link.
-	var release func()
-	a.p2pSyncBcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		delete(a.p2pPeerIDs, remote.String())
-		state := a.p2pSync
-		if state == nil || a.p2pPeerNamedLocked(remote.String()) {
-			return
+// linkAccountSessions keeps a link to each other active Session of the account,
+// and to the Sessions of an account that moved here: its offline Devices already
+// have approved keys, and the link brings them the redirect before they know this
+// account's Sessions. It returns the active and the revoked other Sessions.
+func (a *ProviderAccount) linkAccountSessions(
+	ctx context.Context,
+	localPeer string,
+	settings *account_settings.AccountSettings,
+) (members, revoked []*account_settings.AccountSession, err error) {
+	// Sort the other Sessions.
+	var ids []string
+	for _, member := range settings.GetSessions() {
+		switch {
+		case member.GetPeerId() == localPeer:
+		case member.GetRevoked():
+			revoked = append(revoked, member)
+		default:
+			members = append(members, member)
+			ids = append(ids, member.GetPeerId())
 		}
-		if ref := state.takePeerRef(remote.String()); ref != nil {
-			release = ref.Release
-		}
-	})
-	if release != nil {
-		release()
 	}
+
+	// Add the Sessions of the accounts that moved here.
+	for _, migration := range settings.GetAcceptedMigrations() {
+		for _, id := range migration.GetSessionPeerIds() {
+			if id != localPeer && !settings.FindAccountSession(id).GetRevoked() {
+				ids = append(ids, id)
+			}
+		}
+	}
+
+	// Drop the links to the revoked ones, then link the others. A Space that
+	// lists a revoked peer as a participant still holds its own link.
+	for _, member := range revoked {
+		remote, err := peer.ParsePeerID(member.GetPeerId())
+		if err != nil {
+			return nil, nil, err
+		}
+		a.peerSync.DropPeer(remote)
+	}
+	peers := make([]peer.ID, 0, len(ids))
+	for _, id := range ids {
+		remote, err := peer.ParsePeerID(id)
+		if err != nil {
+			return nil, nil, err
+		}
+		peers = append(peers, remote)
+	}
+	return members, revoked, a.peerSync.HoldAccountPeers(ctx, peers)
+}
+
+// onlinePeers reports which of peers st links to now.
+func onlinePeers(st *transport.SessionTransport, peers []peer.ID) map[string]bool {
+	linked, _ := st.GetLinkedPeerIDsSnapshotWithWait(peers)
+	online := make(map[string]bool, len(linked))
+	for id := range linked {
+		online[id.String()] = true
+	}
+	return online
 }

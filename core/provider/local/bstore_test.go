@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aperturerobotics/controllerbus/controller/resolver"
-	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/s4wave/spacewave/core/bstore"
 	"github.com/s4wave/spacewave/core/provider"
 	"github.com/s4wave/spacewave/db/block"
@@ -17,7 +15,6 @@ import (
 	block_store_inmem "github.com/s4wave/spacewave/db/block/store/inmem"
 	block_store_testing "github.com/s4wave/spacewave/db/block/store/test"
 	lookup_concurrent "github.com/s4wave/spacewave/db/bucket/lookup/concurrent"
-	dex_solicit "github.com/s4wave/spacewave/db/dex/solicit"
 	store_kvkey "github.com/s4wave/spacewave/db/store/kvkey"
 	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
 )
@@ -83,152 +80,6 @@ func (s *localDEXTestStore) GetStoredBlock(ctx context.Context, ref *block.Block
 }
 
 var _ block.StoreOps = (*localDEXTestStore)(nil)
-
-func TestMountedBlockStoreReadUsesPriorSourceDuringReplacement(t *testing.T) {
-	// Bound the replacement-window read.
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-
-	// Start a local account session and release it on return.
-	_, _, acc, sess, release := setupProviderAndSessionInternal(ctx, t)
-	defer release()
-
-	// Create the first session transport.
-	if err := acc.EnsureConfiguredSessionTransport(ctx, sess.GetPrivKey()); err != nil {
-		t.Fatal(err)
-	}
-	defer acc.StopSessionTransport()
-	first := acc.GetSessionTransport()
-	if first == nil {
-		t.Fatal("expected initial session transport")
-	}
-
-	// Put the block in a prior store the replacement must still read.
-	data := []byte("from-prior-production-source")
-	blockRef, err := block.BuildBlockRef(data, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	priorStore := newBatchForwardTestStore()
-	if _, _, err := priorStore.PutBlock(ctx, data, nil); err != nil {
-		t.Fatal(err)
-	}
-
-	// Mount that prior store as the account's P2P sync source.
-	bstoreRef, err := acc.CreateBlockStore(ctx, "replacement-window")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bucketID := BlockStoreBucketID(
-		acc.GetProviderID(),
-		acc.GetAccountID(),
-		bstoreRef.GetProviderResourceRef().GetId(),
-	)
-	priorCtx, priorCancel := context.WithCancel(ctx)
-	defer priorCancel()
-	prior := &p2pSyncState{
-		ctx:              priorCtx,
-		cancel:           priorCancel,
-		sessionTransport: first,
-		phase:            p2pSyncRunning,
-		owners:           2,
-		stores:           map[string]block.StoreOps{bucketID: priorStore},
-	}
-	acc.p2pSyncBcast.HoldLock(func(bcast func(), _ func() <-chan struct{}) {
-		prior.publishStoreViewLocked()
-		acc.setP2PSyncLocked(prior)
-		bcast()
-	})
-	// Stand in for the prior generation's run goroutine.
-	go func() {
-		<-priorCtx.Done()
-		acc.finishP2PSyncState(prior)
-	}()
-
-	// Replace the session transport while the prior source is still mounted.
-	if err := acc.ReplaceSessionTransport(ctx, sess.GetPrivKey()); err != nil {
-		t.Fatal(err)
-	}
-	second := acc.GetSessionTransport()
-	if second == nil || second == first {
-		t.Fatal("expected replacement session transport")
-	}
-
-	// Hold the second transport's DEX load until the test releases it.
-	loadStarted := make(chan struct{})
-	releaseLoad := make(chan struct{})
-	var gate atomic.Bool
-	removeHandler, err := second.GetChildBus().AddHandler(directive.NewFuncHandler(
-		func(handlerCtx context.Context, di directive.Instance) ([]directive.Resolver, error) {
-			// Capture the DEX load and hold it until the test releases the gate.
-			load, ok := di.GetDirective().(resolver.LoadControllerWithConfig)
-			if !ok {
-				return nil, nil
-			}
-			if _, ok := load.GetLoadControllerConfig().(*dex_solicit.Config); !ok {
-				return nil, nil
-			}
-			if gate.CompareAndSwap(false, true) {
-				close(loadStarted)
-				select {
-				case <-releaseLoad:
-				case <-handlerCtx.Done():
-				}
-			}
-			return nil, nil
-		},
-	))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer removeHandler()
-
-	// Mount the block store that should read through the prior source.
-	mounted, releaseMounted, err := acc.MountBlockStore(ctx, bstoreRef, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer releaseMounted()
-
-	// Start the replacement sync and drop the prior source mid-read.
-	startDone := make(chan error, 1)
-	go func() {
-		startDone <- acc.StartP2PSync(ctx, second)
-	}()
-	select {
-	case <-loadStarted:
-	case <-ctx.Done():
-		t.Fatal("replacement controller load did not start")
-	}
-	acc.releaseP2PSyncState(prior)
-	if prior.getPhase() >= p2pSyncStopping {
-		t.Fatal("prior P2P source stopped while replacement was starting")
-	}
-
-	// Require the mounted store to return the prior source's block.
-	got, found, err := mounted.GetBlock(ctx, blockRef)
-	if err != nil || !found || string(got) != string(data) {
-		t.Fatalf("production replacement lower source = %q/%v/%v", got, found, err)
-	}
-
-	// Release the DEX load and require the replacement sync to take over.
-	close(releaseLoad)
-	if err := <-startDone; err != nil {
-		t.Fatal(err)
-	}
-	var current *p2pSyncState
-	acc.p2pSyncBcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		current = acc.p2pSync
-	})
-	current.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		if current.phase != p2pSyncRunning || current.lowerSource != nil {
-			t.Fatal("replacement retained its lower P2P source after startup")
-		}
-	})
-	if err := prior.waitPhase(ctx, p2pSyncStopped); err != nil {
-		t.Fatalf("displaced prior P2P source cleanup: %v", err)
-	}
-}
 
 func TestLocalBlockStoreMissRoutesToSessionChildDEX(t *testing.T) {
 	// Cancel the test and build a block the local store lacks.

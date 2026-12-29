@@ -11,16 +11,8 @@ import (
 // account transport. A peer participating in several Spaces is counted once.
 func (a *ProviderAccount) GetAccountTransferSnapshot() (dex_solicit.TransferSnapshot, []<-chan struct{}) {
 	// Collect the transfer controllers and their change waiters.
-	var controllers []*dex_solicit.Controller
-	var waits []<-chan struct{}
-	a.p2pSyncBcast.HoldLock(func(_ func(), getWait func() <-chan struct{}) {
-		waits = append(waits, getWait())
-		if state := a.p2pSync; state != nil {
-			var wait <-chan struct{}
-			controllers, wait = state.getExchangesWithWait()
-			waits = append(waits, wait)
-		}
-	})
+	controllers, changed := a.peerSync.Exchanges()
+	waits := []<-chan struct{}{changed}
 
 	// Aggregate each controller's snapshot, counting shared peers once.
 	var result dex_solicit.TransferSnapshot

@@ -2,19 +2,14 @@ package provider_local
 
 import (
 	"context"
+	"slices"
 
-	"github.com/s4wave/spacewave/core/transport"
+	"github.com/s4wave/spacewave/core/provider/local/peersync"
 	transport_slot "github.com/s4wave/spacewave/core/transport/slot"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/discovery/rendezvous"
+	"github.com/s4wave/spacewave/net/peer"
 )
-
-// StartP2PSync starts P2P sync with a generation owned by ctx, so the
-// generation retires when ctx ends, as it does in production when the account
-// lifecycle ends.
-func (a *ProviderAccount) StartP2PSync(ctx context.Context, sessionTransport *transport.SessionTransport) error {
-	return a.startP2PSync(ctx, ctx, sessionTransport)
-}
 
 // GetRendezvousSet returns the rendezvous token set the session transport
 // matches against.
@@ -36,50 +31,29 @@ func (a *ProviderAccount) WatchRendezvous(ctx context.Context, so *SharedObject,
 // RetainsP2PPeer reports whether a keeps a link to the peer remote across P2P
 // sync restarts.
 func (a *ProviderAccount) RetainsP2PPeer(remote string) bool {
-	var retained bool
-	a.p2pSyncBcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		_, retained = a.p2pPeerIDs[remote]
-	})
-	return retained
+	return slices.ContainsFunc(a.peerSync.Peers(), func(id peer.ID) bool { return id.String() == remote })
 }
 
 // ForgetP2PPeers drops the peers a retains across P2P sync restarts, as a
 // process restart does, so the next retention starts from what a fresh
-// account derives. Links already held on the running generation stay.
+// account derives.
 func (a *ProviderAccount) ForgetP2PPeers() {
-	a.p2pSyncBcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		a.p2pPeerIDs = nil
-	})
+	for _, id := range a.peerSync.Peers() {
+		a.peerSync.DropPeer(id)
+	}
 }
 
 // P2PSourceNotNeeded reports whether a's peer block source reads as not
 // needed, so a miss in every other source is final.
 func (a *ProviderAccount) P2PSourceNotNeeded() bool {
-	return a.p2pSourceStatus() == p2pSourceNotNeeded
+	return a.peerSync.Status() == peersync.StatusNotNeeded
 }
 
 // WaitP2PSourceNotNeeded waits until a's peer block source reads as not
 // needed, which completes the session mount's initial auto-start check on an
 // account with no paired Devices, other Sessions, or shared Spaces.
 func (a *ProviderAccount) WaitP2PSourceNotNeeded(ctx context.Context) error {
-	for {
-		// Check the flag and capture the next wake under one lock hold.
-		var wait <-chan struct{}
-		var notNeeded bool
-		a.p2pSyncBcast.HoldLock(func(_ func(), getWait func() <-chan struct{}) {
-			wait, notNeeded = getWait(), a.p2pNotNeeded.Load()
-		})
-		if notNeeded {
-			return nil
-		}
-
-		// Wait for the next broadcast or context cancellation.
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-wait:
-		}
-	}
+	return a.peerSync.WaitNotNeeded(ctx)
 }
 
 // ReplaceSessionTransport starts a second transport for the session in place
