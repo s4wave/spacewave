@@ -682,13 +682,21 @@ func (cn *conn) keepalive() {
 			_, _, _ = cn.ssh.SendRequest("keepalive@openssh.com", true, nil)
 			close(answered)
 		}()
+		//gostyle:timer deadline
+		timeout := time.NewTimer(keepaliveTimeout)
 		select {
 		case <-answered:
-		//gostyle:timer deadline
-		case <-time.After(keepaliveTimeout):
+			timeout.Stop()
+		case <-timeout.C:
 			_ = cn.ssh.Close()
+			<-answered
 			return
 		case <-cn.done:
+			// Close the SSH transport immediately rather than waiting on
+			// cn.sftp.Close() so the in-flight keepalive probe exits cleanly.
+			timeout.Stop()
+			_ = cn.ssh.Close()
+			<-answered
 			return
 		}
 	}

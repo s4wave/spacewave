@@ -12,11 +12,30 @@ import (
 	"github.com/s4wave/spacewave/db/tx"
 )
 
-// maxWriteConcurrency is the maximum concurrency for PutBlock calls.
-var maxWriteConcurrency = runtime.GOMAXPROCS(0)
+// maxWriteConcurrencyOverride overrides writeConcurrency when non-negative in tests.
+var maxWriteConcurrencyOverride = -1
 
-// maxEncodeConcurrency is the maximum concurrency for hashing & marshaling blocks.
-var maxEncodeConcurrency = maxWriteConcurrency
+// maxEncodeConcurrencyOverride overrides encodeConcurrency when non-negative in tests.
+var maxEncodeConcurrencyOverride = -1
+
+// writeConcurrency returns the maximum concurrency for PutBlock calls, reading
+// runtime.GOMAXPROCS(0) dynamically so container quota updates take effect.
+func writeConcurrency() int {
+	if maxWriteConcurrencyOverride >= 0 {
+		return maxWriteConcurrencyOverride
+	}
+	return max(1, runtime.GOMAXPROCS(0))
+}
+
+// encodeConcurrency returns the maximum concurrency for hashing & marshaling
+// blocks, reading runtime.GOMAXPROCS(0) dynamically so container quota updates
+// take effect.
+func encodeConcurrency() int {
+	if maxEncodeConcurrencyOverride >= 0 {
+		return maxEncodeConcurrencyOverride
+	}
+	return max(1, runtime.GOMAXPROCS(0))
+}
 
 // orderState tracks a reachable node during the encode ordering walk. The
 // zero value is a node the walk has not reached.
@@ -452,8 +471,8 @@ func (t *Transaction) WriteAtRoot(ctx context.Context, clearTree bool, subRoot *
 	// the caller. Larger graphs use the existing bounded worker queues.
 	var encodeQueue, writeQueue *conc.ConcurrentQueue
 	if len(reachable) > 1 {
-		encodeQueue = conc.NewConcurrentQueue(maxEncodeConcurrency)
-		writeQueue = conc.NewConcurrentQueue(maxWriteConcurrency)
+		encodeQueue = conc.NewConcurrentQueue(encodeConcurrency())
+		writeQueue = conc.NewConcurrentQueue(writeConcurrency())
 	}
 
 	// Workers mutate transaction handles while the caller owns t.mtx. If an

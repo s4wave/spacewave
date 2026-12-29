@@ -160,15 +160,10 @@ func (i *fsInode) mergeReferencesLocked(refs []*FSHandle) {
 	// handle released here is uncounted from the tree; the pins that frees
 	// are released outside the held locks, since releasing takes them.
 	if i.checkReleased() {
+		var pins []*FSHandle
 		for _, ref := range refs {
 			if !ref.isReleased.Swap(true) && !ref.pinned {
-				if pins := i.root().pins.dropHandle(); len(pins) != 0 {
-					go func() {
-						for _, ph := range pins {
-							ph.Release()
-						}
-					}()
-				}
+				pins = append(pins, i.root().pins.dropHandle()...)
 			}
 			for {
 				relCb := ref.relCbs.Pop()
@@ -177,6 +172,13 @@ func (i *fsInode) mergeReferencesLocked(refs []*FSHandle) {
 				}
 				relCb()
 			}
+		}
+		if len(pins) != 0 {
+			go func() {
+				for _, ph := range pins {
+					ph.Release()
+				}
+			}()
 		}
 		return
 	}
@@ -253,12 +255,15 @@ func (i *fsInode) mergeWithNodeLocked(node *fsInode, err error) {
 		toRelease = append(toRelease, src)
 	}
 
-	// release in the correct order (bottom-up)
+	// release in the correct order (bottom-up), running collected callbacks
+	// on one worker outside the inode tree teardown loop.
+	var cbs []func()
 	for i, v := range slices.Backward(toRelease) {
 		next := v
-		next.releaseLocked(err)
+		cbs = next.releaseLockedCollect(err, cbs)
 		toRelease = toRelease[:i]
 	}
+	runReleaseCallbacks(cbs)
 }
 
 // clearCursorsWithChildrenLocked clears all fscursor and fscursor ops on the
@@ -470,9 +475,15 @@ func (i *fsInode) releaseParentsIfNecessary() {
 // caller must ensure all children are released first
 // if err is set, sets the fs inode error to err.
 func (i *fsInode) releaseLocked(err error) {
+	runReleaseCallbacks(i.releaseLockedCollect(err, nil))
+}
+
+// releaseLockedCollect marks the fsInode as released and appends its release
+// callbacks to cbs for the caller to run outside held inode locks.
+func (i *fsInode) releaseLockedCollect(err error, cbs []func()) []func() {
 	// Mark the inode released and discard its resolved state.
 	if !i.released.CompareAndSwap(nil, &fsInodeRelease{err: err}) {
-		return
+		return cbs
 	}
 	i.refs = nil
 	i.children = nil
@@ -486,14 +497,28 @@ func (i *fsInode) releaseLocked(err error) {
 		v.Release()
 	}
 
-	// call release callbacks in new goroutines
+	// Collect release callbacks to run on a single worker goroutine.
 	for {
 		cb := i.relCbs.Pop()
 		if cb == nil {
 			break
 		}
-		go cb()
+		cbs = append(cbs, cb)
 	}
+	return cbs
+}
+
+// runReleaseCallbacks runs cbs on a single goroutine so tearing down a large
+// directory tree does not spawn one goroutine per callback or inode.
+func runReleaseCallbacks(cbs []func()) {
+	if len(cbs) == 0 {
+		return
+	}
+	go func() {
+		for _, cb := range cbs {
+			cb()
+		}
+	}()
 }
 
 // releaseWithChildrenLocked releases this inode and all child inodes.
@@ -520,13 +545,15 @@ func (i *fsInode) releaseWithChildrenLocked(err error) {
 
 	// TODO: do the child nodes need to be locked as well?
 
-	// release in the correct order (bottom-up)
+	// release in the correct order (bottom-up), batching callbacks onto one worker.
+	var cbs []func()
 	for len(toRelease) != 0 {
 		next := toRelease[len(toRelease)-1]
-		next.releaseLocked(err)
+		cbs = next.releaseLockedCollect(err, cbs)
 		toRelease = toRelease[:len(toRelease)-1]
 	}
 
 	// finally release this node
-	i.releaseLocked(err)
+	cbs = i.releaseLockedCollect(err, cbs)
+	runReleaseCallbacks(cbs)
 }

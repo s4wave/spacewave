@@ -12,9 +12,9 @@ import (
 // reaches every child before the parent that waits on it.
 func TestWriteAtRootEncodesChildrenFirst(t *testing.T) {
 	// Serialize encoding so a parent scheduled first would hold the only worker.
-	oldEncodeConcurrency := maxEncodeConcurrency
-	maxEncodeConcurrency = 1
-	defer func() { maxEncodeConcurrency = oldEncodeConcurrency }()
+	oldEncodeConcurrency := maxEncodeConcurrencyOverride
+	maxEncodeConcurrencyOverride = 1
+	defer func() { maxEncodeConcurrencyOverride = oldEncodeConcurrency }()
 
 	// Chain several dirty blocks below the root.
 	tx, cursor := NewTransaction(NopStoreOps{}, nil, nil, nil)

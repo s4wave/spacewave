@@ -16,10 +16,10 @@ func TestWriteAtRootWaitsForInlineMarshalAliasSubtree(t *testing.T) {
 	ctx := context.Background()
 
 	// Restore the encoder concurrency after forcing the alias race configuration.
-	oldEncodeConcurrency := maxEncodeConcurrency
-	maxEncodeConcurrency = 0
+	oldEncodeConcurrency := maxEncodeConcurrencyOverride
+	maxEncodeConcurrencyOverride = 0
 	defer func() {
-		maxEncodeConcurrency = oldEncodeConcurrency
+		maxEncodeConcurrencyOverride = oldEncodeConcurrency
 	}()
 
 	// Create shared state for overlapping alias reads and reference application.
