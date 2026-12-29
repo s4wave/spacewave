@@ -28,6 +28,11 @@ import (
 // calls that can store at once.
 const maxPartitionBits = 6
 
+// maxPooledLoadScratchEntries caps the slice capacity returned to
+// loadScratches so one unusually large pack does not pin oversized scratch
+// buffers across subsequent Load calls.
+const maxPooledLoadScratchEntries = 1 << 14
+
 // Table locates values by key. One goroutine uses it at a time, except that
 // several may call Load at once while none calls anything else.
 type Table struct {
@@ -134,7 +139,7 @@ func (t *Table) Load(entries []Entry) {
 	if scratch == nil {
 		scratch = new(loadScratch)
 	}
-	defer loadScratches.Put(scratch)
+	defer putLoadScratch(scratch)
 	scratch.words = slices.Grow(scratch.words[:0], len(entries))[:len(entries)]
 	scratch.order = slices.Grow(scratch.order[:0], len(entries))[:len(entries)]
 	ws, order := scratch.words, scratch.order
@@ -182,6 +187,20 @@ type loadScratch struct {
 // loadScratches keeps the scratch of finished Load calls for later ones, since
 // opening a log loads thousands of packs.
 var loadScratches sync.Pool
+
+// putLoadScratch returns scratch to loadScratches unless either slice exceeds
+// maxPooledLoadScratchEntries.
+func putLoadScratch(scratch *loadScratch) {
+	// Drop oversized scratches so one huge pack does not bloat the pool.
+	if scratch == nil || cap(scratch.words) > maxPooledLoadScratchEntries || cap(scratch.order) > maxPooledLoadScratchEntries {
+		return
+	}
+
+	// Reset lengths while keeping bounded backing capacity for reuse.
+	scratch.words = scratch.words[:0]
+	scratch.order = scratch.order[:0]
+	loadScratches.Put(scratch)
+}
 
 // words is a key as an entry stores it, and its hash.
 type words struct {

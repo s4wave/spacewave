@@ -12,6 +12,10 @@ import (
 	"github.com/s4wave/spacewave/net/hash"
 )
 
+// maxPooledReadBufBytes caps the capacity of buffers returned to Store.bufs so
+// one oversized file range does not remain pinned in the pool.
+const maxPooledReadBufBytes = 4 << 20
+
 // Store is the FileSegmentStore: a read-only block source whose blocks are
 // file ranges recorded in a SegmentIndex. It returns a block only when the
 // range re-encodes to the requested ref, so a changed file reads as a miss and
@@ -313,19 +317,19 @@ func (s *Store) regenerate(ctx context.Context, xfrm *transformer, ref *block.Bl
 	bp := s.getBuf(seg.GetLength())
 	buf := *bp
 	if _, err := f.ReadAt(buf, seg.GetOffset()); err != nil && err != io.EOF {
-		s.bufs.Put(bp)
+		s.putBuf(bp)
 		return nil, false, err
 	}
 	confs, err := block.HeadTransformers(xfrm.Transformer)
 	if err != nil {
-		s.bufs.Put(bp)
+		s.putBuf(bp)
 		return nil, false, err
 	}
 	for _, conf := range confs {
 		// Encode the range under this conf.
 		enc, err := conf.EncodeBlock(buf)
 		if err != nil {
-			s.bufs.Put(bp)
+			s.putBuf(bp)
 			return nil, false, err
 		}
 		if ref.VerifyData(enc, false) != nil {
@@ -334,14 +338,14 @@ func (s *Store) regenerate(ctx context.Context, xfrm *transformer, ref *block.Bl
 
 		// Return the block, keeping the buffer when the encode returned it.
 		if len(enc) == 0 || &enc[0] != &buf[0] {
-			s.bufs.Put(bp)
+			s.putBuf(bp)
 		}
 		s.Hits.Add(1)
 		return enc, true, nil
 	}
 
 	// No conf gives the block: the bytes changed under an unchanged stat.
-	s.bufs.Put(bp)
+	s.putBuf(bp)
 	s.HashMisses.Add(1)
 	s.dropStale(ctx, seg.GetPath())
 	return nil, false, nil
@@ -356,6 +360,15 @@ func (s *Store) getBuf(n int64) *[]byte {
 	}
 	*bp = (*bp)[:n]
 	return bp
+}
+
+// putBuf returns bp to s.bufs unless its capacity exceeds
+// maxPooledReadBufBytes.
+func (s *Store) putBuf(bp *[]byte) {
+	if bp == nil || cap(*bp) > maxPooledReadBufBytes {
+		return
+	}
+	s.bufs.Put(bp)
 }
 
 // statMatches reports whether fi is the stat seg was linked under.

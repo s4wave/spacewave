@@ -557,3 +557,24 @@ func TestSegmentChangeTimeAndEntryStats(t *testing.T) {
 		t.Fatalf("sub EntryStats after drop: %v", subAfter)
 	}
 }
+
+// TestPutBufCapDropsOversized verifies that putBuf drops buffers larger than
+// maxPooledReadBufBytes and retains bounded buffers for reuse.
+func TestPutBufCapDropsOversized(t *testing.T) {
+	// Prepare a fresh store with an empty buffer pool.
+	s := NewStore(newIndex())
+
+	// Verify an oversized buffer is dropped instead of returned to s.bufs.
+	big := make([]byte, 0, maxPooledReadBufBytes+1)
+	s.putBuf(&big)
+	if got := s.bufs.Get(); got != nil {
+		t.Fatalf("oversized buffer was pooled: %T", got)
+	}
+
+	// Verify a buffer at the ceiling is accepted for reuse.
+	fit := make([]byte, 0, maxPooledReadBufBytes)
+	s.putBuf(&fit)
+	if got, _ := s.bufs.Get().(*[]byte); got != &fit {
+		t.Fatalf("bounded buffer not pooled: got=%v", got)
+	}
+}

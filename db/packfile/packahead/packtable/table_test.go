@@ -294,3 +294,31 @@ func BenchmarkLoad(b *testing.B) {
 	}
 	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*len(packs)*2_500), "ns/entry")
 }
+
+// TestLoadScratchCapDropsOversized verifies that putLoadScratch keeps bounded
+// scratches and drops scratches whose slices exceed maxPooledLoadScratchEntries.
+func TestLoadScratchCapDropsOversized(t *testing.T) {
+	// Drain any previously pooled scratch so assertions see only our puts.
+	for loadScratches.Get() != nil {
+	}
+
+	// Verify an oversized scratch is dropped instead of returned to the pool.
+	oversized := &loadScratch{
+		words: make([]words, 0, maxPooledLoadScratchEntries+1),
+		order: make([]int, 0, 16),
+	}
+	putLoadScratch(oversized)
+	if got := loadScratches.Get(); got != nil {
+		t.Fatalf("oversized scratch was pooled: %T", got)
+	}
+
+	// Verify a bounded scratch is accepted and reset before returning to the pool.
+	bounded := &loadScratch{
+		words: make([]words, 4, maxPooledLoadScratchEntries),
+		order: make([]int, 4, maxPooledLoadScratchEntries),
+	}
+	putLoadScratch(bounded)
+	if got, _ := loadScratches.Get().(*loadScratch); got != bounded || len(got.words) != 0 || len(got.order) != 0 {
+		t.Fatalf("bounded scratch not pooled/reset cleanly: got=%v", got)
+	}
+}

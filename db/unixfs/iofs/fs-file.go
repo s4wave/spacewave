@@ -25,6 +25,9 @@ type FSFile struct {
 	ctx context.Context
 	// handle is the fs handle.
 	handle *unixfs.FSHandle
+	// cleanup cancels the handle release registered with runtime.AddCleanup
+	// when Close runs explicitly.
+	cleanup runtime.Cleanup
 	// idx is the current file index
 	// note: concurrent read() calls have undefined behavior.
 	// while not expected, the atomic integer will protect against concurrent access.
@@ -40,10 +43,8 @@ func NewFSFile(ctx context.Context, handle *unixfs.FSHandle) *FSFile {
 		return nil
 	}
 	fsFile := &FSFile{ctx: ctx, handle: handle}
-	// set a finalizer in case the caller forgets to call Close.
-	runtime.SetFinalizer(fsFile, func(f *FSFile) {
-		_ = f.Close()
-	})
+	// Release the handle if the caller forgets to call Close without retaining fsFile or ctx.
+	fsFile.cleanup = runtime.AddCleanup(fsFile, (*unixfs.FSHandle).Release, handle)
 	return fsFile
 }
 
@@ -148,6 +149,7 @@ func (f *FSFile) Seek(offset int64, whence int) (int64, error) {
 
 // Close closes the file handle.
 func (f *FSFile) Close() error {
+	f.cleanup.Stop()
 	f.handle.Release()
 	return nil
 }

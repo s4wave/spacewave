@@ -13,40 +13,51 @@ import (
 	"github.com/s4wave/spacewave/net/hash/sha256"
 )
 
+// okraHasher pairs a reusable SHA-256 hasher with a scratch digest buffer so
+// finishing a hash avoids allocating a full 32-byte slice on the heap.
+type okraHasher struct {
+	// h is the pooled SHA-256 hash state.
+	h hash.Hash
+	// sum receives the full SHA-256 digest before truncating to HashSize.
+	sum [sha256.Size]byte
+}
+
 var okraHasherPool = sync.Pool{
 	New: func() any {
-		return sha256.New()
+		return &okraHasher{h: sha256.New()}
 	},
 }
 
-func borrowOkraHasher() hash.Hash {
-	h := okraHasherPool.Get().(hash.Hash)
-	h.Reset()
-	return h
+func borrowOkraHasher() *okraHasher {
+	oh := okraHasherPool.Get().(*okraHasher)
+	oh.h.Reset()
+	return oh
 }
 
-func releaseOkraHasher(h hash.Hash) {
-	h.Reset()
-	okraHasherPool.Put(h)
+func releaseOkraHasher(oh *okraHasher) {
+	oh.h.Reset()
+	okraHasherPool.Put(oh)
 }
 
-func finishOkraHash(h hash.Hash) []byte {
-	sum := h.Sum(nil)
-	return sum[:HashSize]
+func finishOkraHash(oh *okraHasher) []byte {
+	digest := oh.h.Sum(oh.sum[:0])
+	out := make([]byte, HashSize)
+	copy(out, digest[:HashSize])
+	return out
 }
 
 func okraDigest(parts ...[]byte) ([]byte, error) {
 	// Borrow a hasher for the Okra digest and release it after use.
-	h := borrowOkraHasher()
-	defer releaseOkraHasher(h)
+	oh := borrowOkraHasher()
+	defer releaseOkraHasher(oh)
 
 	// Hash each digest part in the supplied order.
 	for _, part := range parts {
-		if _, err := h.Write(part); err != nil {
+		if _, err := oh.h.Write(part); err != nil {
 			return nil, err
 		}
 	}
-	return finishOkraHash(h), nil
+	return finishOkraHash(oh), nil
 }
 
 func hashKeyValue(key, value []byte) ([]byte, error) {
@@ -57,25 +68,25 @@ func hashKeyValue(key, value []byte) ([]byte, error) {
 
 	// Borrow a hasher and encode the length-prefixed key.
 	var size [4]byte
-	h := borrowOkraHasher()
-	defer releaseOkraHasher(h)
+	oh := borrowOkraHasher()
+	defer releaseOkraHasher(oh)
 	binary.BigEndian.PutUint32(size[:], uint32(len(key))) //nolint:gosec // hashKeyValue checks the key length against the uint32 framing field.
-	if _, err := h.Write(size[:]); err != nil {
+	if _, err := oh.h.Write(size[:]); err != nil {
 		return nil, err
 	}
-	if _, err := h.Write(key); err != nil {
+	if _, err := oh.h.Write(key); err != nil {
 		return nil, err
 	}
 
 	// Encode the length-prefixed value after the key.
 	binary.BigEndian.PutUint32(size[:], uint32(len(value))) //nolint:gosec // hashKeyValue checks the value length against the uint32 framing field.
-	if _, err := h.Write(size[:]); err != nil {
+	if _, err := oh.h.Write(size[:]); err != nil {
 		return nil, err
 	}
-	if _, err := h.Write(value); err != nil {
+	if _, err := oh.h.Write(value); err != nil {
 		return nil, err
 	}
-	return finishOkraHash(h), nil
+	return finishOkraHash(oh), nil
 }
 
 func hashLeaf(key []byte, valueRef *block.BlockRef, valueIsBlob bool) ([]byte, error) {
@@ -102,25 +113,25 @@ func hashLeaf(key []byte, valueRef *block.BlockRef, valueIsBlob bool) ([]byte, e
 
 func hashEntryRange(entries []*Entry) ([]byte, error) {
 	// Borrow a hasher for the entry range and release it after use.
-	h := borrowOkraHasher()
-	defer releaseOkraHasher(h)
+	oh := borrowOkraHasher()
+	defer releaseOkraHasher(oh)
 
 	// Hash the entry hashes in their page order.
 	for _, ent := range entries {
-		if _, err := h.Write(ent.GetHash()); err != nil {
+		if _, err := oh.h.Write(ent.GetHash()); err != nil {
 			return nil, err
 		}
 	}
-	return finishOkraHash(h), nil
+	return finishOkraHash(oh), nil
 }
 
 func hashPage(page *Page) ([]byte, error) {
 	// Borrow a hasher and encode the page level.
-	h := borrowOkraHasher()
-	defer releaseOkraHasher(h)
+	oh := borrowOkraHasher()
+	defer releaseOkraHasher(oh)
 	var buf [8]byte
 	binary.BigEndian.PutUint32(buf[:4], page.GetLevel())
-	if _, err := h.Write(buf[:4]); err != nil {
+	if _, err := oh.h.Write(buf[:4]); err != nil {
 		return nil, err
 	}
 
@@ -130,7 +141,7 @@ func hashPage(page *Page) ([]byte, error) {
 	} else {
 		buf[0] = 0
 	}
-	if _, err := h.Write(buf[:1]); err != nil {
+	if _, err := oh.h.Write(buf[:1]); err != nil {
 		return nil, err
 	}
 
@@ -140,17 +151,17 @@ func hashPage(page *Page) ([]byte, error) {
 			return nil, errors.New("okra page bound exceeds uint32 length")
 		}
 		binary.BigEndian.PutUint32(buf[:4], uint32(len(part))) //nolint:gosec // the preceding MaxUint32 check protects the page-bound framing field.
-		if _, err := h.Write(buf[:4]); err != nil {
+		if _, err := oh.h.Write(buf[:4]); err != nil {
 			return nil, err
 		}
-		if _, err := h.Write(part); err != nil {
+		if _, err := oh.h.Write(part); err != nil {
 			return nil, err
 		}
 	}
 
 	// Encode the total number of keys covered by the page.
 	binary.BigEndian.PutUint64(buf[:], page.GetSize())
-	if _, err := h.Write(buf[:]); err != nil {
+	if _, err := oh.h.Write(buf[:]); err != nil {
 		return nil, err
 	}
 
@@ -162,7 +173,7 @@ func hashPage(page *Page) ([]byte, error) {
 		} else {
 			buf[0] = 0
 		}
-		if _, err := h.Write(buf[:1]); err != nil {
+		if _, err := oh.h.Write(buf[:1]); err != nil {
 			return nil, err
 		}
 
@@ -171,23 +182,23 @@ func hashPage(page *Page) ([]byte, error) {
 			return nil, errors.New("okra entry key exceeds uint32 length")
 		}
 		binary.BigEndian.PutUint32(buf[:4], uint32(len(ent.GetKey()))) //nolint:gosec // the preceding MaxUint32 check protects the entry-key framing field.
-		if _, err := h.Write(buf[:4]); err != nil {
+		if _, err := oh.h.Write(buf[:4]); err != nil {
 			return nil, err
 		}
-		if _, err := h.Write(ent.GetKey()); err != nil {
+		if _, err := oh.h.Write(ent.GetKey()); err != nil {
 			return nil, err
 		}
-		if _, err := h.Write(ent.GetHash()); err != nil {
+		if _, err := oh.h.Write(ent.GetHash()); err != nil {
 			return nil, err
 		}
 
 		// Encode the number of keys covered by the entry.
 		binary.BigEndian.PutUint64(buf[:], ent.GetSize())
-		if _, err := h.Write(buf[:]); err != nil {
+		if _, err := oh.h.Write(buf[:]); err != nil {
 			return nil, err
 		}
 	}
-	return finishOkraHash(h), nil
+	return finishOkraHash(oh), nil
 }
 
 func isBoundary(nodeHash []byte) bool {
