@@ -161,16 +161,17 @@ func (w *WebRTC) newSessionTracker(peerIDStr string) (keyed.Routine, *sessionTra
 // dialing, and a channel closed when either may have changed. The remote peer
 // is present on the first attached signaling session that reports it.
 func (s *sessionTracker) snapshot() (curr presence, dialing bool, waitCh <-chan struct{}) {
-	s.w.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-		for _, sig := range s.signals {
-			if sig.epoch != 0 {
-				curr = presence{signal: sig.session, epoch: sig.epoch}
-				break
-			}
+	// Read presence, dialer activity, and the next wake channel.
+	locked := s.w.bcast.Lock()
+	for _, sig := range s.signals {
+		if sig.epoch != 0 {
+			curr = presence{signal: sig.session, epoch: sig.epoch}
+			break
 		}
-		dialing = s.dialers != 0
-		waitCh = getWaitCh()
-	})
+	}
+	dialing = s.dialers != 0
+	waitCh = locked.WaitCh()
+	locked.Unlock()
 	return curr, dialing, waitCh
 }
 
@@ -181,20 +182,20 @@ func (s *sessionTracker) addSignal(ctx context.Context, id uint32, session signa
 	s.le.Debug("signaling session attached")
 	ctx, cancel := context.WithCancel(ctx)
 	sig := &attachedSignal{id: id, session: session, cancel: cancel}
-	s.w.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-		s.signals = append(s.signals, sig)
-	})
+	locked := s.w.bcast.Lock()
+	s.signals = append(s.signals, sig)
+	locked.Unlock()
 
 	// Publish each presence change the session reports.
 	go func() {
 		for {
 			epoch, changed := session.GetPresence()
-			s.w.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-				if sig.epoch != epoch {
-					sig.epoch = epoch
-					broadcast()
-				}
-			})
+			locked := s.w.bcast.Lock()
+			if sig.epoch != epoch {
+				sig.epoch = epoch
+				locked.Broadcast()
+			}
+			locked.Unlock()
 			select {
 			case <-ctx.Done():
 				return
@@ -211,17 +212,18 @@ func (s *sessionTracker) addSignal(ctx context.Context, id uint32, session signa
 
 // removeSignal detaches the signaling session with the directive value id.
 func (s *sessionTracker) removeSignal(id uint32) {
+	// Drop the detached signal and wake presence waiters.
 	s.le.Debug("signaling session detached")
-	s.w.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-		s.signals = slices.DeleteFunc(s.signals, func(sig *attachedSignal) bool {
-			if sig.id != id {
-				return false
-			}
-			sig.cancel()
-			return true
-		})
-		broadcast()
+	locked := s.w.bcast.Lock()
+	s.signals = slices.DeleteFunc(s.signals, func(sig *attachedSignal) bool {
+		if sig.id != id {
+			return false
+		}
+		sig.cancel()
+		return true
 	})
+	locked.Broadcast()
+	locked.Unlock()
 }
 
 // opensSession reports whether sig asks the local peer for a new session: an
@@ -375,11 +377,12 @@ type signalOutbox struct {
 
 // push queues sig and returns a channel closed once it is sent.
 func (o *signalOutbox) push(sig *WebRtcSignal) <-chan struct{} {
+	// Queue the signal and wake the outbox sender.
 	out := &outgoingSignal{sig: sig, sentCh: make(chan struct{})}
-	o.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-		o.queue = append(o.queue, out)
-		broadcast()
-	})
+	locked := o.bcast.Lock()
+	o.queue = append(o.queue, out)
+	locked.Broadcast()
+	locked.Unlock()
 	return out.sentCh
 }
 
@@ -394,13 +397,13 @@ func (s *sessionTracker) executeOutbox(
 		// Wait for the oldest queued signal.
 		var next *outgoingSignal
 		var waitCh <-chan struct{}
-		outbox.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-			if len(outbox.queue) != 0 {
-				next = outbox.queue[0]
-			} else {
-				waitCh = getWaitCh()
-			}
-		})
+		locked := outbox.bcast.Lock()
+		if len(outbox.queue) != 0 {
+			next = outbox.queue[0]
+		} else {
+			waitCh = locked.WaitCh()
+		}
+		locked.Unlock()
 		if next == nil {
 			select {
 			case <-ctx.Done():
@@ -418,10 +421,10 @@ func (s *sessionTracker) executeOutbox(
 			}
 			return err
 		}
-		outbox.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-			outbox.queue[0] = nil
-			outbox.queue = outbox.queue[1:]
-		})
+		locked = outbox.bcast.Lock()
+		outbox.queue[0] = nil
+		outbox.queue = outbox.queue[1:]
+		locked.Unlock()
 		close(next.sentCh)
 	}
 }
@@ -562,16 +565,20 @@ func (s *sessionTracker) executeLink(
 		cause := linkCloseCause(context.Cause(conn.Context()))
 
 		// Retire the published link and its tracker reference.
-		s.w.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-			if s.link == nextLink {
-				s.link = nil
-			}
-			if publishedRef != nil && s.linkRef == publishedRef {
-				s.linkRef = nil
-				publishedRef.Release()
-			}
-			broadcast()
-		})
+		locked := s.w.bcast.Lock()
+		if s.link == nextLink {
+			s.link = nil
+		}
+		var releaseRef *keyed.KeyedRef[string, *sessionTracker]
+		if publishedRef != nil && s.linkRef == publishedRef {
+			s.linkRef = nil
+			releaseRef = publishedRef
+		}
+		locked.Broadcast()
+		locked.Unlock()
+		if releaseRef != nil {
+			releaseRef.Release()
+		}
 		go s.w.handler.HandleLinkLost(nextLink)
 
 		// Report the cause before closing the data channel: the close ends
@@ -599,23 +606,25 @@ func (s *sessionTracker) executeLink(
 
 	// Publish the link and hold the tracker while it is live, then notify the
 	// handler.
-	sess.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-		sess.linked = true
-		broadcast()
-	})
-	s.w.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-		s.link = nextLink
-		if s.linkRef == nil {
-			ref, _, err := s.w.addSessionTrackerRef(s.key)
-			if err != nil {
-				s.le.WithError(err).Warn("webrtc quic phase: link tracker reference not acquired")
-			} else {
-				s.linkRef = ref
-			}
+	sessLocked := sess.bcast.Lock()
+	sess.linked = true
+	sessLocked.Broadcast()
+	sessLocked.Unlock()
+
+	// Record the published link and keep a tracker reference alive for it.
+	trackerLocked := s.w.bcast.Lock()
+	s.link = nextLink
+	if s.linkRef == nil {
+		ref, _, err := s.w.addSessionTrackerRef(s.key)
+		if err != nil {
+			s.le.WithError(err).Warn("webrtc quic phase: link tracker reference not acquired")
+		} else {
+			s.linkRef = ref
 		}
-		publishedRef = s.linkRef
-		broadcast()
-	})
+	}
+	publishedRef = s.linkRef
+	trackerLocked.Broadcast()
+	trackerLocked.Unlock()
 	s.w.handler.HandleLinkEstablished(nextLink)
 	s.le.WithField("quic-role", role).Info("webrtc quic phase: link published")
 
@@ -754,10 +763,9 @@ func (s *sessionTracker) newSession(ctx context.Context) (*session, <-chan struc
 	}
 
 	// Capture the first session notification before callbacks can change state.
-	var waitCh <-chan struct{}
-	sess.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-		waitCh = getWaitCh()
-	})
+	locked := sess.bcast.Lock()
+	waitCh := locked.WaitCh()
+	locked.Unlock()
 
 	// Create the negotiated data channel and attach it to the session.
 	var dc *webrtc.DataChannel
@@ -853,70 +861,86 @@ func (s *session) createDataChannel(
 
 // onNegotiationNeeded advances the local sequence so the session negotiates.
 func (s *session) onNegotiationNeeded() {
-	s.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-		s.localSeqno++
-		broadcast()
-		if s.t.w.GetVerbose() {
-			s.t.le.
-				WithField("local-seqno", s.localSeqno).
-				Debug("negotiation is needed")
-		}
-	})
+	// Advance the local sequence number and wake negotiation watchers.
+	locked := s.bcast.Lock()
+	s.localSeqno++
+	seqno := s.localSeqno
+	locked.Broadcast()
+	locked.Unlock()
+
+	// Log the updated sequence number when verbose logging is enabled.
+	if s.t.w.GetVerbose() {
+		s.t.le.
+			WithField("local-seqno", seqno).
+			Debug("negotiation is needed")
+	}
 }
 
 // failWithErr records the first fatal session error.
 func (s *session) failWithErr(err error) {
+	// Ignore empty errors and caller cancellations.
 	if err == nil || errors.Is(err, context.Canceled) {
 		return
 	}
-	s.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-		if s.fatalErr == nil {
-			s.fatalErr = err
-			broadcast()
-		}
-	})
+
+	// Store the first fatal error and wake session watchers.
+	locked := s.bcast.Lock()
+	if s.fatalErr == nil {
+		s.fatalErr = err
+		locked.Broadcast()
+	}
+	locked.Unlock()
 }
 
 // onIceCandidate records a gathered local ICE candidate, or the end of
 // gathering when c is nil.
 func (s *session) onIceCandidate(c *webrtc.ICECandidate) {
-	s.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
+	// Record completion or append the gathered candidate under the session lock.
+	locked := s.bcast.Lock()
+	if c == nil {
 		// Publish completion when the ICE agent finishes gathering candidates.
-		if c == nil {
-			if !s.localIceCandidatesComplete {
-				if s.t.w.GetVerbose() {
-					s.t.le.Debug("local ice candidates complete")
-				}
-				s.localIceCandidatesComplete = true
-				broadcast()
+		if !s.localIceCandidatesComplete {
+			if s.t.w.GetVerbose() {
+				s.t.le.Debug("local ice candidates complete")
 			}
-			return
+			s.localIceCandidatesComplete = true
+			locked.Broadcast()
 		}
+		locked.Unlock()
+		return
+	}
 
-		// Retain the gathered ICE candidate and notify negotiation watchers.
-		cJson := c.ToJSON()
-		s.localIceCandidates = append(s.localIceCandidates, &cJson)
-		s.localIceCandidatesComplete = false
-		if s.t.w.GetVerbose() {
-			s.t.le.Debugf("local ice candidate added: %v", c.String())
-		}
-		broadcast()
-	})
+	// Retain the gathered ICE candidate and notify negotiation watchers.
+	cJson := c.ToJSON()
+	s.localIceCandidates = append(s.localIceCandidates, &cJson)
+	s.localIceCandidatesComplete = false
+	locked.Broadcast()
+	locked.Unlock()
+	if s.t.w.GetVerbose() {
+		s.t.le.Debugf("local ice candidate added: %v", c.String())
+	}
 }
 
 // onConnectionStateChange records the PeerConnection state.
 func (s *session) onConnectionStateChange(connState webrtc.PeerConnectionState) {
-	s.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-		if s.connState != connState {
-			s.t.le.Debugf("connection state changed: %v", connState.String())
-			s.connState = connState
-			broadcast()
-		}
-	})
+	// Update the connection state and wake watchers when it changes.
+	locked := s.bcast.Lock()
+	changed := s.connState != connState
+	if changed {
+		s.connState = connState
+		locked.Broadcast()
+	}
+	locked.Unlock()
+
+	// Log the state transition outside the session lock.
+	if changed {
+		s.t.le.Debugf("connection state changed: %v", connState.String())
+	}
 }
 
 // onDataChannelOpen is called when the data channel opens.
 func (s *session) onDataChannelOpen() {
+	// Log the open event when verbose logging is enabled.
 	if s.t.w.GetVerbose() {
 		s.t.le.Debugf("data channel open: %v", s.dc.Label())
 	}
@@ -927,22 +951,25 @@ func (s *session) onDataChannelOpen() {
 		s.t.le.WithError(err).Warn("pion data-channel detach failed")
 		return
 	}
-	s.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-		s.dcOpen = true
-		s.dcRwc = rwc
-		broadcast()
-	})
+
+	// Publish the detached channel and wake session watchers.
+	locked := s.bcast.Lock()
+	s.dcOpen = true
+	s.dcRwc = rwc
+	locked.Broadcast()
+	locked.Unlock()
 }
 
 // onDataChannelClose is called when the data channel closes.
 func (s *session) onDataChannelClose() {
-	s.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-		if s.dcOpen {
-			s.dcOpen = false
-			s.dcRwc = nil
-			broadcast()
-		}
-	})
+	// Clear the detached channel when it was open and wake session watchers.
+	locked := s.bcast.Lock()
+	if s.dcOpen {
+		s.dcOpen = false
+		s.dcRwc = nil
+		locked.Broadcast()
+	}
+	locked.Unlock()
 }
 
 // close closes the peer connection.
@@ -1202,10 +1229,9 @@ func (s *sessionTracker) runSession(
 			xmitSession = curr.signal
 			_, _, _, _ = xmitRoutine.SetState(xmitSession)
 		}
-		var linked bool
-		sess.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-			linked = sess.linked
-		})
+		locked := sess.bcast.Lock()
+		linked := sess.linked
+		locked.Unlock()
 		if !linked && curr != pres {
 			return false, s.unansweredSignal(sess, rxSignal, unanswered, answerSent), errors.New("remote peer presence changed before the link came up")
 		}
@@ -1284,34 +1310,22 @@ func (s *sessionTracker) runSession(
 		}
 
 		// Check the current state.
-		var currLocalSeqno uint64
-		var currConnState webrtc.PeerConnectionState
-		var currFatalErr error
-		var currTxICE []*webrtc.ICECandidateInit
-		var currLocalIceComplete bool
 		var currDcRwc datachannel.ReadWriteCloser
 		phase = "snapshot session state"
-		sess.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-			// check if negotiation is needed
-			currConnState = sess.connState
-			currLocalSeqno, currFatalErr = sess.localSeqno, sess.fatalErr
-
-			// check ice candidates to tx
-			if currLocalSeqno != lastLocalSeqno || lastSentICE > len(sess.localIceCandidates) {
-				lastSentICE = 0
-				sentIceComplete = false
-			}
-			currTxICE = sess.localIceCandidates[lastSentICE:]
-			currLocalIceComplete = sess.localIceCandidatesComplete
-
-			// check if data channel is open
-			if sess.dcOpen {
-				currDcRwc = sess.dcRwc
-			}
-
-			// get the next wait channel
-			waitCh = getWaitCh()
-		})
+		locked = sess.bcast.Lock()
+		currConnState := sess.connState
+		currLocalSeqno, currFatalErr := sess.localSeqno, sess.fatalErr
+		if currLocalSeqno != lastLocalSeqno || lastSentICE > len(sess.localIceCandidates) {
+			lastSentICE = 0
+			sentIceComplete = false
+		}
+		currTxICE := sess.localIceCandidates[lastSentICE:]
+		currLocalIceComplete := sess.localIceCandidatesComplete
+		if sess.dcOpen {
+			currDcRwc = sess.dcRwc
+		}
+		waitCh = locked.WaitCh()
+		locked.Unlock()
 
 		// A session that fails before it answers the remote peer hands the
 		// signal it owes to the next session, along with an opening signal read

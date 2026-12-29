@@ -229,15 +229,12 @@ func (s *BufferedStore) enqueue(ctx context.Context, ref *BlockRef, data []byte,
 	// Reuse pending content that already covers the requested dependencies.
 	// A borrowed entry never covers a write: its publication may already have
 	// read it, so the write queues its own entry beside it.
-	var drainErr error
-	var existingPending *pendingBlock
-	var covered bool
-	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		drainErr = s.drainErr
-		existingPending = s.pending[key]
-		covered = existingPending != nil && !existingPending.tombstone && !existingPending.borrowed &&
-			existingPending.covers(opts.GetRefs(), opts.GetHeldRefs(), opts.GetRefsKnown())
-	})
+	locked := s.bcast.Lock()
+	drainErr := s.drainErr
+	existingPending := s.pending[key]
+	covered := existingPending != nil && !existingPending.tombstone && !existingPending.borrowed &&
+		existingPending.covers(opts.GetRefs(), opts.GetHeldRefs(), opts.GetRefsKnown())
+	locked.Unlock()
 	if drainErr != nil {
 		return nil, false, drainErr
 	}
@@ -275,10 +272,10 @@ func (s *BufferedStore) enqueue(ctx context.Context, ref *BlockRef, data []byte,
 		}
 
 		// Record the direct write in the buffered store history.
-		s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-			s.wrote = true
-			s.recordWriteLocked(key, ref, opts.GetRefs(), false, false)
-		})
+		locked = s.bcast.Lock()
+		s.wrote = true
+		s.recordWriteLocked(key, ref, opts.GetRefs(), false, false)
+		locked.Unlock()
 		return finish(ref, existed)
 	}
 
@@ -307,59 +304,57 @@ func (s *BufferedStore) enqueue(ctx context.Context, ref *BlockRef, data []byte,
 		var done bool
 		var alreadyExists bool
 		var putErr error
-		s.bcast.HoldLock(func(broadcastFn func(), getWaitCh func() <-chan struct{}) {
+		var notify bool
+		locked = s.bcast.Lock()
+		switch {
+		case s.drainErr != nil:
 			// Surface a previous drain failure before changing pending content.
-			if s.drainErr != nil {
-				putErr = s.drainErr
-				done = true
-				return
-			}
-
+			putErr = s.drainErr
+			done = true
+		default:
 			// Merge dependencies into an existing block or enqueue a new block.
 			if p := s.pending[key]; p != nil && !p.tombstone {
 				alreadyExists = true
 				if !p.borrowed && p.covers(pendingClone.refs, pendingClone.heldRefs, pendingClone.refsKnown) {
 					done = true
-					return
-				}
-
-				// An opaque copy may acquire a decoder later. Preserve both
-				// sets of dependencies without mutating a borrowed entry. A
-				// borrowed entry stays as it is, and the merged successor
-				// queues beside it.
-				merged := *pendingClone
-				merged.refs = CloneBlockRefs(p.refs)
-				merged.heldRefs = CloneBlockRefs(p.heldRefs)
-				merged.refsKnown = p.refsKnown || pendingClone.refsKnown
-				for _, child := range pendingClone.refs {
-					if !containsBlockRefs(merged.refs, []*BlockRef{child}) {
-						merged.refs = append(merged.refs, child.Clone())
+				} else {
+					// An opaque copy may acquire a decoder later. Preserve both
+					// sets of dependencies without mutating a borrowed entry. A
+					// borrowed entry stays as it is, and the merged successor
+					// queues beside it.
+					merged := *pendingClone
+					merged.refs = CloneBlockRefs(p.refs)
+					merged.heldRefs = CloneBlockRefs(p.heldRefs)
+					merged.refsKnown = p.refsKnown || pendingClone.refsKnown
+					for _, child := range pendingClone.refs {
+						if !containsBlockRefs(merged.refs, []*BlockRef{child}) {
+							merged.refs = append(merged.refs, child.Clone())
+						}
 					}
-				}
-				for _, child := range pendingClone.heldRefs {
-					if !containsBlockRefs(merged.heldRefs, []*BlockRef{child}) {
-						merged.heldRefs = append(merged.heldRefs, child.Clone())
+					for _, child := range pendingClone.heldRefs {
+						if !containsBlockRefs(merged.heldRefs, []*BlockRef{child}) {
+							merged.heldRefs = append(merged.heldRefs, child.Clone())
+						}
 					}
+					merged.metadataBytes = bufferedMetadataSize(key, ref, merged.refs, s.maxPendingMetadataBytes)
+					notify, putErr = s.putPendingLocked(key, &merged)
 				}
-				merged.metadataBytes = bufferedMetadataSize(key, ref, merged.refs, s.maxPendingMetadataBytes)
-				putErr = s.putPendingLocked(broadcastFn, key, &merged)
 			} else {
 				// Presence does not establish ownership in the destination.
 				// Forward the write even when the physical bytes already exist.
 				alreadyExists = exists
-				putErr = s.putPendingLocked(broadcastFn, key, pendingClone)
+				notify, putErr = s.putPendingLocked(key, pendingClone)
 			}
 
 			// Complete the enqueue operation unless draining can free capacity.
-			if putErr == nil {
+			if !done && (putErr == nil || putErr != ErrBufferedStoreFull) {
 				done = true
-				return
 			}
-			if putErr != ErrBufferedStoreFull {
-				done = true
-				return
-			}
-		})
+		}
+		if notify {
+			locked.Broadcast()
+		}
+		locked.Unlock()
 
 		// Return the completed buffered write or its failure.
 		if done {
@@ -581,32 +576,31 @@ func (s *BufferedStore) RmBlock(ctx context.Context, ref *BlockRef) error {
 		// Enqueue the tombstone under the buffered store state lock.
 		var done bool
 		var rmErr error
-		s.bcast.HoldLock(func(broadcastFn func(), getWaitCh func() <-chan struct{}) {
+		var notify bool
+		locked := s.bcast.Lock()
+		switch {
+		case s.drainErr != nil:
 			// Surface a previous drain failure before changing pending content.
-			if s.drainErr != nil {
-				rmErr = s.drainErr
-				done = true
-				return
-			}
-
+			rmErr = s.drainErr
+			done = true
+		case s.pending[key] != nil && s.pending[key].tombstone:
 			// Reuse an existing pending tombstone for the block.
-			if p := s.pending[key]; p != nil && p.tombstone {
-				done = true
-				return
-			}
-
+			done = true
+		default:
 			// Queue the tombstone and distinguish capacity exhaustion from failure.
-			err := s.putPendingLocked(broadcastFn, key, pendingClone)
-			if err == nil {
+			var putErr error
+			notify, putErr = s.putPendingLocked(key, pendingClone)
+			if putErr == nil {
 				done = true
-				return
-			}
-			if err != ErrBufferedStoreFull {
-				rmErr = err
+			} else if putErr != ErrBufferedStoreFull {
+				rmErr = putErr
 				done = true
-				return
 			}
-		})
+		}
+		if notify {
+			locked.Broadcast()
+		}
+		locked.Unlock()
 
 		// Return the completed deletion or its failure.
 		if done {
@@ -716,14 +710,11 @@ func (s *BufferedStore) drainQueue(ctx context.Context) error {
 // given trace category.
 func (s *BufferedStore) logPendingShape(ctx context.Context, category string) {
 	// Capture the pending queue dimensions under the store state lock.
-	var pending int
-	var queued int
-	var pendingBytes int
-	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		pending = len(s.pending)
-		queued = len(s.queue)
-		pendingBytes = s.pendingBytes
-	})
+	locked := s.bcast.Lock()
+	pending := len(s.pending)
+	queued := len(s.queue)
+	pendingBytes := s.pendingBytes
+	locked.Unlock()
 
 	// Log the captured queue dimensions in the requested trace category.
 	trace.Logf(ctx, category, "pending=%d queued=%d bytes=%d", pending, queued, pendingBytes)
@@ -740,22 +731,18 @@ func (s *BufferedStore) drainNextBatch(ctx context.Context) (bool, error) {
 	// Borrow the next queued batch under the store state lock.
 	var batch *drainBatch
 	var drainErr error
-	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		// Surface cancellation or a previous drain failure before borrowing.
-		if drainErr = ctx.Err(); drainErr != nil {
-			return
-		}
-		if s.drainErr != nil {
-			drainErr = s.drainErr
-			return
-		}
-
+	locked := s.bcast.Lock()
+	drainErr = ctx.Err()
+	if drainErr == nil {
+		drainErr = s.drainErr
+	}
+	if drainErr == nil {
 		// Trace the bounded batch borrow from the pending queue.
-		var subtask *trace.Task
-		_, subtask = trace.NewTask(ctx, "hydra/block/buffered-store/drain/take-batch")
+		_, subtask := trace.NewTask(ctx, "hydra/block/buffered-store/drain/take-batch")
 		batch = s.takeDrainBatchLocked(s.drainBatchEntries)
 		subtask.End()
-	})
+	}
+	locked.Unlock()
 
 	// Return a failed borrow before writing pending blocks.
 	if drainErr != nil {
@@ -766,11 +753,11 @@ func (s *BufferedStore) drainNextBatch(ctx context.Context) (bool, error) {
 	if batch == nil {
 		// Capture the notification for an outstanding publication.
 		var wait <-chan struct{}
-		s.bcast.HoldLock(func(_ func(), getWait func() <-chan struct{}) {
-			if s.inFlight != 0 {
-				wait = getWait()
-			}
-		})
+		locked = s.bcast.Lock()
+		if s.inFlight != 0 {
+			wait = locked.WaitCh()
+		}
+		locked.Unlock()
 
 		// Wait for publication completion or drain cancellation.
 		if wait != nil {
@@ -792,19 +779,19 @@ func (s *BufferedStore) drainNextBatch(ctx context.Context) (bool, error) {
 	// Complete the batch, which requeues it when the write failed.
 	var pins []*bufferedPin
 	var backoff time.Duration
-	s.bcast.HoldLock(func(broadcastFn func(), _ func() <-chan struct{}) {
-		s.completeBatchLocked(batch, err, true)
-		if err == nil {
-			s.writeFailures = 0
-			pins = s.takeWrittenPinsLocked(batch)
-		} else if ctx.Err() == nil {
-			s.writeFailures++
-			if !errors.Is(err, tx.ErrNotWrite) {
-				backoff = drainBackoff(s.writeFailures)
-			}
+	locked = s.bcast.Lock()
+	s.completeBatchLocked(batch, err, true)
+	if err == nil {
+		s.writeFailures = 0
+		pins = s.takeWrittenPinsLocked(batch)
+	} else if ctx.Err() == nil {
+		s.writeFailures++
+		if !errors.Is(err, tx.ErrNotWrite) {
+			backoff = drainBackoff(s.writeFailures)
 		}
-		broadcastFn()
-	})
+	}
+	locked.Broadcast()
+	locked.Unlock()
 
 	// Back off before returning a failed write, holding drainMu so the next
 	// drain retries the batch no sooner. A read-only store refuses every
@@ -821,10 +808,10 @@ func (s *BufferedStore) drainNextBatch(ctx context.Context) (bool, error) {
 	// fails to hold poisons the buffer, since its holder relies on it.
 	if err == nil {
 		if err = s.acquirePins(ctx, pins); err != nil {
-			s.bcast.HoldLock(func(broadcastFn func(), _ func() <-chan struct{}) {
-				s.drainErr = err
-				broadcastFn()
-			})
+			locked = s.bcast.Lock()
+			s.drainErr = err
+			locked.Broadcast()
+			locked.Unlock()
 		}
 	}
 	if err != nil {
@@ -977,10 +964,9 @@ func (s *BufferedStore) getPending(ref *BlockRef) (*pendingBlock, error) {
 	}
 
 	// Read pending content under the buffered store state lock.
-	var pending *pendingBlock
-	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		pending = s.pending[key]
-	})
+	locked := s.bcast.Lock()
+	pending := s.pending[key]
+	locked.Unlock()
 	return pending, nil
 }
 
@@ -995,20 +981,19 @@ func (s *BufferedStore) getStaged(ref *BlockRef) (*pendingBlock, bool, error) {
 	}
 
 	// Read pending content and the write record under the state lock.
-	var pending *pendingBlock
+	locked := s.bcast.Lock()
+	pending := s.pending[key]
 	var written bool
-	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		pending = s.pending[key]
-		if pending == nil && s.written != nil {
-			_, written = s.written[key]
-		}
-	})
+	if pending == nil && s.written != nil {
+		_, written = s.written[key]
+	}
+	locked.Unlock()
 	return pending, written, nil
 }
 
-// putPendingLocked queues or replaces a pending block. Caller must hold
-// bcast lock.
-func (s *BufferedStore) putPendingLocked(broadcastFn func(), key string, pending *pendingBlock) error {
+// putPendingLocked queues or replaces a pending block and reports whether the
+// caller must broadcast. Caller must hold bcast lock.
+func (s *BufferedStore) putPendingLocked(key string, pending *pendingBlock) (bool, error) {
 	// Find the pending entry being replaced by this write.
 	prev := s.pending[key]
 
@@ -1019,7 +1004,7 @@ func (s *BufferedStore) putPendingLocked(broadcastFn func(), key string, pending
 	// publication wrote, so a write of the other kind waits for it instead.
 	supersedes := prev != nil && prev.borrowed
 	if supersedes && prev.tombstone != pending.tombstone {
-		return ErrBufferedStoreFull
+		return false, ErrBufferedStoreFull
 	}
 
 	// Account for the previous entry content being replaced. A superseded
@@ -1041,16 +1026,16 @@ func (s *BufferedStore) putPendingLocked(broadcastFn func(), key string, pending
 	nextBytes := s.pendingBytes - prevBytes + pendingBytes
 	nextMetadataBytes := s.pendingMetadataBytes - prevMetadataBytes + pending.metadataBytes
 	if nextMetadataBytes > s.maxPendingMetadataBytes {
-		return ErrBufferedStoreFull
+		return false, ErrBufferedStoreFull
 	}
 	if (prev == nil || supersedes) && s.maxPendingBlocks > 0 && len(s.pending)+s.supersededEntries >= s.maxPendingBlocks {
-		return ErrBufferedStoreFull
+		return false, ErrBufferedStoreFull
 	}
 	if s.maxPendingBytes > 0 && nextBytes > s.maxPendingBytes {
-		return ErrBufferedStoreFull
+		return false, ErrBufferedStoreFull
 	}
 
-	// Publish the replacement entry and notify waiting drainers.
+	// Publish the replacement entry and report whether waiting drainers need a wake.
 	enqueue := prev == nil || !prev.queued
 	if supersedes {
 		prev.superseded = true
@@ -1062,9 +1047,8 @@ func (s *BufferedStore) putPendingLocked(broadcastFn func(), key string, pending
 	s.pendingMetadataBytes = nextMetadataBytes
 	if enqueue {
 		s.queue = append(s.queue, key)
-		broadcastFn()
 	}
-	return nil
+	return enqueue, nil
 }
 
 // bufferedMetadataSize charges reference bytes and conservative fixed object,

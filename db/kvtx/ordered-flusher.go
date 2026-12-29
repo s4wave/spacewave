@@ -77,13 +77,13 @@ func (f *OrderedFlusher) Failed() error {
 // Ordered counts a completed ordered commit and arms the deadline flush
 // unless one is already armed.
 func (f *OrderedFlusher) Ordered() uint64 {
+	// Count the commit before arming the deadline flush timer.
 	position := f.ordered.Add(1)
-	f.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		if f.closed || f.timer != nil {
-			return
-		}
+	locked := f.bcast.Lock()
+	if !f.closed && f.timer == nil {
 		f.timer = time.AfterFunc(f.deadline, f.flushDeadline)
-	})
+	}
+	locked.Unlock()
 	return position
 }
 
@@ -172,23 +172,24 @@ func (f *OrderedFlusher) CaptureDurability() DurabilityPosition {
 // WaitDurableAt waits only for target, never for later ordered commits.
 func (f *OrderedFlusher) WaitDurableAt(ctx context.Context, target uint64) error {
 	for {
-		var waitCh <-chan struct{}
-		var err error
-		done := false
-		f.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
-			if f.durable.Load() >= target {
-				done = true
-				return
-			}
-			err = f.Failed()
-			if err == nil {
-				err = f.flushErr
-			}
-			waitCh = getWaitCh()
-		})
-		if done || err != nil {
+		// Check durability and errors alongside the next wake channel.
+		locked := f.bcast.Lock()
+		if f.durable.Load() >= target {
+			locked.Unlock()
+			return nil
+		}
+		err := f.Failed()
+		if err == nil {
+			err = f.flushErr
+		}
+		if err != nil {
+			locked.Unlock()
 			return err
 		}
+		waitCh := locked.WaitCh()
+		locked.Unlock()
+
+		// Wait until durability advances, the file fails, or ctx ends.
 		select {
 		case <-ctx.Done():
 			return context.Cause(ctx)
@@ -217,34 +218,41 @@ func (f *OrderedFlusher) MarkDurable(n uint64) {
 	}
 
 	// Wake the waiters and clear a deadline failure the flush recovered from.
-	f.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		f.flushErr = nil
-		broadcast()
-	})
+	locked := f.bcast.Lock()
+	f.flushErr = nil
+	locked.Broadcast()
+	locked.Unlock()
 }
 
 // Close stops the deadline and flushes pending ordered commits.
 func (f *OrderedFlusher) Close() error {
-	f.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		f.closed = true
-		if f.timer != nil {
-			f.timer.Stop()
-			f.timer = nil
-		}
-	})
+	// Mark the flusher closed and detach any armed deadline timer.
+	locked := f.bcast.Lock()
+	f.closed = true
+	timer := f.timer
+	f.timer = nil
+	locked.Unlock()
+
+	// Stop the detached timer before flushing pending ordered commits.
+	if timer != nil {
+		timer.Stop()
+	}
 	return f.Sync(context.Background())
 }
 
 // flushDeadline flushes the ordered commits pending when the deadline fired.
 func (f *OrderedFlusher) flushDeadline() {
-	f.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		f.timer = nil
-	})
+	// Clear the fired timer so subsequent ordered commits can arm another.
+	locked := f.bcast.Lock()
+	f.timer = nil
+	locked.Unlock()
+
+	// Flush pending commits and publish any failure to waiters.
 	err := f.Sync(context.Background())
-	f.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		if err != nil {
-			f.flushErr = err
-			broadcast()
-		}
-	})
+	if err != nil {
+		locked = f.bcast.Lock()
+		f.flushErr = err
+		locked.Broadcast()
+		locked.Unlock()
+	}
 }

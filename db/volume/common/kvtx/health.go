@@ -84,12 +84,10 @@ func (v *Volume) SetHealthSizes(fn HealthSizesFn) {
 // watcher.
 func (v *Volume) GetHealthSnapshotWithWait() (*volume.VolumeHealth, <-chan struct{}) {
 	// Copy the state and subscribe to its next change.
-	var st healthState
-	var waitCh <-chan struct{}
-	v.healthBcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
-		st = v.health
-		waitCh = getWaitCh()
-	})
+	locked := v.healthBcast.Lock()
+	st := v.health
+	waitCh := locked.WaitCh()
+	locked.Unlock()
 
 	// Build the snapshot.
 	h := &volume.VolumeHealth{
@@ -131,13 +129,13 @@ func (v *Volume) noteCorrupt(err error) error {
 
 	// Count the read and list its ref while there is room.
 	ref := corrupt.Ref.MarshalString()
-	v.healthBcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		v.health.corruptReads++
-		if len(v.health.corruptRefs) < corruptRefsMax && !slices.Contains(v.health.corruptRefs, ref) {
-			v.health.corruptRefs = append(v.health.corruptRefs, ref)
-		}
-		broadcast()
-	})
+	locked := v.healthBcast.Lock()
+	v.health.corruptReads++
+	if len(v.health.corruptRefs) < corruptRefsMax && !slices.Contains(v.health.corruptRefs, ref) {
+		v.health.corruptRefs = append(v.health.corruptRefs, ref)
+	}
+	locked.Broadcast()
+	locked.Unlock()
 	return err
 }
 
@@ -151,14 +149,14 @@ func (v *Volume) enterGCPhase(phase volume.VolumeGCPhase) func() {
 // setGCPhase moves the volume to phase, restarting the time in phase when the
 // phase changes, and returns the phase it left.
 func (v *Volume) setGCPhase(phase volume.VolumeGCPhase) volume.VolumeGCPhase {
-	var prev volume.VolumeGCPhase
-	v.healthBcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		prev = v.health.phase
-		if prev != phase {
-			v.health.phase, v.health.phaseStart = phase, time.Now()
-			broadcast()
-		}
-	})
+	// Update the phase and wake watchers when it changes.
+	locked := v.healthBcast.Lock()
+	prev := v.health.phase
+	if prev != phase {
+		v.health.phase, v.health.phaseStart = phase, time.Now()
+		locked.Broadcast()
+	}
+	locked.Unlock()
 	return prev
 }
 
@@ -235,12 +233,12 @@ func (v *Volume) measureHealthSizes(ctx context.Context) (HealthSizes, bool) {
 
 	// Publish the sizes and the write state they select, setting the gate
 	// under the same lock so the snapshot and the gate agree.
-	v.healthBcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		v.health.sizesAt, v.health.sizes = time.Now(), sizes
-		v.health.reserve = inReserve(sizes, v.health.reserve)
-		v.reserved.Store(v.health.reserve)
-		broadcast()
-	})
+	locked := v.healthBcast.Lock()
+	v.health.sizesAt, v.health.sizes = time.Now(), sizes
+	v.health.reserve = inReserve(sizes, v.health.reserve)
+	v.reserved.Store(v.health.reserve)
+	locked.Broadcast()
+	locked.Unlock()
 	return sizes, true
 }
 

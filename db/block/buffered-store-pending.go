@@ -40,10 +40,9 @@ func (s *BufferedStore) TakePending(ctx context.Context) (*PendingBatch, error) 
 
 	// A publication completes without a context to pin with, so write pinned
 	// roots through the drain first.
-	var pinned bool
-	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		pinned = len(s.pins) != 0
-	})
+	locked := s.bcast.Lock()
+	pinned := len(s.pins) != 0
+	locked.Unlock()
 	if pinned {
 		if err := s.drainQueue(ctx); err != nil {
 			return nil, err
@@ -54,16 +53,16 @@ func (s *BufferedStore) TakePending(ctx context.Context) (*PendingBatch, error) 
 	// a drain, which drainMu has finished, wrote any block before them.
 	var batch *drainBatch
 	var drained bool
-	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		if err = ctx.Err(); err != nil {
-			return
-		}
-		if err = s.drainErr; err != nil {
-			return
-		}
+	locked = s.bcast.Lock()
+	err = ctx.Err()
+	if err == nil {
+		err = s.drainErr
+	}
+	if err == nil {
 		batch = s.takeDrainBatchLocked(0)
 		drained = s.wrote
-	})
+	}
+	locked.Unlock()
 	if err != nil {
 		return nil, err
 	}
@@ -73,14 +72,13 @@ func (s *BufferedStore) TakePending(ctx context.Context) (*PendingBatch, error) 
 	if batch != nil {
 		out.Entries = batch.entries
 		out.complete = func(err error) {
-			s.bcast.HoldLock(func(broadcastFn func(), _ func() <-chan struct{}) {
-				if out.completed {
-					return
-				}
+			locked := s.bcast.Lock()
+			if !out.completed {
 				out.completed = true
 				s.completeBatchLocked(batch, err, false)
-				broadcastFn()
-			})
+				locked.Broadcast()
+			}
+			locked.Unlock()
 		}
 	}
 	return out, nil
@@ -104,12 +102,8 @@ func (s *BufferedStore) CopyPendingTo(ctx context.Context, dst *BufferedStore) e
 	}
 	var blocks []copied
 	var err error
-	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		// A store whose drain failed has lost track of its blocks.
-		if err = s.drainErr; err != nil {
-			return
-		}
-
+	locked := s.bcast.Lock()
+	if err = s.drainErr; err == nil {
 		// Take private copies of the borrowed blocks, then the queued ones.
 		blocks = make([]copied, 0, len(s.pending))
 		for key, pending := range s.pending {
@@ -126,26 +120,33 @@ func (s *BufferedStore) CopyPendingTo(ctx context.Context, dst *BufferedStore) e
 				blocks = append(blocks, copied{key: key, pending: p})
 			}
 		}
-	})
+	}
+	locked.Unlock()
 	if err != nil {
 		return err
 	}
 
 	// Queue a private record of each block in dst, which keeps a record it
 	// already holds.
-	dst.bcast.HoldLock(func(broadcastFn func(), _ func() <-chan struct{}) {
-		if err = dst.drainErr; err != nil {
-			return
-		}
+	locked = dst.bcast.Lock()
+	var shouldBroadcast bool
+	if err = dst.drainErr; err == nil {
 		for _, blk := range blocks {
 			if dst.pending[blk.key] != nil {
 				continue
 			}
 			pending := blk.pending
-			if err = dst.putPendingLocked(broadcastFn, blk.key, &pending); err != nil {
-				return
+			var notify bool
+			notify, err = dst.putPendingLocked(blk.key, &pending)
+			shouldBroadcast = shouldBroadcast || notify
+			if err != nil {
+				break
 			}
 		}
-	})
+	}
+	if shouldBroadcast {
+		locked.Broadcast()
+	}
+	locked.Unlock()
 	return err
 }

@@ -28,32 +28,28 @@ func (e *PackReader) ensureIndexLoaded(ctx context.Context) error {
 	var loaded, closed, started bool
 	var waitCh chan struct{}
 	var cache IndexCache
-	e.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+	locked := e.bcast.Lock()
+	switch {
+	case e.closed:
 		// Reject index loading after the pack reader closes.
-		if e.closed {
-			closed = true
-			return
-		}
-
+		closed = true
+	case e.indexLoaded:
 		// Reuse the validated index already held by the reader.
-		if e.indexLoaded {
-			loaded = true
-			return
-		}
-
+		loaded = true
+	case e.indexLoadCh != nil:
 		// Join the current index load instead of starting another.
-		if e.indexLoadCh != nil {
-			waitCh = e.indexLoadCh
-			return
-		}
-
+		waitCh = e.indexLoadCh
+	default:
 		// Register an index load under the reader lifetime.
 		e.indexLoadCh = make(chan struct{})
 		waitCh = e.indexLoadCh
 		cache = e.indexCache
 		e.workCount++
 		started = true
-	})
+	}
+	locked.Unlock()
+
+	// Act on the state observed under the reader lock.
 	if closed {
 		return ErrPackReaderClosed
 	}
@@ -74,10 +70,9 @@ func (e *PackReader) ensureIndexLoaded(ctx context.Context) error {
 	}
 
 	// Read the completed index load result under the reader state lock.
-	var err error
-	e.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		err = e.indexLoadErr
-	})
+	locked = e.bcast.Lock()
+	err := e.indexLoadErr
+	locked.Unlock()
 	return err
 }
 
@@ -131,28 +126,30 @@ func (e *PackReader) startIndexLoad(ctx context.Context, cache IndexCache) {
 		// Publish the loaded index unless the reader closed during the load.
 		var writeback func()
 		var budget *residentBudget
-		e.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-			// Drop the index if the reader is closed.
-			// Otherwise publish it.
-			loadCh := e.indexLoadCh
-			if e.closed {
-				err = ErrPackReaderClosed
-			}
-			if err == nil {
-				e.setIndexLocked(index)
-				writeback = e.prepareWritebackLocked(0, e.size)
-				e.indexLoaded = true
-				budget = e.budget
-			} else {
-				e.indexLoaded = false
-			}
-			e.indexLoadErr = err
-			e.indexLoadCh = nil
-			if loadCh != nil {
-				close(loadCh)
-			}
-			broadcast()
-		})
+		locked := e.bcast.Lock()
+		loadCh := e.indexLoadCh
+		if e.closed {
+			err = ErrPackReaderClosed
+		}
+		if err == nil {
+			e.setIndexLocked(index)
+			writeback = e.prepareWritebackLocked(0, e.size)
+			e.indexLoaded = true
+			budget = e.budget
+		} else {
+			e.indexLoaded = false
+		}
+
+		// Record the completed load result and wake waiters.
+		e.indexLoadErr = err
+		e.indexLoadCh = nil
+		locked.Broadcast()
+		locked.Unlock()
+
+		// Release waiters and start any prepared writeback outside the lock.
+		if loadCh != nil {
+			close(loadCh)
+		}
 		if writeback != nil {
 			startOwnerWork(writeback)
 		}
@@ -178,34 +175,35 @@ func (e *PackReader) startIndexLoad(ctx context.Context, cache IndexCache) {
 // it. A drop between the load and the lock loads the index again.
 func (e *PackReader) withIndex(ctx context.Context, fn func()) error {
 	for {
+		// Ensure the index is loaded before taking the reader state lock.
 		if err := e.ensureIndexLoaded(ctx); err != nil {
 			return err
 		}
-		var ran bool
-		e.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-			if !e.indexLoaded {
-				return
-			}
-			e.indexRef.Store(true)
-			fn()
-			ran = true
-		})
-		if ran {
-			return nil
+
+		// Run fn while the resident index cannot be dropped.
+		locked := e.bcast.Lock()
+		if !e.indexLoaded {
+			locked.Unlock()
+			continue
 		}
+		e.indexRef.Store(true)
+		fn()
+		locked.Unlock()
+		return nil
 	}
 }
 
 // findResident reports whether the reader's resident index holds key. It
 // loads nothing: a reader without a resident index reports false.
 func (e *PackReader) findResident(key []byte) bool {
+	// Probe the resident index under the reader state lock without loading.
 	var found bool
-	e.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		if e.indexLoaded {
-			e.indexRef.Store(true)
-			_, found = e.findBlockLocked(key)
-		}
-	})
+	locked := e.bcast.Lock()
+	if e.indexLoaded {
+		e.indexRef.Store(true)
+		_, found = e.findBlockLocked(key)
+	}
+	locked.Unlock()
 	return found
 }
 
@@ -214,34 +212,31 @@ func (e *PackReader) findResident(key []byte) bool {
 // again. The next use loads a dropped index again, from the index cache when
 // one is set.
 func (e *PackReader) dropIndex() {
-	e.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		if e.closed || !e.indexLoaded || e.indexRef.Load() {
-			return
-		}
+	locked := e.bcast.Lock()
+	if !e.closed && e.indexLoaded && !e.indexRef.Load() {
 		e.setIndexLocked(nil)
 		e.indexLoaded = false
 		e.indexDrops++
-	})
+	}
+	locked.Unlock()
 }
 
 // snapshotFetchedBytes returns the bytes requested by completed fetches.
 func (e *PackReader) snapshotFetchedBytes() int64 {
-	var bytes int64
-	e.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		bytes = e.fetchBytes
-	})
+	locked := e.bcast.Lock()
+	bytes := e.fetchBytes
+	locked.Unlock()
 	return bytes
 }
 
 // recordIndexCacheHit counts a valid cached tail and notifies stats consumers.
 func (e *PackReader) recordIndexCacheHit() {
 	// Publish the index cache counter change under the reader state lock.
-	var notify func()
-	e.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		e.indexCacheHits++
-		notify = e.statsChanged
-		broadcast()
-	})
+	locked := e.bcast.Lock()
+	e.indexCacheHits++
+	notify := e.statsChanged
+	locked.Broadcast()
+	locked.Unlock()
 
 	// Notify stats observers after releasing the reader state lock.
 	if notify != nil {
@@ -252,12 +247,11 @@ func (e *PackReader) recordIndexCacheHit() {
 // recordIndexCacheMiss counts an absent cached tail and notifies stats consumers.
 func (e *PackReader) recordIndexCacheMiss() {
 	// Publish the index cache counter change under the reader state lock.
-	var notify func()
-	e.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		e.indexCacheMisses++
-		notify = e.statsChanged
-		broadcast()
-	})
+	locked := e.bcast.Lock()
+	e.indexCacheMisses++
+	notify := e.statsChanged
+	locked.Broadcast()
+	locked.Unlock()
 
 	// Notify stats observers after releasing the reader state lock.
 	if notify != nil {
@@ -268,12 +262,11 @@ func (e *PackReader) recordIndexCacheMiss() {
 // recordIndexCacheReadError counts an unreadable or invalid cached tail.
 func (e *PackReader) recordIndexCacheReadError() {
 	// Publish the index cache counter change under the reader state lock.
-	var notify func()
-	e.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		e.indexCacheReadErrors++
-		notify = e.statsChanged
-		broadcast()
-	})
+	locked := e.bcast.Lock()
+	e.indexCacheReadErrors++
+	notify := e.statsChanged
+	locked.Broadcast()
+	locked.Unlock()
 
 	// Notify stats observers after releasing the reader state lock.
 	if notify != nil {
@@ -284,12 +277,11 @@ func (e *PackReader) recordIndexCacheReadError() {
 // recordIndexCacheWriteError counts a failed attempt to cache a validated tail.
 func (e *PackReader) recordIndexCacheWriteError() {
 	// Publish the index cache counter change under the reader state lock.
-	var notify func()
-	e.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		e.indexCacheWriteErrors++
-		notify = e.statsChanged
-		broadcast()
-	})
+	locked := e.bcast.Lock()
+	e.indexCacheWriteErrors++
+	notify := e.statsChanged
+	locked.Broadcast()
+	locked.Unlock()
 
 	// Notify stats observers after releasing the reader state lock.
 	if notify != nil {
@@ -305,15 +297,13 @@ func (e *PackReader) recordRemoteIndexLoad(bytes int64) {
 	}
 
 	// Publish the remote index load totals under the reader state lock.
-	var notify func()
-	e.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		// Account for the completed remote index load and wake stats watchers.
-		e.remoteIndexLoads++
-		e.remoteIndexBytes += bytes
-		e.lastRemoteIndexBytes = bytes
-		notify = e.statsChanged
-		broadcast()
-	})
+	locked := e.bcast.Lock()
+	e.remoteIndexLoads++
+	e.remoteIndexBytes += bytes
+	e.lastRemoteIndexBytes = bytes
+	notify := e.statsChanged
+	locked.Broadcast()
+	locked.Unlock()
 
 	// Notify stats observers after releasing the reader state lock.
 	if notify != nil {
@@ -328,10 +318,13 @@ func (e *PackReader) readIndex(ctx context.Context) ([]byte, blockIndex, error) 
 	if e.size < 0 {
 		return nil, nil, errors.Errorf("negative pack size %d", e.size)
 	}
-	var blockCount uint64
-	e.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		blockCount = e.blockCount
-	})
+
+	// Snapshot the expected block count before fetching the index tail.
+	locked := e.bcast.Lock()
+	blockCount := e.blockCount
+	locked.Unlock()
+
+	// Fetch and parse the kvfile index tail.
 	tail, err := packfile.ReadIndexTail(ctx, uint64(e.size), packfile.IndexTailReadSize(blockCount), e.fetchIndexTail)
 	if err != nil {
 		return nil, nil, errors.Wrap(err, "read kvfile index tail")
@@ -344,10 +337,9 @@ func (e *PackReader) readIndex(ctx context.Context) ([]byte, blockIndex, error) 
 // demand. The bytes go to the caller alone and never enter the span store.
 func (e *PackReader) fetchIndexTail(ctx context.Context, off int64, length int) ([]byte, error) {
 	// Fetch through the demand gate so background fetches yield to it.
-	var gate *demandGate
-	e.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		gate = e.gate
-	})
+	locked := e.bcast.Lock()
+	gate := e.gate
+	locked.Unlock()
 	leave, err := gate.enter(ctx, false, nil)
 	if err != nil {
 		return nil, err
@@ -368,11 +360,10 @@ func (e *PackReader) fetchIndexTail(ctx context.Context, off int64, length int) 
 	}
 
 	// Count the read as index I/O.
-	var notify func()
-	e.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		notify = e.recordIndexTailFetchLocked(fetchKey{off: off, size: length}, len(data), dur)
-		broadcast()
-	})
+	locked = e.bcast.Lock()
+	notify := e.recordIndexTailFetchLocked(fetchKey{off: off, size: length}, len(data), dur)
+	locked.Broadcast()
+	locked.Unlock()
 	if notify != nil {
 		notify()
 	}
