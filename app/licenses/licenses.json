@@ -726,7 +726,7 @@
     },
     {
       "name": "github.com/aperturerobotics/controllerbus",
-      "version": "v0.53.6-0.20261229014806-5deff94691ab",
+      "version": "v0.53.6-0.20261229021757-319e16cb679a",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/aperturerobotics/controllerbus",
