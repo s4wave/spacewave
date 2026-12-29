@@ -113,14 +113,21 @@ func (p *Pass) Run(ctx context.Context, progress func(*account_settings.SpaceBac
 	if err != nil {
 		return nil, err
 	}
+	secretsFP, err := SecretsFingerprint(p.Snapshot)
+	if err != nil {
+		return nil, err
+	}
 
-	// Answer up to date when the newest index covers the roots.
+	// Answer up to date when the newest index covers the roots and secrets.
 	local := kvtx_prefixer.NewPrefixer(p.Local, Namespace(p.Destination))
 	previous, err := ReadPublished(ctx, local)
 	if err != nil {
 		return nil, err
 	}
-	if previous != nil && SameRoots(previous.GetSnapshot(), p.Snapshot) && bytes.Equal(previous.GetRecipientFingerprint(), fingerprint) {
+	if previous != nil &&
+		SameRoots(previous.GetSnapshot(), p.Snapshot) &&
+		bytes.Equal(previous.GetRecipientFingerprint(), fingerprint) &&
+		bytes.Equal(previous.GetSecretsFingerprint(), secretsFP) {
 		return &Outcome{Published: previous, Unchanged: true}, nil
 	}
 
@@ -195,12 +202,14 @@ func (p *Pass) Run(ctx context.Context, progress func(*account_settings.SpaceBac
 		return &Outcome{Progress: counts}, err
 	}
 
-	// Record the index last: a stop before this leaves an extra index.
+	// Record the index last without persisting plaintext Secret payloads:
+	// a stop before this leaves an extra index.
 	published := &Published{
 		Key:                  strings.TrimPrefix(key, p.Prefix),
-		Snapshot:             p.Snapshot.CloneVT(),
+		Snapshot:             RedactedSnapshot(p.Snapshot),
 		PublishedUnixSeconds: time.Now().Unix(),
 		RecipientFingerprint: fingerprint,
+		SecretsFingerprint:   secretsFP,
 	}
 	if err := writeRow(ctx, local, publishedKey, published); err != nil {
 		return &Outcome{Progress: counts}, err

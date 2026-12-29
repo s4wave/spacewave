@@ -287,6 +287,22 @@
         }
       }
     },
+    "3b2a7cb6d8aa956604b3386e9380e35eace93fd5eefe5f9a5abf1ea452b3135f": {
+      "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
+      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
+      "packages": {
+        "github.com/s4wave/spacewave/core/space/backup": {
+          "hash": "daa827479ed720015a2379e045a72441de48fdfa8c39acd261697b8484a710ff",
+          "generatedFiles": [
+            "core/space/backup/backup.pb.go",
+            "core/space/backup/backup.pb.ts"
+          ],
+          "protoFiles": [
+            "core/space/backup/backup.proto"
+          ]
+        }
+      }
+    },
     "439fb970836e3281500299187294a26ad65318aadf1ec5167a3e7c9a34e094f8": {
       "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
       "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
@@ -2322,7 +2338,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/space/backup": {
-          "hash": "b3304f75bb0d8ee3f71633c0dee1224288deec467b6e558e65b57e47feff4c9e",
+          "hash": "daa827479ed720015a2379e045a72441de48fdfa8c39acd261697b8484a710ff",
           "generatedFiles": [
             "core/space/backup/backup.pb.go",
             "core/space/backup/backup.pb.ts"

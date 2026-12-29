@@ -20,7 +20,7 @@ import (
 const IndexDir = "snapshots/"
 
 // maxIndexBytes bounds the index object a restore reads.
-const maxIndexBytes = 1 << 20
+const maxIndexBytes = 16 << 20
 
 // SpacePrefix returns the key prefix, below a backend's root, of a Space's
 // backup.
@@ -165,6 +165,7 @@ func UnsealWithPem(index *Index, pem []byte) (*Snapshot, error) {
 func OpenReadOnly(le *logrus.Entry, objects block_store_s3.ObjectStore, bucket, prefix string) *block_store_s3.PackStore {
 	return block_store_s3.NewPackStore(le, objects, bucket, prefix, &block_store_s3.PackStoreOptions{
 		KeepPacks:     true,
+		SoleWriter:    true,
 		Index:         kvtx_inmem.NewStore(),
 		ReadOnlyIndex: true,
 	})

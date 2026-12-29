@@ -21,11 +21,16 @@ const envelopeContext = "Spacewave SpaceBackup index v1"
 // per key, so each key alone unlocks it. The cleartext header names the
 // account and the entity, which a restore needs to derive a password key.
 func Seal(snapshot *Snapshot, accountID, entityID string, recipients []crypto.PubKey) ([]byte, error) {
-	// Encode the snapshot, scrubbing the plaintext once sealed.
+	// Validate and canonicalize the snapshot, scrubbing plaintext once sealed.
 	if snapshot == nil || accountID == "" || entityID == "" || len(recipients) == 0 {
 		return nil, errors.New("backup snapshot and entity recipients are required")
 	}
-	data, err := snapshot.MarshalVT()
+	if err := ValidateSnapshotSecrets(snapshot); err != nil {
+		return nil, err
+	}
+	canonical := canonicalSnapshot(snapshot)
+	defer ScrubSnapshotSecrets(canonical)
+	data, err := canonical.MarshalVT()
 	if err != nil {
 		return nil, err
 	}
@@ -59,13 +64,17 @@ func Unseal(index *Index, keys []crypto.PrivKey) (*Snapshot, error) {
 	}
 	defer scrub.Scrub(data)
 
-	// Decode the snapshot and check it names a World root.
+	// Decode the snapshot and verify its World root and secret records.
 	snapshot := &Snapshot{}
 	if err := snapshot.UnmarshalVT(data); err != nil {
 		return nil, err
 	}
 	if snapshot.GetWorld().GetRootRef().GetRootRef().GetEmpty() {
 		return nil, errors.New("backup index names no world root")
+	}
+	if err := ValidateSnapshotSecrets(snapshot); err != nil {
+		ScrubSnapshotSecrets(snapshot)
+		return nil, err
 	}
 	return snapshot, nil
 }

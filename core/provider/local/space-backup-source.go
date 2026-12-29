@@ -21,6 +21,7 @@ import (
 	kvtx_prefixer "github.com/s4wave/spacewave/db/kvtx/prefixer"
 	kvtx_volume "github.com/s4wave/spacewave/db/volume/common/kvtx"
 	"github.com/s4wave/spacewave/db/world"
+	world_block "github.com/s4wave/spacewave/db/world/block"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 	s4wave_world "github.com/s4wave/spacewave/sdk/world"
@@ -231,13 +232,22 @@ func (s spaceBackupSource) runBackupOnEngine(
 			return nil, errors.New("the Space's checkpoint names no inline transform")
 		}
 
-		// Run the pass.
+		// Collect authorized spacewave/secret payloads at the checkpointed root.
+		secrets, skippedSecrets, err := s.collectCheckpointSecrets(ctx, source, head)
+		if err != nil {
+			return backupFailure(err), nil
+		}
+		snapshot := &space_backup.Snapshot{
+			World:          &s4wave_world.WorldRootSnapshot{RootRef: head.World, Seqno: head.Seqno},
+			RetainedRoots:  head.Retained,
+			Secrets:        secrets,
+			SkippedSecrets: skippedSecrets,
+		}
+
+		// Run the pass and scrub plaintext secret payloads once sealed.
 		pass := &space_backup.Pass{
-			Log: s.le.WithField("space-backup", conf.GetId()),
-			Snapshot: &space_backup.Snapshot{
-				World:         &s4wave_world.WorldRootSnapshot{RootRef: head.World, Seqno: head.Seqno},
-				RetainedRoots: head.Retained,
-			},
+			Log:               s.le.WithField("space-backup", conf.GetId()),
+			Snapshot:          snapshot,
 			Source:            source,
 			Local:             local,
 			Destination:       backendID + "/" + location.GetRootFolderId() + "/" + conf.GetSpaceId(),
@@ -250,6 +260,7 @@ func (s spaceBackupSource) runBackupOnEngine(
 			Recipients:        recipients,
 		}
 		out, err := pass.Run(ctx, progress)
+		space_backup.ScrubSnapshotSecrets(snapshot)
 		if errors.Is(err, block.ErrRootNotHeld) && try < backupPinTries {
 			continue
 		}
@@ -283,6 +294,27 @@ func (s spaceBackupSource) runBackupOnEngine(
 			State:       &account_settings.SpaceBackupState_UpToDate{UpToDate: info},
 		}, nil
 	}
+}
+
+// collectCheckpointSecrets reads authorized spacewave/secret payloads from the
+// checkpointed World root so sealed secrets match the World snapshot exactly.
+func (s spaceBackupSource) collectCheckpointSecrets(
+	ctx context.Context,
+	source block.StoreOps,
+	head *space_world.BackupHead,
+) ([]*space_backup.SecretBackupEntry, []*space_backup.SkippedSecret, error) {
+	// Open a read-only view of the checkpointed World root.
+	snapEngine, err := world_block.OpenSnapshot(ctx, s.le, source, head.World)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = snapEngine.Close() }()
+	tx, err := snapEngine.NewTransaction(ctx, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer tx.Discard()
+	return space_backup.CollectSpaceSecrets(ctx, s.b, tx)
 }
 
 // openBackupTarget returns the opener of a backup's append-only pack store

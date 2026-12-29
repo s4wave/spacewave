@@ -1,11 +1,13 @@
 package unixfs_sync
 
 import (
+	"cmp"
 	"context"
 	"io/fs"
 	"os"
 	"path"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/aperturerobotics/util/scrub"
@@ -140,27 +142,31 @@ func syncToBilly(
 	s.xattrs, _ = bfs.(xattrSetter)
 	defer s.scrub()
 
-	// Walk the source once per phase of the deletion policy.
+	// Walk the source once per phase of the deletion policy, then tighten
+	// read-only directory modes deepest-first after all writes and deletes finish.
+	var err error
 	switch deleteMode {
 	case DeleteMode_DeleteMode_BEFORE:
-		if err := s.walk(ctx, fsHandle, true, false); err != nil {
-			return err
+		if err = s.walk(ctx, fsHandle, true, false); err == nil {
+			err = s.walk(ctx, fsHandle, false, true)
 		}
-		return s.walk(ctx, fsHandle, false, true)
 	case DeleteMode_DeleteMode_DURING:
-		return s.walk(ctx, fsHandle, true, true)
+		err = s.walk(ctx, fsHandle, true, true)
 	case DeleteMode_DeleteMode_AFTER:
-		if err := s.walk(ctx, fsHandle, false, true); err != nil {
-			return err
+		if err = s.walk(ctx, fsHandle, false, true); err == nil {
+			err = s.walk(ctx, fsHandle, true, false)
 		}
-		return s.walk(ctx, fsHandle, true, false)
 	case DeleteMode_DeleteMode_ONLY:
-		return s.walk(ctx, fsHandle, true, false)
+		err = s.walk(ctx, fsHandle, true, false)
 	case DeleteMode_DeleteMode_NONE:
-		return s.walk(ctx, fsHandle, false, true)
+		err = s.walk(ctx, fsHandle, false, true)
 	default:
 		return errors.Errorf("unknown delete mode: %s", deleteMode.String())
 	}
+	if err != nil {
+		return err
+	}
+	return s.applyDeferredDirPerms()
 }
 
 // billySync is one sync of a UnixFS tree to a BillyFS.
@@ -190,6 +196,18 @@ type billySync struct {
 	changeCb ChangeCb
 	// copyBuf and compareBuf hold file contents, reused by every file.
 	copyBuf, compareBuf []byte
+	// deferredPerms holds read-only directory modes applied deepest-first
+	// after all children are written.
+	deferredPerms []deferredDirPerm
+}
+
+// deferredDirPerm records a read-only directory permission to apply after
+// writing the directory's children.
+type deferredDirPerm struct {
+	// outPath is the destination directory path relative to the sync root.
+	outPath string
+	// perm is the source directory permission mode without owner write access.
+	perm fs.FileMode
 }
 
 // syncEntry is a source entry to visit and the paths it syncs between.
@@ -241,6 +259,31 @@ func (s *billySync) walk(ctx context.Context, root *unixfs.FSHandle, doDelete, d
 	return nil
 }
 
+// applyDeferredDirPerms applies recorded read-only directory modes deepest-first.
+func (s *billySync) applyDeferredDirPerms() error {
+	// Skip chmod when no read-only directories were recorded.
+	if len(s.deferredPerms) == 0 || s.perms == nil {
+		s.deferredPerms = nil
+		return nil
+	}
+
+	// Sort deepest paths first so child directories tighten before parents.
+	pending := s.deferredPerms
+	s.deferredPerms = nil
+	slices.SortFunc(pending, func(a, b deferredDirPerm) int {
+		if d := cmp.Compare(strings.Count(b.outPath, "/"), strings.Count(a.outPath, "/")); d != 0 {
+			return d
+		}
+		return cmp.Compare(b.outPath, a.outPath)
+	})
+	for _, item := range pending {
+		if err := s.perms.SetPerm(item.outPath, item.perm); err != nil {
+			return &fs.PathError{Op: "chmod", Path: item.outPath, Err: err}
+		}
+	}
+	return nil
+}
+
 // visit syncs one entry and returns the children left to visit, which the
 // caller releases even when visit fails.
 func (s *billySync) visit(ctx context.Context, e syncEntry, doDelete, doWrite bool) ([]syncEntry, error) {
@@ -281,12 +324,19 @@ func (s *billySync) visit(ctx context.Context, e syncEntry, doDelete, doWrite bo
 func (s *billySync) syncDir(ctx context.Context, e syncEntry, perm fs.FileMode, doDelete, doWrite bool) ([]syncEntry, error) {
 	// Create the destination in case it does not exist and apply its metadata.
 	if doWrite {
-		if err := s.bfs.MkdirAll(e.outPath, perm); err != nil {
+		if err := s.bfs.MkdirAll(e.outPath, perm|0o700); err != nil {
 			return nil, &fs.PathError{Op: "mkdir", Path: e.outPath, Err: err}
 		}
-		if e.outPath != "" && s.perms != nil && perm != 0 && perm&0o200 != 0 {
-			if err := s.perms.SetPerm(e.outPath, perm); err != nil {
-				return nil, &fs.PathError{Op: "chmod", Path: e.outPath, Err: err}
+		if e.outPath != "" && s.perms != nil && perm != 0 {
+			if perm&0o200 != 0 {
+				if err := s.perms.SetPerm(e.outPath, perm); err != nil {
+					return nil, &fs.PathError{Op: "chmod", Path: e.outPath, Err: err}
+				}
+			} else {
+				if err := s.perms.SetPerm(e.outPath, perm|0o700); err != nil {
+					return nil, &fs.PathError{Op: "chmod", Path: e.outPath, Err: err}
+				}
+				s.deferredPerms = append(s.deferredPerms, deferredDirPerm{outPath: e.outPath, perm: perm})
 			}
 		}
 		if err := s.applyXattrs(ctx, e); err != nil {

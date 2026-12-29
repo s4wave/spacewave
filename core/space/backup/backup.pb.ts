@@ -2,11 +2,96 @@
 // @generated from file github.com/s4wave/spacewave/core/space/backup/backup.proto (package space.backup, syntax proto3)
 /* eslint-disable */
 
-import { WorldRootSnapshot } from '../../../sdk/world/world.pb.js'
-import { BlockRef } from '../../../db/block/block.pb.js'
+import { SecretPayload } from '../../../sdk/secret/secret.pb.js'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
+import { WorldRootSnapshot } from '../../../sdk/world/world.pb.js'
+import { BlockRef } from '../../../db/block/block.pb.js'
 import { Envelope } from '../../../net/envelope/envelope.pb.js'
+
+/**
+ * SecretBackupEntry holds one authorized spacewave/secret object and its
+ * nested SharedObject payload inside a sealed Snapshot. It is never stored
+ * outside the sealed Index envelope.
+ *
+ * @generated from message space.backup.SecretBackupEntry
+ */
+export interface SecretBackupEntry {
+  /**
+   * ObjectKey is the Secret object key in the Space World.
+   */
+  objectKey?: string
+  /**
+   * DisplayName is the user-visible Secret label.
+   */
+  displayName?: string
+  /**
+   * Kind identifies the Secret use, such as ssh_private_key or api_token.
+   */
+  kind?: string
+  /**
+   * NestedSharedObjectId is the source nested SharedObject id at backup time.
+   */
+  nestedSharedObjectId?: string
+  /**
+   * Payload is the decrypted SecretPayload from the nested SharedObject.
+   */
+  payload?: SecretPayload
+}
+
+export const SecretBackupEntry: MessageType<SecretBackupEntry> =
+  /* @__PURE__ */ createMessageType<SecretBackupEntry>(
+    'space.backup.SecretBackupEntry',
+    () => [
+      [1, 'object_key', 9],
+      [2, 'display_name', 9],
+      [3, 'kind', 9],
+      [4, 'nested_shared_object_id', 9],
+      [5, 'payload', 11, 0, SecretPayload.codec],
+    ],
+  )
+
+/**
+ * SkippedSecret records a spacewave/secret object that the backing-up peer
+ * was not authorized to read. It carries redacted metadata only and never
+ * stores payload bytes.
+ *
+ * @generated from message space.backup.SkippedSecret
+ */
+export interface SkippedSecret {
+  /**
+   * ObjectKey is the Secret object key in the Space World.
+   */
+  objectKey?: string
+  /**
+   * DisplayName is the user-visible Secret label.
+   */
+  displayName?: string
+  /**
+   * Kind identifies the Secret use.
+   */
+  kind?: string
+  /**
+   * NestedSharedObjectId is the source nested SharedObject id at backup time.
+   */
+  nestedSharedObjectId?: string
+  /**
+   * Reason explains why the Secret payload was not sealed.
+   */
+  reason?: string
+}
+
+export const SkippedSecret: MessageType<SkippedSecret> =
+  /* @__PURE__ */ createMessageType<SkippedSecret>(
+    'space.backup.SkippedSecret',
+    () => [
+      [1, 'object_key', 9],
+      [2, 'display_name', 9],
+      [3, 'kind', 9],
+      [4, 'nested_shared_object_id', 9],
+      [5, 'reason', 9],
+    ],
+  )
 
 /**
  * Snapshot is the root set one backup index covers.
@@ -25,12 +110,24 @@ export interface Snapshot {
    * ref: sealed backup index; the pass pins and copies them
    */
   retainedRoots?: BlockRef[]
+  /**
+   * Secrets are the authorized spacewave/secret nested SharedObject payloads
+   * sealed inside the Index envelope, sorted by object_key.
+   */
+  secrets?: SecretBackupEntry[]
+  /**
+   * SkippedSecrets are the spacewave/secret objects the backing-up peer was
+   * not authorized to read, sorted by object_key.
+   */
+  skippedSecrets?: SkippedSecret[]
 }
 
 export const Snapshot: MessageType<Snapshot> =
   /* @__PURE__ */ createMessageType<Snapshot>('space.backup.Snapshot', () => [
     [1, 'world', 11, 0, WorldRootSnapshot.codec],
     [2, 'retained_roots', 11, 1, BlockRef.codec],
+    [3, 'secrets', 11, 1, SecretBackupEntry.codec],
+    [4, 'skipped_secrets', 11, 1, SkippedSecret.codec],
   ])
 
 /**
@@ -74,7 +171,9 @@ export interface Published {
    */
   key?: string
   /**
-   * Snapshot is the root set the index covers.
+   * Snapshot is the root set the index covers. Its secrets slice is always
+   * empty so plaintext Secret payloads are never stored outside the sealed
+   * Index envelope.
    */
   snapshot?: Snapshot
   /**
@@ -86,6 +185,12 @@ export interface Published {
    * index is sealed to, so a key change publishes a new index.
    */
   recipientFingerprint?: Uint8Array
+  /**
+   * SecretsFingerprint is the SHA-256 digest of the sealed Secret versions,
+   * metadata, payload digests, and skipped secret reasons, so unchanged
+   * backup passes make zero remote calls without storing secret bytes locally.
+   */
+  secretsFingerprint?: Uint8Array
 }
 
 export const Published: MessageType<Published> =
@@ -94,6 +199,7 @@ export const Published: MessageType<Published> =
     [2, 'snapshot', 11, 0, Snapshot.codec],
     [3, 'published_unix_seconds', 3],
     [4, 'recipient_fingerprint', 12],
+    [5, 'secrets_fingerprint', 12],
   ])
 
 /**

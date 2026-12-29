@@ -3,7 +3,40 @@ package space.backup;
 
 import "github.com/s4wave/spacewave/db/block/block.proto";
 import "github.com/s4wave/spacewave/net/envelope/envelope.proto";
+import "github.com/s4wave/spacewave/sdk/secret/secret.proto";
 import "github.com/s4wave/spacewave/sdk/world/world.proto";
+
+// SecretBackupEntry holds one authorized spacewave/secret object and its
+// nested SharedObject payload inside a sealed Snapshot. It is never stored
+// outside the sealed Index envelope.
+message SecretBackupEntry {
+  // ObjectKey is the Secret object key in the Space World.
+  string object_key = 1;
+  // DisplayName is the user-visible Secret label.
+  string display_name = 2;
+  // Kind identifies the Secret use, such as ssh_private_key or api_token.
+  string kind = 3;
+  // NestedSharedObjectId is the source nested SharedObject id at backup time.
+  string nested_shared_object_id = 4;
+  // Payload is the decrypted SecretPayload from the nested SharedObject.
+  .s4wave.secret.SecretPayload payload = 5;
+}
+
+// SkippedSecret records a spacewave/secret object that the backing-up peer
+// was not authorized to read. It carries redacted metadata only and never
+// stores payload bytes.
+message SkippedSecret {
+  // ObjectKey is the Secret object key in the Space World.
+  string object_key = 1;
+  // DisplayName is the user-visible Secret label.
+  string display_name = 2;
+  // Kind identifies the Secret use.
+  string kind = 3;
+  // NestedSharedObjectId is the source nested SharedObject id at backup time.
+  string nested_shared_object_id = 4;
+  // Reason explains why the Secret payload was not sealed.
+  string reason = 5;
+}
 
 // Snapshot is the root set one backup index covers.
 message Snapshot {
@@ -14,6 +47,12 @@ message Snapshot {
   // They use the World root's transform.
   // ref: sealed backup index; the pass pins and copies them
   repeated .block.BlockRef retained_roots = 2;
+  // Secrets are the authorized spacewave/secret nested SharedObject payloads
+  // sealed inside the Index envelope, sorted by object_key.
+  repeated SecretBackupEntry secrets = 3;
+  // SkippedSecrets are the spacewave/secret objects the backing-up peer was
+  // not authorized to read, sorted by object_key.
+  repeated SkippedSecret skipped_secrets = 4;
 }
 
 // Index is the object a backup publishes at snapshots/<seqno>-<ulid>: a
@@ -33,13 +72,19 @@ message Index {
 message Published {
   // Key is the index object's key below the backup's prefix.
   string key = 1;
-  // Snapshot is the root set the index covers.
+  // Snapshot is the root set the index covers. Its secrets slice is always
+  // empty so plaintext Secret payloads are never stored outside the sealed
+  // Index envelope.
   Snapshot snapshot = 2;
   // PublishedUnixSeconds is when the index was written.
   int64 published_unix_seconds = 3;
   // RecipientFingerprint identifies the account, entity and keypairs the
   // index is sealed to, so a key change publishes a new index.
   bytes recipient_fingerprint = 4;
+  // SecretsFingerprint is the SHA-256 digest of the sealed Secret versions,
+  // metadata, payload digests, and skipped secret reasons, so unchanged
+  // backup passes make zero remote calls without storing secret bytes locally.
+  bytes secrets_fingerprint = 5;
 }
 
 // Binding is the local record of the proof namespace a destination uses.
