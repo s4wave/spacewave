@@ -540,14 +540,17 @@ manifest("spacewave-web",
 # plugin that excludes these packages depends on spacewave-code.
 manifest("spacewave-code",
     builder="bldr/plugin/compiler/js",
-    rev=4,
+    rev=5,
     config={
         "webPluginId": "web",
         "modules": [
             js_module("JS_MODULE_KIND_FRONTEND", "./plugin/code/entry.ts"),
         ],
         "webPkgs": EXCLUDED_WEB_PKGS + [
-            web_pkg("@s4wave/code", entrypoints=["./CodeBlock", "./markdown"]),
+            web_pkg("@s4wave/code", entrypoints=[
+                "./CodeBlock", "./markdown",
+                "./CodeView", "./DiffView", "./languages", "./html", "./vim",
+            ]),
             # The app's git diff viewer imports the React bindings.
             web_pkg("@pierre/diffs", entrypoints=["./react"]),
             web_pkg("@shikijs/core"),

@@ -5,6 +5,10 @@
 
 import '@s4wave/code/CodeBlock.js'
 import '@s4wave/code/markdown.js'
+import '@s4wave/code/CodeView.js'
+import '@s4wave/code/DiffView.js'
+import '@s4wave/code/languages.js'
+import '@s4wave/code/html.js'
 import '@pierre/diffs'
 import '@pierre/diffs/react'
 import '@shikijs/core'
