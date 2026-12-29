@@ -332,3 +332,77 @@ func TestEvaluateDurabilityHonorsSnapshotWorldSeqnoWhenRequiredZero(t *testing.T
 		t.Fatalf("receipt seqno 15 == snapshot seqno 15: got state=%v, want PROTECTED", gotCurrent.GetState())
 	}
 }
+
+// TestEvaluateDurabilityAnyOffMacTarget verifies that any one complete off-Mac
+// target (Google Drive, Spacewave Cloud, or peer backfill) makes a snapshot
+// Protected when recovery keys are registered, while incomplete receipts are
+// ignored.
+func TestEvaluateDurabilityAnyOffMacTarget(t *testing.T) {
+	// Prepare a snapshot referencing one external Space.
+	snap := &s4wave_backup.BackupSnapshot{
+		SnapshotId: "snap-multi",
+		WorldSeqno: 12,
+		DelegatedFolders: []*s4wave_backup.DelegatedFolder{
+			{
+				Path: "company/repos/spacewave",
+				Ref:  &s4wave_space.CrossSpaceRef{SpaceId: "aperture", ObjectKey: "repo/spacewave"},
+			},
+		},
+	}
+
+	// Verify an incomplete peer backfill receipt does not count as off-Mac protection.
+	incompletePeer := &s4wave_backup.DurabilityReceipt{
+		SpaceId:    "personal-backup",
+		TargetKind: s4wave_backup.DurabilityTargetKind_DURABILITY_TARGET_KIND_PEER_BACKFILL,
+		TargetId:   "peer-mac-mini",
+		IndexKey:   "peer-backfill/peer-mac-mini",
+		Seqno:      12,
+		Complete:   false,
+	}
+	gotIncomplete := s4wave_backup.EvaluateDurability(s4wave_backup.DurabilityInput{
+		BackupSpaceID:         "personal-backup",
+		Snapshot:              snap,
+		RecoveryKeyRegistered: true,
+		Receipts:              []*s4wave_backup.DurabilityReceipt{incompletePeer},
+	})
+	if gotIncomplete.GetState() != s4wave_backup.ProtectionState_PROTECTION_STATE_ONLY_ON_THIS_MAC {
+		t.Fatalf("incomplete peer receipt: got %v, want ONLY_ON_THIS_MAC", gotIncomplete.GetState())
+	}
+
+	// Verify mixing Spacewave Cloud for the backup Space and peer backfill for
+	// the referenced Space transitions to Protected.
+	cloudBackup := &s4wave_backup.DurabilityReceipt{
+		SpaceId:              "personal-backup",
+		TargetKind:           s4wave_backup.DurabilityTargetKind_DURABILITY_TARGET_KIND_SPACEWAVE_CLOUD,
+		TargetId:             "spacewave-cloud",
+		IndexKey:             "cloud/catalog/42",
+		Seqno:                12,
+		PublishedUnixSeconds: 1700000200,
+		Complete:             true,
+	}
+	peerAperture := &s4wave_backup.DurabilityReceipt{
+		SpaceId:              "aperture",
+		TargetKind:           s4wave_backup.DurabilityTargetKind_DURABILITY_TARGET_KIND_PEER_BACKFILL,
+		TargetId:             "peer-mac-mini",
+		IndexKey:             "peer-backfill/peer-mac-mini/root",
+		Seqno:                7,
+		PublishedUnixSeconds: 1700000200,
+		Complete:             true,
+	}
+	gotMixed := s4wave_backup.EvaluateDurability(s4wave_backup.DurabilityInput{
+		BackupSpaceID:            "personal-backup",
+		Snapshot:                 snap,
+		RecoveryKeyRegistered:    true,
+		Receipts:                 []*s4wave_backup.DurabilityReceipt{incompletePeer, cloudBackup, peerAperture},
+		RequiredReferencedSeqnos: map[string]uint64{"aperture": 7},
+	})
+	if gotMixed.GetState() != s4wave_backup.ProtectionState_PROTECTION_STATE_PROTECTED {
+		t.Fatalf("mixed cloud+peer receipts: got %v (%q), want PROTECTED", gotMixed.GetState(), gotMixed.GetSummary())
+	}
+	if gotMixed.GetBackupSpaceReceipt().GetTargetKind() != s4wave_backup.DurabilityTargetKind_DURABILITY_TARGET_KIND_SPACEWAVE_CLOUD {
+		t.Fatalf("backup target kind = %v, want SPACEWAVE_CLOUD", gotMixed.GetBackupSpaceReceipt().GetTargetKind())
+	}
+	if len(gotMixed.GetReferencedSpaceReceipts()) != 1 || gotMixed.GetReferencedSpaceReceipts()[0].GetTargetKind() != s4wave_backup.DurabilityTargetKind_DURABILITY_TARGET_KIND_PEER_BACKFILL {
+		t.Fatalf("referenced receipts = %v, want 1 PEER_BACKFILL receipt", gotMixed.GetReferencedSpaceReceipts())
+	}
+}

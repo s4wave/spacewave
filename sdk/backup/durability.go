@@ -20,7 +20,8 @@ type DurabilityInput struct {
 	// RecoveryKeyRegistered is true only when the account has at least one
 	// registered recovery key capable of unsealing off-Mac copies.
 	RecoveryKeyRegistered bool
-	// Receipts lists off-Mac DurabilityReceipts gathered across targets.
+	// Receipts lists off-Mac DurabilityReceipts gathered across targets
+	// (Google Drive, Spacewave Cloud, or second-computer peer backfill).
 	Receipts []*DurabilityReceipt
 	// RequiredReferencedSeqnos optionally specifies minimum World seqnos for
 	// referenced CrossSpaceRef Spaces, keyed by Space ID.
@@ -28,11 +29,13 @@ type DurabilityInput struct {
 }
 
 // EvaluateDurability computes the honest ProtectionState for a BackupSnapshot.
-// It reports ProtectionState_PROTECTION_STATE_PROTECTED only when a complete
-// off-Mac receipt covers the backup Space and every referenced CrossSpaceRef
-// Space and a recovery key is registered.
+// It reports ProtectionState_PROTECTION_STATE_PROTECTED as soon as any one
+// configured off-Mac target (Google Drive, Spacewave Cloud, or a second
+// personal computer running World backfill with zero holes) proves the backup
+// Space and every referenced CrossSpaceRef Space and a recovery key is
+// registered.
 func EvaluateDurability(in DurabilityInput) *DurabilityEvaluation {
-	// Index the best complete off-Mac receipt per Space ID.
+	// Index the best complete off-Mac receipt per Space ID across all targets.
 	best := make(map[string]*DurabilityReceipt, len(in.Receipts))
 	for _, r := range in.Receipts {
 		if !isUsableReceipt(r) {
@@ -112,12 +115,22 @@ func isUsableReceipt(r *DurabilityReceipt) bool {
 	return r.GetIndexKey() != "" || r.GetSeqno() > 0
 }
 
-// receiptBetter reports whether candidate proves a newer revision than current.
+// receiptBetter reports whether candidate proves a newer revision than current,
+// breaking ties deterministically across target kind and target ID.
 func receiptBetter(candidate, current *DurabilityReceipt) bool {
+	// Prefer the receipt covering the higher World seqno.
 	if candidate.GetSeqno() != current.GetSeqno() {
 		return candidate.GetSeqno() > current.GetSeqno()
 	}
-	return candidate.GetPublishedUnixSeconds() > current.GetPublishedUnixSeconds()
+
+	// Break seqno ties by publication timestamp, then target kind and target ID.
+	if candidate.GetPublishedUnixSeconds() != current.GetPublishedUnixSeconds() {
+		return candidate.GetPublishedUnixSeconds() > current.GetPublishedUnixSeconds()
+	}
+	if candidate.GetTargetKind() != current.GetTargetKind() {
+		return candidate.GetTargetKind() < current.GetTargetKind()
+	}
+	return candidate.GetTargetId() < current.GetTargetId()
 }
 
 // evaluateReferencedFolders checks every DelegatedFolder in snapshot against
