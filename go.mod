@@ -42,10 +42,10 @@ require (
 	github.com/aperturerobotics/go-prometheus-client-lite v1.23.3-0.20261024041454-92147463582b
 	github.com/aperturerobotics/go-websocket v1.8.15-0.20261229012931-a101c37ccc23
 	github.com/aperturerobotics/go-winjob v0.0.0-20261024222822-b7a5589690d2
-	github.com/aperturerobotics/isojs v0.0.0-20261226202135-94e2bd72b044
+	github.com/aperturerobotics/isojs v0.0.0-20261229161807-a66260f45531
 	github.com/aperturerobotics/json-iterator-lite v1.1.0 // latest
 	github.com/aperturerobotics/protobuf-go-lite v0.20.0 // master
-	github.com/aperturerobotics/starpc v0.52.7-0.20261229015237-233daad6c3c2 // master
+	github.com/aperturerobotics/starpc v0.52.7-0.20261229104647-0836a7d5fe07 // master
 	github.com/aperturerobotics/util v1.34.10-0.20261229012707-2a608f41c848 // master
 	github.com/cespare/xxhash/v2 v2.3.0
 	github.com/cloudflare/circl v1.6.5

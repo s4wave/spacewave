@@ -60,8 +60,8 @@ github.com/aperturerobotics/go-websocket v1.8.15-0.20261229012931-a101c37ccc23 h
 github.com/aperturerobotics/go-websocket v1.8.15-0.20261229012931-a101c37ccc23/go.mod h1:9KnSGuqxSXbdB/Oi0I6vvfPLkclfJwMGAQaDDGVgGow=
 github.com/aperturerobotics/go-winjob v0.0.0-20261024222822-b7a5589690d2 h1:BdhepEr6T5w6KrvDCJXWRXIkt66Ld1dHxGV4RTdovR8=
 github.com/aperturerobotics/go-winjob v0.0.0-20261024222822-b7a5589690d2/go.mod h1:rermUVAqgbyHwou/ivIKCOfSep66zSswQrRzTZ8GSBI=
-github.com/aperturerobotics/isojs v0.0.0-20261226202135-94e2bd72b044 h1:cutUPdQadFt6SPOPxlFJ6ozhEBLwLcD+QkQHhHVyfps=
-github.com/aperturerobotics/isojs v0.0.0-20261226202135-94e2bd72b044/go.mod h1:zqQB3JSHAkfYjIOcwckR1ytYMCVZ0slAMPc8gkTlWwQ=
+github.com/aperturerobotics/isojs v0.0.0-20261229161807-a66260f45531 h1:Zk9tobjpjtW7aZiasAaOtMgRgfGt6y2i0WisD2eFLUk=
+github.com/aperturerobotics/isojs v0.0.0-20261229161807-a66260f45531/go.mod h1:zqQB3JSHAkfYjIOcwckR1ytYMCVZ0slAMPc8gkTlWwQ=
 github.com/aperturerobotics/json-iterator-lite v1.1.0 h1:ZLLqHhHTKYlmCAP873ras2e/yVU/THtwC+ji3tXLMMg=
 github.com/aperturerobotics/json-iterator-lite v1.1.0/go.mod h1:SvGGBv3OVxUyqO0ZxA/nvs6z3cg7NIbZ64TnbV2OISo=
 github.com/aperturerobotics/jsonpath v0.1.1-0.20260922211658-605a6e457746 h1:waXip7d6NNFUiUVYMw4OWHtfApfz6J6EODfiJaM1dCM=
@@ -82,8 +82,8 @@ github.com/aperturerobotics/protobuf-go-lite v0.20.0 h1:gcv2ETkYRXJg58UILj/pMN+1
 github.com/aperturerobotics/protobuf-go-lite v0.20.0/go.mod h1:OoWp0DqYDPOCFHswO/z3H9jgEmDOwPJxxR9Meosb5zQ=
 github.com/aperturerobotics/saucer v0.0.0-20260317232052-4db05a4e0b4c h1:32+9phqiA+X/w4YAT3sP8DyhfP81mo3k6v/RI/t1qGk=
 github.com/aperturerobotics/saucer v0.0.0-20260317232052-4db05a4e0b4c/go.mod h1:L9/rUdjzzI9mMWKJcbh7T8LSQ43JKwrxYv4I2i2YsY4=
-github.com/aperturerobotics/starpc v0.52.7-0.20261229015237-233daad6c3c2 h1:oLwSAI6Iw2IiKFlSgeCWyX3/5kLGxigtvzvAeAXWX1E=
-github.com/aperturerobotics/starpc v0.52.7-0.20261229015237-233daad6c3c2/go.mod h1:sPGVqJddL5azg/1FJ/68pqX3aBhj4z68djFH9FJOJn4=
+github.com/aperturerobotics/starpc v0.52.7-0.20261229104647-0836a7d5fe07 h1:jQpnLsl3/TWIbn3NxLvO1cNBTlKGH8x6zD5zGt/nCCY=
+github.com/aperturerobotics/starpc v0.52.7-0.20261229104647-0836a7d5fe07/go.mod h1:sPGVqJddL5azg/1FJ/68pqX3aBhj4z68djFH9FJOJn4=
 github.com/aperturerobotics/util v1.34.10-0.20261229012707-2a608f41c848 h1:hcAA2LeNpQC/T+QLerEXQH+J/tVk68vNcA4zXmXyX6M=
 github.com/aperturerobotics/util v1.34.10-0.20261229012707-2a608f41c848/go.mod h1:3nY8F3+LX2aVEeAHM+7AgZkdlp9JIGRFKz48Z84c7R0=
 github.com/aperturerobotics/vitess v0.0.0-20261108201950-8dc30550ec17 h1:vxDUO7AnOjee5clJZ4d+x1+GZJzKtlyMERQ7zpNKjm0=
