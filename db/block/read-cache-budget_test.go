@@ -170,10 +170,10 @@ func TestReadCacheBudgetPool(t *testing.T) {
 
 	// Fill the pool with hot entries, then the encoded side to the limit.
 	for i := range 50 {
-		key := strconv.Itoa(i)
-		pool.put(key, "", decodedBlockCacheEntry{}, 100)
-		pool.get(key)
-		pool.get(key)
+		pk, rk := testPoolKey(strconv.Itoa(i))
+		pool.put(pk, rk, decodedBlockCacheEntry{}, 100)
+		pool.get(pk, rk.extra)
+		pool.get(pk, rk.extra)
 	}
 	enc.add(100)
 	b.Reclaim()
@@ -185,7 +185,8 @@ func TestReadCacheBudgetPool(t *testing.T) {
 	}
 	hits := 0
 	for i := range 50 {
-		if _, ok := pool.get(strconv.Itoa(i)); ok {
+		pk, rk := testPoolKey(strconv.Itoa(i))
+		if _, ok := pool.get(pk, rk.extra); ok {
 			hits++
 		}
 	}
@@ -195,7 +196,8 @@ func TestReadCacheBudgetPool(t *testing.T) {
 
 	// A store past the limit reclaims through the pool itself.
 	for i := range 500 {
-		pool.put("n"+strconv.Itoa(i), "", decodedBlockCacheEntry{}, 100)
+		pk, rk := testPoolKey("n" + strconv.Itoa(i))
+		pool.put(pk, rk, decodedBlockCacheEntry{}, 100)
 	}
 	if got := b.Total(); got > limit {
 		t.Fatalf("total %d over limit %d after stores", got, limit)
@@ -237,15 +239,15 @@ func BenchmarkReadCacheBudgetProduction(b *testing.B) {
 		rng ^= rng >> 7
 		rng ^= rng << 17
 		f := float64(rng%1000003) / 1000003
-		key := names[int(f*f*float64(keys))]
+		pk, rk := testPoolKey(names[int(f*f*float64(keys))])
 		reads++
-		if _, ok := pool.get(key); ok {
+		if _, ok := pool.get(pk, rk.extra); ok {
 			hits++
 			continue
 		}
 		spans.add(1)
 		budget.Reclaim()
-		pool.put(key, "", decodedBlockCacheEntry{}, entryCost)
+		pool.put(pk, rk, decodedBlockCacheEntry{}, entryCost)
 		if t := budget.Total(); t > peak {
 			peak = t
 		}

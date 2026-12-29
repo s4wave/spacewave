@@ -68,8 +68,8 @@ func (c *decodedBlockFrontCache) drop(key decodedBlockCacheKey) {
 }
 
 // invalidateRef drops every cached entry belonging to the ref.
-func (c *decodedBlockFrontCache) invalidateRef(refKey string) {
-	if c == nil || refKey == "" {
+func (c *decodedBlockFrontCache) invalidateRef(refKey RefKey) {
+	if c == nil || refKey == (RefKey{}) {
 		return
 	}
 	c.mtx.Lock()

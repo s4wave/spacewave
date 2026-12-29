@@ -22,7 +22,7 @@ func TestDecodedBlockFrontCacheBudget(t *testing.T) {
 	// Offer four times the budget.
 	const size = frontCacheBudget / 8
 	c := newDecodedBlockFrontCache()
-	key := func(i int) decodedBlockCacheKey { return decodedBlockCacheKey{ref: strconv.Itoa(i)} }
+	key := func(i int) decodedBlockCacheKey { return decodedBlockCacheKey{ref: RefKey{extra: strconv.Itoa(i)}} }
 	for i := range 32 {
 		c.store(key(i), &sizedBlock{size: size})
 	}
@@ -40,7 +40,7 @@ func TestDecodedBlockFrontCacheBudget(t *testing.T) {
 	}
 
 	// An invalidated entry makes room for another.
-	c.invalidateRef("1")
+	c.invalidateRef(RefKey{extra: "1"})
 	c.store(key(31), &sizedBlock{size: size})
 	if c.lookup(key(1)) != nil || c.lookup(key(31)) == nil {
 		t.Fatal("cache did not reuse the room of an invalidated entry")

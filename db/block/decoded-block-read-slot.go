@@ -32,8 +32,8 @@ type decodedBlockReadData struct {
 	// storage and transform. An id keeps a closed scope and its private pool
 	// unreachable from data that outlives them.
 	scopeID uint64
-	// refKey identifies the removal and invalidation stripe.
-	refKey string
+	// ref identifies the removal and invalidation stripe.
+	ref RefKey
 	// epochs is the scope state at durable admission.
 	epochs decodedBlockCacheEpochs
 	// durableGen is the durable snapshot's removal generation.
@@ -51,8 +51,11 @@ type decodedBlockReadData struct {
 // so a raw one is charged for its reference alone.
 func newDecodedBlockReadData(scopeID uint64, key decodedBlockCacheKey, entry decodedBlockCacheEntry) (*decodedBlockReadData, int64) {
 	// Preserve the exact cache identity and its durable-admission state.
-	data := &decodedBlockReadData{block: entry.block, scopeID: scopeID, refKey: key.ref, epochs: entry.epochs, durableGen: entry.durableGen}
-	cost := int64(128 + len(key.ref))
+	data := &decodedBlockReadData{block: entry.block, scopeID: scopeID, ref: key.ref, epochs: entry.epochs, durableGen: entry.durableGen}
+	cost := int64(128 + len(key.ref.extra))
+	if key.ref.hasDigest {
+		cost += int64(len(key.ref.digest))
+	}
 	withRefs, ok := entry.block.(BlockWithRefs)
 	if !ok {
 		return data, cost
@@ -112,8 +115,11 @@ func (c *DecodedBlockCache) readSlot(key decodedBlockCacheKey) *decodedBlockRead
 	if !c.enabled() {
 		return nil
 	}
-	poolKey := c.cacheKey(key)
-	entry, ok := c.pool.get(poolKey)
+	poolKey, ok := c.pool.lookupPoolKey(c.id, key)
+	if !ok {
+		return nil
+	}
+	entry, ok := c.pool.get(poolKey, key.ref.extra)
 	if !ok || entry.read == nil || entry.epochs != c.epochs(key.ref) || removedSince(key.ref, entry.durableGen) {
 		return nil
 	}
@@ -123,7 +129,7 @@ func (c *DecodedBlockCache) readSlot(key decodedBlockCacheKey) *decodedBlockRead
 
 	// Build metadata without holding the shard or invoking storage operations.
 	data, cost := newDecodedBlockReadData(c.id, key, entry)
-	if data == nil || !c.pool.attachReadData(poolKey, entry.read, data, cost) {
+	if data == nil || !c.pool.attachReadData(poolKey, key.ref.extra, entry.read, data, cost) {
 		return nil
 	}
 	return entry.read

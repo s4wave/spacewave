@@ -196,7 +196,7 @@ func (r ReadCursor) scopeCurrent(ctx context.Context) bool {
 // valid reports whether data was admitted by the reader's scope and has not
 // since been invalidated in that scope or durably removed.
 func (r ReadCursor) valid(data *decodedBlockReadData) bool {
-	return data != nil && data.scopeID == r.cache.id && data.epochs == r.cache.epochs(data.refKey) && !removedSince(data.refKey, data.durableGen)
+	return data != nil && data.scopeID == r.cache.id && data.epochs == r.cache.epochs(data.ref) && !removedSince(data.ref, data.durableGen)
 }
 
 // UnmarshalReadBlock returns the immutable decoded block at reader as a *T.

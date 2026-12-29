@@ -2,8 +2,6 @@ package block
 
 import (
 	"context"
-	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -108,8 +106,6 @@ type DecodedBlockCache struct {
 	// id identifies this scope among every scope in the process, so an entry
 	// or token identifying it never identifies a scope of another pool.
 	id uint64
-	// scope prefixes every key of this owner: id in base 36 and a slash.
-	scope string
 	// closed disables lookups and stores after Close.
 	closed atomic.Bool
 	// clearEpoch advances on InvalidateAll and Close.
@@ -126,7 +122,7 @@ type decodedBlockCacheRefEpochs [decodedBlockCacheStripes]atomic.Uint64
 // decodedBlockCacheKey identifies one decoded form of a block: its ref, type,
 // transform, and trust.
 type decodedBlockCacheKey struct {
-	ref       string
+	ref       RefKey
 	blockType string
 	transform string
 	trust     string
@@ -209,7 +205,6 @@ func newDecodedBlockCacheScope(pool *decodedBlockPool, ownsPool bool) *DecodedBl
 		pool:     pool,
 		ownsPool: ownsPool,
 		id:       id,
-		scope:    strconv.FormatUint(id, 36) + "/",
 	}
 }
 
@@ -334,7 +329,11 @@ func (c *DecodedBlockCache) holds(ctx context.Context, key decodedBlockCacheKey)
 	if !c.enabled() {
 		return false
 	}
-	cached, ok := c.pool.get(c.cacheKey(key))
+	poolKey, ok := c.pool.lookupPoolKey(c.id, key)
+	if !ok {
+		return false
+	}
+	cached, ok := c.pool.get(poolKey, key.ref.extra)
 	return ok && cached.epochs == c.epochs(key.ref) && !removedSince(key.ref, cached.durableGen)
 }
 
@@ -355,11 +354,14 @@ func (c *DecodedBlockCache) lookupShared(
 
 	// Look up the shared entry and reject stale invalidation epochs and
 	// entries a durable store removed after admitting them.
-	cacheKey := c.cacheKey(key)
-	cached, ok := c.pool.get(cacheKey)
-	if ok && (cached.epochs != c.epochs(key.ref) || removedSince(key.ref, cached.durableGen)) {
-		c.pool.delIfCurrent(cacheKey, cached.version)
-		ok = false
+	poolKey, ok := c.pool.lookupPoolKey(c.id, key)
+	var cached decodedBlockCacheEntry
+	if ok {
+		cached, ok = c.pool.get(poolKey, key.ref.extra)
+		if ok && (cached.epochs != c.epochs(key.ref) || removedSince(key.ref, cached.durableGen)) {
+			c.pool.delIfCurrent(poolKey, key.ref.extra, cached.version)
+			ok = false
+		}
 	}
 
 	// Record a cache miss when no current shared entry exists.
@@ -430,8 +432,7 @@ func (c *DecodedBlockCache) Store(
 	}
 
 	// Compute the shared entry cost before storing it.
-	cacheKey := c.cacheKey(key)
-	cost, ok := decodedBlockCacheCost(cacheKey, blk, size)
+	cost, ok := decodedBlockCacheCost(key.ref, blk, size)
 	if !ok {
 		ContextReadCounter(ctx).recordUncacheable()
 		return nil
@@ -439,13 +440,14 @@ func (c *DecodedBlockCache) Store(
 
 	// Prepare shareable read data and let the pool check the removal
 	// generation before publishing the entry.
+	poolKey := c.pool.internPoolKey(c.id, key)
 	var read *decodedBlockReadSlot
 	if _, ok := cloned.(DecodedBlockShareable); ok {
 		read = &decodedBlockReadSlot{}
 	} else if _, ok := cloned.(DecodedBlockReadShareable); ok {
 		read = &decodedBlockReadSlot{}
 	}
-	accepted := c.pool.put(cacheKey, key.ref, decodedBlockCacheEntry{
+	accepted := c.pool.put(poolKey, key.ref, decodedBlockCacheEntry{
 		read:       read,
 		block:      cloned,
 		epochs:     epochs,
@@ -486,69 +488,34 @@ func (c *DecodedBlockCache) enabled() bool {
 }
 
 // epochs returns the current invalidation epochs for refKey.
-func (c *DecodedBlockCache) epochs(refKey string) decodedBlockCacheEpochs {
+func (c *DecodedBlockCache) epochs(refKey RefKey) decodedBlockCacheEpochs {
 	return decodedBlockCacheEpochs{
 		ref:   c.refEpoch(refKey),
 		clear: c.clearEpoch.Load(),
 	}
 }
 
-// cacheKey returns the pool key for key in this scope: the scope, then the
-// reference, block type, transform, and trust identities, each length-prefixed
-// so no part can be confused with a neighbor. Every lookup builds one, so it
-// allocates once, at the key's exact length.
-func (c *DecodedBlockCache) cacheKey(key decodedBlockCacheKey) string {
-	// Size the scope plus each part with its decimal length prefix.
-	parts := [...]string{key.ref, key.blockType, key.transform, key.trust}
-	size := len(c.scope)
-	for _, part := range parts {
-		size += decimalLen(len(part)) + 1 + len(part)
-	}
-
-	// Encode the scope and the length-prefixed parts.
-	var b strings.Builder
-	b.Grow(size)
-	b.WriteString(c.scope)
-	var prefix [20]byte
-	for _, part := range parts {
-		b.Write(strconv.AppendInt(prefix[:0], int64(len(part)), 10))
-		b.WriteByte(':')
-		b.WriteString(part)
-	}
-	return b.String()
-}
-
-// decimalLen returns the number of decimal digits of n, which is not
-// negative.
-func decimalLen(n int) int {
-	digits := 1
-	for ; n >= 10; n /= 10 {
-		digits++
-	}
-	return digits
-}
-
 // storeToken captures the current epochs for refKey.
-func (c *DecodedBlockCache) storeToken(refKey string) decodedBlockCacheStoreToken {
-	if c == nil || refKey == "" {
+func (c *DecodedBlockCache) storeToken(refKey RefKey) decodedBlockCacheStoreToken {
+	if c == nil || refKey == (RefKey{}) {
 		return decodedBlockCacheStoreToken{}
 	}
 	return decodedBlockCacheStoreToken{scopeID: c.id, epochs: c.epochs(refKey), ok: true}
 }
 
 // refEpoch returns the invalidation epoch of the stripe refKey hashes to.
-func (c *DecodedBlockCache) refEpoch(refKey string) uint64 {
+func (c *DecodedBlockCache) refEpoch(refKey RefKey) uint64 {
 	table := c.refEpochs.Load()
 	if table == nil {
 		return 0
 	}
-	return table[decodedBlockRefHash(refKey)%decodedBlockCacheStripes].Load()
+	return table[decodedBlockRefKeyHash(refKey)%decodedBlockCacheStripes].Load()
 }
 
 // advanceRefEpoch raises the invalidation epoch of the stripe refKey hashes to.
 // The first call publishes the table while it is all zero, which reads as the
 // missing table does, so a reader sees the epoch change only at the raise.
-func (c *DecodedBlockCache) advanceRefEpoch(refKey string) {
+func (c *DecodedBlockCache) advanceRefEpoch(refKey RefKey) {
 	// Publish the table once. A racing caller adopts the winner's.
 	table := c.refEpochs.Load()
 	if table == nil {
@@ -557,16 +524,17 @@ func (c *DecodedBlockCache) advanceRefEpoch(refKey string) {
 	}
 
 	// Raise the stripe, which makes its entries stale.
-	table[decodedBlockRefHash(refKey)%decodedBlockCacheStripes].Add(1)
+	table[decodedBlockRefKeyHash(refKey)%decodedBlockCacheStripes].Add(1)
 }
 
-// decodedBlockCacheRefKey marshals the ref into its cache key prefix.
-func decodedBlockCacheRefKey(ref *BlockRef) (string, bool) {
+// decodedBlockCacheRefKey builds the comparable identity key of ref without
+// allocating for standard 32-byte hashes.
+func decodedBlockCacheRefKey(ref *BlockRef) (RefKey, bool) {
 	if ref == nil || ref.GetEmpty() {
-		return "", false
+		return RefKey{}, false
 	}
-	refKey := ref.MapKey()
-	return refKey, refKey != ""
+	refKey := ref.Key()
+	return refKey, refKey != (RefKey{})
 }
 
 // decodedBlockHitObserver is called with the ref of each block a read takes
@@ -609,7 +577,7 @@ func observeDecodedBlockHit(ctx context.Context, ref *BlockRef) {
 
 // decodedBlockCacheStoreTokenFromContext returns a store token bound to
 // the context's cache and ref.
-func decodedBlockCacheStoreTokenFromContext(ctx context.Context, refKey string) decodedBlockCacheStoreToken {
+func decodedBlockCacheStoreTokenFromContext(ctx context.Context, refKey RefKey) decodedBlockCacheStoreToken {
 	return decodedBlockCacheFromContext(ctx).storeToken(refKey)
 }
 
@@ -652,9 +620,12 @@ func decodedBlockCacheFromContext(ctx context.Context) *DecodedBlockCache {
 // bookkeeping. A block without DecodedBlockHeapSizer is charged its stored
 // size plus its encoded decoded size as a heap estimate. It returns false when
 // the block size is unknown.
-func decodedBlockCacheCost(cacheKey string, blk Block, size int) (int64, bool) {
+func decodedBlockCacheCost(ref RefKey, blk Block, size int) (int64, bool) {
 	// Charge the reported heap size when the block knows it.
-	keyCost := int64(len(cacheKey)) + decodedBlockCacheEntryOverheadCost
+	keyCost := int64(len(ref.extra)) + decodedBlockCacheEntryOverheadCost
+	if ref.hasDigest {
+		keyCost += int64(len(ref.digest))
+	}
 	if sizer, ok := blk.(DecodedBlockHeapSizer); ok {
 		if heapCost := int64(sizer.DecodedHeapSize()); heapCost > 0 {
 			return keyCost + heapCost, true

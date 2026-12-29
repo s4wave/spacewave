@@ -31,7 +31,8 @@ func TestDecodedBlockCacheResidentYieldsLiveEntries(t *testing.T) {
 	for r := range decodedBlocks.Resident() {
 		got = append(got, r)
 	}
-	if len(got) != 1 || got[0].RefKey != keys[2].ref || got[0].TypeKey != keys[2].blockType || got[0].Cost <= 0 {
+	wantRefKey := string(appendStandardRefKey(nil, keys[2].ref.hashType, keys[2].ref.digest))
+	if len(got) != 1 || got[0].RefKey != wantRefKey || got[0].TypeKey != keys[2].blockType || got[0].Cost <= 0 {
 		t.Fatalf("resident = %+v, want only the third entry with a cost", got)
 	}
 	decoded := &BlockRef{}

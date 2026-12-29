@@ -11,7 +11,8 @@ func TestDecodedBlockReadSlotRetirement(t *testing.T) {
 			pool := newDecodedBlockPoolShards(1024)
 			slot := &decodedBlockReadSlot{}
 			data := &decodedBlockReadData{links: map[uint32]*decodedBlockReadLink{1: {}}}
-			if !pool.put("held", "", decodedBlockCacheEntry{read: slot}, 512) || !pool.attachReadData("held", slot, data, 128) {
+			heldKey, heldRef := testPoolKey("held")
+			if !pool.put(heldKey, heldRef, decodedBlockCacheEntry{read: slot}, 512) || !pool.attachReadData(heldKey, heldRef.extra, slot, data, 128) {
 				t.Fatal("failed to admit traversal metadata")
 			}
 
@@ -23,22 +24,23 @@ func TestDecodedBlockReadSlotRetirement(t *testing.T) {
 			// Retire the entry while an ancestor still holds its slot.
 			switch mode {
 			case "remove":
-				value, ok := pool.get("held")
+				value, ok := pool.get(heldKey, heldRef.extra)
 				if !ok {
 					t.Fatal("admitted block missing")
 				}
-				pool.delIfCurrent("held", value.version)
+				pool.delIfCurrent(heldKey, heldRef.extra, value.version)
 			case "replace":
-				pool.put("held", "", decodedBlockCacheEntry{read: &decodedBlockReadSlot{}}, 512)
+				pool.put(heldKey, heldRef, decodedBlockCacheEntry{read: &decodedBlockReadSlot{}}, 512)
 			case "evict":
-				pool.put("replacement", "", decodedBlockCacheEntry{}, 1024)
+				repKey, repRef := testPoolKey("replacement")
+				pool.put(repKey, repRef, decodedBlockCacheEntry{}, 1024)
 			case "clear":
 				pool.clear()
 			}
 			if slot.data.Load() != nil {
 				t.Fatal("ancestor slot retained retired payload")
 			}
-			if pool.attachReadData("held", slot, data, 128) {
+			if pool.attachReadData(heldKey, heldRef.extra, slot, data, 128) {
 				t.Fatal("stale fill resurrected retired slot")
 			}
 			st := pool.stats()

@@ -185,10 +185,10 @@ func raiseRemovalGeneration(slot *atomic.Uint64, gen uint64) {
 	}
 }
 
-// removedSince reports whether a removal of refKey's stripe or of a whole
-// store happened after generation gen.
-func removedSince(refKey string, gen uint64) bool {
-	return removedStripeSince(decodedBlockRemovalStripe(blockRefDigestKey(refKey)), gen)
+// removedSince reports whether a removal of ref's stripe or of a whole store
+// happened after generation gen.
+func removedSince(ref RefKey, gen uint64) bool {
+	return removedStripeSince(decodedBlockRemovalStripeForRef(ref), gen)
 }
 
 // removedStripeSince checks a precomputed stripe and whole-store removals.
@@ -200,11 +200,20 @@ func removedStripeSince(stripe BlockRemovalStripe, gen uint64) bool {
 	return stripes != nil && stripes[stripe].Load() > gen
 }
 
+// decodedBlockRemovalStripeForRef computes the removal stripe for ref without
+// allocating for standard 32-byte hashes or marshaled ref strings.
+func decodedBlockRemovalStripeForRef(ref RefKey) BlockRemovalStripe {
+	if ref.hasDigest {
+		return BlockRemovalStripe(decodedBlockRefBytesHash(ref.digest[len(ref.digest)-BlockDigestTailLen:]) % decodedBlockRemovalStripes)
+	}
+	return decodedBlockRemovalStripe(blockRefDigestKey(ref.extra))
+}
+
 // blockRefDigestKey returns the hash field of a marshaled BlockRef. The
 // generated marshaler writes field 1 first, followed by any unknown fields.
 func blockRefDigestKey(refKey string) string {
 	if len(refKey) != 0 && refKey[0] == 0x0a {
-		size, n := binary.Uvarint([]byte(refKey[1:]))
+		size, n := readUvarintString(refKey[1:])
 		if n > 0 {
 			digest := refKey[1+n:]
 			if size <= uint64(len(digest)) {
@@ -215,9 +224,54 @@ func blockRefDigestKey(refKey string) string {
 	return refKey
 }
 
+// readUvarintString decodes an unsigned varint directly from s without
+// allocating a byte-slice copy.
+func readUvarintString(s string) (uint64, int) {
+	var x uint64
+	var shift uint
+	for i := range len(s) {
+		b := s[i]
+		if b < 0x80 {
+			if i > binary.MaxVarintLen64-1 || (i == binary.MaxVarintLen64-1 && b > 1) {
+				return 0, -(i + 1)
+			}
+			return x | uint64(b)<<shift, i + 1
+		}
+		x |= uint64(b&0x7f) << shift
+		shift += 7
+	}
+	return 0, 0
+}
+
 // decodedBlockRemovalStripe maps a packed lookup key to its removal stripe.
 func decodedBlockRemovalStripe(digest string) BlockRemovalStripe {
 	return BlockRemovalStripe(decodedBlockRefHash(digest[max(0, len(digest)-BlockDigestTailLen):]) % decodedBlockRemovalStripes)
+}
+
+// decodedBlockRefKeyHash hashes a RefKey with unseeded FNV-1a without
+// allocating.
+func decodedBlockRefKeyHash(ref RefKey) uint64 {
+	if ref.hasDigest {
+		h := uint64(14695981039346656037)
+		h ^= uint64(uint32(ref.hashType)) //nolint:gosec // hash mixing only.
+		h *= 1099511628211
+		for _, b := range ref.digest {
+			h ^= uint64(b)
+			h *= 1099511628211
+		}
+		return h
+	}
+	return decodedBlockRefHash(ref.extra)
+}
+
+// decodedBlockRefBytesHash hashes raw digest bytes with unseeded FNV-1a.
+func decodedBlockRefBytesHash(digest []byte) uint64 {
+	h := uint64(14695981039346656037)
+	for _, b := range digest {
+		h ^= uint64(b)
+		h *= 1099511628211
+	}
+	return h
 }
 
 // decodedBlockRefHash hashes a ref key with unseeded FNV-1a. Ref keys encode

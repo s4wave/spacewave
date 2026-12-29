@@ -1,7 +1,9 @@
 package block
 
 import (
+	"encoding/binary"
 	"hash/maphash"
+	"maps"
 	"sync"
 	"sync/atomic"
 )
@@ -26,6 +28,124 @@ const (
 	decodedBlockShardPad = 128
 )
 
+// decodedBlockPoolKey is the pointer-free map key for decodedBlockShard.entries.
+// Standard 32-byte hashes populate digest, hashType, and hasDigest inline;
+// non-standard refs are interned per shard into extraRefID.
+type decodedBlockPoolKey struct {
+	// scopeID identifies the owning DecodedBlockCache scope.
+	scopeID uint64
+	// digest holds the raw 32-byte hash when hasDigest is true.
+	digest [32]byte
+	// hashType is the protobuf hash.HashType when hasDigest is true.
+	hashType int32
+	// extraRefID identifies the shard-local interned non-standard ref string.
+	extraRefID uint32
+	// blockTypeID identifies the interned block type key.
+	blockTypeID uint32
+	// transformID identifies the interned transform key.
+	transformID uint32
+	// trustID identifies the interned trust key.
+	trustID uint32
+	// hasDigest reports whether digest and hashType hold the ref identity.
+	hasDigest bool
+}
+
+// decodedBlockMetaInterner interns block type, transform, and trust key
+// strings into compact uint32 IDs. Lookups read an immutable atomic map
+// snapshot so hot cache hits take no lock and bounce no cache line.
+type decodedBlockMetaInterner struct {
+	// snap holds the current read-only string-to-ID map.
+	snap atomic.Pointer[map[string]uint32]
+	// mtx serializes additions to toID and byID.
+	mtx sync.Mutex
+	// toID maps each interned string to its non-zero ID.
+	toID map[string]uint32
+	// byID holds interned strings indexed by ID, with index 0 reserved for "".
+	byID []string
+}
+
+// lookup returns the interned ID for s without locking or allocating.
+func (in *decodedBlockMetaInterner) lookup(s string) (uint32, bool) {
+	// Treat the empty string as ID zero without loading the snapshot.
+	if s == "" {
+		return 0, true
+	}
+
+	// Read the published lookup map without taking mtx.
+	m := in.snap.Load()
+	if m == nil {
+		return 0, false
+	}
+	id, ok := (*m)[s]
+	return id, ok
+}
+
+// intern returns the interned ID for s, registering it if absent.
+func (in *decodedBlockMetaInterner) intern(s string) uint32 {
+	// Fast path reads the immutable snapshot without taking mtx.
+	if s == "" {
+		return 0
+	}
+	if id, ok := in.lookup(s); ok {
+		return id
+	}
+
+	// Acquire mtx and reuse an ID registered by a racing writer.
+	in.mtx.Lock()
+	defer in.mtx.Unlock()
+	if id, ok := in.toID[s]; ok {
+		return id
+	}
+	if in.toID == nil {
+		in.toID = make(map[string]uint32)
+		in.byID = []string{""}
+	}
+
+	// Assign the next ID and publish an immutable snapshot for readers.
+	id := uint32(len(in.byID)) //nolint:gosec // distinct cache metadata keys fit in uint32.
+	in.toID[s] = id
+	in.byID = append(in.byID, s)
+	next := maps.Clone(in.toID)
+	in.snap.Store(&next)
+	return id
+}
+
+// lookupString returns the interned string for id, or empty when absent.
+func (in *decodedBlockMetaInterner) lookupString(id uint32) string {
+	// Reserve ID zero for the empty string.
+	if id == 0 {
+		return ""
+	}
+
+	// Read the interned string under mtx.
+	in.mtx.Lock()
+	defer in.mtx.Unlock()
+	if int(id) >= len(in.byID) {
+		return ""
+	}
+	return in.byID[id]
+}
+
+// decodedBlockExtraRefs interns non-standard ref strings per shard with
+// reference counts so evicted entries release their strings.
+type decodedBlockExtraRefs struct {
+	// toID maps each non-standard ref string to its shard-local ID.
+	toID map[string]uint32
+	// byID maps each shard-local ID to its string and live entry count.
+	byID map[uint32]decodedBlockExtraRef
+	// nextID allocates shard-local IDs starting at 1.
+	nextID uint32
+}
+
+// decodedBlockExtraRef tracks one interned non-standard ref string and its
+// live entry count within a shard.
+type decodedBlockExtraRef struct {
+	// value is the marshaled non-standard BlockRef key.
+	value string
+	// refs counts live shard entries referencing this ID.
+	refs int
+}
+
 // decodedBlockPool is a byte-budgeted cache of decoded blocks shared by
 // scopes. A store is visible to the next lookup and is never refused for being
 // new: each World commit replaces the pages from the root to its changed keys,
@@ -41,8 +161,10 @@ const (
 type decodedBlockPool struct {
 	// shards holds the entries by key hash. Nil when caching is disabled.
 	shards []decodedBlockShard
-	// seed hashes keys to shards.
-	seed maphash.Seed
+	// seed mixes key hashes when selecting shards.
+	seed uint64
+	// meta interns block type, transform, and trust strings.
+	meta decodedBlockMetaInterner
 	// maxCost is the budget of the whole pool.
 	maxCost atomic.Int64
 	// off bypasses the shards from then on, as a disabled pool does.
@@ -56,13 +178,15 @@ type decodedBlockPool struct {
 
 // decodedBlockShard is one lock's share of a pool.
 type decodedBlockShard struct {
-	// mtx guards entries and the queues. Lookups take it for reading.
+	// mtx guards entries, extraRefs, and the queues. Lookups take it for reading.
 	mtx sync.RWMutex
 	// hits and misses count lookups. They share the cache line of mtx, which
 	// every lookup writes anyway.
 	hits, misses atomic.Uint64
-	// entries holds the shard's entries by pool key.
-	entries map[string]*decodedBlockPoolEntry
+	// entries holds the shard's entries by pointer-free pool key.
+	entries map[decodedBlockPoolKey]*decodedBlockPoolEntry
+	// extraRefs interns non-standard ref keys held by entries. Nil until used.
+	extraRefs *decodedBlockExtraRefs
 	// version advances with each accepted store, under mtx.
 	version uint64
 	// probation holds entries not yet found by a lookup at its head.
@@ -95,8 +219,8 @@ type decodedBlockPoolStats struct {
 
 // decodedBlockPoolEntry is one cached block in a shard queue.
 type decodedBlockPoolEntry struct {
-	// key is the entry's pool key.
-	key string
+	// key is the entry's pointer-free pool key.
+	key decodedBlockPoolKey
 	// value is the cached block and the epochs it was stored under.
 	value decodedBlockCacheEntry
 	// cost is the budget the entry is charged.
@@ -130,9 +254,9 @@ func (q *decodedBlockQueue) charge(delta int64) {
 func newDecodedBlockPoolShards(maxCost int64) *decodedBlockPool {
 	// Size the shards from the budget and make their maps.
 	n := int(min(max(maxCost/decodedBlockShardMinCost, 1), decodedBlockPoolMaxShards))
-	pool := &decodedBlockPool{shards: make([]decodedBlockShard, n), seed: maphash.MakeSeed()}
+	pool := &decodedBlockPool{shards: make([]decodedBlockShard, n), seed: maphash.Bytes(maphash.MakeSeed(), nil)}
 	for i := range pool.shards {
-		pool.shards[i].entries = make(map[string]*decodedBlockPoolEntry)
+		pool.shards[i].entries = make(map[decodedBlockPoolKey]*decodedBlockPoolEntry)
 	}
 	pool.maxCost.Store(maxCost)
 	return pool
@@ -176,9 +300,134 @@ func (p *decodedBlockPool) serving() bool {
 	return p.shards != nil && !p.off.Load()
 }
 
-// shard returns the shard holding key.
-func (p *decodedBlockPool) shard(key string) *decodedBlockShard {
-	return &p.shards[maphash.String(p.seed, key)%uint64(len(p.shards))]
+// shard returns the shard holding key. For non-standard refs, extra holds
+// the marshaled ref string so shard selection does not depend on shard-local
+// extraRefID values.
+func (p *decodedBlockPool) shard(key decodedBlockPoolKey, extra string) *decodedBlockShard {
+	// Mix the fixed metadata fields with the pool seed.
+	h := mixHash64(p.seed ^ key.scopeID)
+	h = mixHash64(h ^ uint64(key.blockTypeID)<<32 ^ uint64(key.transformID))
+	h = mixHash64(h ^ uint64(key.trustID)<<32 ^ uint64(uint32(key.hashType))) //nolint:gosec // hash mixing only.
+
+	// Mix the digest words inline, or hash the non-standard ref string.
+	if key.hasDigest {
+		h = mixHash64(h ^ binary.LittleEndian.Uint64(key.digest[0:8]))
+		h = mixHash64(h ^ binary.LittleEndian.Uint64(key.digest[8:16]))
+		h = mixHash64(h ^ binary.LittleEndian.Uint64(key.digest[16:24]))
+		h = mixHash64(h ^ binary.LittleEndian.Uint64(key.digest[24:32]))
+	} else {
+		h = mixHash64(h ^ decodedBlockRefHash(extra))
+	}
+	return &p.shards[h%uint64(len(p.shards))]
+}
+
+// mixHash64 mixes x using SplitMix64 finalization for shard distribution.
+func mixHash64(x uint64) uint64 {
+	x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9
+	x = (x ^ (x >> 27)) * 0x94d049bb133111eb
+	return x ^ (x >> 31)
+}
+
+// lookupExtraRef returns the shard-local ID for a non-standard ref string.
+// The caller holds s.mtx for reading or writing.
+func (s *decodedBlockShard) lookupExtraRef(extra string) (uint32, bool) {
+	if s.extraRefs == nil {
+		return 0, false
+	}
+	id, ok := s.extraRefs.toID[extra]
+	return id, ok
+}
+
+// acquireExtraRef returns the shard-local ID for extra and increments its live
+// entry count. The caller holds s.mtx for writing.
+func (s *decodedBlockShard) acquireExtraRef(extra string) uint32 {
+	// Lazily initialize the per-shard non-standard ref table.
+	if s.extraRefs == nil {
+		s.extraRefs = &decodedBlockExtraRefs{
+			toID: make(map[string]uint32),
+			byID: make(map[uint32]decodedBlockExtraRef),
+		}
+	}
+
+	// Reuse an existing ID or allocate the next non-zero ID.
+	if id, ok := s.extraRefs.toID[extra]; ok {
+		rec := s.extraRefs.byID[id]
+		rec.refs++
+		s.extraRefs.byID[id] = rec
+		return id
+	}
+	s.extraRefs.nextID++
+	id := s.extraRefs.nextID
+	s.extraRefs.toID[extra] = id
+	s.extraRefs.byID[id] = decodedBlockExtraRef{value: extra, refs: 1}
+	return id
+}
+
+// lookupPoolKey resolves key's interned pool key for scopeID without
+// allocating. It returns false if any metadata string has not been interned.
+func (p *decodedBlockPool) lookupPoolKey(scopeID uint64, key decodedBlockCacheKey) (decodedBlockPoolKey, bool) {
+	// Require all three metadata strings to exist in the pool's interner.
+	blockTypeID, ok := p.meta.lookup(key.blockType)
+	if !ok {
+		return decodedBlockPoolKey{}, false
+	}
+	transformID, ok := p.meta.lookup(key.transform)
+	if !ok {
+		return decodedBlockPoolKey{}, false
+	}
+	trustID, ok := p.meta.lookup(key.trust)
+	if !ok {
+		return decodedBlockPoolKey{}, false
+	}
+	return decodedBlockPoolKey{
+		scopeID:     scopeID,
+		digest:      key.ref.digest,
+		hashType:    key.ref.hashType,
+		blockTypeID: blockTypeID,
+		transformID: transformID,
+		trustID:     trustID,
+		hasDigest:   key.ref.hasDigest,
+	}, true
+}
+
+// internPoolKey resolves or assigns interned metadata IDs for scopeID and key.
+func (p *decodedBlockPool) internPoolKey(scopeID uint64, key decodedBlockCacheKey) decodedBlockPoolKey {
+	return decodedBlockPoolKey{
+		scopeID:     scopeID,
+		digest:      key.ref.digest,
+		hashType:    key.ref.hashType,
+		blockTypeID: p.meta.intern(key.blockType),
+		transformID: p.meta.intern(key.transform),
+		trustID:     p.meta.intern(key.trust),
+		hasDigest:   key.ref.hasDigest,
+	}
+}
+
+// metaString returns the interned metadata string for id.
+func (p *decodedBlockPool) metaString(id uint32) string {
+	return p.meta.lookupString(id)
+}
+
+// releaseExtraRef decrements the live entry count for id and removes the
+// interned string once no shard entry references it. The caller holds s.mtx.
+func (s *decodedBlockShard) releaseExtraRef(id uint32) {
+	// Look up the live record for id.
+	if s.extraRefs == nil {
+		return
+	}
+	rec, ok := s.extraRefs.byID[id]
+	if !ok {
+		return
+	}
+
+	// Decrement the count and forget the string when no entry remains.
+	rec.refs--
+	if rec.refs <= 0 {
+		delete(s.extraRefs.byID, id)
+		delete(s.extraRefs.toID, rec.value)
+		return
+	}
+	s.extraRefs.byID[id] = rec
 }
 
 // shardBudget returns the budget of each shard.
@@ -207,11 +456,17 @@ func (p *decodedBlockPool) stats() decodedBlockPoolStats {
 }
 
 // get returns the entry for key and records the lookup.
-func (p *decodedBlockPool) get(key string) (decodedBlockCacheEntry, bool) {
+func (p *decodedBlockPool) get(key decodedBlockPoolKey, extra string) (decodedBlockCacheEntry, bool) {
 	// Find the entry and raise its count under the read lock.
-	s := p.shard(key)
+	s := p.shard(key, extra)
 	s.mtx.RLock()
-	e := s.entries[key]
+	var e *decodedBlockPoolEntry
+	if key.hasDigest {
+		e = s.entries[key]
+	} else if id, ok := s.lookupExtraRef(extra); ok {
+		key.extraRefID = id
+		e = s.entries[key]
+	}
 	var value decodedBlockCacheEntry
 	if e != nil {
 		if e.freq.Load() < decodedBlockMaxFreq {
@@ -232,10 +487,10 @@ func (p *decodedBlockPool) get(key string) (decodedBlockCacheEntry, bool) {
 
 // put stores value under key with cost, evicting older entries to stay within
 // the shard's budget. It rejects oversized entries and reads older than a
-// removal of refKey. An empty refKey denotes an entry with no block ref.
-func (p *decodedBlockPool) put(key, refKey string, value decodedBlockCacheEntry, cost int64) bool {
+// removal of refKey. A zero refKey denotes an entry with no block ref.
+func (p *decodedBlockPool) put(key decodedBlockPoolKey, refKey RefKey, value decodedBlockCacheEntry, cost int64) bool {
 	// Refuse an entry larger than a whole shard.
-	s := p.shard(key)
+	s := p.shard(key, refKey.extra)
 	budget := p.shardBudget()
 	if cost > budget {
 		s.rejections.Add(1)
@@ -243,15 +498,23 @@ func (p *decodedBlockPool) put(key, refKey string, value decodedBlockCacheEntry,
 	}
 
 	// Resolve the stripe once and reject reads already stale at lock entry.
+	hasRef := refKey != (RefKey{})
 	var stripe BlockRemovalStripe
-	if refKey != "" {
-		stripe = decodedBlockRemovalStripe(blockRefDigestKey(refKey))
+	if hasRef {
+		stripe = decodedBlockRemovalStripeForRef(refKey)
 	}
 	s.mtx.Lock()
-	if refKey != "" && removedStripeSince(stripe, value.durableGen) {
+	if hasRef && removedStripeSince(stripe, value.durableGen) {
 		s.mtx.Unlock()
 		s.rejections.Add(1)
 		return false
+	}
+
+	// Resolve the shard-local ID for non-standard refs before looking up entries.
+	if !key.hasDigest {
+		if id, ok := s.lookupExtraRef(refKey.extra); ok {
+			key.extraRefID = id
+		}
 	}
 
 	// Charge the candidate provisionally under the shard lock. Keep the old
@@ -264,18 +527,21 @@ func (p *decodedBlockPool) put(key, refKey string, value decodedBlockCacheEntry,
 		e.queue.charge(delta)
 	}
 	if !existing {
+		if !key.hasDigest {
+			key.extraRefID = s.acquireExtraRef(refKey.extra)
+		}
 		e = &decodedBlockPoolEntry{key: key, cost: cost}
 		s.probation.push(e)
 	}
 
 	// I3: the removal check commits admission after the provisional charge.
 	// If backing was lost, undo the charge before it can evict another entry.
-	if refKey != "" && removedStripeSince(stripe, value.durableGen) {
+	if hasRef && removedStripeSince(stripe, value.durableGen) {
 		if existing {
 			e.queue.charge(-delta)
 		}
 		if !existing {
-			e.queue.remove(e)
+			s.queueRemoveAndRelease(e)
 		}
 		s.mtx.Unlock()
 		s.rejections.Add(1)
@@ -321,6 +587,15 @@ func (p *decodedBlockPool) put(key, refKey string, value decodedBlockCacheEntry,
 	return true
 }
 
+// queueRemoveAndRelease unlinks an unpublished entry and releases any
+// shard-local extra ref ID acquired for it. The caller holds s.mtx.
+func (s *decodedBlockShard) queueRemoveAndRelease(e *decodedBlockPoolEntry) {
+	e.queue.remove(e)
+	if !e.key.hasDigest {
+		s.releaseExtraRef(e.key.extraRefID)
+	}
+}
+
 // evictOne evicts one entry other than keep and returns it, or nil when keep
 // is the only entry. Entries found by a lookup move on instead of leaving, so
 // the loop ends within decodedBlockMaxFreq passes over the shard. The caller
@@ -362,6 +637,9 @@ func (s *decodedBlockShard) evictOne(budget int64, keep *decodedBlockPoolEntry) 
 			continue
 		}
 		delete(s.entries, e.key)
+		if !e.key.hasDigest {
+			s.releaseExtraRef(e.key.extraRefID)
+		}
 		s.count.Add(-1)
 		s.retireReadData(e.value.read)
 		return e
@@ -371,13 +649,22 @@ func (s *decodedBlockShard) evictOne(budget int64, keep *decodedBlockPoolEntry) 
 
 // delIfCurrent removes the observed version of key. A stale lookup can
 // race with a new publication of the same key.
-func (p *decodedBlockPool) delIfCurrent(key string, version uint64) {
+func (p *decodedBlockPool) delIfCurrent(key decodedBlockPoolKey, extra string, version uint64) {
 	// Unlink the entry and release its cost if the lookup still selects it.
-	s := p.shard(key)
+	s := p.shard(key, extra)
 	s.mtx.Lock()
-	e := s.entries[key]
+	var e *decodedBlockPoolEntry
+	if key.hasDigest {
+		e = s.entries[key]
+	} else if id, ok := s.lookupExtraRef(extra); ok {
+		key.extraRefID = id
+		e = s.entries[key]
+	}
 	if e != nil && e.value.version == version {
-		delete(s.entries, key)
+		delete(s.entries, e.key)
+		if !e.key.hasDigest {
+			s.releaseExtraRef(e.key.extraRefID)
+		}
 		s.count.Add(-1)
 		s.retireReadData(e.value.read)
 		e.queue.remove(e)
@@ -395,7 +682,8 @@ func (p *decodedBlockPool) clear() {
 		for _, entry := range s.entries {
 			s.retireReadData(entry.value.read)
 		}
-		s.entries = make(map[string]*decodedBlockPoolEntry)
+		s.entries = make(map[decodedBlockPoolKey]*decodedBlockPoolEntry)
+		s.extraRefs = nil
 		s.count.Store(0)
 		s.probation, s.main = decodedBlockQueue{}, decodedBlockQueue{}
 		s.mtx.Unlock()
@@ -454,8 +742,8 @@ func (s *decodedBlockShard) retireReadData(slot *decodedBlockReadSlot) {
 // attachReadData charges immutable traversal metadata to its existing entry.
 // It compares slot identity under the shard lock so an eviction or replacement
 // cannot resurrect a retired entry. Block callbacks and storage run elsewhere.
-func (p *decodedBlockPool) attachReadData(key string, slot *decodedBlockReadSlot, data *decodedBlockReadData, cost int64) bool {
-	attached := p.attachReadDataLocked(key, slot, data, cost)
+func (p *decodedBlockPool) attachReadData(key decodedBlockPoolKey, extra string, slot *decodedBlockReadSlot, data *decodedBlockReadData, cost int64) bool {
+	attached := p.attachReadDataLocked(key, extra, slot, data, cost)
 	if attached && p.budget != nil {
 		p.budget.Reclaim()
 	}
@@ -463,13 +751,21 @@ func (p *decodedBlockPool) attachReadData(key string, slot *decodedBlockReadSlot
 }
 
 // attachReadDataLocked is attachReadData under the shard lock.
-func (p *decodedBlockPool) attachReadDataLocked(key string, slot *decodedBlockReadSlot, data *decodedBlockReadData, cost int64) bool {
+func (p *decodedBlockPool) attachReadDataLocked(key decodedBlockPoolKey, extra string, slot *decodedBlockReadSlot, data *decodedBlockReadData, cost int64) bool {
 	// Attach once, only while the entry and its whole metadata fit this shard.
-	s := p.shard(key)
+	s := p.shard(key, extra)
 	budget := p.shardBudget()
 	s.mtx.Lock()
 	defer s.mtx.Unlock()
-	entry := s.entries[key]
+	var entry *decodedBlockPoolEntry
+	if key.hasDigest {
+		entry = s.entries[key]
+	} else if id, ok := s.lookupExtraRef(extra); ok {
+		key.extraRefID = id
+		entry = s.entries[key]
+	}
+
+	// Reject retired, duplicate, or oversized metadata attachments.
 	if entry == nil || entry.value.read != slot {
 		return false
 	}

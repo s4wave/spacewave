@@ -7,20 +7,32 @@ import (
 	"testing"
 )
 
+// testPoolKey builds a synthetic digest pool key with no removal tracking
+// ref for pool-level unit tests.
+func testPoolKey(s string) (decodedBlockPoolKey, RefKey) {
+	var k decodedBlockPoolKey
+	k.scopeID = 1
+	k.hasDigest = true
+	copy(k.digest[:], s)
+	return k, RefKey{}
+}
+
 // TestDecodedBlockPoolStoreVisible checks that a store is visible at once and
 // that the pool refuses only an entry larger than a shard.
 func TestDecodedBlockPoolStoreVisible(t *testing.T) {
 	// Store an entry and find it with no wait.
 	pool := newDecodedBlockPoolShards(1000)
-	if !pool.put("a", "", decodedBlockCacheEntry{}, 10) {
+	ak, ar := testPoolKey("a")
+	if !pool.put(ak, ar, decodedBlockCacheEntry{}, 10) {
 		t.Fatal("store refused")
 	}
-	if _, ok := pool.get("a"); !ok {
+	if _, ok := pool.get(ak, ar.extra); !ok {
 		t.Fatal("stored entry missing")
 	}
 
 	// Refuse an entry over the shard budget and count it.
-	if pool.put("big", "", decodedBlockCacheEntry{}, 1001) {
+	bk, br := testPoolKey("big")
+	if pool.put(bk, br, decodedBlockCacheEntry{}, 1001) {
 		t.Fatal("stored an entry over budget")
 	}
 	if got := pool.stats().rejections; got != 1 {
@@ -35,9 +47,9 @@ func TestDecodedBlockPoolBudget(t *testing.T) {
 	// Store ten times the budget in entries read once each.
 	pool := newDecodedBlockPoolShards(1000)
 	for i := range 1000 {
-		key := strconv.Itoa(i)
-		pool.put(key, "", decodedBlockCacheEntry{}, 10)
-		if _, ok := pool.get(key); !ok {
+		pk, rk := testPoolKey(strconv.Itoa(i))
+		pool.put(pk, rk, decodedBlockCacheEntry{}, 10)
+		if _, ok := pool.get(pk, rk.extra); !ok {
 			t.Fatalf("entry %d missing after its store", i)
 		}
 	}
@@ -46,10 +58,12 @@ func TestDecodedBlockPoolBudget(t *testing.T) {
 	if got := pool.stats().retained; got > 1000 {
 		t.Fatalf("retained %d, budget 1000", got)
 	}
-	if _, ok := pool.get("999"); !ok {
+	lastKey, lastRef := testPoolKey("999")
+	if _, ok := pool.get(lastKey, lastRef.extra); !ok {
 		t.Fatal("newest entry evicted")
 	}
-	if _, ok := pool.get("0"); ok {
+	firstKey, firstRef := testPoolKey("0")
+	if _, ok := pool.get(firstKey, firstRef.extra); ok {
 		t.Fatal("oldest entry kept")
 	}
 	checkDecodedBlockPool(t, pool)
@@ -60,10 +74,11 @@ func TestDecodedBlockPoolBudget(t *testing.T) {
 func TestDecodedBlockPoolHoldsLargeEntry(t *testing.T) {
 	pool := newDecodedBlockPoolShards(DefaultDecodedBlockCacheOptions().MaxCost)
 	pool.setMaxCost(60 << 20)
-	if !pool.put("body", "", decodedBlockCacheEntry{}, 3<<20) {
+	pk, rk := testPoolKey("body")
+	if !pool.put(pk, rk, decodedBlockCacheEntry{}, 3<<20) {
 		t.Fatal("refused a 3 MiB entry in a 60 MiB pool")
 	}
-	if _, ok := pool.get("body"); !ok {
+	if _, ok := pool.get(pk, rk.extra); !ok {
 		t.Fatal("a stored entry is missing")
 	}
 }
@@ -74,19 +89,21 @@ func TestDecodedBlockPoolScanResistance(t *testing.T) {
 	// Store half the budget in entries that are read.
 	pool := newDecodedBlockPoolShards(1000)
 	for i := range 50 {
-		key := "hot " + strconv.Itoa(i)
-		pool.put(key, "", decodedBlockCacheEntry{}, 10)
-		pool.get(key)
+		pk, rk := testPoolKey("hot " + strconv.Itoa(i))
+		pool.put(pk, rk, decodedBlockCacheEntry{}, 10)
+		pool.get(pk, rk.extra)
 	}
 
 	// Scan many times the budget in entries never read.
 	for i := range 1000 {
-		pool.put("scan "+strconv.Itoa(i), "", decodedBlockCacheEntry{}, 10)
+		pk, rk := testPoolKey("scan " + strconv.Itoa(i))
+		pool.put(pk, rk, decodedBlockCacheEntry{}, 10)
 	}
 
 	// Every read entry survives.
 	for i := range 50 {
-		if _, ok := pool.get("hot " + strconv.Itoa(i)); !ok {
+		pk, rk := testPoolKey("hot " + strconv.Itoa(i))
+		if _, ok := pool.get(pk, rk.extra); !ok {
 			t.Fatalf("hot entry %d evicted by the scan", i)
 		}
 	}
@@ -99,21 +116,22 @@ func TestDecodedBlockPoolHotEntriesAge(t *testing.T) {
 	// Fill the pool with entries read many times.
 	pool := newDecodedBlockPoolShards(1000)
 	for i := range 100 {
-		key := "old " + strconv.Itoa(i)
-		pool.put(key, "", decodedBlockCacheEntry{}, 10)
+		pk, rk := testPoolKey("old " + strconv.Itoa(i))
+		pool.put(pk, rk, decodedBlockCacheEntry{}, 10)
 		for range 20 {
-			pool.get(key)
+			pool.get(pk, rk.extra)
 		}
 	}
 
 	// Store and read new entries until the old ones are gone.
 	for i := range 1000 {
-		key := "new " + strconv.Itoa(i)
-		pool.put(key, "", decodedBlockCacheEntry{}, 10)
-		pool.get(key)
+		pk, rk := testPoolKey("new " + strconv.Itoa(i))
+		pool.put(pk, rk, decodedBlockCacheEntry{}, 10)
+		pool.get(pk, rk.extra)
 	}
 	for i := range 100 {
-		if _, ok := pool.get("old " + strconv.Itoa(i)); ok {
+		pk, rk := testPoolKey("old " + strconv.Itoa(i))
+		if _, ok := pool.get(pk, rk.extra); ok {
 			t.Fatalf("old entry %d outlived ten budgets of read entries", i)
 		}
 	}
@@ -125,27 +143,28 @@ func TestDecodedBlockPoolHotEntriesAge(t *testing.T) {
 func TestDecodedBlockPoolUpdateDeleteClear(t *testing.T) {
 	// Replace an entry with a larger one.
 	pool := newDecodedBlockPoolShards(1000)
-	pool.put("a", "", decodedBlockCacheEntry{}, 10)
-	stale, ok := pool.get("a")
+	ak, ar := testPoolKey("a")
+	pool.put(ak, ar, decodedBlockCacheEntry{}, 10)
+	stale, ok := pool.get(ak, ar.extra)
 	if !ok {
 		t.Fatal("first entry missing")
 	}
-	pool.put("a", "", decodedBlockCacheEntry{}, 30)
+	pool.put(ak, ar, decodedBlockCacheEntry{}, 30)
 	if got := pool.stats().retained; got != 30 {
 		t.Fatalf("retained %d after update, want 30", got)
 	}
 	checkDecodedBlockPool(t, pool)
 
 	// A delayed deletion of the earlier version must preserve the replacement.
-	pool.delIfCurrent("a", stale.version)
-	current, ok := pool.get("a")
+	pool.delIfCurrent(ak, ar.extra, stale.version)
+	current, ok := pool.get(ak, ar.extra)
 	if !ok || current.version == stale.version {
 		t.Fatal("stale deletion removed the replacement")
 	}
 
 	// Delete the current version.
-	pool.delIfCurrent("a", current.version)
-	if _, ok := pool.get("a"); ok {
+	pool.delIfCurrent(ak, ar.extra, current.version)
+	if _, ok := pool.get(ak, ar.extra); ok {
 		t.Fatal("deleted entry found")
 	}
 	if got := pool.stats().retained; got != 0 {
@@ -155,7 +174,8 @@ func TestDecodedBlockPoolUpdateDeleteClear(t *testing.T) {
 
 	// Clear a pool of many entries.
 	for i := range 50 {
-		pool.put(strconv.Itoa(i), "", decodedBlockCacheEntry{}, 10)
+		pk, rk := testPoolKey(strconv.Itoa(i))
+		pool.put(pk, rk, decodedBlockCacheEntry{}, 10)
 	}
 	pool.clear()
 	if got := pool.stats().retained; got != 0 {
@@ -177,15 +197,15 @@ func TestDecodedBlockPoolRandom(t *testing.T) {
 				wg.Go(func() {
 					rng := rand.New(rand.NewPCG(uint64(round), uint64(g)))
 					for range 2000 {
-						key := strconv.Itoa(rng.IntN(300))
+						pk, rk := testPoolKey(strconv.Itoa(rng.IntN(300)))
 						switch op := rng.IntN(10); {
 						case op < 5:
-							pool.get(key)
+							pool.get(pk, rk.extra)
 						case op < 9:
-							pool.put(key, "", decodedBlockCacheEntry{}, 1+rng.Int64N(budget/8))
+							pool.put(pk, rk, decodedBlockCacheEntry{}, 1+rng.Int64N(budget/8))
 						default:
-							if value, ok := pool.get(key); ok {
-								pool.delIfCurrent(key, value.version)
+							if value, ok := pool.get(pk, rk.extra); ok {
+								pool.delIfCurrent(pk, rk.extra, value.version)
 							}
 						}
 					}
@@ -215,7 +235,7 @@ func checkDecodedBlockPool(t *testing.T, pool *decodedBlockPool) {
 			var prev *decodedBlockPoolEntry
 			for e := q.head; e != nil; e = e.next {
 				if e.prev != prev || e.queue != q || s.entries[e.key] != e {
-					t.Fatalf("shard %d: entry %q is mislinked", i, e.key)
+					t.Fatalf("shard %d: entry %+v is mislinked", i, e.key)
 				}
 				cost += e.cost
 				prev = e
@@ -228,6 +248,9 @@ func checkDecodedBlockPool(t *testing.T, pool *decodedBlockPool) {
 		}
 		if queued != len(s.entries) {
 			t.Fatalf("shard %d: %d entries queued, %d mapped", i, queued, len(s.entries))
+		}
+		if s.extraRefs != nil && len(s.extraRefs.toID) != len(s.extraRefs.byID) {
+			t.Fatalf("shard %d: extraRefs toID=%d byID=%d", i, len(s.extraRefs.toID), len(s.extraRefs.byID))
 		}
 		if total := s.probation.cost + s.main.cost; total > budget {
 			t.Fatalf("shard %d: cost %d over budget %d", i, total, budget)

@@ -23,6 +23,35 @@ func BenchmarkDecodedBlockCacheLookupParallel(b *testing.B) {
 	})
 }
 
+// BenchmarkDecodedBlockCacheGetScaling measures single-goroutine cache hit
+// cost and allocations across two cache sizes (1,000 and 10,000 entries).
+func BenchmarkDecodedBlockCacheGetScaling(b *testing.B) {
+	// Run the same hit loop against small and large populated caches.
+	for _, size := range []int{1000, 10000} {
+		name := "entries=" + strconv.Itoa(size)
+		b.Run(name, func(b *testing.B) {
+			// Populate the pool and warm each key out of probation.
+			ctx := b.Context()
+			cache, keys := newDecodedBlockCacheBench(b, size)
+			b.ReportAllocs()
+			b.ResetTimer()
+
+			// Read entries sequentially and expect zero heap allocations per hit.
+			i := 0
+			for b.Loop() {
+				_, ok, err := cache.Lookup(ctx, nil, keys[i], true)
+				if err != nil || !ok {
+					b.Fatalf("lookup hit failed: ok=%v err=%v", ok, err)
+				}
+				i++
+				if i == len(keys) {
+					i = 0
+				}
+			}
+		})
+	}
+}
+
 // BenchmarkDecodedBlockCacheCommitParallel measures many goroutines that each
 // store a new entry every sixteen lookups, as readers of new heads do.
 func BenchmarkDecodedBlockCacheCommitParallel(b *testing.B) {
@@ -36,7 +65,7 @@ func BenchmarkDecodedBlockCacheCommitParallel(b *testing.B) {
 		for pb.Next() {
 			if i%16 == 0 {
 				key := keys[i]
-				key.ref = "fresh " + strconv.Itoa(rand.Int())
+				key.ref = RefKey{extra: "fresh " + strconv.Itoa(rand.Int())}
 				_ = cache.Store(ctx, nil, cache.storeToken(key.ref), key, blk, len(data), DurableReadGeneration(), true)
 			} else {
 				_, _, _ = cache.Lookup(ctx, nil, keys[i], true)

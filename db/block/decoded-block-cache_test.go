@@ -189,25 +189,37 @@ func TestSetSharedDecodedBlockCacheMaxCost(t *testing.T) {
 	}
 }
 
-// TestDecodedBlockCacheKeyExactLength checks that a pool key length-prefixes
-// each part, including parts whose lengths cross a digit, and that building
-// one allocates only the key.
+// TestDecodedBlockCacheKeyExactLength checks that pool keys keep scope, ref,
+// block type, transform, and trust fields isolated and that lookups build a
+// standard pool key with zero heap allocations.
 func TestDecodedBlockCacheKeyExactLength(t *testing.T) {
-	// Encode parts of 0, 9, 10 and 100 bytes.
-	c := &DecodedBlockCache{scope: "s/"}
-	key := decodedBlockCacheKey{
-		ref:       strings.Repeat("r", 9),
-		blockType: strings.Repeat("b", 10),
-		transform: strings.Repeat("x", 100),
-	}
-	want := "s/9:" + key.ref + "10:" + key.blockType + "100:" + key.transform + "0:"
-	if got := c.cacheKey(key); got != want {
-		t.Fatalf("cache key %q, want %q", got, want)
+	// Build a pool with distinct metadata strings and a standard 32-byte ref.
+	c := newTestDecodedBlockCache(t)
+	ref, key, blk, data := newDecodedBlockCacheTestEntry(t, "zero-alloc key")
+	storeDecodedBlockCacheTestEntry(t, c, key, blk, data)
+
+	// Verify distinct metadata splits never produce the same pool key.
+	other := key
+	other.blockType = "a"
+	other.transform = "bc"
+	split := key
+	split.blockType = "ab"
+	split.transform = "c"
+	if c.pool.internPoolKey(c.id, other) == c.pool.internPoolKey(c.id, split) {
+		t.Fatal("distinct blockType/transform splits collided in pool key")
 	}
 
-	// Building the key allocates it once.
-	if allocs := testing.AllocsPerRun(100, func() { _ = c.cacheKey(key) }); allocs != 1 {
-		t.Fatalf("building a cache key allocates %v times, want 1", allocs)
+	// Verify a standard 32-byte ref resolves its pool key without allocating.
+	if !key.ref.hasDigest || ref.GetEmpty() {
+		t.Fatal("expected standard 32-byte digest RefKey")
+	}
+	if allocs := testing.AllocsPerRun(100, func() {
+		pk, ok := c.pool.lookupPoolKey(c.id, key)
+		if !ok || !pk.hasDigest || pk.extraRefID != 0 {
+			t.Fatalf("unexpected pool key: ok=%v pk=%+v", ok, pk)
+		}
+	}); allocs != 0 {
+		t.Fatalf("lookupPoolKey allocated %v times, want 0", allocs)
 	}
 }
 

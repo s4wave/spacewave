@@ -55,8 +55,12 @@ func TestDecodedBlockCacheRemovalGenerations(t *testing.T) {
 	}
 
 	// A packed hash drop also invalidates refs with unknown outer fields.
+	rawRef, err := ref.MarshalKey()
+	if err != nil {
+		t.Fatal(err)
+	}
 	alias := &BlockRef{}
-	if err := alias.UnmarshalVT(append([]byte(key.ref), 0x78, 0x01)); err != nil {
+	if err := alias.UnmarshalVT(append(rawRef, 0x78, 0x01)); err != nil {
 		t.Fatal(err)
 	}
 	aliasKey, ok := decodedBlockCacheRefKey(alias)
