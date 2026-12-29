@@ -417,4 +417,50 @@ describe('KeyDispatcher', () => {
     expect(mockInvokeCommand).toHaveBeenCalledTimes(1)
     expect(mockInvokeCommand).toHaveBeenCalledWith('spacewave.text.accept')
   })
+
+  it('ignores keydown events during IME composition', () => {
+    mockCommands = [
+      commandState(
+        command('spacewave.text.accept', {
+          defaultBindings: [
+            comboBinding(
+              'accept',
+              'Ctrl+Enter',
+              CommandFocusContext.TEXT_INPUT,
+            ),
+          ],
+        }),
+      ),
+    ]
+
+    const { getByRole } = renderDispatcher(<textarea aria-label="Body" />)
+    const event = dispatchKeydown(getByRole('textbox'), {
+      key: 'Enter',
+      ctrlKey: true,
+      isComposing: true,
+    })
+
+    expect(event.defaultPrevented).toBe(false)
+    expect(mockInvokeCommand).not.toHaveBeenCalled()
+  })
+
+  it('passes global bindings through inside an EDITOR focus context', () => {
+    mockCommands = [
+      commandState(
+        command('spacewave.help.shortcuts', {
+          defaultBindings: [comboBinding('shortcuts', '?')],
+        }),
+      ),
+    ]
+
+    const { getByRole } = renderDispatcher(
+      <div data-command-focus-context={String(CommandFocusContext.EDITOR)}>
+        <textarea aria-label="File contents" />
+      </div>,
+    )
+    const event = dispatchKeydown(getByRole('textbox'), { key: '?' })
+
+    expect(event.defaultPrevented).toBe(false)
+    expect(mockInvokeCommand).not.toHaveBeenCalled()
+  })
 })

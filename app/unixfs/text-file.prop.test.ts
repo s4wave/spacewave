@@ -73,7 +73,7 @@ function checkInvariants(state: TextFileState, label: string): void {
               `${label}: idle draft missing discard press: ${JSON.stringify(view.presses)}`,
             )
           }
-          const dirty = draft.text !== draft.from.text
+          const dirty = draft.dirty
           const hasSave = view.presses.includes('save')
           const hasSaveOver = view.presses.includes('saveover')
           if (hasSave && hasSaveOver) {
@@ -277,14 +277,16 @@ function buildTextFileCommands(
     fc.constant(
       new TextFileEventCommand(() => ({ type: 'edit' }), 'edit', tracker),
     ),
-    arbText.map(
-      (text) =>
-        new TextFileEventCommand(
-          () => ({ type: 'type', text }),
-          `type(${JSON.stringify(text)})`,
-          tracker,
-        ),
-    ),
+    fc
+      .record({ dirty: arbBool, rev: fc.integer({ min: 0, max: 20 }) })
+      .map(
+        ({ dirty, rev }) =>
+          new TextFileEventCommand(
+            () => ({ type: 'type', dirty, rev }),
+            `type(dirty=${dirty},rev=${rev})`,
+            tracker,
+          ),
+      ),
     arbBool.map(
       (over) =>
         new TextFileEventCommand(

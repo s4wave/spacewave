@@ -9,16 +9,29 @@ interface Mounted {
   top: number
   key: RowKey
   current: boolean
+  highlighted: boolean
 }
 
-const escapes: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;' }
+const escapes: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+}
 
 /**
  * domPainter draws each line as one absolutely placed element. Native scrolling
  * moves the rows on the compositor. A paint touches only rows that entered,
  * left or changed.
  */
-export function domPainter({ content, gutter, theme }: { content: HTMLElement; gutter: HTMLElement; theme: Theme }): Painter {
+export function domPainter({
+  content,
+  gutter,
+  theme,
+}: {
+  content: HTMLElement
+  gutter: HTMLElement
+  theme: Theme
+}): Painter {
   const rows = new Map<number, Mounted>()
   const spare: Mounted[] = []
 
@@ -31,11 +44,20 @@ export function domPainter({ content, gutter, theme }: { content: HTMLElement; g
     number.className = 'cv-number'
     content.append(element)
     gutter.append(number)
-    return { element, number, line: -1, top: -1, key, current: false }
+    return {
+      element,
+      number,
+      line: -1,
+      top: -1,
+      key,
+      current: false,
+      highlighted: false,
+    }
   }
 
   function place(row: Mounted, line: number, y: number): void {
-    row.element.style.transform = row.number.style.transform = `translateY(${y}px)`
+    row.element.style.transform =
+      row.number.style.transform = `translateY(${y}px)`
     if (row.line !== line) row.number.textContent = String(line + 1)
     row.line = line
     row.top = y
@@ -68,19 +90,48 @@ export function domPainter({ content, gutter, theme }: { content: HTMLElement; g
           row.current = current
           row.number.classList.toggle('cv-current', current)
         }
+        const highlighted = frame.highlightLine === line
+        if (row.highlighted !== highlighted) {
+          row.highlighted = highlighted
+          row.element.classList.toggle('cv-target', highlighted)
+          if (highlighted) {
+            row.element.dataset.line = String(line + 1)
+            row.element.setAttribute('aria-current', 'location')
+          } else {
+            delete row.element.dataset.line
+            row.element.removeAttribute('aria-current')
+          }
+        }
       }
       // Rows no line needs stay attached but out of sight for the next scroll.
-      for (const row of spare) if (row.line >= 0) { row.element.style.transform = row.number.style.transform = 'translateY(-99px)'; row.line = -1 }
+      for (const row of spare)
+        if (row.line >= 0) {
+          row.element.style.transform = row.number.style.transform =
+            'translateY(-99px)'
+          row.line = -1
+          if (row.highlighted) {
+            row.highlighted = false
+            row.element.classList.remove('cv-target')
+            delete row.element.dataset.line
+            row.element.removeAttribute('aria-current')
+          }
+        }
     },
     dispose() {
-      for (const row of [...rows.values(), ...spare]) { row.element.remove(); row.number.remove() }
+      for (const row of [...rows.values(), ...spare]) {
+        row.element.remove()
+        row.number.remove()
+      }
       rows.clear()
     },
   } satisfies Painter
 }
 
 /** html renders a row's tokens as spans. Plain text gets no span. */
-export function html({ text, tokens, depth, marks }: Row, depths: string[]): string {
+export function html(
+  { text, tokens, depth, marks }: Row,
+  depths: string[],
+): string {
   let out = ''
   let from = 0
   let markByCol: Map<number, string> | null = null
@@ -92,11 +143,15 @@ export function html({ text, tokens, depth, marks }: Row, depths: string[]): str
     const end = tokens[i]
     const kind = tokens[i + 1]
     const raw = text.slice(from, end)
-    const safe = /[&<>]/.test(raw) ? raw.replace(/[&<>]/g, (c) => escapes[c]) : raw
+    const safe = /[&<>]/.test(raw)
+      ? raw.replace(/[&<>]/g, (c) => escapes[c])
+      : raw
     if (kind === Kind.Open || kind === Kind.Close) {
       if (kind === Kind.Close) depth = Math.max(0, depth - 1)
       const color = markByCol?.get(from)
-      out += color ? `<b style="color:${color}">${safe}</b>` : `<i class="d${depth % depths.length}">${safe}</i>`
+      out += color
+        ? `<b style="color:${color}">${safe}</b>`
+        : `<i class="d${depth % depths.length}">${safe}</i>`
       if (kind === Kind.Open) depth++
     } else out += kind === Kind.Text ? safe : `<i class="k${kind}">${safe}</i>`
     from = end

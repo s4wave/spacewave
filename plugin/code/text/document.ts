@@ -33,7 +33,8 @@ export function endOf(at: Pos, text: string): Pos {
   const last = text.lastIndexOf('\n')
   if (last < 0) return { line: at.line, col: at.col + text.length }
   let lines = 0
-  for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) lines++
+  for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1))
+    lines++
   return { line: at.line + lines, col: text.length - last - 1 }
 }
 
@@ -58,6 +59,11 @@ export class TextDocument {
     this.lines = text.split(/\r?\n/)
   }
 
+  /** dirty reports whether the document has un-undone edits since creation. */
+  get dirty(): boolean {
+    return this.undos.length > 0 || (this.open?.edits.length ?? 0) > 0
+  }
+
   /** text joins the file, for a save. */
   text(): string {
     return this.lines.join(this.eol)
@@ -72,12 +78,16 @@ export class TextDocument {
   /** clamp moves a position onto the text. */
   clamp(pos: Pos): Pos {
     const line = Math.max(0, Math.min(pos.line, this.lines.length - 1))
-    return { line, col: Math.max(0, Math.min(pos.col, this.lines[line].length)) }
+    return {
+      line,
+      col: Math.max(0, Math.min(pos.col, this.lines[line].length)),
+    }
   }
 
   /** slice returns the text between two positions. */
   slice(from: Pos, to: Pos): string {
-    if (from.line === to.line) return this.lines[from.line].slice(from.col, to.col)
+    if (from.line === to.line)
+      return this.lines[from.line].slice(from.col, to.col)
     const parts = this.lines.slice(from.line, to.line + 1)
     parts[0] = parts[0].slice(from.col)
     parts[parts.length - 1] = parts[parts.length - 1].slice(0, to.col)
@@ -101,13 +111,16 @@ export class TextDocument {
 
   /** replace edits a range and returns where the inserted text ends. */
   replace(from: Pos, to: Pos, inserted: string): Pos {
-    const normalized = inserted.includes('\r') ? inserted.replace(/\r\n?/g, '\n') : inserted
+    const normalized = inserted.includes('\r')
+      ? inserted.replace(/\r\n?/g, '\n')
+      : inserted
     const removed = this.slice(from, to)
     const end = endOf(from, normalized)
     if (removed === normalized) return end
     const alone = !this.open
     this.begin(from)
     this.record({ at: from, removed, inserted: normalized })
+    this.open!.after = end
     this.apply(from, to, normalized)
     if (alone) this.commit(end)
     return end
@@ -118,26 +131,28 @@ export class TextDocument {
 
   /** undo reverts one step and returns the cursor from before it. */
   undo(): Pos | null {
+    if (this.open) this.commit(this.open.after)
     const step = this.undos.pop()
     if (!step) return null
+    this.redos.push(step)
+    this.top = Math.min(...step.edits.map((e) => e.at.line))
     for (let i = step.edits.length - 1; i >= 0; i--) {
       const { at, removed, inserted } = step.edits[i]
       this.apply(at, endOf(at, inserted), removed)
     }
-    this.redos.push(step)
-    this.top = Math.min(...step.edits.map((e) => e.at.line))
     return step.before
   }
 
   /** redo applies one undone step again and returns the cursor after it. */
   redo(): Pos | null {
+    if (this.open) this.commit(this.open.after)
     const step = this.redos.pop()
     if (!step) return null
+    this.undos.push(step)
+    this.top = Math.min(...step.edits.map((e) => e.at.line))
     for (const { at, removed, inserted } of step.edits) {
       this.apply(at, endOf(at, removed), inserted)
     }
-    this.undos.push(step)
-    this.top = Math.min(...step.edits.map((e) => e.at.line))
     return step.after
   }
 
@@ -145,7 +160,11 @@ export class TextDocument {
   private record(edit: Edit): void {
     const edits = this.open!.edits
     const last = edits.at(-1)
-    if (last && !edit.removed && comparePos(endOf(last.at, last.inserted), edit.at) === 0) {
+    if (
+      last &&
+      !edit.removed &&
+      comparePos(endOf(last.at, last.inserted), edit.at) === 0
+    ) {
       last.inserted += edit.inserted
       return
     }
@@ -174,7 +193,12 @@ export class TextDocument {
 }
 
 /** spliceLines splices without spreading, which overflows the stack on a large paste. */
-export function spliceLines<T>(array: T[], at: number, removed: number, fresh: T[]): void {
+export function spliceLines<T>(
+  array: T[],
+  at: number,
+  removed: number,
+  fresh: T[],
+): void {
   if (fresh.length < 10_000) {
     array.splice(at, removed, ...fresh)
     return

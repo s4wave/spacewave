@@ -34,6 +34,8 @@ export interface Frame {
   height: number
   gutter: number
   current: number
+  /** highlightLine is a 0-based target line to mark with data-line and aria-current, or -1. */
+  highlightLine?: number
   /** top returns where a line starts, in pixels. */
   top(line: number): number
   row(line: number): Row

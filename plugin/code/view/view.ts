@@ -24,6 +24,10 @@ export interface ViewOptions {
   wrap?: boolean
   /** tabSize is the visual width of a tab stop in columns (default 4). */
   tabSize?: number
+  /** ariaLabel sets the accessible label on the code surface. */
+  ariaLabel?: string
+  /** highlightLine is a 1-based line number to jump to, center, and mark. */
+  highlightLine?: number
 }
 
 /** View shows an Editor in an element. It owns scrolling, the pointer and the input proxy. */
@@ -55,6 +59,8 @@ export class View {
   private enclosingLine = -1
   private enclosingCol = -1
   private enclosingCache = new Map<number, { col: number; color: string }[]>()
+  private highlightLine = -1
+  private centerLine = -1
   /** paints counts paints, for tests. */
   paints = 0
   /** enclosingScans counts bracket scans, for tests. */
@@ -84,15 +90,22 @@ export class View {
     this.current.className = 'cv-line'
     this.text.className = 'cv-text'
     this.gutter.className = 'cv-gutter'
+    this.gutter.setAttribute('aria-hidden', 'true')
     this.cursor.className = 'cv-cursor'
     input.className = 'cv-input'
-    input.setAttribute('aria-label', 'File contents')
+    if (editor.readOnly && options.ariaLabel) {
+      this.text.setAttribute('aria-label', options.ariaLabel)
+      input.setAttribute('aria-label', `${options.ariaLabel} (read-only)`)
+    } else {
+      input.setAttribute('aria-label', options.ariaLabel ?? 'File contents')
+    }
     input.setAttribute('aria-multiline', 'true')
+    input.setAttribute('aria-readonly', String(editor.readOnly))
     input.setAttribute('autocapitalize', 'off')
     input.setAttribute('autocomplete', 'off')
     input.setAttribute('autocorrect', 'off')
     input.spellcheck = false
-    input.readOnly = editor.readOnly
+    this.syncInputReadOnly()
     this.setTheme(theme)
     space.append(
       this.current,
@@ -151,6 +164,11 @@ export class View {
     input.addEventListener('focus', () => root.classList.add('cv-focus'))
     input.addEventListener('blur', () => root.classList.remove('cv-focus'))
 
+    // Jump to any requested 1-based target line before the first paint.
+    if (options.highlightLine !== undefined) {
+      this.setHighlightLine(options.highlightLine)
+    }
+
     // Size and paint now, so the first frame already shows text.
     const box = scroller.getBoundingClientRect()
     this.width = scroller.clientWidth || box.width
@@ -169,6 +187,35 @@ export class View {
 
   focus(): void {
     this.input.focus({ preventScroll: true })
+  }
+
+  /** setReadOnly updates read-only state in place without replacing the editor. */
+  setReadOnly(readOnly: boolean): void {
+    this.editor.readOnly = readOnly
+    this.input.setAttribute('aria-readonly', String(readOnly))
+    this.syncInputReadOnly()
+    this.editor.changed()
+  }
+
+  /** syncInputReadOnly keeps the hidden proxy writable during search or command entry. */
+  syncInputReadOnly(): void {
+    const mode = this.editor.keymap?.mode ?? ''
+    const prompt = mode === 'search' || mode === 'command'
+    this.input.readOnly = this.editor.readOnly && !prompt
+  }
+
+  /** setHighlightLine marks and centers a 1-based line number, or clears the mark when undefined. */
+  setHighlightLine(line: number | undefined): void {
+    const target =
+      line && line >= 1 && line <= this.editor.doc.lines.length ? line - 1 : -1
+    if (target === this.highlightLine) return
+    this.highlightLine = target
+    this.centerLine = target
+    if (target >= 0) {
+      this.editor.move({ line: target, col: 0 })
+    } else {
+      this.schedule()
+    }
   }
 
   private setTheme(theme: Theme): void {
@@ -219,6 +266,15 @@ export class View {
     let left = scroller.scrollLeft
     const { x, row } = layout.place(head.line, head.col)
     const y = (layout.top(head.line) + row) * metrics.height
+    if (this.centerLine >= 0) {
+      const targetY =
+        layout.top(Math.min(this.centerLine, count - 1)) * metrics.height
+      top = Math.max(
+        0,
+        targetY - Math.floor(Math.max(0, this.height - metrics.height) / 2),
+      )
+      if (this.height > 0) this.centerLine = -1
+    }
     if (editor.scrollTo !== null) {
       top =
         layout.top(Math.max(0, Math.min(editor.scrollTo, count - 1))) *
@@ -282,6 +338,8 @@ export class View {
       height: this.height,
       gutter: gutterWidth,
       current: head.line,
+      highlightLine: this.highlightLine,
+
       top: (line) => layout.top(line) * metrics.height,
       row: (line) => {
         const tokens: Tokens = []
@@ -445,6 +503,8 @@ export class View {
         : ''
     if (cursor.textContent !== under)
       cursor.textContent = under === '\t' ? '' : under
+    this.syncInputReadOnly()
+
     // A screen reader reads the current line from the input it is focused on.
     if (
       !this.composing &&
@@ -530,9 +590,18 @@ export class View {
   }
 
   private keydown(event: KeyboardEvent): void {
-    if (event.isComposing || this.composing) return
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      this.composing ||
+      event.key === 'Process' ||
+      event.keyCode === 229
+    ) {
+      return
+    }
     const key = keyName(event)
     if (!this.editor.keymap.key(key)) return
+    this.syncInputReadOnly()
     event.preventDefault()
     event.stopPropagation()
   }
@@ -545,6 +614,8 @@ export class View {
     if (event.inputType === 'insertLineBreak') this.editor.keymap.key('Enter')
     if (event.inputType === 'deleteContentBackward')
       this.editor.keymap.key('Backspace')
+    if (event.inputType === 'deleteContentForward')
+      this.editor.keymap.key('Delete')
   }
 
   private copy(event: ClipboardEvent): boolean {
@@ -585,8 +656,8 @@ let measurer: CanvasRenderingContext2D | null = null
 
 /** measure returns the width of text the cell grid cannot place. */
 function measure(text: string, tabSize: number): number {
-  measurer ??= document.createElement('canvas').getContext('2d')!
-  measurer.font = `${metrics.size}px ${metrics.font}`
+  measurer ??= document.createElement('canvas').getContext('2d')
+  if (measurer) measurer.font = `${metrics.size}px ${metrics.font}`
   let width = 0
   for (const [i, part] of text.split('\t').entries()) {
     if (i)
@@ -594,7 +665,9 @@ function measure(text: string, tabSize: number): number {
         (Math.floor(width / metrics.width / tabSize + 0.001) + 1) *
         tabSize *
         metrics.width
-    width += measurer.measureText(part).width
+    width += measurer
+      ? measurer.measureText(part).width
+      : part.length * metrics.width
   }
   return width
 }

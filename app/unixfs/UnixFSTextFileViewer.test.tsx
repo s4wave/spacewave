@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -9,6 +10,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { FSHandle } from '@s4wave/sdk/unixfs/handle.js'
 import { toast } from '@s4wave/web/ui/toast.js'
+import { atom, StateNamespaceProvider } from '@s4wave/web/state/persist.js'
+import { CodeEditorSection } from '@s4wave/app/session/dashboard/CodeEditorSection.js'
 import { UnixFSTextFileViewer } from './UnixFSTextFileViewer.js'
 
 vi.mock('@s4wave/web/ui/toast.js', () => ({
@@ -131,10 +134,47 @@ function rootResource(
   }
 }
 
-// typeInto replaces the draft's text.
+// draftText returns the rendered text lines of the active draft CodeView.
+function draftText(): string {
+  const input = screen.getByRole('textbox', { name: 'File contents' })
+  const root = input.closest('.cv')
+  const rows = root?.querySelectorAll('.cv-text .cv-row') ?? []
+  return Array.from(rows)
+    .map((row) => row.textContent ?? '')
+    .join('\n')
+}
+
+// typeInto selects all text in the active CodeView draft and replaces it via beforeinput.
 function typeInto(text: string) {
-  fireEvent.change(screen.getByRole('textbox', { name: 'File contents' }), {
-    target: { value: text },
+  const input = screen.getByRole('textbox', { name: 'File contents' })
+  input.focus()
+  fireEvent.keyDown(input, { key: 'a', metaKey: true })
+  act(() => {
+    input.dispatchEvent(
+      new InputEvent('beforeinput', {
+        bubbles: true,
+        cancelable: true,
+        inputType: 'insertText',
+        data: text,
+      }),
+    )
+  })
+}
+
+// appendInto appends text at the end of the active CodeView draft via beforeinput.
+function appendInto(text: string) {
+  const input = screen.getByRole('textbox', { name: 'File contents' })
+  input.focus()
+  fireEvent.keyDown(input, { key: 'ArrowDown', metaKey: true })
+  act(() => {
+    input.dispatchEvent(
+      new InputEvent('beforeinput', {
+        bubbles: true,
+        cancelable: true,
+        inputType: 'insertText',
+        data: text,
+      }),
+    )
   })
 }
 
@@ -227,9 +267,7 @@ describe('UnixFS text editing', () => {
       version: versionOf('accepted'),
     })
     expect((await screen.findByRole('alert')).textContent).toContain('offline')
-    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(
-      'unsaved',
-    )
+    await waitFor(() => expect(draftText()).toBe('unsaved'))
     fireEvent.click(screen.getByRole('button', { name: 'Discard edits' }))
     expect(screen.getByText('accepted')).toBeDefined()
 
@@ -302,7 +340,7 @@ describe('UnixFS text editing', () => {
     expect(screen.getByRole('textbox', { name: 'File contents' })).toBe(
       textarea,
     )
-    expect((textarea as HTMLTextAreaElement).value).toBe('my edits')
+    await waitFor(() => expect(draftText()).toBe('my edits'))
   })
 
   it('never offers a plain Save over another writer', async () => {
@@ -325,9 +363,7 @@ describe('UnixFS text editing', () => {
       'Another writer saved this file after you began editing.',
     )
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
-    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(
-      'mine',
-    )
+    await waitFor(() => expect(draftText()).toBe('mine'))
 
     // Show theirs shows the other writer's text, then Back to my edits returns
     // to the draft.
@@ -367,9 +403,7 @@ describe('UnixFS text editing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show theirs' }))
     expect(screen.getByLabelText('Their version').textContent).toBe('theirs')
     fireEvent.click(screen.getByRole('button', { name: 'Back to my edits' }))
-    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(
-      'mine',
-    )
+    await waitFor(() => expect(draftText()).toBe('mine'))
   })
 
   it('recreates a file another writer removed before a plain Save', async () => {
@@ -424,9 +458,7 @@ describe('UnixFS text editing', () => {
       screen.getByRole('button', { name: 'Save over theirs' }),
     ).toBeDefined()
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
-    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(
-      'mine',
-    )
+    await waitFor(() => expect(draftText()).toBe('mine'))
 
     // Read again brings their version.
     diskHolds('theirs')
@@ -525,9 +557,7 @@ describe('UnixFS text editing', () => {
     expect((await screen.findByRole('alert')).textContent).toContain(
       'the save returned no version',
     )
-    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(
-      'mine',
-    )
+    await waitFor(() => expect(draftText()).toBe('mine'))
   })
 
   it('shows a save over theirs past their version read back before it', async () => {
@@ -605,8 +635,7 @@ describe('UnixFS text editing', () => {
       />,
     )
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
-    const box = screen.getByRole('textbox', { name: 'File contents' })
-    typeInto((box as HTMLTextAreaElement).value + 'third\n')
+    appendInto('third\n')
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     // The upload keeps the mark and the CRLF lines, and the next draft
@@ -624,5 +653,363 @@ describe('UnixFS text editing', () => {
           .getAttribute('aria-disabled'),
       ).toBeNull(),
     )
+  })
+})
+
+describe('UnixFSTextFileViewer CodeView integration', () => {
+  it('jumps to and marks the requested 1-based line in read mode', async () => {
+    readsText('alpha\nbeta\ngamma\ndelta')
+    const { container } = render(
+      <UnixFSTextFileViewer
+        rootHandle={rootResource()}
+        path="/example.ts"
+        line={3}
+      />,
+    )
+
+    await waitFor(() => {
+      const target = container.querySelector('[data-line="3"]')
+      expect(target).not.toBeNull()
+      expect(target?.getAttribute('aria-current')).toBe('location')
+      expect(target?.textContent).toBe('gamma')
+    })
+  })
+
+  it('preserves the draft Editor and undo history across Show theirs and Back to my edits', async () => {
+    readsText('original')
+    const root = rootResource()
+    const view = render(
+      <UnixFSTextFileViewer rootHandle={root} path="/notes.md" />,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    const input = screen.getByRole('textbox', { name: 'File contents' })
+    typeInto('mine')
+    await waitFor(() => expect(draftText()).toBe('mine'))
+
+    // Another writer saves while editing.
+    readsText('theirs')
+    view.rerender(<UnixFSTextFileViewer rootHandle={root} path="/notes.md" />)
+    await screen.findByText(
+      'Another writer saved this file after you began editing.',
+    )
+
+    // Toggle Show theirs, then Back to my edits: same input node and undo stack survive.
+    fireEvent.click(screen.getByRole('button', { name: 'Show theirs' }))
+    expect(screen.getByLabelText('Their version').textContent).toBe('theirs')
+    fireEvent.click(screen.getByRole('button', { name: 'Back to my edits' }))
+    expect(screen.getByRole('textbox', { name: 'File contents' })).toBe(input)
+    await waitFor(() => expect(draftText()).toBe('mine'))
+
+    // Undo restores the original content and clears dirty state.
+    fireEvent.keyDown(input, { key: 'z', metaKey: true })
+    await waitFor(() => expect(draftText()).toBe('original'))
+    expect(
+      screen.queryByRole('button', { name: 'Save over theirs' }),
+    ).toBeNull()
+    expect(screen.getByRole('button', { name: 'Done' })).toBeDefined()
+  })
+
+  it('opens in-viewer Cmd/Ctrl+F search, steps matches, and closes on Escape', async () => {
+    readsText('first match\nmiddle line\nsecond match')
+    render(
+      <UnixFSTextFileViewer rootHandle={rootResource()} path="/search.ts" />,
+    )
+
+    const input = await screen.findByRole('textbox', { name: 'File contents' })
+    fireEvent.keyDown(input, { key: 'f', ctrlKey: true })
+
+    const findBox = await screen.findByRole('searchbox', {
+      name: 'Find in file',
+    })
+    fireEvent.change(findBox, { target: { value: 'match' } })
+    await screen.findByText('1 of 2')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next match' }))
+    await screen.findByText('2 of 2')
+
+    fireEvent.keyDown(findBox, { key: 'Escape' })
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('searchbox', { name: 'Find in file' }),
+      ).toBeNull(),
+    )
+  })
+
+  it('starts with Vim mode off and lazy-loads Vim only when the account setting turns on', async () => {
+    const stateRoot = atom<Record<string, unknown>>({})
+    readsText('alpha\nbeta')
+    const view = render(
+      <StateNamespaceProvider rootAtom={stateRoot}>
+        <UnixFSTextFileViewer rootHandle={rootResource()} path="/main.ts" />
+      </StateNamespaceProvider>,
+    )
+
+    await screen.findByText('alpha')
+    expect(screen.queryByTestId('code-vim-mode')).toBeNull()
+
+    // Turning on the account preference lazy-loads @s4wave/code/vim and shows NORMAL mode.
+    stateRoot.set({ session: { 'code-editor': { vimMode: true } } })
+    view.rerender(
+      <StateNamespaceProvider rootAtom={stateRoot}>
+        <UnixFSTextFileViewer rootHandle={rootResource()} path="/main.ts" />
+      </StateNamespaceProvider>,
+    )
+
+    await waitFor(() =>
+      expect(screen.getByTestId('code-vim-mode').textContent).toContain(
+        'NORMAL',
+      ),
+    )
+
+    // Entering Edit and pressing i switches to INSERT mode and updates the ViewerBar badge.
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    const input = screen.getByRole('textbox', { name: 'File contents' })
+    await waitFor(() =>
+      expect(screen.getByTestId('code-vim-mode').textContent).toContain(
+        'NORMAL',
+      ),
+    )
+    fireEvent.keyDown(input, { key: 'i' })
+    await waitFor(() =>
+      expect(screen.getByTestId('code-vim-mode').textContent).toContain(
+        'INSERT',
+      ),
+    )
+    fireEvent.keyDown(input, { key: 'Escape' })
+    await waitFor(() =>
+      expect(screen.getByTestId('code-vim-mode').textContent).toContain(
+        'NORMAL',
+      ),
+    )
+  })
+
+  it('scopes Spacemacs spectrum styling strictly to the code surface', async () => {
+    readsText('const x = 1')
+    const { container } = render(
+      <UnixFSTextFileViewer rootHandle={rootResource()} path="/scoped.ts" />,
+    )
+
+    await waitFor(() =>
+      expect(container.querySelector('.cv-text')?.textContent).toBe(
+        'const x = 1',
+      ),
+    )
+    expect(container.querySelectorAll('.cv-row i').length).toBeGreaterThan(0)
+    const codeRoot = container.querySelector('.cv') as HTMLElement | null
+    expect(codeRoot).not.toBeNull()
+    expect(codeRoot?.style.getPropertyValue('--cv-background')).toBe('#222222')
+    const header = container.querySelector('header')
+    expect(header?.style.getPropertyValue('--cv-background') ?? '').toBe('')
+  })
+
+  it('commits IME composition cleanly without double-firing through KeyDispatcher', async () => {
+    readsText('hello')
+    render(<UnixFSTextFileViewer rootHandle={rootResource()} path="/ime.txt" />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    const input = screen.getByRole('textbox', { name: 'File contents' })
+    act(() => {
+      input.dispatchEvent(
+        new CompositionEvent('compositionstart', { bubbles: true }),
+      )
+      fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+      const end = new CompositionEvent('compositionend', {
+        bubbles: true,
+        data: '世界',
+      })
+      if (!end.data) Object.defineProperty(end, 'data', { value: '世界' })
+      input.dispatchEvent(end)
+    })
+
+    await waitFor(() => expect(draftText()).toBe('世界hello'))
+  })
+
+  it('syncs the account CodeEditorSection Vim toggle with the viewer and keeps edits intact', async () => {
+    const stateRoot = atom<Record<string, unknown>>({})
+    readsText('hello')
+    render(
+      <StateNamespaceProvider rootAtom={stateRoot}>
+        <CodeEditorSection />
+        <UnixFSTextFileViewer rootHandle={rootResource()} path="/app.ts" />
+      </StateNamespaceProvider>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    typeInto('draft text')
+    await waitFor(() => expect(draftText()).toBe('draft text'))
+    expect(screen.queryByTestId('code-vim-mode')).toBeNull()
+
+    // Toggle Vim on from the account settings section without losing the draft.
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Turn on Vim keybindings' }),
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId('code-vim-mode').textContent).toContain(
+        'NORMAL',
+      ),
+    )
+    await waitFor(() => expect(draftText()).toBe('draft text'))
+
+    // Toggle Vim back off and confirm the mode badge disappears while edits remain.
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Turn off Vim keybindings' }),
+    )
+    await waitFor(() =>
+      expect(screen.queryByTestId('code-vim-mode')).toBeNull(),
+    )
+    await waitFor(() => expect(draftText()).toBe('draft text'))
+  })
+
+  it('does not re-render React on steady-state keystrokes after the first dirty transition', async () => {
+    let barRenders = 0
+    readsText('hello')
+    render(
+      <UnixFSTextFileViewer
+        rootHandle={rootResource()}
+        path="/fast.ts"
+        renderBar={(presses) => {
+          barRenders++
+          return <div>{presses}</div>
+        }}
+      />,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    const input = screen.getByRole('textbox', { name: 'File contents' })
+    // First edit transitions clean -> dirty (triggers one render for Save button).
+    act(() => {
+      input.dispatchEvent(
+        new InputEvent('beforeinput', {
+          bubbles: true,
+          cancelable: true,
+          inputType: 'insertText',
+          data: 'a',
+        }),
+      )
+    })
+    const rendersAfterFirstEdit = barRenders
+
+    // Subsequent edits keep dirty === true and trigger zero React re-renders.
+    for (const ch of ['b', 'c', 'd', 'e', 'f']) {
+      act(() => {
+        input.dispatchEvent(
+          new InputEvent('beforeinput', {
+            bubbles: true,
+            cancelable: true,
+            inputType: 'insertText',
+            data: ch,
+          }),
+        )
+      })
+    }
+    expect(barRenders).toBe(rendersAfterFirstEdit)
+    await waitFor(() => expect(draftText()).toBe('abcdefhello'))
+  })
+
+  it('restores Save and dirty state when redoing after undoing back to clean', async () => {
+    readsText('original')
+    const upload = vi.fn().mockResolvedValue(writtenAt('mine'))
+    render(
+      <UnixFSTextFileViewer
+        rootHandle={rootResource(upload)}
+        path="/redo.txt"
+      />,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    const input = screen.getByRole('textbox', { name: 'File contents' })
+    typeInto('mine')
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDefined()
+
+    // Undo back to clean: Save disappears and Done shows.
+    act(() => {
+      fireEvent.keyDown(input, { key: 'z', metaKey: true })
+    })
+    await waitFor(() => expect(draftText()).toBe('original'))
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Done' })).toBeDefined()
+
+    // Redo: Save reappears immediately and writes the redone text.
+    act(() => {
+      fireEvent.keyDown(input, { key: 'z', metaKey: true, shiftKey: true })
+    })
+    await waitFor(() => expect(draftText()).toBe('mine'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(1))
+    expect(await uploadedBytes(upload, 0)).toEqual(
+      new TextEncoder().encode('mine'),
+    )
+  })
+
+  it('commits an open Vim insert transaction before toggling Vim off so plain Undo stays in order', async () => {
+    const stateRoot = atom<Record<string, unknown>>({
+      session: { 'code-editor': { vimMode: true } },
+    })
+    readsText('base')
+    render(
+      <StateNamespaceProvider rootAtom={stateRoot}>
+        <CodeEditorSection />
+        <UnixFSTextFileViewer rootHandle={rootResource()} path="/vim-swap.ts" />
+      </StateNamespaceProvider>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    const input = screen.getByRole('textbox', { name: 'File contents' })
+    await waitFor(() =>
+      expect(screen.getByTestId('code-vim-mode').textContent).toContain(
+        'NORMAL',
+      ),
+    )
+
+    // Enter Vim INSERT mode (opens doc.open) and type without pressing Escape.
+    fireEvent.keyDown(input, { key: 'i' })
+    await waitFor(() =>
+      expect(screen.getByTestId('code-vim-mode').textContent).toContain(
+        'INSERT',
+      ),
+    )
+    act(() => {
+      input.dispatchEvent(
+        new InputEvent('beforeinput', {
+          bubbles: true,
+          cancelable: true,
+          inputType: 'insertText',
+          data: 'vim ',
+        }),
+      )
+    })
+    await waitFor(() => expect(draftText()).toBe('vim base'))
+
+    // Toggle Vim off while still in INSERT mode, then edit with PlainKeymap.
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Turn off Vim keybindings' }),
+    )
+    await waitFor(() =>
+      expect(screen.queryByTestId('code-vim-mode')).toBeNull(),
+    )
+    act(() => {
+      input.dispatchEvent(
+        new InputEvent('beforeinput', {
+          bubbles: true,
+          cancelable: true,
+          inputType: 'insertText',
+          data: 'plain ',
+        }),
+      )
+    })
+    await waitFor(() => expect(draftText()).toBe('vim plain base'))
+
+    // Undo removes the plain edit first, then the committed Vim insert, in exact reverse order.
+    act(() => {
+      fireEvent.keyDown(input, { key: 'z', metaKey: true })
+    })
+    await waitFor(() => expect(draftText()).toBe('vim base'))
+
+    act(() => {
+      fireEvent.keyDown(input, { key: 'z', metaKey: true })
+    })
+    await waitFor(() => expect(draftText()).toBe('base'))
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
   })
 })

@@ -58,7 +58,7 @@ interface Fixture {
 }
 
 const edit: TextFileEvent = { type: 'edit' }
-const type: TextFileEvent = { type: 'type', text: mine }
+const type: TextFileEvent = { type: 'type', dirty: true, rev: 1 }
 
 // fixtures are every state the viewer derives, built from its own events.
 const fixtures: Record<string, Fixture> = {

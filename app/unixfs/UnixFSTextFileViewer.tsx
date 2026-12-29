@@ -1,43 +1,75 @@
-import { useEffect, useReducer, useRef, type ReactNode } from 'react'
-import { LuFileText, LuLoader, LuPencil, LuSave, LuX } from 'react-icons/lu'
-import { useAbortSignal } from '@aptre/bldr-react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react'
+import {
+  LuChevronDown,
+  LuChevronUp,
+  LuFileText,
+  LuKeyboard,
+  LuLoader,
+  LuPencil,
+  LuSave,
+  LuSearch,
+  LuX,
+} from 'react-icons/lu'
+import { useAbortSignal, useLatestRef } from '@aptre/bldr-react'
 import {
   useResource,
   type Resource,
 } from '@aptre/bldr-sdk/hooks/useResource.js'
 
+import {
+  CodeView,
+  PlainKeymap,
+  type CodeViewStatus,
+  type Editor,
+  type Keymap,
+  type SearchStatus,
+  type View,
+} from '@s4wave/code/CodeView.js'
+import { languages } from '@s4wave/code/languages.js'
+import { CommandFocusContext } from '@s4wave/sdk/command/command.pb.js'
 import type {
   FSHandle,
   TreeUploadExpect,
   TreeUploadResult,
 } from '@s4wave/sdk/unixfs/handle.js'
 import { normalizeUnixFSLookupPath } from '@s4wave/sdk/unixfs/path.js'
+import { FocusContextProvider } from '@s4wave/web/command/FocusContext.js'
 import { useUnixFSHandle } from '@s4wave/web/hooks/useUnixFSHandle.js'
-import { Button } from '@s4wave/web/ui/button.js'
-import { cn } from '@s4wave/web/style/utils.js'
 import {
   ViewerBar,
   type ViewerBarAction,
 } from '@s4wave/web/object/ViewerBar.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
-import { UnixFSOfflineNote } from './UnixFSOfflineNote.js'
-import { useSaveHold } from '@s4wave/app/sobject/space-replay.js'
+import { cn } from '@s4wave/web/style/utils.js'
+import { Button } from '@s4wave/web/ui/button.js'
 import { toast } from '@s4wave/web/ui/toast.js'
+import { useSaveHold } from '@s4wave/app/sobject/space-replay.js'
 
+import { UnixFSOfflineNote } from './UnixFSOfflineNote.js'
+import { readTextContent } from './read-text-content.js'
 import {
   decodeText,
   deriveTextFileView,
   encodeText,
   initialTextFileState,
   reduceTextFile,
-  type TextContent,
   type BackRead,
+  type TextContent,
   type TextFileEvent,
   type TextFilePress,
   type TextFileView,
   type TextPreview,
 } from './text-file.js'
-import { readTextContent } from './read-text-content.js'
+import { useCodeVimMode, useLazyVimKeymap } from './useCodeVimMode.js'
 
 export interface UnixFSTextFileViewerProps {
   rootHandle: Resource<FSHandle>
@@ -73,6 +105,100 @@ function errorText(cause: unknown): string {
 /** baseName returns the last path segment. */
 function baseName(path: string): string {
   return path.split('/').filter(Boolean).pop() ?? path
+}
+
+// vimModeLabel formats a Vim keymap mode name for the Spacewave status chrome.
+function vimModeLabel(mode: string): string {
+  switch (mode) {
+    case 'normal':
+      return 'NORMAL'
+    case 'insert':
+      return 'INSERT'
+    case 'replace':
+      return 'REPLACE'
+    case 'visual':
+      return 'VISUAL'
+    case 'visual line':
+      return 'V-LINE'
+    case 'search':
+      return 'SEARCH'
+    case 'command':
+      return 'COMMAND'
+    default:
+      return ''
+  }
+}
+
+// barNote picks the bar's muted line: why a draft cannot save yet, else the
+// dirty mark, else why it is read-only, else what the file is.
+function barNote(
+  view: TextFileView,
+  dirty: boolean,
+  saveHold: string | null | undefined,
+  readOnly: string | undefined,
+  description: string | undefined,
+): string | undefined {
+  if (saveHold && view.state === 'editing') return saveHold
+  if (dirty) return 'Edited, not saved'
+  if (readOnly) return readOnly
+  return description
+}
+
+// buildPressActions maps the view's offered presses into ViewerBar actions.
+function buildPressActions(
+  view: TextFileView,
+  dirty: boolean,
+  saveHold: string | null | undefined,
+  dispatch: (event: TextFileEvent) => void,
+  onSave: (over: boolean) => void,
+): ViewerBarAction[] {
+  const pressAction: Record<TextFilePress, ViewerBarAction | null> = {
+    edit: {
+      id: 'edit',
+      label: 'Edit',
+      icon: <LuPencil />,
+      variant: 'primary',
+      onClick: () => view.state === 'shown' && dispatch({ type: 'edit' }),
+    },
+    save: {
+      id: 'save',
+      label: 'Save',
+      icon: <LuSave />,
+      variant: 'primary',
+      disabled: !!saveHold,
+      onClick: () => onSave(false),
+    },
+    saveover: {
+      id: 'save',
+      label: 'Save over theirs',
+      icon: <LuSave />,
+      variant: 'primary',
+      disabled: !!saveHold,
+      onClick: () => onSave(true),
+    },
+    saving: {
+      id: 'save',
+      label: 'Saving',
+      icon: <LuLoader className="motion-safe:animate-spin" />,
+      variant: 'primary',
+      disabled: true,
+      onClick: () => {},
+    },
+    discard: {
+      id: 'discard',
+      label: dirty ? 'Discard edits' : 'Done',
+      icon: <LuX />,
+      onClick: () => dispatch({ type: 'discard' }),
+    },
+    // Show theirs and Back to my edits sit in the changed notice.
+    theirs: null,
+    mine: null,
+  }
+  const presses =
+    view.state === 'shown' || view.state === 'editing' ? view.presses : []
+  return presses
+    .map((p) => pressAction[p])
+    .filter((a): a is ViewerBarAction => a !== null)
 }
 
 /**
@@ -140,11 +266,38 @@ const previewNote: Record<TextPreview, string> = {
   endings: 'This file mixes line endings, so you can’t edit it here.',
 }
 
+/** VimModeBadge renders the active Vim mode and any pending command text in Spacewave chrome. */
+function VimModeBadge({ status }: { status: CodeViewStatus }) {
+  const label = vimModeLabel(status.mode)
+  if (!label) return null
+  return (
+    <span
+      role="status"
+      data-testid="code-vim-mode"
+      className="bg-foreground/8 text-foreground text-metadata inline-flex shrink-0 items-center gap-1.5 rounded px-1.5 py-0.5 font-mono font-medium select-none"
+    >
+      <span>{label}</span>
+      {status.pending && (
+        <span className="text-foreground-alt max-w-40 truncate">
+          {status.pending}
+        </span>
+      )}
+    </span>
+  )
+}
+
 /** TextFilePresses draws the viewer's presses inside another component's bar. */
-function TextFilePresses({ actions }: { actions: ViewerBarAction[] }) {
-  if (actions.length === 0) return null
+function TextFilePresses({
+  actions,
+  badge,
+}: {
+  actions: ViewerBarAction[]
+  badge?: ReactNode
+}) {
+  if (actions.length === 0 && !badge) return null
   return (
     <div className="flex items-center gap-1">
+      {badge}
       {actions.map((a) => (
         <button
           key={a.id}
@@ -199,12 +352,22 @@ export function UnixFSTextFileViewer({
   // to the read in the reducer, and its abort, pressed when a save lands past
   // the read.
   const backRead = useRef<{ read: number; abort: AbortController } | null>(null)
+  // editorRef holds the live draft Editor so Save snapshots doc.text() once
+  // without copying the file string on every keystroke.
+  const editorRef = useRef<Editor | null>(null)
+  const draftDirtyRef = useRef(false)
 
   // Each landed read is the version a draft compares against, kept through a
   // later failed read.
   useEffect(() => {
     if (content.value) dispatch({ type: 'read', content: content.value })
   }, [content.value])
+
+  // Keep the latest committed draft dirty flag for the imperative edit callback.
+  const currentDraftDirty = state.draft?.dirty ?? false
+  useEffect(() => {
+    draftDirtyRef.current = currentDraftDirty
+  }, [currentDraftDirty])
 
   // Derive what the viewer draws from the read and the draft, and whether the
   // Space takes a save now from its watched replay state.
@@ -214,12 +377,22 @@ export function UnixFSTextFileViewer({
   // Submit only on a press, because reconnecting a Resource must not replay
   // a save.
   async function save(over: boolean) {
-    // Take the draft's text once, so typing after the press is not saved.
+    // Take the draft's text once from the live editor, so typing after the
+    // press is not saved and typing never copies the full file string.
     const root = rootHandle.value
     const draft = state.draft
-    if (!root || root.released || !draft || draft.saving || signal.aborted) {
+    const editor = editorRef.current
+    if (
+      !root ||
+      root.released ||
+      !draft ||
+      draft.saving ||
+      !editor ||
+      signal.aborted
+    ) {
       return
     }
+    const snapshot = editor.doc.text()
 
     // A plain Save expects the version the draft started from, and the store
     // refuses it inside the commit when another writer saved since.
@@ -231,7 +404,7 @@ export function UnixFSTextFileViewer({
     // Write the draft in the file's line endings, LF for a file that had no
     // line break, and remember the save as a read of those bytes decodes it,
     // so a later read of the saved version compares equal.
-    const data = encodeText(draft.text, draft.from.crlf)
+    const data = encodeText(snapshot, draft.from.crlf)
     const { text, crlf } = decodeText(data, false)
 
     // Hold the root until the Space decides the save, which waits while the
@@ -288,6 +461,52 @@ export function UnixFSTextFileViewer({
     }
   }
 
+  // Only report dirty transitions to the reducer so steady-state typing
+  // never triggers a React re-render.
+  const handleEditorEdit = useCallback((editor: Editor) => {
+    const dirty = editor.doc.dirty
+    if (dirty === draftDirtyRef.current) return
+    draftDirtyRef.current = dirty
+    dispatch({ type: 'type', dirty, rev: editor.doc.rev })
+  }, [])
+
+  // Wire the account Vim toggle and lazy-loaded Vim keymap; Vim stays off
+  // and unloaded until the user turns it on.
+  const [vimMode, setVimMode] = useCodeVimMode()
+  const commandContextRef = useLatestRef({ view, saveHold, save, dispatch })
+  const vimHost = useMemo(
+    () => ({
+      command(cmd: string): boolean {
+        const ctx = commandContextRef.current
+        if (ctx.view.state !== 'editing') return false
+        const { presses } = ctx.view
+        if (cmd === 'w' && !ctx.saveHold && presses.includes('save')) {
+          void ctx.save(false)
+          return true
+        }
+        if (cmd === 'w!' && !ctx.saveHold && presses.includes('saveover')) {
+          void ctx.save(true)
+          return true
+        }
+        if (cmd === 'q!' && presses.includes('discard')) {
+          ctx.dispatch({ type: 'discard' })
+          return true
+        }
+        if (
+          cmd === 'q' &&
+          !ctx.view.draft.dirty &&
+          presses.includes('discard')
+        ) {
+          ctx.dispatch({ type: 'discard' })
+          return true
+        }
+        return false
+      },
+    }),
+    [commandContextRef],
+  )
+  const { keymap: vimKeymap } = useLazyVimKeymap(vimMode, vimHost)
+
   return (
     <TextFileFrame
       view={view}
@@ -304,6 +523,11 @@ export function UnixFSTextFileViewer({
         const root = rootHandle.value
         if (root && !signal.aborted) void readBack(root, 'back-reading')
       }}
+      editorRef={editorRef}
+      onEditorEdit={handleEditorEdit}
+      keymap={vimKeymap}
+      vimMode={vimMode}
+      onToggleVimMode={setVimMode}
     />
   )
 }
@@ -321,6 +545,11 @@ export interface TextFileFrameProps {
   onSave: (over: boolean) => void
   retryRead: () => void
   readBack: () => void
+  editorRef?: RefObject<Editor | null>
+  onEditorEdit?: (editor: Editor) => void
+  keymap?: (editor: Editor) => Keymap
+  vimMode?: boolean
+  onToggleVimMode?: (enabled: boolean) => void
 }
 
 /**
@@ -339,72 +568,47 @@ export function TextFileFrame({
   onSave,
   retryRead,
   readBack,
+  editorRef,
+  onEditorEdit,
+  keymap,
+  vimMode = false,
+  onToggleVimMode,
 }: TextFileFrameProps) {
-  // Map each press the view offers to its bar action.
-  const dirty =
-    view.state === 'editing' && view.draft.text !== view.draft.from.text
-  const pressAction: Record<TextFilePress, ViewerBarAction | null> = {
-    edit: {
-      id: 'edit',
-      label: 'Edit',
-      icon: <LuPencil />,
-      variant: 'primary',
-      onClick: () => view.state === 'shown' && dispatch({ type: 'edit' }),
-    },
-    save: {
-      id: 'save',
-      label: 'Save',
-      icon: <LuSave />,
-      variant: 'primary',
-      disabled: !!saveHold,
-      onClick: () => onSave(false),
-    },
-    saveover: {
-      id: 'save',
-      label: 'Save over theirs',
-      icon: <LuSave />,
-      variant: 'primary',
-      disabled: !!saveHold,
-      onClick: () => onSave(true),
-    },
-    saving: {
-      id: 'save',
-      label: 'Saving',
-      icon: <LuLoader className="motion-safe:animate-spin" />,
-      variant: 'primary',
-      disabled: true,
-      onClick: () => {},
-    },
-    discard: {
-      id: 'discard',
-      label: dirty ? 'Discard edits' : 'Done',
-      icon: <LuX />,
-      onClick: () => dispatch({ type: 'discard' }),
-    },
-    // Show theirs and Back to my edits sit in the changed notice.
-    theirs: null,
-    mine: null,
-  }
-  const presses =
-    view.state === 'shown' || view.state === 'editing' ? view.presses : []
-  const actions = presses
-    .map((p) => pressAction[p])
-    .filter((a): a is ViewerBarAction => a !== null)
+  const [codeStatus, setCodeStatus] = useState<CodeViewStatus | null>(null)
+  const hasCodeSurface =
+    view.state === 'editing' ||
+    (view.state === 'shown' && (view.preview !== null || view.text !== ''))
+  const activeStatus = hasCodeSurface ? codeStatus : null
+  const dirty = view.state === 'editing' && view.draft.dirty
 
-  // Pick the bar's line: why a draft cannot save yet, else the dirty mark,
-  // else why it is read-only, else what the file is.
-  let note = description
-  if (readOnly) note = readOnly
-  if (dirty) note = 'Edited, not saved'
-  if (saveHold && view.state === 'editing') note = saveHold
+  // Build bar presses and append the overflow Vim mode toggle for ViewerBar.
+  const actions = buildPressActions(view, dirty, saveHold, dispatch, onSave)
+  const barActions: ViewerBarAction[] = onToggleVimMode
+    ? [
+        ...actions,
+        {
+          id: 'vim-mode',
+          label: vimMode ? 'Turn off Vim mode' : 'Turn on Vim mode',
+          icon: <LuKeyboard />,
+          fold: 'menu',
+          onClick: () => onToggleVimMode(!vimMode),
+        },
+      ]
+    : actions
+
+  // Render the Spacewave bar header with dirty status and optional Vim mode badge.
+  const note = barNote(view, dirty, saveHold, readOnly, description)
+  const modeBadge =
+    vimMode && activeStatus ? <VimModeBadge status={activeStatus} /> : undefined
   const head = renderBar ? (
-    renderBar(<TextFilePresses actions={actions} />)
+    renderBar(<TextFilePresses actions={actions} badge={modeBadge} />)
   ) : (
     <ViewerBar
       icon={<LuFileText />}
       title={baseName(path)}
+      state={modeBadge}
       description={note}
-      actions={actions}
+      actions={barActions}
     />
   )
 
@@ -413,14 +617,19 @@ export function TextFileFrame({
       {head}
       <TextFileBody
         view={view}
+        path={path}
         readOnly={readOnly}
         line={line}
         retryRead={retryRead}
         readBack={readBack}
-        onType={(text) => dispatch({ type: 'type', text })}
         saveHold={saveHold}
         onSave={onSave}
         onTheirs={(show) => dispatch({ type: 'theirs', show })}
+        editorRef={editorRef}
+        onEditorEdit={onEditorEdit}
+        keymap={keymap}
+        status={activeStatus}
+        onStatusChange={setCodeStatus}
       />
     </div>
   )
@@ -428,18 +637,121 @@ export function TextFileFrame({
 
 interface TextFileBodyProps {
   view: TextFileView
+  path: string
   readOnly?: string
   line?: number
   retryRead: () => void
   readBack: () => void
-  onType: (text: string) => void
   saveHold?: string | null
   onSave: (over: boolean) => void
   onTheirs: (show: boolean) => void
+  editorRef?: RefObject<Editor | null>
+  onEditorEdit?: (editor: Editor) => void
+  keymap?: (editor: Editor) => Keymap
+  status: CodeViewStatus | null
+  onStatusChange: (status: CodeViewStatus) => void
 }
 
-const textClass =
-  'text-foreground viewer-inset min-h-0 min-w-0 flex-1 overflow-auto font-mono text-xs whitespace-pre-wrap max-sm:text-sm max-sm:leading-6 max-sm:break-words'
+/**
+ * CodeSearchBar renders the Spacewave-styled in-viewer find bar when
+ * PlainKeymap search is open, keeping Spacemacs spectrum colors scoped
+ * strictly to the code surface below it.
+ */
+function CodeSearchBar({
+  search,
+  editorRef,
+  viewRef,
+}: {
+  search: SearchStatus
+  editorRef: RefObject<Editor | null>
+  viewRef: RefObject<View | null>
+}) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    inputRef.current?.focus({ preventScroll: true })
+  }, [])
+
+  const plainKeymap = (): PlainKeymap | null => {
+    const km = editorRef.current?.keymap
+    return km instanceof PlainKeymap ? km : null
+  }
+
+  const countLabel = !search.query
+    ? ''
+    : search.total === 0
+      ? 'No matches'
+      : search.index >= 0
+        ? `${search.index + 1} of ${search.total}`
+        : `${search.total}+ matches`
+
+  return (
+    <search className={cn(rowClass, 'bg-background text-foreground')}>
+      <LuSearch aria-hidden className="text-foreground-alt size-3.5 shrink-0" />
+      <input
+        ref={inputRef}
+        type="search"
+        aria-label="Find in file"
+        placeholder="Find in file"
+        value={search.query}
+        onChange={(event) => plainKeymap()?.setSearch(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            plainKeymap()?.closeSearch()
+            viewRef.current?.focus()
+          } else if (event.key === 'Enter') {
+            event.preventDefault()
+            plainKeymap()?.stepSearch(event.shiftKey ? -1 : 1)
+          }
+        }}
+        className="text-foreground placeholder:text-foreground-alt/60 min-w-0 flex-1 bg-transparent text-xs focus-visible:outline-none"
+      />
+      {countLabel && (
+        <span
+          role="status"
+          className="text-foreground-alt shrink-0 text-xs tabular-nums select-none"
+        >
+          {countLabel}
+        </span>
+      )}
+      <Button
+        type="button"
+        variant="ghost"
+        size="iconXs"
+        aria-label="Previous match"
+        disabled={search.total === 0}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => plainKeymap()?.stepSearch(-1)}
+      >
+        <LuChevronUp className="size-3.5" />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="iconXs"
+        aria-label="Next match"
+        disabled={search.total === 0}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => plainKeymap()?.stepSearch(1)}
+      >
+        <LuChevronDown className="size-3.5" />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="iconXs"
+        aria-label="Close find"
+        onClick={() => {
+          plainKeymap()?.closeSearch()
+          viewRef.current?.focus()
+        }}
+      >
+        <LuX className="size-3.5" />
+      </Button>
+    </search>
+  )
+}
 
 /**
  * TheirsRow tells the person the viewer is reading the version that refused
@@ -480,12 +792,20 @@ function TextFileBody({ view, ...props }: TextFileBodyProps) {
 /** ReadBody draws the file as the read brings it, with no draft open. */
 function ReadBody({
   view,
+  path,
   readOnly,
   line,
   retryRead,
+  keymap,
+  status,
+  onStatusChange,
 }: Omit<TextFileBodyProps, 'view'> & {
   view: Exclude<TextFileView, { state: 'editing' }>
 }) {
+  const language = useMemo(() => languages.forPath(path), [path])
+  const readEditorRef = useRef<Editor | null>(null)
+  const readViewRef = useRef<View | null>(null)
+
   if (view.state === 'waiting') {
     return (
       <>
@@ -529,78 +849,54 @@ function ReadBody({
           Reading the file again
         </p>
       )}
-      <ReadText text={view.text} line={line} />
+      {status?.search && (
+        <CodeSearchBar
+          search={status.search}
+          editorRef={readEditorRef}
+          viewRef={readViewRef}
+        />
+      )}
+      <FocusContextProvider
+        focusContext={CommandFocusContext.EDITOR}
+        className="flex min-h-0 flex-1 flex-col"
+      >
+        <CodeView
+          text={view.text}
+          language={language}
+          readOnly
+          highlightLine={line}
+          keymap={keymap}
+          onStatusChange={onStatusChange}
+          editorRef={readEditorRef}
+          viewRef={readViewRef}
+        />
+      </FocusContextProvider>
     </>
   )
 }
 
-/**
- * ReadText draws the read file. With a line inside the text it marks that
- * line and scrolls it to the middle, as a link to one line of a file asks.
- */
-function ReadText({ text, line }: { text: string; line?: number }) {
-  const lineRef = useRef<HTMLSpanElement>(null)
-  const at = line ? lineRange(text, line) : null
-  const start = at?.start
-  useEffect(() => {
-    lineRef.current?.scrollIntoView({ block: 'center' })
-  }, [start])
-  if (!at) return <pre className={textClass}>{text}</pre>
-  return (
-    <pre className={textClass}>
-      {text.slice(0, Math.max(0, at.start - 1))}
-      <span
-        ref={lineRef}
-        data-line={line}
-        aria-current="location"
-        className="bg-brand/15 border-brand/60 block border-l-2"
-      >
-        {text.slice(at.start, at.end) || ' '}
-      </span>
-      {text.slice(at.end + 1)}
-    </pre>
-  )
-}
-
-/**
- * lineRange returns the offsets of a 1-based line without its newline, or
- * null when the text has fewer lines.
- */
-function lineRange(text: string, line: number) {
-  let start = 0
-  for (let n = 1; n < line; n++) {
-    const next = text.indexOf('\n', start)
-    if (next < 0) return null
-    start = next + 1
-  }
-  if (start >= text.length && line > 1) return null
-  const end = text.indexOf('\n', start)
-  return { start, end: end < 0 ? text.length : end }
-}
-
-/**
- * DraftBody draws an open draft. The draft stays in its textarea through every
- * read and save. Notices sit above the textarea so the element and its caret
- * never move to another node. The column scrolls so the textarea keeps a
- * usable height under the notices in a short pane.
- */
-function DraftBody({
+/** DraftNotices draws read, save, refusal, and concurrent-writer notices above the draft. */
+function DraftNotices({
   view,
   retryRead,
   readBack,
   saveHold,
   onSave,
   onTheirs,
-  onType,
-}: Omit<TextFileBodyProps, 'view'> & {
+}: {
   view: Extract<TextFileView, { state: 'editing' }>
+  retryRead: () => void
+  readBack: () => void
+  saveHold?: string | null
+  onSave: (over: boolean) => void
+  onTheirs: (show: boolean) => void
 }) {
   const { draft, changed, readError, theirsRead } = view
   const over = changed !== null
   const theirText = changed?.text ?? null
-  const showTheirs = draft.theirs && theirText !== null
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+    <div className="max-h-60 shrink-0 overflow-y-auto">
       {readError && (
         <>
           <UnixFSOfflineNote />
@@ -647,20 +943,95 @@ function DraftBody({
           )}
         </div>
       )}
-      {showTheirs && (
-        <pre aria-label="Their version" className={textClass}>
-          {theirText}
-        </pre>
-      )}
-      <textarea
-        aria-label="File contents"
-        hidden={showTheirs}
-        value={draft.text}
-        readOnly={!!draft.saving}
-        onChange={(event) => onType(event.target.value)}
-        spellCheck={false}
-        className="bg-background text-foreground viewer-inset min-h-11 min-w-0 flex-1 resize-none font-mono text-xs focus-visible:outline-none pointer-coarse:text-base pointer-coarse:leading-6"
+    </div>
+  )
+}
+
+/**
+ * DraftBody draws an open draft. The draft stays mounted in its CodeView
+ * through every read, save failure, refusal, and Show theirs toggle so cursor
+ * position, scroll offset, and undo history stay intact.
+ */
+function DraftBody({
+  view,
+  path,
+  retryRead,
+  readBack,
+  saveHold,
+  onSave,
+  onTheirs,
+  editorRef,
+  onEditorEdit,
+  keymap,
+  status,
+  onStatusChange,
+}: Omit<TextFileBodyProps, 'view'> & {
+  view: Extract<TextFileView, { state: 'editing' }>
+}) {
+  const language = useMemo(() => languages.forPath(path), [path])
+  const fallbackEditorRef = useRef<Editor | null>(null)
+  const activeEditorRef = editorRef ?? fallbackEditorRef
+  const draftViewRef = useRef<View | null>(null)
+  const { draft, changed } = view
+  const theirText = changed?.text ?? null
+  const showTheirs = draft.theirs && theirText !== null
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <DraftNotices
+        view={view}
+        retryRead={retryRead}
+        readBack={readBack}
+        saveHold={saveHold}
+        onSave={onSave}
+        onTheirs={onTheirs}
       />
+
+      {!showTheirs && status?.search && (
+        <CodeSearchBar
+          search={status.search}
+          editorRef={activeEditorRef}
+          viewRef={draftViewRef}
+        />
+      )}
+
+      <FocusContextProvider
+        focusContext={CommandFocusContext.EDITOR}
+        className="relative flex min-h-11 min-w-0 flex-1 flex-col"
+      >
+        {showTheirs && (
+          <div className="flex min-h-0 flex-1 flex-col">
+            <CodeView
+              text={theirText}
+              language={language}
+              readOnly
+              ariaLabel="Their version"
+              keymap={keymap}
+            />
+          </div>
+        )}
+        <div
+          aria-hidden={showTheirs || undefined}
+          inert={showTheirs || undefined}
+          className={cn(
+            'min-h-0 flex-1',
+            showTheirs
+              ? 'pointer-events-none invisible absolute inset-0'
+              : 'flex flex-col',
+          )}
+        >
+          <CodeView
+            text={draft.from.text}
+            language={language}
+            readOnly={!!draft.saving}
+            keymap={keymap}
+            onEdit={onEditorEdit}
+            onStatusChange={onStatusChange}
+            editorRef={activeEditorRef}
+            viewRef={draftViewRef}
+          />
+        </div>
+      </FocusContextProvider>
     </div>
   )
 }

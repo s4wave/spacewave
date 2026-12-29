@@ -95,7 +95,10 @@ export function changeOf(
  * brings another writer's text never replaces it.
  */
 export interface TextDraft {
-  text: string
+  // dirty reports whether the editor document differs from from.text.
+  dirty: boolean
+  // rev is the editor document's revision at the last reported edit.
+  rev: number
   // from is what the draft started from. A plain Save expects its version.
   from: TextContent
   // saving is the save in flight: a plain save, or Save over theirs.
@@ -141,7 +144,7 @@ export interface TextFileState {
 export type TextFileEvent =
   | { type: 'read'; content: TextContent }
   | { type: 'edit' }
-  | { type: 'type'; text: string }
+  | { type: 'type'; dirty: boolean; rev: number }
   | { type: 'save'; over: boolean }
   | { type: 'saved'; text: string; crlf: boolean; version: Uint8Array }
   | { type: 'save-failed'; error: string }
@@ -213,7 +216,8 @@ export function reduceTextFile(
       return {
         ...state,
         draft: {
-          text: state.seen.text,
+          dirty: false,
+          rev: 0,
           from: state.seen,
           saving: null,
           error: '',
@@ -224,7 +228,11 @@ export function reduceTextFile(
       }
     case 'type':
       if (!draft || draft.saving || draft.theirs) return state
-      return { ...state, draft: { ...draft, text: event.text } }
+      if (draft.dirty === event.dirty && draft.rev === event.rev) return state
+      return {
+        ...state,
+        draft: { ...draft, dirty: event.dirty, rev: event.rev },
+      }
     case 'save':
       // A plain Save never writes over a version another writer saved.
       if (!draft || draft.saving) return state
@@ -387,8 +395,7 @@ function draftPresses(
   // file changed, else Save. Then offer the theirs toggle once the other
   // writer's text is read, and Discard edits.
   const presses: TextFilePress[] = []
-  if (draft.text !== draft.from.text)
-    presses.push(changed ? 'saveover' : 'save')
+  if (draft.dirty) presses.push(changed ? 'saveover' : 'save')
   if (changed?.text != null) presses.push(draft.theirs ? 'mine' : 'theirs')
   presses.push('discard')
   return presses

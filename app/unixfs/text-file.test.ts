@@ -31,7 +31,7 @@ function replay(...events: TextFileEvent[]): TextFileState {
 const drafted: TextFileEvent[] = [
   { type: 'read', content: original },
   { type: 'edit' },
-  { type: 'type', text: 'mine' },
+  { type: 'type', dirty: true, rev: 1 },
 ]
 
 // viewOf derives the view over a landed read of the state's latest version.
@@ -66,7 +66,8 @@ describe('reduceTextFile', () => {
     // The draft stays, not saving, shows their text, and a second plain
     // Save is refused.
     expect(state.draft?.saving).toBeNull()
-    expect(state.draft?.text).toBe('mine')
+    expect(state.draft?.dirty).toBe(true)
+    expect(state.draft?.rev).toBe(1)
     const view = viewOf(state)
     expect(view.state === 'editing' && view.changed?.text).toBe('theirs')
     expect(reduceTextFile(state, { type: 'save', over: false })).toBe(state)
@@ -133,7 +134,7 @@ describe('reduceTextFile', () => {
 
     // A draft of the saved text offers a plain Save at once.
     const next = viewOf(
-      replay(...saved, { type: 'edit' }, { type: 'type', text: 'more' }),
+      replay(...saved, { type: 'edit' }, { type: 'type', dirty: true, rev: 1 }),
     )
     expect(next.state === 'editing' && next.presses).toEqual([
       'save',
@@ -164,7 +165,7 @@ describe('reduceTextFile', () => {
       { type: 'save', over: false },
       { type: 'saved', text: 'mine', crlf: false, version: v(3) },
       { type: 'edit' },
-      { type: 'type', text: 'more' },
+      { type: 'type', dirty: true, rev: 1 },
       { type: 'read', content: theirs },
     )
 
@@ -226,7 +227,7 @@ describe('reduceTextFile', () => {
     const state = replay(
       { type: 'read', content: read('a\nb\n', 1) },
       { type: 'edit' },
-      { type: 'type', text: 'a\nbX\n' },
+      { type: 'type', dirty: true, rev: 1 },
       { type: 'read', content: crlf },
     )
 
@@ -285,7 +286,7 @@ describe('reduceTextFile', () => {
     // Nor does the stale read land in a subsequent refusal's read back.
     const next: TextFileEvent[] = [
       { type: 'edit' },
-      { type: 'type', text: 'mine again' },
+      { type: 'type', dirty: true, rev: 1 },
       { type: 'save', over: false },
       { type: 'refused', read: 2 },
       { type: 'back-read', read: 1, content: read('theirs', 3) },
@@ -293,6 +294,24 @@ describe('reduceTextFile', () => {
     const again = next.reduce(reduceTextFile, saved)
     expect(again.back).toEqual({ state: 'reading', read: 2 })
     expect(again.seen?.version).toEqual(v(4))
+  })
+
+  it('tracks dirty and rev transitions without re-creating state when unchanged', () => {
+    // Editing starts clean at rev 0 and toggles dirty/rev on type events.
+    const opened = replay({ type: 'read', content: original }, { type: 'edit' })
+    expect(opened.draft).toMatchObject({ dirty: false, rev: 0 })
+
+    const dirty = reduceTextFile(opened, { type: 'type', dirty: true, rev: 1 })
+    expect(dirty.draft).toMatchObject({ dirty: true, rev: 1 })
+    expect(reduceTextFile(dirty, { type: 'type', dirty: true, rev: 1 })).toBe(
+      dirty,
+    )
+
+    // Undoing back to the original content clears dirty and hides Save.
+    const clean = reduceTextFile(dirty, { type: 'type', dirty: false, rev: 2 })
+    expect(clean.draft).toMatchObject({ dirty: false, rev: 2 })
+    const view = viewOf(clean)
+    expect(view.state === 'editing' && view.presses).toEqual(['discard'])
   })
 })
 

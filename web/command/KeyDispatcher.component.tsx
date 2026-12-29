@@ -101,6 +101,15 @@ export function KeyDispatcher({ children }: { children?: ReactNode }) {
       if (prefixRef.current) clearPrefix()
       return
     }
+    // Never intercept keys during IME composition or already-handled events.
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.key === 'Process' ||
+      event.keyCode === 229
+    ) {
+      return
+    }
     if (isModifierKey(event)) return
     // One press can mean several stored shortcuts (see key-combo.ts). The
     // first candidate that is bound decides.

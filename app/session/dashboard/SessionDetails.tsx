@@ -50,6 +50,7 @@ import { AccountDashboardStateProvider } from './AccountDashboardStateContext.js
 import { AuthMethodsSection } from './AuthMethodsSection.js'
 import { CryptoKeysSection } from './CryptoKeysSection.js'
 import { DeveloperSection } from './DeveloperSection.js'
+import { CodeEditorSection } from './CodeEditorSection.js'
 import { DisplayNameCard } from './DisplayNameCard.js'
 import { EmailSection } from './EmailSection.js'
 import { IdentifiersSection } from './IdentifiersSection.js'
@@ -425,6 +426,7 @@ function accountLenses({
             session={session}
             currentDisplayName={currentDisplayName}
           />
+          <CodeEditorSection />
           <OrganizationsSection onNavigateToOrganization={onOpenOrganization} />
           <BillingSection
             isLocal={isLocal}
