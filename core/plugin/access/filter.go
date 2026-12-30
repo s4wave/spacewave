@@ -45,7 +45,9 @@ func NewFilter(le *logrus.Entry, grant PluginSecretGrant, opts ...FilterOption) 
 
 // NewBoundFilter returns an InvokerFilter that enforces the closed plugin access
 // table for a resource tree dedicated to fixedCaller, such as a Space-bound host
-// service or an owner-lent World engine attached to a plugin. When a stream
+// service or an owner-lent World engine attached to a plugin. Its binding key
+// must be the installation the plugin was admitted under, empty for a global
+// one, because the filter compares it with PluginServedInvoker. When a stream
 // already carries a PluginCaller on its context, that caller is evaluated;
 // otherwise fixedCaller is evaluated.
 func NewBoundFilter(

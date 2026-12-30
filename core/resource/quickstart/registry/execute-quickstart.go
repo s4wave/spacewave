@@ -70,7 +70,7 @@ func (r *QuickstartRegistryResource) ExecuteQuickstart(
 		return nil, err
 	}
 	defer engineResource.Close()
-	lentCaller := &bldr_plugin.PluginCaller{PluginId: reg.GetPluginId(), BindingKey: spaceResource.GetWorldEngineID()}
+	lentCaller := &bldr_plugin.PluginCaller{PluginId: reg.GetPluginId(), BindingKey: instanceKey}
 	engineResourceID, err := resources.AttachFilteredResource(
 		ctx,
 		"quickstart-world-engine",

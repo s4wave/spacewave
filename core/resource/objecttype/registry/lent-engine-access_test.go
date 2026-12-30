@@ -88,11 +88,24 @@ func (h *lentEngineProbeHandler) InvokeObjectType(ctx context.Context, req *sdk_
 	return &sdk_registry.InvokeObjectTypeResponse{ResourceId: id}, nil
 }
 
+// spaceServedInvoker is a typed object served by the Space's own installation of
+// third-party-plugin.
+type spaceServedInvoker struct {
+	srpc.Invoker
+}
+
+// ServingPlugin returns the Space installation's identity.
+func (*spaceServedInvoker) ServingPlugin() (string, string) {
+	return "third-party-plugin", "space/local/acct/s1"
+}
+
 // TestLentOwnerEngineEnforcesClosedPluginTable proves that when BridgeController
 // lends the Space owner's World engine to a plugin's ObjectType handler, the
 // closed plugin access table propagates to every child typed-object handle:
 // ListQuestions is admitted, while Question.Answer, Sitting.Apply, and unlisted
-// services are refused before reaching the underlying handlers.
+// services are refused before reaching the underlying handlers. The probe
+// registers globally, so its claim to be third-party-plugin is unproven and must
+// not open the unlisted service the Space's third-party-plugin serves.
 func TestLentOwnerEngineEnforcesClosedPluginTable(t *testing.T) {
 	// Create a World with Question, Sitting, and custom objects.
 	ctx := t.Context()
@@ -156,7 +169,7 @@ func TestLentOwnerEngineEnforcesClosedPluginTable(t *testing.T) {
 			}), nil
 		case "example/custom":
 			return objecttype.NewObjectType(typeID, func(context.Context, *logrus.Entry, bus.Bus, world.Engine, world.WorldState, string) (srpc.Invoker, func(), error) {
-				return pingInvoker(&unlistedCalls), func() {}, nil
+				return &spaceServedInvoker{Invoker: pingInvoker(&unlistedCalls)}, func() {}, nil
 			}), nil
 		default:
 			return nil, nil

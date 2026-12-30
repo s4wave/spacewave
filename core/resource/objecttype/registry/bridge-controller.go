@@ -484,7 +484,9 @@ func (s *pluginResourceSession) openLocked(ctx, genCtx context.Context) error {
 			s.engine,
 			&sdk_world.EngineInfo{EngineId: s.engineID},
 		)
-		lentCaller := &bldr_plugin.PluginCaller{PluginId: s.reg.GetPluginId(), BindingKey: s.engineID}
+		// Nobody checks the plugin ID of a global registration,
+		// so bind the caller to the installation that admitted reg, not the World.
+		lentCaller := &bldr_plugin.PluginCaller{PluginId: s.reg.GetPluginId(), BindingKey: s.instanceKey}
 		engineResourceID, err = client.AttachFilteredResource(
 			ctx,
 			"world-engine",

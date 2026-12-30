@@ -380,7 +380,7 @@ func (o *bridgeOperation) applyWorldOp(
 	}
 
 	// Attach the operation-scoped World services and detach them after the call.
-	lentCaller := &bldr_plugin.PluginCaller{PluginId: o.reg.GetPluginId(), BindingKey: o.engineID}
+	lentCaller := &bldr_plugin.PluginCaller{PluginId: o.reg.GetPluginId(), BindingKey: o.instanceKey}
 	worldStateResourceID, err := resources.AttachFilteredResource(
 		ctx,
 		"world-state",
@@ -478,7 +478,7 @@ func (o *bridgeOperation) applyWorldObjectOp(
 	// The handler reaches only os, the object its caller targeted.
 	lookupOp := space_world_optypes.BuildSpaceLookupOp(o.b, o.le, o.engineID)
 	objResource := resource_world.NewObjectStateResource(o.le, o.b, os, lookupOp, resource_world.WithSessionPeerID(sender))
-	lentCaller := &bldr_plugin.PluginCaller{PluginId: o.reg.GetPluginId(), BindingKey: o.engineID}
+	lentCaller := &bldr_plugin.PluginCaller{PluginId: o.reg.GetPluginId(), BindingKey: o.instanceKey}
 	objectStateResourceID, err := resources.AttachFilteredResource(
 		ctx,
 		"object-state",
