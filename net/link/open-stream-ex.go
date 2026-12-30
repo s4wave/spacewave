@@ -23,7 +23,7 @@ func OpenStreamWithPeerEx(
 	openOpts stream.OpenOpts,
 ) (MountedStream, func(), error) {
 	// Watch the peer's live links for as long as the stream needs its link.
-	w, ref, err := newBestLinkWatch(ctx, b, localPeerID, remotePeerID)
+	w, release, err := newBestLinkWatch(ctx, b, localPeerID, remotePeerID)
 	if err != nil {
 		return nil, func() {}, err
 	}
@@ -35,15 +35,15 @@ func OpenStreamWithPeerEx(
 	for {
 		mlnk, err := w.wait(ctx, closed)
 		if err != nil {
-			ref.Release()
+			release()
 			return nil, func() {}, err
 		}
 		mstrm, err := mlnk.OpenMountedStream(ctx, protocolID, openOpts)
 		if err == nil {
-			return mstrm, ref.Release, nil
+			return mstrm, release, nil
 		}
 		if !errors.Is(err, ErrLinkClosed) {
-			ref.Release()
+			release()
 			return nil, func() {}, err
 		}
 		if closed == nil {
