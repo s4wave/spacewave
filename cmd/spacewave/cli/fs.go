@@ -547,8 +547,8 @@ func buildFsLsCommand() *cli.Command {
 				return err
 			}
 
-			// Mount or create the UnixFS object and release it when the command returns.
-			fc, cleanup, err := mountFsContextCreate(c, statePath, uri)
+			// Mount the UnixFS object read-only and release it when the command returns.
+			fc, cleanup, err := mountFsContext(c, statePath, uri)
 			if err != nil {
 				return err
 			}
@@ -700,8 +700,8 @@ func buildFsCatCommand() *cli.Command {
 				return err
 			}
 
-			// Mount or create the UnixFS object and release it when the command returns.
-			fc, cleanup, err := mountFsContextCreate(c, statePath, uri)
+			// Mount the UnixFS object read-only and release it when the command returns.
+			fc, cleanup, err := mountFsContext(c, statePath, uri)
 			if err != nil {
 				return err
 			}
@@ -1302,8 +1302,8 @@ func buildFsStatCommand() *cli.Command {
 				return err
 			}
 
-			// Mount or create the UnixFS object and release it when the command returns.
-			fc, cleanup, err := mountFsContextCreate(c, statePath, uri)
+			// Mount the UnixFS object read-only and release it when the command returns.
+			fc, cleanup, err := mountFsContext(c, statePath, uri)
 			if err != nil {
 				return err
 			}

@@ -89,67 +89,57 @@ func (a *liveSpacePackAdapter) ReadConfigChanges(ctx context.Context, sinceConfi
 	return a.soHost.ReadConfigHistory(ctx, sinceConfigHash, headHash)
 }
 
-// currentWorldRoots reads the mounted World's current root block reference.
-func (a *liveSpacePackAdapter) currentWorldRoots(ctx context.Context) ([]*block.BlockRef, error) {
-	// Return no roots when the Space has no World engine mounted.
-	if a.engine == nil {
-		return nil, nil
-	}
-	tx, err := a.engine.NewTransaction(ctx, false)
-	if err != nil {
-		return nil, errors.Wrap(err, "open read transaction for sneakernet pack")
-	}
-	defer tx.Discard()
-
-	// Capture the current World root block reference if non-empty.
-	var roots []*block.BlockRef
-	err = tx.AccessWorldState(ctx, nil, func(cursor *bucket_lookup.Cursor) error {
-		if ref := cursor.GetRef(); ref != nil && !ref.GetRootRef().GetEmpty() {
-			roots = []*block.BlockRef{ref.GetRootRef()}
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, errors.Wrap(err, "read World root for sneakernet pack")
-	}
-	return roots, nil
-}
-
 // StreamBlocks implements PackSource by walking the live Space's World block
 // graph one block at a time without buffering the Space in memory.
+//
+// It reads through the engine's store rather than blkStore, since the engine
+// keeps recent World pages in memory until a checkpoint stores them. The read
+// transaction stays open for the walk, so later writes neither change the
+// exported World nor drop its kept pages. The export writes nothing to the
+// Space, so a READER can make one.
 func (a *liveSpacePackAdapter) StreamBlocks(
 	ctx context.Context,
 	sinceRef string,
 	emit func(h *hash.Hash, blk *block.StoredBlock) error,
 ) error {
-	// Resolve the current World root blocks and optional receiver frontier set.
-	roots, err := a.currentWorldRoots(ctx)
-	if err != nil {
-		return err
-	}
-	if len(roots) == 0 {
+	// Stream nothing when the Space has no World engine mounted.
+	if a.engine == nil {
 		return nil
 	}
-	skip := sobject_pack.ParseSinceBlockSet(sinceRef)
 
-	// Walk the block graph and stream each block not already in skip.
-	return block.WalkGraph(ctx, a.blkStore, roots, 0, func(ref *block.BlockRef, stored *block.StoredBlock) error {
-		h := ref.GetHash()
-		if h == nil || stored == nil {
-			return nil
-		}
-		if len(skip) > 0 {
-			keyHex := hex.EncodeToString(packfile.BlockKey(h))
-			if _, excluded := skip[keyHex]; excluded {
+	// Hold the current World for the whole walk.
+	tx, err := a.engine.NewTransaction(ctx, false)
+	if err != nil {
+		return errors.Wrap(err, "open read transaction for sneakernet pack")
+	}
+	defer tx.Discard()
+
+	// Walk the block graph and stream each block the receiver lacks.
+	skip := sobject_pack.ParseSinceBlockSet(sinceRef)
+	return tx.AccessWorldState(ctx, nil, func(cursor *bucket_lookup.Cursor) error {
+		// Read from the World root, or from nothing when the World is empty.
+		roots := []*block.BlockRef{cursor.GetRef().GetRootRef()}
+		return block.WalkGraph(ctx, cursor.GetBaseStore(), roots, 0, func(ref *block.BlockRef, stored *block.StoredBlock) error {
+			h := ref.GetHash()
+			if h == nil || stored == nil {
 				return nil
 			}
-		}
-		return emit(h, stored)
+			if len(skip) > 0 {
+				keyHex := hex.EncodeToString(packfile.BlockKey(h))
+				if _, excluded := skip[keyHex]; excluded {
+					return nil
+				}
+			}
+			return emit(h, stored)
+		})
 	})
 }
 
 // StageBlock implements PackTarget by writing one verified block into the live
-// Space's content-addressed block store.
+// Space's content-addressed block store. The store marks the refs as the block's
+// complete child list only when this process read them from the block's content.
+// A pack only records refs, so a marked list from one that lacked a child would
+// let a collector free that child while the block still names it.
 func (a *liveSpacePackAdapter) StageBlock(ctx context.Context, ref *block.BlockRef, blk *block.StoredBlock) error {
 	// Verify the block bytes against ref before storing.
 	if ref.GetEmpty() || blk == nil {
@@ -159,8 +149,9 @@ func (a *liveSpacePackAdapter) StageBlock(ctx context.Context, ref *block.BlockR
 		return err
 	}
 	_, _, err := a.blkStore.PutBlock(ctx, blk.Data, &block.PutOpts{
-		HashType: ref.GetHash().GetHashType(),
-		Refs:     blk.Refs,
+		HashType:  ref.GetHash().GetHashType(),
+		Refs:      blk.Refs,
+		RefsKnown: blk.GetRefsSource().Asserted(),
 	})
 	return err
 }
