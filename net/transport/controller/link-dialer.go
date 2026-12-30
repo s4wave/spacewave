@@ -107,6 +107,12 @@ func (l *linkDialer) awaitLink(ctx context.Context) (link.Link, error) {
 	return l.lnk.WaitValue(ctx, nil)
 }
 
+// awaitLinkChange waits until the live link of this dial request differs from
+// prev and returns it, or nil while the request has no live link.
+func (l *linkDialer) awaitLinkChange(ctx context.Context, prev link.Link) (link.Link, error) {
+	return l.lnk.WaitValueChange(ctx, prev, nil)
+}
+
 // setLink publishes a live link to the holders of this dial request.
 // The controller's link index lock must be held by the caller.
 func (l *linkDialer) setLink(lnk link.Link) {

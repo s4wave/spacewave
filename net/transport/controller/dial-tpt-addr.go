@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/aperturerobotics/controllerbus/directive"
+	"github.com/s4wave/spacewave/net/link"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/tptaddr"
 	"github.com/s4wave/spacewave/net/transport"
@@ -65,20 +66,28 @@ func (o *dialTptAddrResolver) Resolve(ctx context.Context, handler directive.Res
 		return nil
 	}
 
-	// Reference the destination address dialer until resolution finishes.
-	dialer, release := o.acquireDialer(destPeerID, dialAddr, dialerOpts)
+	// Hold the address dial request while the directive lives, so that a lost
+	// link is dialed again.
+	dial, release := o.acquireDialer(destPeerID, dialAddr, dialerOpts)
 	defer release()
+	defer handler.ClearValues()
 
-	// wait for dialer to finish
-	lnk, err := dialer.awaitLink(ctx)
-	if err != nil {
-		return err
+	// Offer the newest live link of the dial request.
+	var lnk link.Link
+	var valueID uint32
+	for {
+		next, err := dial.awaitLinkChange(ctx, lnk)
+		if err != nil {
+			return err
+		}
+		if lnk != nil {
+			_, _ = handler.RemoveValue(valueID)
+		}
+		if lnk = next; lnk != nil {
+			valueID, _ = handler.AddValue(lnk)
+		}
+		handler.MarkIdle(lnk != nil)
 	}
-
-	// push the result
-	var value tptaddr.DialTptAddrValue = lnk //nolint:staticcheck
-	_, _ = handler.AddValue(value)
-	return nil
 }
 
 // resolveDialTptAddr returns a resolver for dialing a transport address.
