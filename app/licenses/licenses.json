@@ -718,7 +718,7 @@
     },
     {
       "name": "github.com/aperturerobotics/common",
-      "version": "v0.38.5-0.20261204201402-7a830351f5b5",
+      "version": "v0.39.0",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/aperturerobotics/common",
@@ -828,14 +828,6 @@
       "copyrightNotice": "Copyright (c) 2020 kolesnikovae"
     },
     {
-      "name": "github.com/s4wave/isojs",
-      "version": "v0.0.0-20261229213627-65c3f61d9bca",
-      "spdx": "MIT",
-      "source": "go",
-      "repo": "https://github.com/s4wave/isojs",
-      "copyrightNotice": "Copyright (c) 2026 Christian Stewart <christian@aperture.us>\nCopyright (c) 2026 Christian Stewart <christian@cjs.zip>\nCopyright (c) 2026 Anomaly"
-    },
-    {
       "name": "github.com/aperturerobotics/json-iterator-lite",
       "version": "v1.1.0",
       "spdx": "MIT",
@@ -845,7 +837,7 @@
     },
     {
       "name": "github.com/aperturerobotics/protobuf-go-lite",
-      "version": "v0.20.0",
+      "version": "v0.20.1-0.20261229232050-eefc029507fe",
       "spdx": "BSD-3-Clause",
       "source": "go",
       "repo": "https://github.com/aperturerobotics/protobuf-go-lite",
@@ -853,7 +845,7 @@
     },
     {
       "name": "github.com/aperturerobotics/starpc",
-      "version": "v0.52.7-0.20261229104647-0836a7d5fe07",
+      "version": "v0.52.7-0.20261230013640-3c2f9e66e5a1",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/aperturerobotics/starpc",
@@ -1526,6 +1518,14 @@
       "source": "go",
       "repo": "https://github.com/s4wave/goscript",
       "copyrightNotice": "Copyright (c) 2024-2025 Aperture Robotics, LLC.\nCopyright (c) 2019-2025 Christian Stewart <christian@cjs.zip>"
+    },
+    {
+      "name": "github.com/s4wave/isojs",
+      "version": "v0.0.0-20261230082658-fe7b5c4f839b",
+      "spdx": "MIT",
+      "source": "go",
+      "repo": "https://github.com/s4wave/isojs",
+      "copyrightNotice": "Copyright (c) 2026 Christian Stewart <christian@aperture.us>\nCopyright (c) 2026 Christian Stewart <christian@cjs.zip>\nCopyright (c) 2026 Anomaly"
     },
     {
       "name": "github.com/sasha-s/go-deadlock",
