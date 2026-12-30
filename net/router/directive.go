@@ -80,13 +80,10 @@ func (d *DiscoverRoutesWithPeerIDs) GetValueOptions() directive.ValueOptions {
 // IsEquivalent checks if the other directive is equivalent. If two
 // directives are equivalent, and the new directive does not superceed the
 // old, then the new directive will be merged (de-duplicated) into the old.
+// Only requests for the same protocol between the same peers are equivalent.
 func (d *DiscoverRoutesWithPeerIDs) IsEquivalent(other directive.Directive) bool {
-	od, ok := other.(DiscoverRoutes)
-	if !ok {
-		return false
-	}
-
-	return d.localPeerID == od.DiscoverRoutesLocalPeerID()
+	od, ok := other.(*DiscoverRoutesWithPeerIDs)
+	return ok && *d == *od
 }
 
 // Superceeds checks if the directive overrides another.
