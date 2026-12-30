@@ -13,7 +13,9 @@ import (
 
 // ManifestBuilderRef is a reference to a manifest builder.
 type ManifestBuilderRef struct {
-	ref     *keyed.KeyedRef[string, *manifestBuilderTracker]
+	// ref is the keyed reference retaining the manifest builder tracker.
+	ref *keyed.KeyedRef[string, *manifestBuilderTracker]
+	// tracker is the retained manifest builder tracker.
 	tracker *manifestBuilderTracker
 }
 
@@ -44,22 +46,34 @@ func (r *ManifestBuilderRef) Release() {
 }
 
 // ReleaseAfter releases the reference after delay or when ctx is canceled.
+// A non-positive delay or canceled ctx releases the reference immediately.
 func (r *ManifestBuilderRef) ReleaseAfter(ctx context.Context, delay time.Duration) {
-	// Release exactly once, whether the timer fires or the context cancels.
-	var once sync.Once
-	release := func() {
-		once.Do(r.Release)
+	// Release immediately when no retention window remains.
+	if delay <= 0 || ctx.Err() != nil {
+		r.Release()
+		return
 	}
-	var stopCtx func() bool
+
+	// Start only a timer when ctx cannot be canceled.
+	if ctx.Done() == nil {
+		time.AfterFunc(delay, r.Release)
+		return
+	}
+
+	// The timer owns release unless cancellation stops it first. A short
+	// timer can fire before AfterFunc has returned its unregister function.
+	var registered sync.WaitGroup
+	var unregister func() bool
+	registered.Add(1)
 	timer := time.AfterFunc(delay, func() {
-		release()
-		if stopCtx != nil {
-			stopCtx()
-		}
+		registered.Wait()
+		unregister()
+		r.Release()
 	})
-	stopCtx = context.AfterFunc(ctx, func() {
+	unregister = context.AfterFunc(ctx, func() {
 		if timer.Stop() {
-			release()
+			r.Release()
 		}
 	})
+	registered.Done()
 }

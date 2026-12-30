@@ -10,6 +10,7 @@ import (
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
 )
 
+// manifestBuilderRetainAfterFetch keeps a one-shot manifest builder alive briefly after a fetch succeeds.
 const manifestBuilderRetainAfterFetch = 30 * time.Second
 
 // resolveFetchManifest resolves a FetchManifest directive.
@@ -57,7 +58,7 @@ type fetchManifestResolver struct {
 	c *Controller
 	// di is the directive instance.
 	di directive.Instance
-	//  dir is the directive.
+	// dir is the directive.
 	dir bldr_manifest.FetchManifest
 }
 
@@ -88,7 +89,7 @@ type fetchManifestWithMetaResolver struct {
 	c *Controller
 	// di is the directive instance.
 	di directive.Instance
-	//  dir is the directive.
+	// dir is the directive.
 	dir bldr_manifest.FetchManifest
 	// meta is the manifest meta.
 	meta *bldr_manifest.ManifestMeta
@@ -96,23 +97,20 @@ type fetchManifestWithMetaResolver struct {
 
 // Resolve resolves the values, emitting them to the handler.
 func (r *fetchManifestWithMetaResolver) Resolve(ctx context.Context, handler directive.ResolverHandler) error {
-	// Add a reference to the manifest builder for this meta.
+	// Release both references on return unless a one-shot fetch retains the builder.
 	le := r.meta.Logger(r.c.le)
 	manifestBuilderRef, remoteRef, err := r.c.AddFetchManifestBuilderRef(ctx, r.meta)
 	if err != nil {
 		return err
 	}
 	defer remoteRef.Release()
-	releaseManifestBuilderRef := true
+	var retainAfterFetch time.Duration
 	defer func() {
-		if releaseManifestBuilderRef {
-			manifestBuilderRef.Release()
-		}
+		manifestBuilderRef.ReleaseAfter(ctx, retainAfterFetch)
 	}()
 
 	// Watch the builder's result promise, re-resolving when it changes.
-	conf := r.c.GetConfig()
-	watch := conf.GetWatch()
+	watch := r.c.GetConfig().GetWatch()
 	for {
 		_ = handler.ClearValues()
 		resultPromiseContainer := manifestBuilderRef.GetResultPromiseContainer()
@@ -123,19 +121,16 @@ func (r *fetchManifestWithMetaResolver) Resolve(ctx context.Context, handler dir
 				return err
 			}
 			if result == nil {
-				// waitChanged closed
 				continue
 			}
 			if result.GetBuilderResult().GetManifest().GetMeta().GetManifestId() == "" {
-				// continue to waitChanged
 				le.Debug("FetchManifest: manifest builder returned empty result, ignoring")
 			} else {
 				_, _ = handler.AddValue(bldr_manifest.NewFetchManifestValue(
 					[]*bldr_manifest.ManifestRef{result.GetBuilderResult().GetManifestRef().CloneVT()},
 				))
 				if !watch {
-					releaseManifestBuilderRef = false
-					manifestBuilderRef.ReleaseAfter(ctx, manifestBuilderRetainAfterFetch)
+					retainAfterFetch = manifestBuilderRetainAfterFetch
 					return nil
 				}
 			}
