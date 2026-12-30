@@ -45,12 +45,14 @@ type bestLinkWatch struct {
 }
 
 // newBestLinkWatch attaches to the EstablishLinkWithPeer directive on b for
-// remotePeerID and tracks its values until release.
+// remotePeerID and tracks its values until the returned function releases it.
+// The directive often outlives the watch, since another holder or the
+// hold-open keeps it, so the release drops each callback of the watch too.
 func newBestLinkWatch(
 	ctx context.Context,
 	b bus.Bus,
 	localPeerID, remotePeerID peer.ID,
-) (*bestLinkWatch, directive.Reference, error) {
+) (*bestLinkWatch, func(), error) {
 	// Start from an empty live set filled by the directive callbacks.
 	w := &bestLinkWatch{}
 
@@ -77,13 +79,13 @@ func newBestLinkWatch(
 	}
 
 	// End the watch when the directive instance is disposed.
-	di.AddDisposeCallback(func() {
+	relDispose := di.AddDisposeCallback(func() {
 		w.fail(ErrNoMountedLink)
 	})
 
 	// Report the resolver error an idle directive carries, matching the
 	// error a one-off execution returns when no controller can resolve.
-	di.AddIdleCallback(func(isIdle bool, errs []error) {
+	relIdle := di.AddIdleCallback(func(isIdle bool, errs []error) {
 		if !isIdle {
 			return
 		}
@@ -94,7 +96,13 @@ func newBestLinkWatch(
 			}
 		}
 	})
-	return w, ref, nil
+
+	// Drop the callbacks before the demand, whose release may dispose it.
+	return w, func() {
+		relIdle()
+		relDispose()
+		ref.Release()
+	}, nil
 }
 
 // track adds an attached link to the live set.
