@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"io"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -78,6 +79,53 @@ func TestPeerRefsShareSession(t *testing.T) {
 		time.Sleep(time.Hour)
 		checkSessions(t, srv, ids[0], 2, 0)
 	})
+}
+
+// TestPeerRefRenewalJoinsRetiringSession holds a retiring session while its
+// peer is wanted again and while that demand is withdrawn.
+func TestPeerRefRenewalJoinsRetiringSession(t *testing.T) {
+	for _, withdraw := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			// Hold the close of the first peer's session.
+			srv := newFakeSignaling()
+			client, ids := newLeaseClient(t, t.Context(), srv, 2)
+			gate := make(chan struct{})
+			openGate := sync.OnceFunc(func() { close(gate) })
+			defer openGate()
+			srv.closeDelay = func(peerID string) {
+				if peerID == ids[0] {
+					<-gate
+				}
+			}
+
+			// Retire that session and want its peer again.
+			ref := client.AddPeerRef(ids[0])
+			checkSessions(t, srv, ids[0], 1, 1)
+			ref.Release()
+			renewed := client.AddPeerRef(ids[0])
+
+			// The renewed session waits, and another peer's does not.
+			sibling := client.AddPeerRef(ids[1])
+			defer sibling.Release()
+			checkSessions(t, srv, ids[1], 1, 1)
+			checkSessions(t, srv, ids[0], 1, 1)
+
+			// Only demand that outlasts the old session starts another.
+			want := 1
+			if withdraw {
+				renewed.Release()
+				synctest.Wait()
+				want = 0
+			}
+			openGate()
+			checkSessions(t, srv, ids[0], 1+want, want)
+			if srv.overlapped {
+				t.Fatal("two sessions were live for one peer")
+			}
+			renewed.Release()
+			checkSessions(t, srv, ids[0], 1+want, 0)
+		})
+	}
 }
 
 // TestPeerRefIgnoresRetiredSession drops what a closed session still delivers.

@@ -36,6 +36,8 @@ type Client struct {
 
 	// peers is keyed by peer id in string format.
 	peers *keyed.KeyedRefCount[string, *clientPeerTracker]
+	// slots keeps a renewed peer from overlapping its retiring session.
+	slots sessionSlots
 	// listenRoutine is the routine for the Listen RPC.
 	// only enabled if listenHandler != nil
 	listenRoutine *routine.RoutineContainer
@@ -258,6 +260,13 @@ func (c *Client) newPeerTracker(peerIDStr string) (keyed.Routine, *clientPeerTra
 
 // execute executes the clientPeerTracker.
 func (s *clientPeerTracker) execute(ctx context.Context) error {
+	// Wait for an earlier session with this peer to end.
+	releaseSlot, err := s.c.slots.acquire(ctx, s.key)
+	if err != nil {
+		return err
+	}
+	defer releaseSlot()
+
 	// Open the long-lived signaling session for this peer tracker.
 	sess, err := s.c.client.Session(ctx)
 	if err != nil {
