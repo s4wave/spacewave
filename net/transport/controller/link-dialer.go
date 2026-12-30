@@ -2,6 +2,7 @@ package transport_controller
 
 import (
 	"context"
+	"slices"
 
 	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/aperturerobotics/util/keyed"
@@ -21,20 +22,29 @@ type linkDialerKey struct {
 	dialAddress string
 }
 
-// linkDialer is a link dialer instance.
+// maxLostDuringDial bounds the lost links a dialer remembers while it dials.
+// Only a loss in the moment between a dial and its publication matters.
+const maxLostDuringDial = 8
+
+// linkDialer owns the dial request for one peer address. It dials until it
+// publishes a live link, and the loss of that link starts it again.
 type linkDialer struct {
 	// le reports dial progress.
 	le *logrus.Entry
 	// waitTransport waits for a ready transport.
 	waitTransport func(context.Context) (transport.Transport, error)
 	// publishLink records a returned link or waits for an incoming peer link.
-	publishLink func(context.Context, peer.ID, *ccontainer.CContainer[link.Link], link.Link) error
+	// It reports false when the returned link was lost before its publication.
+	publishLink func(context.Context, *linkDialer, link.Link) (bool, error)
 	// key identifies the requested peer and address.
 	key linkDialerKey
 	// opts is resolved by the caller that requested this dialer.
 	opts *promise.Promise[*dialer.DialerOpts]
 	// lnk records the local link whose loss must restart this dialer.
 	lnk *ccontainer.CContainer[link.Link]
+	// lost holds the UUIDs of the peer's newest links lost while lnk is empty.
+	// The controller's link index lock guards it.
+	lost []uint64
 }
 
 // buildLinkDialer constructs a new link dialer.
@@ -71,20 +81,25 @@ func (l *linkDialer) executeLinkDialer(
 	subCtx, subCtxCancel := context.WithCancel(ctx)
 	defer subCtxCancel()
 
-	// Execute the dial with the resolved address and peer.
+	// Dial until a link is published while it is live.
 	dialer := dialer.NewDialer(l.le, tptDialer, dialOpts, l.key.peerID, l.key.dialAddress)
-	lnk, err := dialer.Execute(subCtx)
+	for {
+		// Execute the dial with the resolved address and peer.
+		lnk, err := dialer.Execute(subCtx)
 
-	// Normalize cancellation before returning dial errors.
-	if ctx.Err() != nil {
-		return context.Canceled
-	}
-	if err != nil {
-		return err
-	}
+		// Normalize cancellation before returning dial errors.
+		if ctx.Err() != nil {
+			return context.Canceled
+		}
+		if err != nil {
+			return err
+		}
 
-	// Record the dial result through the link index owner's publication operation.
-	return l.publishLink(ctx, l.key.peerID, l.lnk, lnk)
+		// Record the dial result through the link index owner's publication operation.
+		if live, err := l.publishLink(ctx, l, lnk); live || err != nil {
+			return err
+		}
+	}
 }
 
 // awaitLink waits until this dial request has a live link.
@@ -92,14 +107,33 @@ func (l *linkDialer) awaitLink(ctx context.Context) (link.Link, error) {
 	return l.lnk.WaitValue(ctx, nil)
 }
 
-// clearLink forgets a lost link and reports whether it belonged to this dialer.
+// setLink publishes a live link to the holders of this dial request.
 // The controller's link index lock must be held by the caller.
+func (l *linkDialer) setLink(lnk link.Link) {
+	l.lost = nil
+	l.lnk.SetValue(lnk)
+}
+
+// clearLink forgets a lost link and reports whether it belonged to this dialer.
+// A link lost while the dialer has none may be the one its dial is about to
+// return, so the dialer remembers it. The controller's link index lock must be
+// held by the caller.
 func (l *linkDialer) clearLink(lnk link.Link) bool {
-	if l.lnk.GetValue() != lnk {
-		return false
+	// Forget the published link.
+	current := l.lnk.GetValue()
+	if current == lnk {
+		l.lnk.SetValue(nil)
+		return true
 	}
-	l.lnk.SetValue(nil)
-	return true
+
+	// Remember the loss for a dial in progress, dropping the oldest.
+	if current == nil {
+		if len(l.lost) == maxLostDuringDial {
+			l.lost = slices.Delete(l.lost, 0, 1)
+		}
+		l.lost = append(l.lost, lnk.GetUUID())
+	}
+	return false
 }
 
 // acquireLinkDialer holds an address dial request and supplies its options.
@@ -109,8 +143,10 @@ func (c *Controller) acquireLinkDialer(peerID peer.ID, address string, opts *dia
 	return dial, ref.Release
 }
 
-// publishDialedLink records a dial result while excluding concurrent link removal.
-func (c *Controller) publishDialedLink(ctx context.Context, peerID peer.ID, result *ccontainer.CContainer[link.Link], lnk link.Link) error {
+// publishDialedLink records a dial result while excluding concurrent link
+// removal. It reports false for a link that was removed first: no later loss
+// would clear it, so its dialer would offer a closed link and never redial.
+func (c *Controller) publishDialedLink(ctx context.Context, dial *linkDialer, lnk link.Link) (bool, error) {
 	// Incoming dials publish through the transport handler instead of returning a link.
 	// Retain that local link so its loss restarts this standing dial request.
 	if lnk == nil {
@@ -118,18 +154,18 @@ func (c *Controller) publishDialedLink(ctx context.Context, peerID peer.ID, resu
 			var waitCh <-chan struct{}
 			c.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
 				waitCh = getWaitCh()
-				if links := c.linksByPeerID[peerID]; len(links) != 0 {
+				if links := c.linksByPeerID[dial.key.peerID]; len(links) != 0 {
 					lnk = links[0].lnk
 					// Publish under the owner lock so link removal cannot miss this dialer.
-					result.SetValue(lnk)
+					dial.setLink(lnk)
 				}
 			})
 			if lnk != nil {
-				return nil
+				return true, nil
 			}
 			select {
 			case <-ctx.Done():
-				return ctx.Err()
+				return false, ctx.Err()
 			case <-waitCh:
 			}
 		}
@@ -137,10 +173,13 @@ func (c *Controller) publishDialedLink(ctx context.Context, peerID peer.ID, resu
 
 	// Publish an outgoing link returned directly by the transport.
 	// Publish under the owner lock so link removal cannot interleave.
+	var live bool
 	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		result.SetValue(lnk)
+		if live = !slices.Contains(dial.lost, lnk.GetUUID()); live {
+			dial.setLink(lnk)
+		}
 	})
-	return nil
+	return live, nil
 }
 
 // _ is a type assertion.
