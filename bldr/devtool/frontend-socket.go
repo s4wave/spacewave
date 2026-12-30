@@ -199,10 +199,8 @@ func RunFrontendSocket(
 			}
 			return errors.Wrap(acceptErr, "accept frontend unix socket connection")
 		}
-		wg.Add(1)
-		go func() {
+		wg.Go(func() {
 			// Serve persistent muxed SRPC calls on this socket connection.
-			defer wg.Done()
 			defer func() { _ = conn.Close() }()
 			mc, mcErr := srpc.NewMuxedConnWithRwc(ctx, conn, false, nil)
 			if mcErr != nil {
@@ -210,7 +208,7 @@ func RunFrontendSocket(
 			}
 			defer mc.Close()
 			_ = rpcServer.AcceptMuxedConn(ctx, mc)
-		}()
+		})
 	}
 }
 

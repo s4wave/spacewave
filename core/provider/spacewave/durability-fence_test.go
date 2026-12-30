@@ -573,11 +573,9 @@ func TestBlockStoreDurabilityFenceBYOPlacement(t *testing.T) {
 	remote.setError(injectedErr)
 	uploadCtx, stopUpload := context.WithCancel(ctx)
 	var uploadWG sync.WaitGroup
-	uploadWG.Add(1)
-	go func() {
-		defer uploadWG.Done()
+	uploadWG.Go(func() {
 		_ = wb.Upload(uploadCtx, remote)
-	}()
+	})
 	t.Cleanup(func() {
 		stopUpload()
 		uploadWG.Wait()
@@ -599,11 +597,9 @@ func TestBlockStoreDurabilityFenceBYOPlacement(t *testing.T) {
 		t.Fatalf("put second block to writeback: %v", err)
 	}
 	uploadCtx, stopUpload = context.WithCancel(ctx)
-	uploadWG.Add(1)
-	go func() {
-		defer uploadWG.Done()
+	uploadWG.Go(func() {
 		_ = wb.Upload(uploadCtx, remote)
-	}()
+	})
 	for {
 		cur, changed := wb.GetStatus()
 		if cur.Err == nil {

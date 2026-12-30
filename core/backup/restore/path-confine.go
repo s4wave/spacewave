@@ -205,8 +205,8 @@ func CanonicalizePath(target string) (string, error) {
 			if evalErr != nil {
 				return "", errors.Wrap(evalErr, "canonicalize path")
 			}
-			for i := len(tail) - 1; i >= 0; i-- {
-				resolved = filepath.Join(resolved, tail[i])
+			for _, t := range slices.Backward(tail) {
+				resolved = filepath.Join(resolved, t)
 			}
 			return resolved, nil
 		} else if !os.IsNotExist(err) {

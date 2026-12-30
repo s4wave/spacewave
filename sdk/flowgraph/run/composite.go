@@ -314,8 +314,8 @@ func formatCompositeFailure(parentNodeID, childGraphKey string, childRun *s4wave
 
 	// Preserve any deeper causal chain already built by a grandchild composite.
 	const prefix = "composite run paused at "
-	if strings.HasPrefix(reason, prefix) {
-		nested := strings.TrimPrefix(reason, prefix)
+	if after, ok := strings.CutPrefix(reason, prefix); ok {
+		nested := after
 		return prefix + parentNodeID + " -> " + childGraphKey + "/" + nested
 	}
 	if outcome == "cancelled" {

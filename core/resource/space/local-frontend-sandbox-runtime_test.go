@@ -5,6 +5,7 @@ package resource_space
 import (
 	"context"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"path"
@@ -55,9 +56,7 @@ type localFrontendSandboxInstance struct {
 // preloaded with initialFiles.
 func newLocalFrontendSandboxRuntime(initialFiles map[string]string) *localFrontendSandboxRuntime {
 	copied := make(map[string]string, len(initialFiles))
-	for k, v := range initialFiles {
-		copied[k] = v
-	}
+	maps.Copy(copied, initialFiles)
 	return &localFrontendSandboxRuntime{
 		files:     copied,
 		updates:   make(chan string, 16),
