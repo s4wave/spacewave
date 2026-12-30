@@ -30,8 +30,11 @@ func (h *controlStreamMountedHandler) HandleMountedStream(
 	// Track the mounted link when its establishment watcher has not added it.
 	if ls == nil {
 		// The EstablishLinkWithPeer watcher has not yet tracked the link.
-		// Add the link now from the mounted stream's link info.
+		// Add the link now from the mounted stream's link info. The stream's
+		// context ends with the link, so it drops this registration then,
+		// whether or not the watcher ever adds and removes its own.
 		h.c.addLink(lnk)
+		context.AfterFunc(ctx, func() { h.c.removeLink(uuid) })
 
 		// Retrieve the newly tracked link state before starting its control session.
 		h.c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {

@@ -507,6 +507,41 @@ func TestLinkRemovalWaitsForDuplicateEstablishLinkValues(t *testing.T) {
 	})
 }
 
+// TestControlStreamLinkRemovedAfterLoss delivers the control stream of a link
+// before the link's own value and checks that nothing tracks the link once it
+// closes, whether or not the value arrived meanwhile.
+func TestControlStreamLinkRemovedAfterLoss(t *testing.T) {
+	for _, watched := range []bool{false, true} {
+		// Accept the remote peer's control stream on an unknown link.
+		c := newTestSolicitController(t)
+		ls := newTestLinkState(peer.ID("b"), peer.ID("a"))
+		linkCtx, closeLink := context.WithCancel(t.Context())
+		defer closeLink()
+		handler := &controlStreamMountedHandler{c: c}
+		ms := &testMountedStream{link: ls.ml, protocolID: ControlProtocolID, rejected: true}
+		if err := handler.HandleMountedStream(linkCtx, ms); err != nil {
+			t.Fatal(err)
+		}
+
+		// Close the link, which withdraws the value where one was watched.
+		uuid := ls.ml.GetLinkUUID()
+		if watched {
+			c.addLink(ls.ml)
+			c.removeLink(uuid)
+		}
+		closeLink()
+
+		// Wait for the link state to go.
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		if err := c.bcast.Wait(ctx, func(_ func(), _ func() <-chan struct{}) (bool, error) {
+			return c.links[uuid] == nil, nil
+		}); err != nil {
+			t.Fatalf("closed link stayed tracked, watched %v: %v", watched, err)
+		}
+	}
+}
+
 // TestLoopbackLinkNotSolicited checks that a peer's link to itself, which a
 // subscribe to the peer's own service establishes, starts no solicitation: a
 // session paired with itself would answer nothing and stall every exchange
