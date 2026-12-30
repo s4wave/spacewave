@@ -199,9 +199,12 @@ func (i *callerInvoker) servedByCaller(caller *bldr_plugin.PluginCaller) bool {
 // validIdentifier reports whether a service or method ID is non-blank and free
 // of ASCII control bytes.
 func validIdentifier(id string) bool {
-	return strings.TrimSpace(id) != "" && !strings.ContainsFunc(id, func(r rune) bool {
+	if strings.ContainsFunc(id, func(r rune) bool {
 		return r < 0x20 || r == 0x7f
-	})
+	}) {
+		return false
+	}
+	return strings.TrimSpace(id) != ""
 }
 
 // policyAdmits reports whether an explicitly classified policy admits caller.
