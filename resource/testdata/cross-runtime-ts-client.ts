@@ -62,7 +62,7 @@ function tcpSocketToPacketStream(socket: net.Socket): PacketStream {
   }
 }
 
-async function readOne(source: Source<Uint8Array>): Promise<void> {
+async function readOne(source: AsyncIterable<Uint8Array>): Promise<void> {
   await source[Symbol.asyncIterator]().next()
 }
 

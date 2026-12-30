@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import type { FetchRequest } from './fetch.pb.js'
 import type { FetchService } from './fetch_srpc.pb.js'
 import {
   classifyProxyFetchError,
@@ -480,7 +481,7 @@ describe('transformRequestData', () => {
   })
 
   it('does not emit a done packet if the request body stream throws', async () => {
-    const packets = []
+    const packets: FetchRequest[] = []
     await expect(
       (async () => {
         for await (const pkt of transformRequestData(

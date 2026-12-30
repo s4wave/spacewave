@@ -134,7 +134,7 @@ export function compareScriptAttempts(
 
   const lookupArtifact = (taskKey: string): AttemptArtifact | undefined =>
     artifacts instanceof Map
-      ? artifacts.get(taskKey)
+      ? (artifacts as ReadonlyMap<string, AttemptArtifact>).get(taskKey)
       : (artifacts as Record<string, AttemptArtifact>)[taskKey]
 
   const out: AttemptOutputComparison[] = []

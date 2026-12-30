@@ -55,7 +55,7 @@ function encodeID(id: number): Uint8Array {
   return data
 }
 
-async function readOne(source: Source<Uint8Array>): Promise<Uint8Array> {
+async function readOne(source: AsyncIterable<Uint8Array>): Promise<Uint8Array> {
   const result = await source[Symbol.asyncIterator]().next()
   if (result.done) throw new Error('request stream closed before data')
   return result.value
