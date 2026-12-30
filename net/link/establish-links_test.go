@@ -27,6 +27,10 @@ import (
 type linkTestPeer struct {
 	// tb is the peer's bus testbed.
 	tb *testbed.Testbed
+	// ctrl controls the in-process transport.
+	ctrl *transport_controller.Controller
+	// stop stops the in-process transport.
+	stop func()
 	// inproc is the peer's in-process transport.
 	inproc *inproc.Inproc
 	// udpAddr is the peer's UDP listen address, set by startUdp.
@@ -67,7 +71,7 @@ func newLinkTestPeer(t *testing.T, ctx context.Context) *linkTestPeer {
 	if !ok {
 		t.Fatalf("unexpected inproc transport type %T", itp)
 	}
-	return &linkTestPeer{tb: tb, inproc: ipe}
+	return &linkTestPeer{tb: tb, ctrl: inprocTpc, stop: inprocRef.Release, inproc: ipe}
 }
 
 // startUdp starts the peer's UDP transport on an ephemeral loopback port with
