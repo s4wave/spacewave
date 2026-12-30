@@ -8,12 +8,11 @@ import (
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/s4wave/spacewave/net/link"
 	"github.com/s4wave/spacewave/net/stream"
-	"github.com/s4wave/spacewave/net/transport"
 	"github.com/sirupsen/logrus"
 )
 
 // registeredLink is an immutable index entry for a mounted link.
-// The session owns stream dispatch and the directive demand lifetime.
+// The session owns the link, its stream dispatch and its directive demand.
 type registeredLink struct {
 	// lnk supplies connection identity to the controller's indexes.
 	lnk link.Link
@@ -23,34 +22,33 @@ type registeredLink struct {
 	session *establishedLink
 }
 
-// establishedLink accepts streams while its link demand remains live.
+// establishedLink is the worker that owns a mounted link. It accepts streams
+// while the link's demand remains live, and it alone closes the link: when the
+// demand ends, when the controller retires the link, or when accepting fails.
 type establishedLink struct {
 	// le is the log entry.
 	le *logrus.Entry
-	// handleIncomingStream dispatches each accepted stream.
-	handleIncomingStream func(context.Context, transport.Transport, link.Link, stream.Stream, stream.OpenOpts)
+	// handleStream negotiates and dispatches each accepted stream.
+	handleStream func(context.Context, link.Link, stream.Stream, stream.OpenOpts)
 	// lnk is the link.
 	lnk link.Link
-	// tpt is the transport.
-	tpt transport.Transport
-	// di is the directive instance.
+	// di is the directive instance whose demand the link serves.
 	di directive.Instance
-	// cancel stops the goroutines of the link and drops its directive dispose
-	// callback. It is safe to call more than once.
+	// cancel ends the worker, which closes the link, and drops the worker's
+	// directive dispose callback. It is safe to call more than once.
 	cancel func()
-	// onExit unregisters the link once its accept loop has exited.
+	// onExit unregisters the link once its worker has exited.
 	onExit func(*establishedLink)
 }
 
-// newEstablishedLink constructs the new EstablishedLink object.
+// newEstablishedLink starts the worker of a link.
 // The EstablishLink directive is fulfilled on the controller bus.
 func newEstablishedLink(
 	le *logrus.Entry,
 	rctx context.Context,
 	b bus.Bus,
 	lnk link.Link,
-	tpt transport.Transport,
-	handleIncomingStream func(context.Context, transport.Transport, link.Link, stream.Stream, stream.OpenOpts),
+	handleStream func(context.Context, link.Link, stream.Stream, stream.OpenOpts),
 	onExit func(*establishedLink),
 ) (*establishedLink, error) {
 	// Construct an EstablishLink directive.
@@ -65,28 +63,24 @@ func newEstablishedLink(
 		return nil, err
 	}
 
-	// Close the link when the directive is disposed. The directive outlives the
+	// End the worker when the directive is disposed. The directive outlives the
 	// link while anyone holds a link to the peer, so cancel drops the callback:
 	// a callback left registered keeps the closed link and its connection
 	// reachable for as long as the directive lives.
 	ctx, ctxCancel := context.WithCancel(rctx)
-	relDispose := di.AddDisposeCallback(func() {
-		go lnk.Close()
-		ctxCancel()
-	})
+	relDispose := di.AddDisposeCallback(ctxCancel)
 	el := &establishedLink{
 		le:  le.WithField("peer-id", lnk.GetRemotePeer().String()),
 		lnk: lnk,
-		tpt: tpt,
 		di:  di,
 		cancel: func() {
 			relDispose()
 			ctxCancel()
 		},
-		handleIncomingStream: handleIncomingStream,
-		onExit:               onExit,
+		handleStream: handleStream,
+		onExit:       onExit,
 	}
-	go el.acceptStreamPump(ctx)
+	go el.execute(ctx)
 
 	// Remove the directive instance immediately.
 	//
@@ -98,59 +92,70 @@ func newEstablishedLink(
 	return el, nil
 }
 
-// acceptStreamPump accepts streams on the established link until it closes,
-// dispatching each incoming stream to the controller. It releases the link
-// and unregisters it when the accept loop exits.
-func (e *establishedLink) acceptStreamPump(ctx context.Context) {
-	// accept streams
-	lnk := e.lnk
-	defer func() {
-		// Leave the shared peer directive to the controller: closing the link
-		// reports it lost, and flushEstablishedLink ends unreferenced demand
-		// only once the peer has no other link. A link lost before its mount
-		// reports no later loss, so the exit also unregisters this entry.
-		e.cancel()
-		lnk.Close()
-		if e.onExit != nil {
-			e.onExit(e)
-		}
-	}()
+// execute accepts streams until ctx ends or the link closes, then closes the
+// link and unregisters it.
+func (e *establishedLink) execute(ctx context.Context) {
+	// Close the link when ctx ends, which also unblocks the accept loop.
+	closeLink := func() { _ = e.lnk.Close() }
+	stopClose := context.AfterFunc(ctx, closeLink)
+	e.acceptStreams(ctx)
 
+	// Close a link whose accept loop ended first, then end its streams.
+	if stopClose() {
+		closeLink()
+	}
+	e.cancel()
+
+	// Leave the shared peer directive to the controller: closing the link
+	// reports it lost, and flushEstablishedLink ends unreferenced demand
+	// only once the peer has no other link. A link lost before its mount
+	// reports no later loss, so the exit also unregisters this entry.
+	if e.onExit != nil {
+		e.onExit(e)
+	}
+}
+
+// acceptStreams dispatches each incoming stream until the link closes.
+func (e *establishedLink) acceptStreams(ctx context.Context) {
 	for {
-		strm, strmOpts, err := lnk.AcceptStream()
+		strm, strmOpts, err := e.lnk.AcceptStream()
 		if err != nil {
-			if err != context.Canceled && err != io.EOF {
-				select {
-				case <-ctx.Done():
-					// don't log if the context was canceled
-				default:
-					e.le.WithError(err).Warn("link accept stream errored")
-				}
+			// A closed link ends the loop; report any other failure.
+			if err != context.Canceled && err != io.EOF && ctx.Err() == nil {
+				e.le.WithError(err).Warn("link accept stream errored")
 			}
 			return
 		}
-
 		if strm != nil {
-			go e.handleIncomingStream(ctx, e.tpt, lnk, strm, strmOpts)
+			go e.serveStream(ctx, strm, strmOpts)
 		}
 	}
 }
 
-// releaseDemand stops accepted streams and releases unreferenced peer demand.
+// serveStream dispatches one accepted stream while the link's demand is live.
+func (e *establishedLink) serveStream(ctx context.Context, strm stream.Stream, strmOpts stream.OpenOpts) {
+	// Hold the demand this link already serves, so that it outlasts the stream
+	// negotiation. Asking the bus for the peer again could start a new demand
+	// after this one ended, and with it a dial that nobody wants.
+	ref := e.di.AddReference(ctx, nil, false)
+	defer ref.Release()
+
+	// Refuse a stream that outlived the link or its demand.
+	if ctx.Err() != nil || e.di.GetContext().Err() != nil {
+		_ = strm.Close()
+		return
+	}
+	e.handleStream(ctx, e.lnk, strm, strmOpts)
+}
+
+// retire ends the worker and releases unreferenced peer demand.
 // hasNextLink keeps the demand alive while the controller replaces a link.
-func (e *establishedLink) releaseDemand(hasNextLink bool) {
-	// Cancel the stream context and release its disposal callback.
+func (e *establishedLink) retire(hasNextLink bool) {
+	// End the worker, which closes the link outside the caller's index lock.
 	e.cancel()
 
 	// End unused demand immediately when this peer has no replacement link.
 	if !hasNextLink {
 		_ = e.di.CloseIfUnreferenced(false)
 	}
-}
-
-// closeLinkAsync closes the physical link outside the controller's index lock.
-func (e *establishedLink) closeLinkAsync() {
-	go func() {
-		_ = e.lnk.Close()
-	}()
 }
