@@ -68,10 +68,9 @@ func (m *MountedStreamHandler) HandleMountedStream(
 			return
 		}
 
-		// Release the target link reference after opening the stream.
-		rel()
-
-		// Keep the target stream open for the proxy lifetime.
+		// Keep the target stream and the link that carries it for the proxy
+		// lifetime. A link nobody holds closes after its hold-open.
+		defer rel()
 		outStrm := outMstrm.GetStream()
 		defer outStrm.Close()
 
