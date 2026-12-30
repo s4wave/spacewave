@@ -9,13 +9,13 @@ import {
   SCRIPT_SAMPLE_ARGS_PARAM,
 } from './script.js'
 
-export interface PortHelp {
+interface PortHelp {
   name: string
   direction: 'input' | 'output'
   typeId: string
 }
 
-export interface ParamHelp {
+interface ParamHelp {
   key: string
   value?: string
   description: string

@@ -673,7 +673,7 @@ function measure(text: string, tabSize: number): number {
 }
 
 /** keyName names a key the way keymaps read it: C- control, M- command, A- option, S- shift. */
-export function keyName(event: KeyboardEvent): string {
+function keyName(event: KeyboardEvent): string {
   const { key } = event
   const named = key.length > 1
   return `${event.shiftKey && (named || event.metaKey) ? 'S-' : ''}${event.ctrlKey ? 'C-' : ''}${event.metaKey ? 'M-' : ''}${event.altKey && named ? 'A-' : ''}${event.metaKey ? (named ? key : key.toLowerCase()) : key}`

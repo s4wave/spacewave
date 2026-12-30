@@ -11,8 +11,8 @@ export const SCRIPT_OUTPUT_FORMAT_PARAM = 'script.output_format'
 export const SCRIPT_HELP_PARAM = 'script.help'
 export const SCRIPT_SAMPLE_ARGS_PARAM = 'script.sample_args'
 export const SCRIPT_EXEC_CONTROLLER_ID = 'space-exec/script-run'
-export const SCRIPT_RESULT_PORT_NAME = 'result'
-export const SCRIPT_LOGS_PORT_NAME = 'logs'
+const SCRIPT_RESULT_PORT_NAME = 'result'
+const SCRIPT_LOGS_PORT_NAME = 'logs'
 
 export interface ScriptBindingSpec {
   command: string

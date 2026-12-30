@@ -16,17 +16,17 @@ export const hashLine: Rule = { match: /#.*/, kind: Kind.Comment }
 export const blockDoc: Rule = { match: /\/\*\*(?!\/)/, kind: Kind.Doc, enter: 'blockDoc' }
 export const blockOpen: Rule = { match: /\/\*/, kind: Kind.Comment, enter: 'blockComment' }
 
-export const blockComment: Mode = {
+const blockComment: Mode = {
   kind: Kind.Comment,
   rules: [{ match: /\*\//, kind: Kind.Comment, pop: true }],
 }
-export const blockDocMode: Mode = {
+const blockDocMode: Mode = {
   kind: Kind.Doc,
   rules: [{ match: /\*\//, kind: Kind.Doc, pop: true }],
 }
 export const comments = { blockComment, blockDoc: blockDocMode }
 
-export const escape: Rule = {
+const escape: Rule = {
   match: /\\(?:u\{[\da-fA-F]*\}|u[\da-fA-F]{4}|x[\da-fA-F]{2}|.)/,
   kind: Kind.Escape,
 }

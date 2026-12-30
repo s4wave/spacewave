@@ -379,7 +379,7 @@ export function buildSceneComparison(
 
 // stoppedFeedSummary formats one stopped, offline or stale marker's last
 // position and age so the Scene never displays a stopped feed as current.
-export function stoppedFeedSummary(marker: LabelledMarker): string | null {
+function stoppedFeedSummary(marker: LabelledMarker): string | null {
   if (!isStoppedLiveState(marker.live)) return null
   const label = liveLabels[marker.live]
   if (!marker.liveLastPosition) return `${marker.label}: ${label}`

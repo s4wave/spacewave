@@ -9,9 +9,9 @@ import {
 
 export const PARAM_OWNER = 'flowgraph.owner'
 export const PARAM_MANAGED_BY = 'flowgraph.managed-by'
-export const PARAM_OWNER_KEY = 'flowgraph.owner-key'
-export const PARAM_OWNER_UID = 'flowgraph.owner-uid'
-export const OWNER_USER = 'user'
+const PARAM_OWNER_KEY = 'flowgraph.owner-key'
+const PARAM_OWNER_UID = 'flowgraph.owner-uid'
+const OWNER_USER = 'user'
 export const BROKEN_CONNECTION_PREDICATE = '<flowgraph/broken-connection>'
 
 /** NodeOwnership describes who owns a Flowgraph node and which surface edits it. */

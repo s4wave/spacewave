@@ -1,8 +1,8 @@
 // knip.config.ts configures the dead-code ratchet (scripts/check-knip-ratchet.ts).
 //
-// Every public @s4wave/web module path is an entrypoint: bldr serves it to
-// plugins and Space apps, so its exports are used even when nothing in this
-// repository imports them. The list comes from bldr.star through
+// Every public @s4wave/web and @s4wave/code module path is an entrypoint: bldr
+// serves it to plugins and Space apps, so its exports are used even when
+// nothing in this repository imports them. The list comes from bldr.star through
 // scripts/web-public-modules.ts, the same resolver the export-surface check
 // uses.
 
@@ -20,6 +20,11 @@ const webPublicEntries = resolvePublicFiles(
   `${import.meta.dirname}/web`,
   readEntrypoints(import.meta.dirname),
 ).map((file) => `web/${file}`)
+
+const codePublicEntries = resolvePublicFiles(
+  `${import.meta.dirname}/plugin/code`,
+  readEntrypoints(import.meta.dirname, '@s4wave/code'),
+).map((file) => `plugin/code/${file}`)
 
 // goBundleEntries lists the files Go plugins bundle through //bldr:esbuild
 // and //bldr:vite directives. bldr loads them by path from the Go package, so
@@ -73,6 +78,7 @@ const config: KnipConfig = {
     '**/*.view.ts',
     'web/{object/inspector,ui/path}/index.ts',
     ...webPublicEntries,
+    ...codePublicEntries,
     'scripts/*.{ts,js}',
     'cmd/*.ts',
     '.githooks/*.ts',

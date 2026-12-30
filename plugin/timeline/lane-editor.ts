@@ -22,7 +22,7 @@ export interface DragPreview {
 }
 
 // UndoEntry stores the previous Track snapshot before a committed edit.
-export interface UndoEntry {
+interface UndoEntry {
   trackId: string
   previous: Track
 }
@@ -213,7 +213,8 @@ export function laneEditorReducer(
         pendingEdits: remaining,
         selected: action.selected ?? state.selected,
         undoStack,
-        notice: nextList.length > 0 ? (nextList[0]?.error ?? state.notice) : null,
+        notice:
+          nextList.length > 0 ? (nextList[0]?.error ?? state.notice) : null,
       }
     }
     case 'save-queued-offline':
@@ -261,7 +262,7 @@ export function laneEditorReducer(
 }
 
 // cloneTrack deep-clones a Track through protobuf binary encoding.
-export function cloneTrack(track: Track): Track {
+function cloneTrack(track: Track): Track {
   return Track.fromBinary(Track.toBinary(track))
 }
 
@@ -321,19 +322,6 @@ export function moveKeyframeInTrackWithIndex(
     track: next,
     keyframeIndex: movedIndex >= 0 ? movedIndex : keyframeIndex,
   }
-}
-
-// moveKeyframeInTrack clones track, moves one control keyframe clamped to the
-// clip duration (and [0, 1] for DMX/MIDI lanes), and sorts keyframes by offset.
-export function moveKeyframeInTrack(
-  track: Track,
-  clipId: string,
-  keyframeIndex: number,
-  offsetNs: bigint,
-  value: number,
-): Track {
-  return moveKeyframeInTrackWithIndex(track, clipId, keyframeIndex, offsetNs, value)
-    .track
 }
 
 // setKeyframeInterpolationInTrack clones track and sets the interpolation mode

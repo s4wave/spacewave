@@ -10,7 +10,7 @@ export interface Metrics {
 }
 
 /** Mark overrides the color of one bracket and makes it bold. */
-export interface Mark {
+interface Mark {
   col: number
   color: string
 }

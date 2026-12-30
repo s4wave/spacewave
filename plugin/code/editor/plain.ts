@@ -559,7 +559,7 @@ const segments = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 const ascii = (code: number) => code >= 0x20 && code < 0x7f
 
 /** nextChar returns the column after the character at col, which may be several units long. */
-export function nextChar(text: string, col: number): number {
+function nextChar(text: string, col: number): number {
   if (col >= text.length) return text.length
   if (
     ascii(text.charCodeAt(col)) &&
@@ -571,7 +571,7 @@ export function nextChar(text: string, col: number): number {
 }
 
 /** previousChar returns the column where the character before col starts. */
-export function previousChar(text: string, col: number): number {
+function previousChar(text: string, col: number): number {
   if (col <= 0) return 0
   if (ascii(text.charCodeAt(col - 1))) return col - 1
   const from = Math.max(0, col - 64)

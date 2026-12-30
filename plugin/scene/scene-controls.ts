@@ -108,7 +108,7 @@ const ROOM_PICK = 24
 // ROOM_FAR is the camera's distance from the room, in meters, beyond which
 // a zoom aimed at the room heads for it and the room's pin shows. Nearer,
 // the room is in plain view and a zoom goes where the pointer is.
-export const ROOM_FAR = 1000
+const ROOM_FAR = 1000
 
 // GlobeZoom is the zoom state of GlobeControls that RoomGlobeControls
 // steers. 3d-tiles-renderer 0.5.4 keeps it untyped: EnvironmentControls
@@ -212,7 +212,7 @@ class RoomGlobeControls extends GlobeControls {
 // room's side of the Earth: the root frame is Y-up, and +Y is the
 // ellipsoid's normal at the anchor, so the room is above the camera's
 // horizon while the camera is above the room's.
-export function roomFar(camera: Camera): boolean {
+function roomFar(camera: Camera): boolean {
   return camera.position.y > 0 && camera.position.length() > ROOM_FAR
 }
 

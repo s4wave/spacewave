@@ -13,7 +13,7 @@ const NS_PER_MS = 1_000_000
 
 // PoseGapReplayFrame holds raw source observations and separate estimates at
 // one timeline offset.
-export interface PoseGapReplayFrame {
+interface PoseGapReplayFrame {
   offsetNs: bigint
   observations: ObservationSample[]
   estimates: EstimateSample[]
@@ -30,7 +30,7 @@ export interface PoseReplaySeries {
 }
 
 // PoseScalarPoint is one evaluated X coordinate at a timeline offset.
-export interface PoseScalarPoint {
+interface PoseScalarPoint {
   offsetNs: bigint
   value: number
 }
@@ -61,13 +61,19 @@ export interface PoseReplaySnapshot {
 
 // buildPoseGapReplay evaluates Phase 7 comparePosesAt on every frame, leaving
 // raw source gaps disconnected whenever a source is ABSENT or STALE.
-export function buildPoseGapReplay(series: PoseReplaySeries): PoseGapReplayView {
+export function buildPoseGapReplay(
+  series: PoseReplaySeries,
+): PoseGapReplayView {
   const ordered = [...series.frames].sort((a, b) =>
     a.offsetNs < b.offsetNs ? -1 : a.offsetNs > b.offsetNs ? 1 : 0,
   )
   const sourceStates = new Map<
     string,
-    { segments: PoseScalarPoint[][]; current: PoseScalarPoint[]; gapCount: number }
+    {
+      segments: PoseScalarPoint[][]
+      current: PoseScalarPoint[]
+      gapCount: number
+    }
   >()
   for (const name of series.sources) {
     sourceStates.set(name, { segments: [], current: [], gapCount: 0 })
@@ -215,11 +221,9 @@ export function poseReplayAt(
   const inGap = missingSources.length > 0
   const freshEstimate = (comparison.estimates ?? []).find(
     (est) =>
-      est.transform !== undefined &&
-      est.status === ObservationStatus.OBSERVED,
+      est.transform !== undefined && est.status === ObservationStatus.OBSERVED,
   )
-  const chosenSource =
-    observedSources[0] ?? freshEstimate?.source ?? null
+  const chosenSource = observedSources[0] ?? freshEstimate?.source ?? null
   const estimateLabel = inGap
     ? freshEstimate
       ? `Estimate (${series.estimateRule}) through tracking gap`

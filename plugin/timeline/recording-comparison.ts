@@ -17,7 +17,7 @@ export interface CurvePoint {
 
 // RecordingComparisonPoint pairs one aligned recorded sample with the
 // simulated track value evaluated at the same timeline clock offset.
-export interface RecordingComparisonPoint {
+interface RecordingComparisonPoint {
   offsetNs: bigint
   recorded: number
   simulated?: number
@@ -42,7 +42,7 @@ export interface RecordingComparisonView {
 
 // evaluateControlKeyframes evaluates an ordered slice of scalar keyframes at
 // offsetNs from clip start, matching sdk/timeline/control-lane.go.
-export function evaluateControlKeyframes(
+function evaluateControlKeyframes(
   keyframes: readonly ControlKeyframe[],
   offsetNs: bigint,
 ): number | undefined {
@@ -89,7 +89,7 @@ export function evaluateControlKeyframes(
 
 // evaluateControlClip evaluates clip at timelineOffsetNs when the clip is a
 // control clip covering that timestamp.
-export function evaluateControlClip(
+function evaluateControlClip(
   clip: Clip,
   timelineOffsetNs: bigint,
 ): number | undefined {
@@ -107,7 +107,7 @@ export function evaluateControlClip(
 
 // evaluateControlTrack evaluates the first unmuted control clip on track that
 // covers timelineOffsetNs, matching optional channel when supplied.
-export function evaluateControlTrack(
+function evaluateControlTrack(
   track: Track,
   timelineOffsetNs: bigint,
   channel?: string,
@@ -120,14 +120,6 @@ export function evaluateControlTrack(
     if (value !== undefined) return value
   }
   return undefined
-}
-
-// sampleControlClipCurve samples a control clip evenly across its duration,
-// inserting exact keyframe positions so sharp step edges stay crisp.
-export function sampleControlClipCurve(clip: Clip, steps = 24): CurvePoint[] {
-  if (clip.body?.case !== 'control') return []
-  const keyframes = clip.body.value.keyframes ?? []
-  return sampleControlKeyframes(keyframes, clip.durationNs ?? 0n, steps)
 }
 
 // sampleControlKeyframes samples ordered keyframes over [0, durationNs].

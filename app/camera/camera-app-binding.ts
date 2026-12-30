@@ -4,7 +4,7 @@ import {
 } from '@s4wave/sdk/flowgraph/event-target.js'
 
 /** FlowgraphSlotTarget maps one viewer control slot to a node and output port. */
-export interface FlowgraphSlotTarget {
+interface FlowgraphSlotTarget {
   flowgraphKey: string
   nodeId: string
   port: string

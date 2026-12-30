@@ -93,7 +93,7 @@ export interface LiveFeedSnapshot {
 
 // hasRawControlBytes reports whether raw contains any ASCII control byte
 // before trimming, protecting composite track keys from delimiter injection.
-export function hasRawControlBytes(raw: string): boolean {
+function hasRawControlBytes(raw: string): boolean {
   for (let i = 0; i < raw.length; i += 1) {
     const code = raw.charCodeAt(i)
     if (code < 0x20 || code === 0x7f) return true

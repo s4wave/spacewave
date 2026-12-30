@@ -19,16 +19,16 @@ import type { FrameMarker } from './marker-layer.js'
 export const FLOWGRAPH_LAYER_ID = 'flowgraph'
 
 // Placement predicates mirror sdk/flowgraph/placements.go.
-export const DEVICE_PLACEMENT_PRED = '<flowgraph/device>'
-export const ACTOR_PLACEMENT_PRED = '<flowgraph/actor>'
-export const ACTOR_TEMPLATE_PLACEMENT_PRED = '<flowgraph/actor-template>'
+const DEVICE_PLACEMENT_PRED = '<flowgraph/device>'
+const ACTOR_PLACEMENT_PRED = '<flowgraph/actor>'
+const ACTOR_TEMPLATE_PLACEMENT_PRED = '<flowgraph/actor-template>'
 
 // FlowgraphHostKind classifies which placement edge links a Flowgraph node to
 // its host object.
-export type FlowgraphHostKind = 'device' | 'actor' | 'actor-template'
+type FlowgraphHostKind = 'device' | 'actor' | 'actor-template'
 
 // FlowgraphHostPlacement is one host assignment for a Flowgraph node.
-export interface FlowgraphHostPlacement {
+interface FlowgraphHostPlacement {
   readonly kind: FlowgraphHostKind
   readonly objectKey: string
 }
@@ -63,7 +63,7 @@ export interface PlacedFlowgraphNode {
 
 // UnplacedFlowgraphNode is a Flowgraph node with no known position in the
 // Scene, listed in the overlay panel instead of placed in 3D.
-export interface UnplacedFlowgraphNode {
+interface UnplacedFlowgraphNode {
   readonly id: string
   readonly nodeId: string
   readonly typeId: string

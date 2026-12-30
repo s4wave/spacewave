@@ -9,15 +9,15 @@ import type { WatchSegmentsResponse } from '@s4wave/sdk/timeseries/timeseries.pb
 // Series label names written by core/poserecorder.
 export const FRAME_LABEL = 'frame'
 export const COMPONENT_LABEL = 'component'
-export const SOURCE_LABEL = 'source'
-export const KIND_LABEL = 'kind'
-export const KIND_ESTIMATE = 'estimate'
-export const CALIBRATION_REV_LABEL = 'calibration_rev'
-export const RULE_LABEL = 'rule'
-export const INPUTS_LABEL = 'inputs'
-export const FLOWGRAPH_LABEL = 'flowgraph'
-export const NODE_LABEL = 'node'
-export const CONFIDENCE_COMPONENT = 'confidence'
+const SOURCE_LABEL = 'source'
+const KIND_LABEL = 'kind'
+const KIND_ESTIMATE = 'estimate'
+const CALIBRATION_REV_LABEL = 'calibration_rev'
+const RULE_LABEL = 'rule'
+const INPUTS_LABEL = 'inputs'
+const FLOWGRAPH_LABEL = 'flowgraph'
+const NODE_LABEL = 'node'
+const CONFIDENCE_COMPONENT = 'confidence'
 
 const components = ['x', 'y', 'z', 'qx', 'qy', 'qz', 'qw'] as const
 

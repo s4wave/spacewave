@@ -34,7 +34,7 @@ export const LANE_LABELS: Record<LaneKind, string> = {
 
 // ClipView is one clip block: where it starts and how long it runs, in
 // nanoseconds, and a short detail line from its body.
-export interface ClipView {
+interface ClipView {
   id: string
   name: string
   startNs: number
@@ -161,7 +161,9 @@ export function buildTimelineModel(timeline: Timeline): TimelineModel {
             label: segment.gate.label,
             atNs: segment.startNs,
             mode: segment.gate.mode,
-            ...(segment.gate.portName ? { portName: segment.gate.portName } : {}),
+            ...(segment.gate.portName
+              ? { portName: segment.gate.portName }
+              : {}),
           },
         ]
       : [],

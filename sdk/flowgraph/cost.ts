@@ -8,9 +8,9 @@ import {
 const LLM_TRANSFORM_CONFIG_ID = 'space-exec/llm-transform'
 const SPEND_OUTPUT_NAME = 'spend'
 
-export type NodeCostKind = 'time' | 'money' | 'external'
+type NodeCostKind = 'time' | 'money' | 'external'
 
-export interface NodeCostItem {
+interface NodeCostItem {
   kind: NodeCostKind
   label: string
   detail: string

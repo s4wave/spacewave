@@ -1,6 +1,7 @@
-// web-public-modules lists the source files bldr serves as public
-// @s4wave/web module paths. scripts/check-web-export-surface.ts guards their
-// exports and knip.config.ts treats them as entrypoints.
+// web-public-modules lists the source files bldr serves as public module paths
+// of a web package. scripts/check-web-export-surface.ts guards the @s4wave/web
+// exports, and knip.config.ts treats the @s4wave/web and @s4wave/code modules
+// as entrypoints.
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -14,13 +15,14 @@ const indexFiles = [
   'index.mjs',
 ]
 
-// readEntrypoints reads the @s4wave/web entrypoint list the spacewave-web
-// manifest declares in bldr.star, the single source of the public surface.
-export function readEntrypoints(root: string): string[] {
+// readEntrypoints reads the entrypoint list bldr.star declares for the web
+// package pkg, the single source of its public surface.
+export function readEntrypoints(root: string, pkg = '@s4wave/web'): string[] {
   const star = readFileSync(join(root, 'bldr.star'), 'utf8')
-  const m = /web_pkg\("@s4wave\/web",\s*entrypoints=\[([^\]]*)\]/.exec(star)
+  const re = new RegExp(`web_pkg\\("${pkg}",\\s*entrypoints=\\[([^\\]]*)\\]`)
+  const m = re.exec(star)
   if (!m) {
-    throw new Error('bldr.star declares no @s4wave/web entrypoints')
+    throw new Error(`bldr.star declares no ${pkg} entrypoints`)
   }
   return [...m[1].matchAll(/"([^"]+)"/g)].map((e) => e[1])
 }

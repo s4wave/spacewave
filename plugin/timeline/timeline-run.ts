@@ -15,7 +15,7 @@ import {
 } from '@s4wave/sdk/timeline/runner/runner.pb.js'
 
 // RunPhase is TimelineRun.tla's phase.
-export type RunPhase =
+type RunPhase =
   | 'stopped'
   | 'simulate'
   | 'armed'
@@ -24,13 +24,13 @@ export type RunPhase =
   | 'estop'
 
 // LeaseStatus is the viewer projection of ControlLeaseStatus.
-export type LeaseStatus = 'available' | 'held' | 'lost'
+type LeaseStatus = 'available' | 'held' | 'lost'
 
 // OutputReportState is the viewer projection of OutputReportStatus.
-export type OutputReportState = 'unknown' | 'confirmed' | 'stopped'
+type OutputReportState = 'unknown' | 'confirmed' | 'stopped'
 
 // ControlLeaseView is the display projection of a service-owned ControlLease.
-export interface ControlLeaseView {
+interface ControlLeaseView {
   status: LeaseStatus
   holderId: string
   holderName: string
@@ -41,7 +41,7 @@ export interface ControlLeaseView {
 }
 
 // OutputStatusView is the display projection of one tracked output status.
-export interface OutputStatusView {
+interface OutputStatusView {
   outputId: string
   name: string
   status: OutputReportState
@@ -51,7 +51,7 @@ export interface OutputStatusView {
 
 // GateHold is the gate a run waits at: a WAIT_OPERATOR segment, or an operator
 // Hold with an empty segment id.
-export interface GateHold {
+interface GateHold {
   segmentId: string
   label: string
   atNs: number
@@ -87,7 +87,7 @@ export interface RunState {
 }
 
 // initialLease is an unheld control lease before any snapshot arrives.
-export const initialLease: ControlLeaseView = {
+const initialLease: ControlLeaseView = {
   status: 'available',
   holderId: '',
   holderName: '',
@@ -562,7 +562,7 @@ const phaseTones: Record<RunPhase, RunTone> = {
 }
 
 // formatGateHoldReason returns explicit wording explaining why a gate holds.
-export function formatGateHoldReason(hold: GateHold): string {
+function formatGateHoldReason(hold: GateHold): string {
   const port = hold.portName || 'condition'
   switch (hold.reason) {
     case GateHoldReason.CONDITION_FALSE:

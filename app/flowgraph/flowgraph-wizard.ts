@@ -7,13 +7,13 @@ import {
 import { cableId } from './flowgraphGraph.js'
 
 /** FlowgraphWizardNodeSpec declares one typed node created by a Flowgraph wizard. */
-export interface FlowgraphWizardNodeSpec {
+interface FlowgraphWizardNodeSpec {
   id: string
   node: FlowgraphNode
 }
 
 /** FlowgraphWizardWireSpec declares one typed cable created by a Flowgraph wizard. */
-export interface FlowgraphWizardWireSpec {
+interface FlowgraphWizardWireSpec {
   outputNode: string
   outputPort: string
   inputNode: string
@@ -21,7 +21,7 @@ export interface FlowgraphWizardWireSpec {
 }
 
 /** FlowgraphWizardSpec describes a wizard-created starting graph with no separate settings. */
-export interface FlowgraphWizardSpec {
+interface FlowgraphWizardSpec {
   name?: string
   nodes: readonly FlowgraphWizardNodeSpec[]
   wires: readonly FlowgraphWizardWireSpec[]
@@ -32,7 +32,7 @@ export interface FlowgraphWizardSpec {
  * exact same node and cable structure as wiring two typed ports by hand. The
  * wizard keeps no separate settings after creating the graph.
  */
-export function buildWizardFlowgraphEdit(
+function buildWizardFlowgraphEdit(
   spec: FlowgraphWizardSpec,
 ): UpdateFlowgraphRequest {
   const setNodes: Record<string, FlowgraphNode> = {}

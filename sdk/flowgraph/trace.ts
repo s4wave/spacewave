@@ -10,7 +10,7 @@ import {
 import { classifyNodeOwnership, type NodeOwnership } from './ownership.js'
 
 /** ActionDecision mirrors Go ActionDecision with 403/503 refusal parity. */
-export interface ActionDecision {
+interface ActionDecision {
   action: string
   allowed: boolean
   deniedCode?: number
@@ -18,14 +18,14 @@ export interface ActionDecision {
 }
 
 /** MissingLink identifies the first unmet link in a node's readiness chain at its source. */
-export interface MissingLink {
+interface MissingLink {
   stage: string
   source: string
   detail: string
 }
 
 /** TraceCopy describes one placed Device copy of a traced node. */
-export interface TraceCopy {
+interface TraceCopy {
   deviceKey: string
   state: string
   detail?: string

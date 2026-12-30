@@ -1077,7 +1077,7 @@ function pattern(line: string): RegExp {
 const escapeRegExp = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, (c) => (c === '-' ? '-' : `\\${c}`))
 
 /** searchFrom finds the next match past a position, wrapping around the file. */
-export function searchFrom(lines: string[], query: RegExp, from: Pos, forward: boolean): Pos | null {
+function searchFrom(lines: string[], query: RegExp, from: Pos, forward: boolean): Pos | null {
   for (let i = 0; i <= lines.length; i++) {
     const line = (((from.line + (forward ? i : -i)) % lines.length) + lines.length) % lines.length
     let best = -1

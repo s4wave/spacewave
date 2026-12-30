@@ -196,10 +196,7 @@ export function comparePosesAt(
 }
 
 // positionDistance computes the Euclidean distance in meters between a and b.
-export function positionDistance(
-  a: Vec3 | undefined,
-  b: Vec3 | undefined,
-): number {
+function positionDistance(a: Vec3 | undefined, b: Vec3 | undefined): number {
   const dx = (a?.x ?? 0) - (b?.x ?? 0)
   const dy = (a?.y ?? 0) - (b?.y ?? 0)
   const dz = (a?.z ?? 0) - (b?.z ?? 0)

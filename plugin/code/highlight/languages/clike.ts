@@ -1,7 +1,7 @@
 import { Kind } from '../kind.js'
 import type { GrammarSpec, Mode, Rule } from '../language.js'
 import {
-  blockDoc, blockOpen, called, close, comments, double, doubleMode, escape, hashLine, number, open,
+  blockDoc, blockOpen, called, close, comments, double, doubleMode, hashLine, number, open,
   quoted, single, singleMode, slashDoc, slashLine, typed, word,
 } from './shared.js'
 
@@ -273,5 +273,3 @@ export const shell: GrammarSpec = {
     heredoc: { kind: Kind.String, rules: [], end: (name) => new RegExp(`^\\s*${name}$`) },
   },
 }
-
-export { escape }

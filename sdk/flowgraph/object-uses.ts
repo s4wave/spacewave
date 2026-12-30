@@ -31,7 +31,7 @@ export interface ObjectUse {
  * Flowgraph node into its Flowgraph key and node ID, mirroring Go
  * ParseNodeCapabilityID. Returns null for any other capability ID.
  */
-export function parseNodeCapabilityId(
+function parseNodeCapabilityId(
   capabilityId: string,
 ): { flowgraphKey: string; nodeId: string } | null {
   if (!capabilityId.startsWith(flowgraphNodeCapabilityPrefix)) return null

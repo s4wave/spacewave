@@ -13,7 +13,7 @@ import { toast } from '@s4wave/web/ui/toast.js'
 import { cableId, type PortRef } from './flowgraphGraph.js'
 
 // StaleEditConflict records an optimistic-concurrency rejection from the backend.
-export interface StaleEditConflict {
+interface StaleEditConflict {
   expectedRevision: bigint
   currentRevision: bigint
   current: FlowgraphSnapshot

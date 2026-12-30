@@ -28,7 +28,7 @@ export function anchorAccuracyMeters(
 
 // formatAccuracyMeters formats a positive horizontal uncertainty radius in
 // meters with concise units.
-export function formatAccuracyMeters(meters: number): string {
+function formatAccuracyMeters(meters: number): string {
   if (meters >= 1000) {
     return `±${trimNumber(meters / 1000, 2)} km`
   }
@@ -38,9 +38,7 @@ export function formatAccuracyMeters(meters: number): string {
 
 // anchorSourceLabel returns a concise label for how an anchor's coordinates
 // were obtained.
-export function anchorSourceLabel(
-  source: GeodeticAnchorSource | undefined,
-): string {
+function anchorSourceLabel(source: GeodeticAnchorSource | undefined): string {
   switch (source) {
     case GeodeticAnchorSource.MEASURED:
       return 'Measured'

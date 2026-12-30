@@ -5,10 +5,10 @@ import {
 } from './flowgraph.pb.js'
 
 /** ExecutionKind distinguishes a standing live service from a completed attempt. */
-export type ExecutionKind = 'standing-service' | 'completed-attempt'
+type ExecutionKind = 'standing-service' | 'completed-attempt'
 
 /** EvidenceGapCode classifies one explicit gap when reopening pinned evidence. */
-export type EvidenceGapCode =
+type EvidenceGapCode =
   | 'host-offline'
   | 'host-missing'
   | 'host-unknown'
@@ -18,7 +18,7 @@ export type EvidenceGapCode =
   | 'task-missing'
 
 /** EvidenceGap names one missing piece of evidence when reopening a pinned result. */
-export interface EvidenceGap {
+interface EvidenceGap {
   code: EvidenceGapCode
   detail: string
 }
@@ -51,7 +51,7 @@ export interface ReopenedEvidence {
 }
 
 /** classifyRunExecution distinguishes standing services from completed attempts. */
-export function classifyRunExecution(run: FlowgraphRun): ExecutionKind {
+function classifyRunExecution(run: FlowgraphRun): ExecutionKind {
   return run.standing ? 'standing-service' : 'completed-attempt'
 }
 
@@ -93,29 +93,6 @@ export function pinRunEvidence(
     startedAt: matched?.capture?.capturedAt ?? run.startedAt,
     settledAt: run.settledAt,
     outputPort: matched?.output || undefined,
-  }
-}
-
-/** pinStandingNodeEvidence pins a standing node's host, time, and revision snapshot. */
-export function pinStandingNodeEvidence(
-  flowgraphKey: string,
-  snapshot: FlowgraphSnapshot,
-  nodeId: string,
-  observedAt?: Date,
-  hostLabels?: ReadonlyMap<string, string>,
-): PinnedResultEvidence {
-  const hostDeviceKey = firstPlacedDevice(snapshot.placements?.[nodeId])
-  return {
-    flowgraphKey,
-    nodeId,
-    kind: 'standing-service',
-    flowgraphRevision:
-      snapshot.revision && snapshot.revision > 0n
-        ? snapshot.revision
-        : undefined,
-    hostDeviceKey: hostDeviceKey || undefined,
-    hostLabel: hostDeviceKey ? hostLabels?.get(hostDeviceKey) : undefined,
-    startedAt: observedAt,
   }
 }
 
