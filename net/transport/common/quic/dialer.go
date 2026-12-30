@@ -16,7 +16,7 @@ type Dialer struct {
 	// ctx is the dialer ctx.
 	ctx context.Context
 	// ctxCancel cancels ctx.
-	// called when execute() exits
+	// called when execute() exits or its last waiter leaves
 	ctxCancel context.CancelFunc
 	// peerID is the peer id.
 	// can be empty to indicate any peer
@@ -25,6 +25,9 @@ type Dialer struct {
 	addr string
 	// result is the result promise.
 	result *promise.Promise[*Link]
+	// waiters counts the DialPeer calls awaiting result.
+	// guarded by the transport mtx
+	waiters int
 }
 
 // NewDialer constructs a new dialer.
@@ -66,8 +69,17 @@ func (d *Dialer) Execute() {
 	le.Debug("quic: dialing peer")
 	rconn, _, err := d.t.dialFn(ctx, d.addr)
 	if err != nil {
-		le.WithError(err).Warn("quic: failed to dial peer")
+		if ctx.Err() == nil {
+			le.WithError(err).Warn("quic: failed to dial peer")
+		}
 		d.result.SetResult(nil, err)
+		return
+	}
+
+	// Drop a session that completed after its last waiter left.
+	if ctx.Err() != nil {
+		_ = rconn.CloseWithError(0, "dial canceled")
+		d.result.SetResult(nil, context.Canceled)
 		return
 	}
 
