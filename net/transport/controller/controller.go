@@ -376,6 +376,18 @@ func (c *Controller) HandleIncomingStream(
 		defer elRef.Release()
 	}
 
+	// Negotiate the stream and hand it to its protocol handler.
+	c.serveIncomingStream(rctx, lnk, strm, strmOpts)
+}
+
+// serveIncomingStream negotiates and dispatches an incoming stream whose
+// caller holds the link's demand meanwhile.
+func (c *Controller) serveIncomingStream(
+	rctx context.Context,
+	lnk link.Link,
+	strm stream.Stream,
+	strmOpts stream.OpenOpts,
+) {
 	// Bound the stream header exchange and mounted handler lookup.
 	handleDeadline := time.Now().Add(streamHandleTimeout)
 	readDeadline := time.Now().Add(streamEstablishTimeout)
@@ -536,11 +548,11 @@ func (c *Controller) flushEstablishedLink(el *registeredLink, hasNextLink bool) 
 		c.linksByPeerID[peerID] = peerLinks
 	}
 
-	// Cancel the established link context to release its dependent streams.
+	// Retire the link's worker, which ends its streams and closes it.
 	// Every link to one peer shares one EstablishLinkWithPeer instance, so
 	// keep its demand while another link to the peer remains: closing it
 	// would dispose the instance and close those healthy links with it.
-	el.session.releaseDemand(hasNextLink || len(peerLinks) != 0)
+	el.session.retire(hasNextLink || len(peerLinks) != 0)
 
 	// clear lnk from any dialers that were resolved with it.
 	c.linkDialers.RestartAllRoutines(func(lk linkDialerKey, ld *linkDialer) bool {
@@ -549,9 +561,6 @@ func (c *Controller) flushEstablishedLink(el *registeredLink, hasNextLink bool) 
 		}
 		return ld.clearLink(el.lnk) && !hasNextLink
 	})
-
-	// Call close on the link on a separate goroutine.
-	el.session.closeLinkAsync()
 }
 
 // loggerForLink wraps a logger with fields identifying the link.
@@ -594,8 +603,7 @@ func (c *Controller) mountLink(
 	remotePeer := lnk.GetRemotePeer()
 
 	// Await the constructed transport before accepting the link.
-	tpt, err := waitTransport(ctx)
-	if err != nil {
+	if _, err := waitTransport(ctx); err != nil {
 		le.WithError(err).Warn("link established while transport exited, closing link")
 		go lnk.Close()
 		return
@@ -641,7 +649,7 @@ func (c *Controller) mountLink(
 
 		// Build the mounted and established link state.
 		mlnk := newMountedLink(c.le, c.verbose, lnk)
-		session, err := newEstablishedLink(c.le, execCtx, c.bus, lnk, tpt, c.HandleIncomingStream, c.removeExitedLink)
+		session, err := newEstablishedLink(c.le, execCtx, c.bus, lnk, c.serveIncomingStream, c.removeExitedLink)
 		if err != nil {
 			c.le.WithError(err).Warn("unable to construct established link")
 			go lnk.Close()
