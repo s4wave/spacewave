@@ -110,7 +110,7 @@ func NewTransport(
 
 			// Negotiate a QUIC session over the packet connection.
 			pc := rwc.NewPacketConn(ctx, c, laddr, na, mtu, int(bufSize))
-			conn, _, err := transport_quic.DialSession(ctx, le, opts.GetQuic(), pc, tpt.GetIdentity(), na, "")
+			conn, _, err := transport_quic.DialSession(dctx, le, opts.GetQuic(), pc, tpt.GetIdentity(), na, "")
 			if err != nil {
 				_ = c.Close()
 				return nil, na, err

@@ -147,27 +147,12 @@ func (t *Transport) DialPeer(ctx context.Context, peerID peer.ID, as string) (li
 		return nil, false, err
 	}
 
-	// Reuse or register the address dialer under the transport lock.
-	var dl *Dialer
-	t.mtx.Lock()
-	if edl, dialerOk := t.dialers[as]; dialerOk {
-		// TODO: possibly override the prior dialer
-		// if edl.peerID != peerID
-		dl = edl
-	}
-	if dl == nil {
-		dl, err = NewDialer(t.ctx, t, peerID, as)
-		if err == nil {
-			t.dialers[as] = dl
-
-			// start a separate goroutine to execute the dialer.
-			go dl.Execute()
-		}
-	}
-	t.mtx.Unlock()
+	// Join the dial to this address and leave it once this caller is done.
+	dl, err := t.joinDialer(peerID, as)
 	if err != nil {
 		return nil, false, err
 	}
+	defer t.leaveDialer(dl)
 
 	// Await the registered dialer result.
 	lnk, err := dl.result.Await(ctx)
@@ -176,6 +161,48 @@ func (t *Transport) DialPeer(ctx context.Context, peerID peer.ID, as string) (li
 	}
 
 	return lnk, false, err
+}
+
+// joinDialer counts a caller on the dialer to an address, starting one when
+// none runs.
+func (t *Transport) joinDialer(peerID peer.ID, as string) (*Dialer, error) {
+	// Reuse or register the address dialer under the transport lock.
+	t.mtx.Lock()
+	defer t.mtx.Unlock()
+	// TODO: possibly override the prior dialer
+	// if dl.peerID != peerID
+	dl, ok := t.dialers[as]
+	if !ok {
+		var err error
+		dl, err = NewDialer(t.ctx, t, peerID, as)
+		if err != nil {
+			return nil, err
+		}
+		t.dialers[as] = dl
+
+		// start a separate goroutine to execute the dialer.
+		go dl.Execute()
+	}
+	dl.waiters++
+	return dl, nil
+}
+
+// leaveDialer drops a caller from a dialer. A dial that nobody waits for ends,
+// so that it cannot open a link nobody asked for.
+func (t *Transport) leaveDialer(dl *Dialer) {
+	// Count the caller out under the transport lock.
+	t.mtx.Lock()
+	defer t.mtx.Unlock()
+	dl.waiters--
+	if dl.waiters != 0 {
+		return
+	}
+
+	// Cancel the dial and let the next caller start its own.
+	dl.ctxCancel()
+	if t.dialers[dl.addr] == dl {
+		delete(t.dialers, dl.addr)
+	}
 }
 
 // checkAlreadyConnected checks whether the address already serves the requested peer.
