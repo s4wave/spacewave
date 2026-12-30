@@ -6,7 +6,7 @@ import (
 	"container/heap"
 	"time"
 
-	"github.com/aperturerobotics/isojs/vm"
+	"github.com/s4wave/isojs/vm"
 )
 
 // pluginTimer is one pending setTimeout or setInterval call.

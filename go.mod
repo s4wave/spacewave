@@ -30,7 +30,7 @@ require (
 	github.com/aperturerobotics/bldr-saucer v0.4.4
 	github.com/aperturerobotics/cayley v0.15.1-0.20261220062423-0cee07c54bf8
 	github.com/aperturerobotics/cli v1.2.0 // latest
-	github.com/aperturerobotics/common v0.38.5-0.20261204201402-7a830351f5b5
+	github.com/aperturerobotics/common v0.39.0
 	github.com/aperturerobotics/controllerbus v0.53.6-0.20261229021757-319e16cb679a // master
 	github.com/aperturerobotics/cpp-yamux v0.0.0-20261024231300-09c82549af7a
 	github.com/aperturerobotics/esbuild v0.24.1-0.20260219011422-6d4b923e2023 // https://github.com/evanw/esbuild/pull/3413 [rejected]
@@ -42,10 +42,9 @@ require (
 	github.com/aperturerobotics/go-prometheus-client-lite v1.23.3-0.20261024041454-92147463582b
 	github.com/aperturerobotics/go-websocket v1.8.15-0.20261229012931-a101c37ccc23
 	github.com/aperturerobotics/go-winjob v0.0.0-20261024222822-b7a5589690d2
-	github.com/aperturerobotics/isojs v0.0.0-20261229213627-65c3f61d9bca
 	github.com/aperturerobotics/json-iterator-lite v1.1.0 // latest
-	github.com/aperturerobotics/protobuf-go-lite v0.20.0 // master
-	github.com/aperturerobotics/starpc v0.52.7-0.20261229104647-0836a7d5fe07 // master
+	github.com/aperturerobotics/protobuf-go-lite v0.20.1-0.20261229232050-eefc029507fe // master
+	github.com/aperturerobotics/starpc v0.52.7-0.20261230013640-3c2f9e66e5a1 // master
 	github.com/aperturerobotics/util v1.34.10-0.20261229012707-2a608f41c848 // master
 	github.com/cespare/xxhash/v2 v2.3.0
 	github.com/cloudflare/circl v1.6.5
@@ -93,6 +92,7 @@ require (
 	github.com/quic-go/quic-go v0.64.1
 	github.com/restic/chunker v0.5.0
 	github.com/s4wave/goscript v0.6.11-0.20261227184559-b6193f224384
+	github.com/s4wave/isojs v0.0.0-20261230082658-fe7b5c4f839b
 	github.com/sasha-s/go-deadlock v0.3.9
 	github.com/satori/go.uuid v1.2.0
 	github.com/sergi/go-diff v1.4.0

@@ -9,9 +9,9 @@ import (
 	"strings"
 
 	"github.com/aperturerobotics/fastjson"
-	"github.com/aperturerobotics/isojs/engine"
-	"github.com/aperturerobotics/isojs/vm"
 	"github.com/pkg/errors"
+	"github.com/s4wave/isojs/engine"
+	"github.com/s4wave/isojs/vm"
 	s4wave_function "github.com/s4wave/spacewave/sdk/function"
 )
 

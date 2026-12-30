@@ -113,7 +113,7 @@ var runtimeModules = []string{
 	"github.com/tidwall/btree",
 
 	// The plugin host's pure-Go JavaScript runtime and its URL IDNA dependency.
-	"github.com/aperturerobotics/isojs",
+	"github.com/s4wave/isojs",
 	"golang.org/x/text",
 
 	// Windows pipes and job objects for plugin processes.

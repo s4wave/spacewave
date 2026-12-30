@@ -107,11 +107,11 @@ export const annotations: Record<string, DependencyAnnotation> = {
     internal: true,
     repo: 'https://github.com/aperturerobotics/bbolt',
   },
-  'github.com/aperturerobotics/isojs': {
+  'github.com/s4wave/isojs': {
     category: 'go-runtime',
     purpose: 'Pure-Go isolated JavaScript engine',
     internal: true,
-    repo: 'https://github.com/aperturerobotics/isojs',
+    repo: 'https://github.com/s4wave/isojs',
   },
   'github.com/aperturerobotics/bldr-saucer': {
     category: 'internal',

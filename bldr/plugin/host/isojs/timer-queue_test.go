@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aperturerobotics/isojs/vm"
+	"github.com/s4wave/isojs/vm"
 )
 
 // TestTimerQueue fires timers in due order, repeats an interval, runs equal

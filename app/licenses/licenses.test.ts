@@ -97,10 +97,7 @@ describe('license data integrity', () => {
         '@aptre/protobuf-es-lite',
         'https://github.com/aperturerobotics/protobuf-es-lite',
       ],
-      [
-        'github.com/aperturerobotics/isojs',
-        'https://github.com/aperturerobotics/isojs',
-      ],
+      ['github.com/s4wave/isojs', 'https://github.com/s4wave/isojs'],
       [
         'github.com/aperturerobotics/bldr-saucer',
         'https://github.com/aperturerobotics/bldr-saucer',
