@@ -2,6 +2,7 @@ package signaling_rpc_client
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 
 	"github.com/aperturerobotics/controllerbus/bus"
@@ -349,9 +350,12 @@ func (s *clientPeerTracker) execute(ctx context.Context) error {
 		})
 	}
 
-	// Close the session and clear all tracker state on exit.
+	// Close the session on exit. Its receiver may still hold messages, so
+	// join it before clearing the tracker state they would change.
+	var receiver sync.WaitGroup
 	defer func() {
 		_ = sess.Close()
+		receiver.Wait()
 		handleClose()
 	}()
 
@@ -368,7 +372,7 @@ func (s *clientPeerTracker) execute(ctx context.Context) error {
 	}
 
 	// Consume remote session responses in a dedicated receiver.
-	go func() {
+	receiver.Go(func() {
 		for {
 			resp, err := sess.Recv()
 			if err != nil {
@@ -399,7 +403,7 @@ func (s *clientPeerTracker) execute(ctx context.Context) error {
 				return
 			}
 		}
-	}()
+	})
 
 	// Reconcile queued sends, cancellations, and acknowledgements.
 	for {
