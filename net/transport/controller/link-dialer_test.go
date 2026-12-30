@@ -2,11 +2,15 @@ package transport_controller
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"testing/synctest"
+	"time"
 
+	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/s4wave/spacewave/net/link"
 	"github.com/s4wave/spacewave/net/peer"
+	"github.com/s4wave/spacewave/net/tptaddr"
 	"github.com/s4wave/spacewave/net/transport/common/dialer"
 )
 
@@ -77,6 +81,77 @@ func TestDialRepeatsAfterEarlyLoss(t *testing.T) {
 		}
 		if lnk != link.Link(second) {
 			t.Fatalf("dialed link %d, want the live link %d", lnk.GetUUID(), second.uuid)
+		}
+	})
+}
+
+// TestDialTptAddrReconnects holds an address dial request through the loss of
+// its link, and checks that it offers the next link and only while that lives.
+func TestDialTptAddrReconnects(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Answer each dial with a new mounted link.
+		remotePeer := newTestPeerID(t)
+		var dialed []*testLink
+		var h *transportHandler
+		c, handler := newTestDialController(t, func() link.Link {
+			lnk := newTestLink("local-peer", remotePeer)
+			lnk.uuid = uint64(len(dialed) + 10)
+			dialed = append(dialed, lnk)
+			h.HandleLinkEstablished(lnk)
+			return lnk
+		})
+		h = handler
+		rel, err := c.bus.AddController(t.Context(), c, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rel()
+
+		// Hold the peer, and request the address while recording its links.
+		_, demand, err := c.bus.AddDirective(t.Context(), link.NewEstablishLinkWithPeer("local-peer", remotePeer), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer demand.Release()
+		var offered []link.Link
+		opts := &dialer.DialerOpts{Address: "test|addr"}
+		_, ref, err := c.bus.AddDirective(
+			t.Context(),
+			tptaddr.NewDialTptAddr(opts, "local-peer", remotePeer),
+			directive.NewTypedCallbackHandler[tptaddr.DialTptAddrValue](
+				func(v directive.TypedAttachedValue[tptaddr.DialTptAddrValue]) {
+					offered = append(offered, v.GetValue())
+				},
+				func(v directive.TypedAttachedValue[tptaddr.DialTptAddrValue]) {
+					offered = slices.DeleteFunc(offered, func(lnk link.Link) bool { return lnk == v.GetValue() })
+				}, nil, nil,
+			),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check := func(want int) {
+			t.Helper()
+			synctest.Wait()
+			if len(dialed) != want || len(offered) != 1 || offered[0] != link.Link(dialed[want-1]) {
+				t.Fatalf("dialed %d links and offered %v, want only link %d", len(dialed), offered, want)
+			}
+		}
+		check(1)
+
+		// Each loss replaces the offered link with a new one.
+		for want := 2; want < 5; want++ {
+			h.HandleLinkLost(dialed[want-2])
+			check(want)
+		}
+
+		// A released request dials no more.
+		ref.Release()
+		synctest.Wait()
+		h.HandleLinkLost(dialed[3])
+		time.Sleep(time.Hour)
+		if len(dialed) != 4 {
+			t.Fatalf("released request dialed %d links, want 4", len(dialed))
 		}
 	})
 }
