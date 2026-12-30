@@ -1,10 +1,13 @@
 package plugin_access
 
 import (
+	"strings"
+
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/core/space"
+	resource "github.com/s4wave/spacewave/resource"
 	resource_server "github.com/s4wave/spacewave/resource/server"
 	"github.com/sirupsen/logrus"
 )
@@ -60,6 +63,7 @@ func NewBoundFilter(
 	}
 	gwGrant, _ := grant.(PluginSessionGatewayGrant)
 	return func(inv srpc.Invoker) srpc.Invoker {
+		served, _ := inv.(PluginServedInvoker)
 		return &callerInvoker{
 			le:          le,
 			fixedCaller: fixedCaller,
@@ -67,6 +71,7 @@ func NewBoundFilter(
 			gateway:     gwGrant,
 			modeFn:      cfg.modeFn,
 			inv:         inv,
+			served:      served,
 		}
 	}
 }
@@ -87,12 +92,15 @@ type callerInvoker struct {
 	modeFn func() Mode
 	// inv dispatches admitted calls to the underlying Resource.
 	inv srpc.Invoker
+	// served names the plugin serving inv, or is nil when the host serves it.
+	served PluginServedInvoker
 }
 
 // InvokeMethod evaluates non-host plugin callers against the closed table,
 // enforces fail-closed refusal (or structured would-be-refusal logging in
-// ModeLogOnly) for unlisted services, and marks session-gateway approved callers
-// on the stream context.
+// ModeLogOnly) for unlisted services a plugin does not serve itself, and marks
+// session-gateway approved callers on the stream context. It evaluates the
+// calls nested in a ResourceRpc stream by the same rules.
 func (i *callerInvoker) InvokeMethod(serviceID, methodID string, strm srpc.Stream) (bool, error) {
 	// Resolve the stamped plugin caller or fall back to the bound tree caller.
 	caller := bldr_plugin.PluginCallerFromContext(strm.Context())
@@ -101,6 +109,7 @@ func (i *callerInvoker) InvokeMethod(serviceID, methodID string, strm srpc.Strea
 	}
 
 	// Enforce the closed table for any caller outside the host set.
+	var nested *nestedCallStream
 	if caller != nil && !caller.GetHostSet() {
 		key := Method(serviceID, methodID)
 		if !i.admit(key, caller) {
@@ -109,24 +118,26 @@ func (i *callerInvoker) InvokeMethod(serviceID, methodID string, strm srpc.Strea
 		if i.isSessionGateway(caller) {
 			strm = srpc.NewStreamWithContext(strm, bldr_plugin.WithSessionGatewayApproved(strm.Context()))
 		}
+		if serviceID == resource.SRPCResourceServiceServiceID {
+			nested = &nestedCallStream{Stream: strm, invoker: i, caller: caller, methodID: methodID}
+			strm = nested
+		}
 	}
 
-	// Dispatch admitted calls to the wrapped Resource invoker.
-	return i.inv.InvokeMethod(serviceID, methodID, strm)
+	// Dispatch admitted calls to the wrapped Resource invoker. A refused nested
+	// call ends the stream, so report the refusal rather than the closed stream.
+	handled, err := i.inv.InvokeMethod(serviceID, methodID, strm)
+	if nested != nil {
+		if refused := nested.refused.Load(); refused != nil {
+			return true, *refused
+		}
+	}
+	return handled, err
 }
 
 // admit evaluates key against the closed table for caller and emits structured
 // logs on refusals and log-only would-be refusals.
 func (i *callerInvoker) admit(key MethodKey, caller *bldr_plugin.PluginCaller) bool {
-	// Refuse wildcard or empty service/method identifiers in every mode: StarPC
-	// muxes and generated handlers treat an empty service ID as a wildcard
-	// across every registered service, which would bypass known-service rules
-	// in ModeLogOnly.
-	if key.ServiceID == "" || key.MethodID == "" {
-		i.logDecision(logrus.InfoLevel, key, caller, "invalid-method", "refuse", "refused empty service or method id to plugin")
-		return false
-	}
-
 	// Check the closed table first on the zero-allocation hot path.
 	policy, listed := methodPolicies[key]
 	if listed {
@@ -137,9 +148,30 @@ func (i *callerInvoker) admit(key MethodKey, caller *bldr_plugin.PluginCaller) b
 		return false
 	}
 
+	// Refuse blank identifiers and identifiers with control bytes in every mode,
+	// whoever serves the Resource. StarPC muxes and generated handlers treat an
+	// empty service ID as a wildcard across every registered service, which
+	// would bypass the table. No table entry has such an identifier, so the
+	// check waits for a table miss.
+	if !validIdentifier(key.ServiceID) || !validIdentifier(key.MethodID) {
+		i.logDecision(logrus.InfoLevel, key, caller, "invalid-method", "refuse", "refused invalid service or method id to plugin")
+		return false
+	}
+
 	// Unlisted methods on an already-known service always fail closed.
 	if _, known := knownServices[key.ServiceID]; known {
 		i.logDecision(logrus.InfoLevel, key, caller, "unlisted-method", "refuse", "refused unlisted method on known service to plugin")
+		return false
+	}
+
+	// A plugin may call an unlisted service on a Resource it serves itself. Of
+	// the Resource service only the methods whose nested calls this filter
+	// evaluates pass: ResourceAttach would carry calls it cannot see.
+	if i.servedByCaller(caller) {
+		if key.ServiceID != resource.SRPCResourceServiceServiceID || key.MethodID == "ResourceClient" || key.MethodID == resourceRPCMethodID {
+			return true
+		}
+		i.logDecision(logrus.InfoLevel, key, caller, "nested-resource", "refuse", "refused uninspected nested resource method to plugin")
 		return false
 	}
 
@@ -151,6 +183,25 @@ func (i *callerInvoker) admit(key MethodKey, caller *bldr_plugin.PluginCaller) b
 	}
 	i.logDecision(logrus.InfoLevel, key, caller, "unlisted-service", "refuse", "refused unlisted service to plugin")
 	return false
+}
+
+// servedByCaller reports whether caller itself serves the wrapped Resource:
+// the same plugin in the same installation. A caller or a registration without
+// an installation never matches, since nothing proves which plugin made it.
+func (i *callerInvoker) servedByCaller(caller *bldr_plugin.PluginCaller) bool {
+	if i.served == nil || caller.GetPluginId() == "" || caller.GetBindingKey() == "" {
+		return false
+	}
+	pluginID, instanceKey := i.served.ServingPlugin()
+	return pluginID == caller.GetPluginId() && instanceKey == caller.GetBindingKey()
+}
+
+// validIdentifier reports whether a service or method ID is non-blank and free
+// of ASCII control bytes.
+func validIdentifier(id string) bool {
+	return strings.TrimSpace(id) != "" && !strings.ContainsFunc(id, func(r rune) bool {
+		return r < 0x20 || r == 0x7f
+	})
 }
 
 // policyAdmits reports whether an explicitly classified policy admits caller.

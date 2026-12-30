@@ -21,8 +21,9 @@ type servicePolicyRule struct {
 // has one explicit Policy entry here.
 //
 // Any method or service absent from this map fails closed by default
-// (ModeEnforce). Unlisted methods on a service already represented here always
-// fail closed, even when ModeLogOnly is active for unlisted services.
+// (ModeEnforce), unless the calling plugin serves the Resource itself. Unlisted
+// methods on a service already represented here always fail closed, whoever
+// serves the Resource and even when ModeLogOnly is active.
 var methodPolicies = buildMethodPolicies(methodPolicyRules)
 
 // knownServices indexes every service ID that has at least one entry in

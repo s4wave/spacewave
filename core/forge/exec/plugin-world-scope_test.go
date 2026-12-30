@@ -2,6 +2,7 @@ package space_exec
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/aperturerobotics/starpc/echo"
@@ -83,9 +84,10 @@ func TestPluginExecBorrowedWorldRetainsRegistryScope(t *testing.T) {
 	}
 
 	// Attach the scoped handler to this registry client generation.
-	released := make(chan struct{}, 3)
+	released := make(chan struct{}, 4)
+	typeHandler := &scopedObjectTypeHandler{engineID: tb.EngineID, released: released}
 	handlerRoot := resource_server.NewResourceMux(func(mux srpc.Mux) error {
-		return sdk_registry.SRPCRegisterObjectTypeHandlerService(mux, &scopedObjectTypeHandler{engineID: tb.EngineID, released: released})
+		return sdk_registry.SRPCRegisterObjectTypeHandlerService(mux, typeHandler)
 	})
 	handlerServer := resource_server.NewResourceServer(handlerRoot, "")
 	handlerID, err := resources.AttachResource(ctx, "scoped-handler", resource_server.NewResourceMux(handlerServer.Register))
@@ -195,25 +197,34 @@ func TestPluginExecBorrowedWorldRetainsRegistryScope(t *testing.T) {
 		t.Fatal("global mount inherited the parent lifecycle's scoped handler")
 	}
 
-	// Permit the test-only echo.Echoer service while testing borrowed-World scope.
-	t.Setenv(plugin_access.UnlistedServiceModeEnv, "log-only")
-
-	// Execute through the production bridge and its client-owned attached World tree.
+	// Execute through the production bridge and its client-owned attached World
+	// tree. The closed table does not list echo.Echoer, so only the plugin that
+	// serves it may call it.
+	t.Setenv(plugin_access.UnlistedServiceModeEnv, "")
 	service := &scopedWorldService{engineID: tb.EngineID, objectKey: objectKey}
 	pluginRoot := resource_server.NewResourceMux(func(mux srpc.Mux) error { return SRPCRegisterPluginExecService(mux, service) })
 	pluginServer := resource_server.NewResourceServer(pluginRoot, "")
 	pluginMux := resource_server.NewResourceMux(pluginServer.Register)
 	client := NewSRPCPluginExecServiceClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(pluginMux))))
 	handler := &pluginExecHandler{
-		b: tb.Bus, le: tb.Logger, handle: &pluginExecHandleStub{},
+		b: tb.Bus, le: tb.Logger, handle: &pluginExecHandleStub{}, conf: &PluginExecConfig{PluginId: "scoped-plugin"},
 		inputs: forge_target.InputMap{"world": forge_target.NewInputValueWorld(tb.EngineID, tb.Engine, tb.WorldState)},
 	}
 	if err := handler.executeWithWorld(ctx, client, &PluginExecRequest{}); err != nil {
 		t.Fatal(err)
 	}
 
+	// Refuse the same call to another plugin of the same Space.
+	handler.conf = &PluginExecConfig{PluginId: "other-plugin"}
+	if err := handler.executeWithWorld(ctx, client, &PluginExecRequest{}); err == nil || !strings.Contains(err.Error(), plugin_access.ErrPluginCallerDenied.Error()) {
+		t.Fatalf("another plugin's unlisted service: err=%v, want a refusal", err)
+	}
+	if got := typeHandler.answers.Load(); got != 0 {
+		t.Fatalf("handler received %d Question.Answer calls, want 0", got)
+	}
+
 	// Resource release must reach both invocable generations while connections remain open.
-	for range 3 {
+	for range 4 {
 		select {
 		case <-released:
 		case <-ctx.Done():

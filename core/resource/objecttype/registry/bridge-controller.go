@@ -318,7 +318,7 @@ func (r *registrationFactory) invokeAttached(
 	engine world.Engine,
 ) (srpc.Invoker, func(), error) {
 	invoker := newAttachedObjectTypeInvoker(
-		r.reg.attached, r.reg.registration, objectKey, engine,
+		r.reg.attached, r.reg.registration, r.instanceKey, objectKey, engine,
 		objecttype.EngineIDFromContext(ctx), objecttype.CallerFromContext(ctx), r.b, r.le,
 	)
 	if err := invoker.connect(ctx); err != nil {
@@ -361,6 +361,8 @@ type pluginResourceSession struct {
 	b bus.Bus
 	// reg retains the admitted registration for this invoker generation.
 	reg *s4wave_objecttype_registry.ObjectTypeRegistration
+	// instanceKey is the installation reg is scoped to, empty for a global one.
+	instanceKey string
 	// objectKey identifies the object granted to the handler.
 	objectKey string
 	// engine retains the granted transactional World capability.
@@ -403,6 +405,12 @@ type pluginResourceSession struct {
 	childRef resource_client.ResourceRef
 	// childClient invokes the typed child Resource under mtx.
 	childClient srpc.Client
+}
+
+// servingPlugin returns the plugin and installation the registry admitted reg
+// under. The registry checks both against the identity the host stamped.
+func (s *pluginResourceSession) servingPlugin() (string, string) {
+	return s.reg.GetPluginId(), s.instanceKey
 }
 
 // connectLocked opens a fresh session, replacing any current one. The attempt
@@ -626,6 +634,7 @@ type attachedObjectTypeInvoker struct {
 func newAttachedObjectTypeInvoker(
 	handler *attachedObjectTypeHandler,
 	reg *s4wave_objecttype_registry.ObjectTypeRegistration,
+	instanceKey string,
 	objectKey string,
 	engine world.Engine,
 	engineID string,
@@ -635,14 +644,15 @@ func newAttachedObjectTypeInvoker(
 ) *attachedObjectTypeInvoker {
 	i := &attachedObjectTypeInvoker{}
 	i.session = pluginResourceSession{
-		le:        le,
-		b:         b,
-		reg:       reg,
-		objectKey: objectKey,
-		engine:    engine,
-		engineID:  engineID,
-		caller:    caller,
-		detachCtx: handler.ctx,
+		le:          le,
+		b:           b,
+		reg:         reg,
+		instanceKey: instanceKey,
+		objectKey:   objectKey,
+		engine:      engine,
+		engineID:    engineID,
+		caller:      caller,
+		detachCtx:   handler.ctx,
 		openResources: func(ctx context.Context) (handlerResources, func(), func() bool, error) {
 			return openAttachedResources(ctx, handler)
 		},
@@ -660,6 +670,11 @@ func (i *attachedObjectTypeInvoker) InvokeMethod(serviceID, methodID string, str
 		return false, resource.ErrResourceOrClientReleased
 	}
 	return srpc.NewClientInvoker(childClient).InvokeMethod(serviceID, methodID, strm)
+}
+
+// ServingPlugin returns the plugin that attached the handler.
+func (i *attachedObjectTypeInvoker) ServingPlugin() (string, string) {
+	return i.session.servingPlugin()
 }
 
 // connect adopts the child from the caller-attached handler generation.
@@ -694,14 +709,15 @@ func newPluginObjectTypeInvoker(
 ) *pluginObjectTypeInvoker {
 	i := &pluginObjectTypeInvoker{}
 	i.session = pluginResourceSession{
-		le:        le,
-		b:         b,
-		reg:       reg,
-		objectKey: objectKey,
-		engine:    engine,
-		engineID:  engineID,
-		caller:    caller,
-		detachCtx: resourceClientCtx,
+		le:          le,
+		b:           b,
+		reg:         reg,
+		instanceKey: instanceKey,
+		objectKey:   objectKey,
+		engine:      engine,
+		engineID:    engineID,
+		caller:      caller,
+		detachCtx:   resourceClientCtx,
 		openResources: func(ctx context.Context) (handlerResources, func(), func() bool, error) {
 			return openPluginResources(ctx, b, reg.GetPluginId(), instanceKey)
 		},
@@ -722,6 +738,11 @@ func (i *pluginObjectTypeInvoker) InvokeMethod(serviceID, methodID string, strm 
 	return srpc.NewClientInvoker(childClient).InvokeMethod(serviceID, methodID, strm)
 }
 
+// ServingPlugin returns the plugin instance the calls go to.
+func (i *pluginObjectTypeInvoker) ServingPlugin() (string, string) {
+	return i.session.servingPlugin()
+}
+
 // connect adopts the child from the current plugin generation.
 func (i *pluginObjectTypeInvoker) connect(ctx context.Context) error {
 	return i.session.connect(ctx)
@@ -734,6 +755,8 @@ func (i *pluginObjectTypeInvoker) Close() {
 
 // _ is a type assertion
 var (
-	_ controller.Controller    = (*BridgeController)(nil)
-	_ objecttype.BodyMarshaler = (*bridgeObjectType)(nil)
+	_ controller.Controller             = (*BridgeController)(nil)
+	_ objecttype.BodyMarshaler          = (*bridgeObjectType)(nil)
+	_ plugin_access.PluginServedInvoker = (*attachedObjectTypeInvoker)(nil)
+	_ plugin_access.PluginServedInvoker = (*pluginObjectTypeInvoker)(nil)
 )

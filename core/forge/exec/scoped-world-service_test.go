@@ -2,9 +2,11 @@ package space_exec
 
 import (
 	"context"
+	"strings"
 
 	"github.com/aperturerobotics/starpc/echo"
 	"github.com/pkg/errors"
+	plugin_access "github.com/s4wave/spacewave/core/plugin/access"
 	resource_server "github.com/s4wave/spacewave/resource/server"
 	sdk_world "github.com/s4wave/spacewave/sdk/world"
 	sdk_world_engine "github.com/s4wave/spacewave/sdk/world/engine"
@@ -82,6 +84,12 @@ func (s *scopedWorldService) invokeTyped(ctx context.Context, client *sdk_world_
 	}
 	if resp.GetBody() != "scoped-handler" {
 		return errors.New("typed handler returned the wrong response")
+	}
+
+	// The closed table refuses a host-only method on the plugin's own child.
+	err = rpc.ExecCall(ctx, plugin_access.QuestionResourceServiceID, "Answer", &echo.EchoMsg{}, &echo.EchoMsg{})
+	if err == nil || !strings.Contains(err.Error(), plugin_access.ErrPluginCallerDenied.Error()) {
+		return errors.Errorf("Question.Answer on the plugin's own child: err=%v, want a refusal", err)
 	}
 	return nil
 }

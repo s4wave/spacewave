@@ -3,7 +3,9 @@
 // every plugin-facing Resource tree and owner-lent engine boundary.
 //
 // Every known Resource RPC method has one explicit Policy entry in the table.
-// Any unlisted service or method fails closed by default (ModeEnforce). Setting
+// Any unlisted service or method fails closed by default (ModeEnforce), except
+// that a plugin may call an unlisted service on a Resource it serves itself, as
+// PluginServedInvoker describes. A table entry always decides first. Setting
 // UnlistedServiceModeEnv to "log-only" switches only unlisted services back to
 // structured would-be-refusal logging (ModeLogOnly) for observation; explicitly
 // classified PolicyHostOnly, PolicySecretGrant, and PolicyGatewayGrant methods,

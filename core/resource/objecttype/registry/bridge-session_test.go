@@ -212,7 +212,7 @@ func newAttachedTestInvoker(t *testing.T, client srpc.Client) *attachedObjectTyp
 	return newAttachedObjectTypeInvoker(
 		&attachedObjectTypeHandler{client: client, ctx: ctx},
 		&s4wave_objecttype_registry.ObjectTypeRegistration{TypeId: "test/type", RegistrationId: 1, PluginId: "test-plugin"},
-		"test/object", tb.Engine, "", objecttype.Caller{}, tb.Bus, logrus.NewEntry(logrus.New()),
+		"", "test/object", tb.Engine, "", objecttype.Caller{}, tb.Bus, logrus.NewEntry(logrus.New()),
 	)
 }
 
