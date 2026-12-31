@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -387,6 +388,170 @@ func TestDiamondBuildsOnce(t *testing.T) {
 		t.Errorf("canceled observer got %v", got.err)
 	}
 	g.waitReleased()
+}
+
+// TestDiamondBreakAndCorrect watches a target with a diamond dependency for two
+// observers, breaks an input, and corrects it. Each observer sees every state in
+// order, also after the other left, and the last one releases every build.
+func TestDiamondBreakAndCorrect(t *testing.T) {
+	// Watch a target whose shared base is broken.
+	files := diamond()
+	files["base"] = "broken"
+	g := newGraphProject(t, files)
+	g.start(true)
+	observe := func() (func(want string), func()) {
+		ref, err := g.ctrl.AddManifestBuilderRef(g.builderConf("app"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		results := ref.GetResultPromiseContainer()
+		return func(want string) {
+			t.Helper()
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			var last string
+			for {
+				prom, changed := results.GetPromise()
+				if prom != nil {
+					result, err := prom.AwaitWithCancelCh(ctx, changed)
+					switch {
+					case err != nil && ctx.Err() == nil:
+						last = err.Error()
+					case result != nil:
+						last = result.GetBuilderResult().GetManifest().GetEntrypoint()
+					}
+					if strings.Contains(last, want) {
+						return
+					}
+				}
+				select {
+				case <-changed:
+				case <-ctx.Done():
+					t.Fatalf("observer got %q last, want %q: %v", last, want, g.takeLog())
+				}
+			}
+		}, ref.Release
+	}
+	oneSees, oneLeaves := observe()
+	twoSees, twoLeaves := observe()
+	oneSees("base is broken")
+	twoSees("base is broken")
+
+	// Correct the base, then break and correct the target itself.
+	g.write("base", "base2")
+	oneSees("app1")
+	twoSees("app1")
+	g.write("app", "broken left right")
+	oneSees("app is broken")
+	twoSees("app is broken")
+	oneLeaves()
+	g.write("app", "app2 left right")
+	twoSees("app2")
+	twoLeaves()
+	g.waitReleased()
+
+	// The base always ended before what needs it.
+	log := g.takeLog()
+	if slices.Index(log, "built base") > slices.Index(log, "built left") || slices.Index(log, "built right") > slices.Index(log, "built app") {
+		t.Errorf("builds out of order: %v", log)
+	}
+}
+
+// TestWarmDiamondBuildCounts builds a target with a diamond dependency again in a
+// new controller. An unchanged target expands and builds nothing below it, and a
+// change expands what it reaches and builds only what it invalidated.
+func TestWarmDiamondBuildCounts(t *testing.T) {
+	// Build once with an empty cache, then after each change.
+	g := newGraphProject(t, diamond())
+	for _, step := range []struct {
+		name, file, text   string
+		expansions, builds int
+	}{
+		{name: "cold", expansions: 4, builds: 4},
+		{name: "warm", expansions: 1, builds: 0},
+		{name: "base changed", file: "base", text: "base2", expansions: 4, builds: 4},
+		{name: "left changed", file: "left", text: "left2 base", expansions: 4, builds: 2},
+		{name: "app changed", file: "app", text: "app2 left right", expansions: 3, builds: 1},
+		{name: "warm again", expansions: 1, builds: 0},
+	} {
+		// Build with a new controller and count what it started.
+		if step.file != "" {
+			g.write(step.file, step.text)
+		}
+		g.start(false)
+		sink := &expansionSink{seen: make(map[string]struct{})}
+		g.ctrl.SetManifestBuilderStatusSink(sink)
+		runtime.GC()
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		got := g.wait(g.build(t.Context(), "app"))
+		runtime.ReadMemStats(&after)
+		if got.err != nil {
+			t.Fatal(got.err)
+		}
+		builds := 0
+		for event, n := range counts(g.takeLog()) {
+			if strings.HasPrefix(event, "start ") {
+				builds += n
+			}
+		}
+		n := sink.count()
+		if n != step.expansions || builds != step.builds {
+			t.Errorf("%s: %d expansions and %d builds, want %d and %d", step.name, n, builds, step.expansions, step.builds)
+		}
+
+		// What was expanded stays retained for a while, and nothing once released.
+		held, directives := len(g.ctrl.manifestBuilders.GetKeys()), g.directives()
+		if held < 1 || held > step.expansions {
+			t.Errorf("%s: %d builds retained, want at most %d", step.name, held, step.expansions)
+		}
+		t.Logf("%s: %d expansions, %d builds, %d retained builds, %d retained directives, %d allocations, %d KiB",
+			step.name, n, builds, held, directives, after.Mallocs-before.Mallocs, (after.TotalAlloc-before.TotalAlloc)/1024)
+		got.release()
+		g.waitReleased()
+		g.stop()
+		for range 500 {
+			if g.directives() == 0 {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if n := g.directives(); n != 0 {
+			t.Errorf("%s: %d directives remain", step.name, n)
+		}
+	}
+}
+
+// directives counts the directives on the bus that serve builds.
+func (g *graphProject) directives() int {
+	n := 0
+	for _, instance := range g.tb.GetBus().GetDirectives() {
+		ident := instance.GetDirectiveIdent()
+		if strings.Contains(ident, "anifest") || strings.Contains(ident, js_compiler.ConfigID) {
+			n++
+		}
+	}
+	return n
+}
+
+// expansionSink records the manifests that a controller resolved a build of.
+type expansionSink struct {
+	mtx  sync.Mutex
+	seen map[string]struct{}
+}
+
+// SetManifestBuilderStatus records the manifest. A status may repeat.
+func (s *expansionSink) SetManifestBuilderStatus(status ManifestBuilderStatus) {
+	s.mtx.Lock()
+	s.seen[status.ManifestID] = struct{}{}
+	s.mtx.Unlock()
+}
+
+// count returns how many manifests were resolved.
+func (s *expansionSink) count() int {
+	s.mtx.Lock()
+	defer s.mtx.Unlock()
+	return len(s.seen)
 }
 
 // TestPublishFailureReleasesRemote publishes to a remote that refuses writes.
