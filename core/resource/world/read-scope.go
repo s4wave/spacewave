@@ -461,7 +461,6 @@ func (e *scopedReadEngine) WatchIndexedChanges(
 			return nil
 		})
 		innerCancel()
-		curAfter = max(curAfter, slot.Covered())
 
 		// Return lease cause immediately when leaseCtx ended.
 		if e.leaseCtx != nil && e.leaseCtx.Err() != nil {

@@ -103,6 +103,33 @@ func TestReadScopedWatchKeepsCommitsWhileReindexing(t *testing.T) {
 	}
 }
 
+// TestReadScopedWatchKeepsNewOnlyCommitWhileReindexing commits only to the
+// newly admitted note while its admission report is held, proving the reindex
+// restart does not skip ahead past that commit using the old interest cursor.
+func TestReadScopedWatchKeepsNewOnlyCommitWhileReindexing(t *testing.T) {
+	// Admit a second note while leaving the admission report unread so cb blocks.
+	ctx := t.Context()
+	engine := newReplaceableWorld(t)
+	reports := watchScoped(t, engine, seedTypedObject(ctx, t, engine, "note/old", "test/note", []byte("old")))
+	time.Sleep(100 * time.Millisecond)
+	admittedSeq := seedTypedObject(ctx, t, engine, "note/new", "test/note", []byte("new"))
+	time.Sleep(100 * time.Millisecond)
+
+	// Commit only to note/new while the admission report is still blocked.
+	changed := seedTypedObject(ctx, t, engine, "note/new", "", []byte("new again"))
+	time.Sleep(100 * time.Millisecond)
+
+	// Drain the admission report and verify the follow-up commit to note/new arrives.
+	var got []scopedReport
+	for len(got) == 0 || got[len(got)-1].seqno < admittedSeq {
+		got = append(got, nextScoped(t, reports))
+	}
+	next := nextScoped(t, reports)
+	if next.seqno < changed || (!next.unknown && !slices.Contains(next.keys, "note/new")) {
+		t.Fatalf("got follow-up %+v, want change of note/new at %d", next, changed)
+	}
+}
+
 // TestReadScopedWatchReplacedWorld replaces the World below the seqno a scoped
 // watch reached, while it runs and before it resumes. Both must be told to read
 // again, then receive the next commit though its seqno repeats.

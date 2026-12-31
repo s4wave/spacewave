@@ -271,8 +271,9 @@ func (e *RefCountEngine) GetSeqno(ctx context.Context) (uint64, error) {
 // World a checkpoint installed over a diverged replay, so seqnos at and below
 // the old head may name other states. The wait then returns the successor's
 // seqno, below value, instead of waiting for value on the replaced World, and
-// the caller reads the World again. This is the one place a replacement is
-// visible: one engine's seqno never moves backward.
+// the caller reads the World again. Single-engine head replacements can also
+// repeat or move backward, and callers observe those through WatchChanges or
+// WatchView.
 func (e *RefCountEngine) WaitSeqno(ctx context.Context, value uint64) (uint64, error) {
 	var seqno uint64
 	err := e.accessSuccessor(ctx, func(ctx context.Context, val *Engine, successor bool) error {
