@@ -77,6 +77,15 @@
 {{- end}}
 </section>
 {{- else}}
+{{- if .UseToken}}
+<p>Enter the one-time admin token to pair Duet or to revoke its key.</p>
+<form class="sign-in" method="post" action="{{.Base}}/sign-in">
+<label for="token">One-time token</label>
+<input id="token" name="token" type="password" autocomplete="off" spellcheck="false" required>
+<button>Sign in</button>
+</form>
+<p class="small">The token is removed immediately after one successful sign-in.</p>
+{{- else}}
 <p>Sign in with the admin's Matrix account to pair Duet or to revoke its key.</p>
 <form class="sign-in" method="post" action="{{.Base}}/sign-in">
 <label for="user">Matrix user ID</label>
@@ -86,6 +95,7 @@
 <button>Sign in</button>
 </form>
 <p class="small">The bridge checks your password with the homeserver and does not save it. It logs out of the Matrix session this opens before the next page loads.</p>
+{{- end}}
 {{- end}}
 </main>
 </body>

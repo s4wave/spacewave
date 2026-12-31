@@ -59,7 +59,8 @@ func run(ctx context.Context, le *logrus.Entry, args []string) error {
 	fs := flag.NewFlagSet("duet-bridge", flag.ContinueOnError)
 	fs.StringVar(&conf.Homeserver, "homeserver", "", "base URL of the Matrix homeserver (required)")
 	fs.StringVar(&conf.Room, "room", "", "ID of the one Matrix room to read and write (required)")
-	fs.StringVar(&conf.AdminUser, "admin-user", "", "full Matrix user ID that may approve and revoke keys (required)")
+	fs.StringVar(&conf.AdminUser, "admin-user", "", "full Matrix user ID that may approve and revoke keys (optional with --admin-token-file)")
+	fs.StringVar(&conf.AdminTokenFile, "admin-token-file", "", "file with mode 0600 holding a one-time admin sign-in token (removed on first use)")
 	fs.BoolVar(&conf.Join, "join", false, "accept an invite to the room at the start")
 	tokenFile := fs.String("token-file", "", "file with mode 0600 that holds the client's Matrix access token (required)")
 

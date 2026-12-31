@@ -2,9 +2,11 @@ package duetbridge
 
 import (
 	"context"
+	"crypto/subtle"
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"strings"
 	"time"
 
@@ -42,16 +44,25 @@ func (b *Bridge) serveSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Check the account and the password.
-	err := b.checkAdmin(r.Context(), r.PostForm.Get("user"), r.PostForm.Get("password"))
+	// Check the one-time token or the Matrix account and password.
+	var err error
+	if b.conf.AdminTokenFile != "" && (b.conf.AdminUser == "" || r.PostForm.Get("token") != "") {
+		err = b.checkAdminToken(r.PostForm.Get("token"))
+	} else {
+		err = b.checkAdmin(r.Context(), r.PostForm.Get("user"), r.PostForm.Get("password"))
+	}
 	if errors.Is(err, errSignIn) {
 		b.le.Warn("a sign-in to the admin page was refused")
-		b.renderSignIn(w, http.StatusUnauthorized, "That user ID and password do not match the admin account. Try again.")
+		msg := "That user ID and password do not match the admin account. Try again."
+		if b.conf.AdminTokenFile != "" && b.conf.AdminUser == "" {
+			msg = "That one-time token is wrong or has already been used."
+		}
+		b.renderSignIn(w, http.StatusUnauthorized, msg)
 		return
 	}
 	if err != nil {
 		b.le.WithError(err).Warn("a sign-in to the admin page could not be checked")
-		b.renderSignIn(w, http.StatusServiceUnavailable, "The homeserver could not check the password. Try again in a minute.")
+		b.renderSignIn(w, http.StatusServiceUnavailable, "The sign-in could not be checked. Try again in a minute.")
 		return
 	}
 
@@ -65,6 +76,39 @@ func (b *Bridge) serveSignIn(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, cookie)
 	b.le.Info("the admin signed in")
 	redirectToPage(w, r)
+}
+
+// checkAdminToken verifies submitted against the single-use token file and
+// removes the file immediately upon match.
+func (b *Bridge) checkAdminToken(submitted string) error {
+	// Serialize reads and removal so only one caller can consume a token.
+	submitted = strings.TrimSpace(submitted)
+	if len(submitted) < 16 {
+		return errSignIn
+	}
+	b.adminTokenMtx.Lock()
+	defer b.adminTokenMtx.Unlock()
+
+	// Read the private token file; a missing file means no active token.
+	want, err := duetmail.ReadSecretFile(b.conf.AdminTokenFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return errSignIn
+	}
+	if err != nil {
+		return err
+	}
+	if len(want) < 16 {
+		return errSignIn
+	}
+
+	// Compare in constant time and delete the file before opening a session.
+	if subtle.ConstantTimeCompare([]byte(submitted), []byte(want)) != 1 {
+		return errSignIn
+	}
+	if err := os.Remove(b.conf.AdminTokenFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // checkAdmin returns nil when password belongs to the admin account, and

@@ -40,7 +40,9 @@ type pageData struct {
 	Notice string
 	// SignedIn selects the admin's view over the sign-in form.
 	SignedIn bool
-	// Admin is the admin's Matrix user ID, shown only when signed in.
+	// UseToken renders the single-use token sign-in form instead of Matrix login.
+	UseToken bool
+	// Admin is the admin's identity label, shown only when signed in.
 	Admin string
 	// CSRF is the token of the session's forms.
 	CSRF string
@@ -80,17 +82,24 @@ func (b *Bridge) servePage(w http.ResponseWriter, r *http.Request) {
 
 // renderSignIn writes the page for a visitor. It names no account.
 func (b *Bridge) renderSignIn(w http.ResponseWriter, status int, notice string) {
-	b.render(w, status, &pageData{Notice: notice})
+	b.render(w, status, &pageData{
+		Notice:   notice,
+		UseToken: b.conf.AdminTokenFile != "" && b.conf.AdminUser == "",
+	})
 }
 
 // renderAdmin writes the page for the signed-in admin.
 func (b *Bridge) renderAdmin(w http.ResponseWriter, status int, sess adminSession, notice string) {
 	// Describe the bridge.
 	_, unread, _ := b.mailbox.unreadAfter(0)
+	adminLabel := b.conf.AdminUser
+	if adminLabel == "" {
+		adminLabel = "one-time token"
+	}
 	data := &pageData{
 		Notice:    notice,
 		SignedIn:  true,
-		Admin:     b.conf.AdminUser,
+		Admin:     adminLabel,
 		CSRF:      sess.csrf,
 		Connected: b.connected.Load(),
 		Unread:    unread,

@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -50,6 +51,9 @@ type Config struct {
 	Join bool
 	// AdminUser is the full ID of the only account that may approve keys.
 	AdminUser string
+	// AdminTokenFile holds a single-use admin sign-in token (mode 0600) that
+	// is removed immediately upon first successful sign-in.
+	AdminTokenFile string
 	// PublicURL is the address of the bridge as clients and browsers use it.
 	PublicURL string
 	// StateDir holds the state files.
@@ -86,8 +90,9 @@ type Bridge struct {
 	mailbox *mailbox
 	sent    *sentLog
 	// pairing and sessions live in memory only.
-	pairing  *pairDesk
-	sessions *sessionStore
+	pairing       *pairDesk
+	sessions      *sessionStore
+	adminTokenMtx sync.Mutex
 	// signInLimit and pairLimit slow down guessing and flooding.
 	signInLimit, pairLimit *limiter
 	// messageWaits and pairWaits bound the requests held open. They are apart,
@@ -119,7 +124,10 @@ func newBridge(le *logrus.Entry, conf Config, clock func() time.Time) (*Bridge, 
 	if !strings.HasPrefix(conf.Room, "!") {
 		return nil, errors.New("room: want a room ID, which starts with an exclamation mark")
 	}
-	if !userIDPattern.MatchString(conf.AdminUser) {
+	if conf.AdminUser == "" && conf.AdminTokenFile == "" {
+		return nil, errors.New("admin user or admin token file is required")
+	}
+	if conf.AdminUser != "" && !userIDPattern.MatchString(conf.AdminUser) {
 		return nil, errors.New("admin user: want a full Matrix user ID, such as @name:example.org")
 	}
 	if conf.DoorbellCommand != "" && !filepath.IsAbs(conf.DoorbellCommand) {
