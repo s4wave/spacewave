@@ -484,3 +484,65 @@ func (s *buildTargetSink) SetManifestBuilderStatus(status ManifestBuilderStatus)
 	s.targets[status.PlatformID] = status.BuildTargetIDs
 	s.mtx.Unlock()
 }
+
+// TestConfigUpdateRestartsChangedBuilds changes the project configuration under
+// a build with an override. Only a change to its inputs, here the manifest that
+// provides a web package it uses, may restart it.
+func TestConfigUpdateRestartsChangedBuilds(t *testing.T) {
+	// Build the app, which takes a package from left.
+	shared := []*bldr_web_bundler.WebPkgRefConfig{{Id: "@pkg/shared"}}
+	g := newGraphProject(t, map[string]string{"app": "app1", "left": "left1", "right": "right1"})
+	g.conf.Manifests["app"] = makeJSManifestConfig(t, []*bldr_web_bundler.WebPkgRefConfig{{Id: "@pkg/shared", Exclude: true}})
+	g.conf.Manifests["left"] = makeJSManifestConfig(t, shared)
+	g.start(true)
+	conf := g.builderConf("app")
+	conf.BuilderConfigOverride = g.conf.Manifests["app"].GetBuilder().CloneVT()
+	conf.BuilderConfigOverride.Rev = 7
+	ref, err := g.ctrl.AddManifestBuilderRef(conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ref.Release()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	deps := func() []string {
+		t.Helper()
+		result, err := ref.GetResultPromiseContainer().Await(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.GetBuilderResult().GetManifest().GetDeps()
+	}
+	if got := deps(); !slices.Equal(got, []string{"left"}) {
+		t.Fatalf("deps = %v, want left", got)
+	}
+
+	// Change a manifest that the app does not use.
+	_, changed := ref.GetResultPromiseContainer().GetPromise()
+	next := g.conf.CloneVT()
+	next.Manifests["right"].Description = "changed"
+	if err := g.ctrl.UpdateProjectConfig(next); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-changed:
+		t.Error("an unrelated change restarted the build")
+	case <-time.After(300 * time.Millisecond):
+	}
+
+	// Let right provide the package.
+	_, changed = ref.GetResultPromiseContainer().GetPromise()
+	next = next.CloneVT()
+	next.Manifests["left"], next.Manifests["right"] = makeJSManifestConfig(t, nil), makeJSManifestConfig(t, shared)
+	if err := g.ctrl.UpdateProjectConfig(next); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-changed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the build kept its old provider")
+	}
+	if got := deps(); !slices.Equal(got, []string{"right"}) {
+		t.Fatalf("deps = %v, want right", got)
+	}
+}

@@ -56,8 +56,13 @@ type manifestBuilderTracker struct {
 	publisher *statusPublisher
 	// conf is the manifest builder config.
 	conf *ManifestBuilderConfig
-	// manifestConf is the manifest config.
+	// manifestConf is the project's config of the manifest, without the
+	// build's override.
 	manifestConf atomic.Pointer[bldr_project.ManifestConfig]
+	// deps are the manifests that provide the web packages it excludes. It is
+	// nil until the running build has read its inputs, and set after
+	// manifestConf.
+	deps atomic.Pointer[[]string]
 	// remoteConf is the remote config.
 	remoteConf atomic.Pointer[bldr_project.RemoteConfig]
 	// resultPromiseCtr contains the result of the compilation.
@@ -240,8 +245,10 @@ func (t *manifestBuilderTracker) execute(ctx context.Context) (rerr error) {
 		}
 	}()
 
-	// Reset the result promise and mark the tracker as resolving the remote.
+	// Reset the result promise and mark the tracker as resolving the remote. A
+	// configuration update restarts a build that has not read its inputs yet.
 	t.resultPromiseCtr.SetPromise(nil)
+	t.deps.Store(nil)
 	t.setManifestBuilderStatus(ManifestBuilderStatusStateRunning, "resolving remote", nil)
 
 	// build remote handle
@@ -310,7 +317,6 @@ func (t *manifestBuilderTracker) execute(ctx context.Context) (rerr error) {
 		t.setManifestBuilderStatus(ManifestBuilderStatusStateError, "apply builder config override", err)
 		return err
 	}
-	t.manifestConf.Store(manifestConfig)
 	meta.Description = manifestConfig.GetDescription()
 	meta.Background = manifestConfig.GetBackground()
 	meta.NodeTypeIds = manifestConfig.GetNodeTypeIds()
@@ -421,6 +427,8 @@ func (t *manifestBuilderTracker) execute(ctx context.Context) (rerr error) {
 		return err
 	}
 	deps := webPkgDeps[manifestID]
+	t.manifestConf.Store(projectConfig.GetManifests()[manifestID])
+	t.deps.Store(&deps)
 	providedWebPkgs := resolveProvidedWebPkgs(t.le, manifestID, manifestConfig.GetBuilder())
 
 	// build plugin manifest metadata and builder config
