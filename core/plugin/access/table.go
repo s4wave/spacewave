@@ -403,7 +403,7 @@ var methodPolicyRules = []servicePolicyRule{
 		policy:    PolicyAnyPlugin,
 		methods: []string{
 			"WatchDeviceState", "WatchDeviceAvailability", "ReportDeviceStatus",
-			"AccessCheckoutRoot", "AccessOSServices",
+			"AccessCheckoutRoot", "AccessOSServices", "AccessPaper",
 		},
 	},
 	{
@@ -702,6 +702,30 @@ var methodPolicyRules = []servicePolicyRule{
 		methods:   []string{"RegisterWorldOp", "WatchWorldOps"},
 	},
 
+	// Printers and scanners act through a Device whose owner shares them with
+	// the Space, as cameras and terminals do.
+	{
+		serviceID: "s4wave.paper.PrinterResourceService",
+		policy:    PolicyAnyPlugin,
+		methods:   []string{"WatchPrinter", "Print"},
+	},
+	{
+		serviceID: "s4wave.paper.ScannerResourceService",
+		policy:    PolicyAnyPlugin,
+		methods:   []string{"WatchScanner", "Scan", "BuildPdf"},
+	},
+	// Paper services forwarded by DeviceResource.AccessPaper, which already pins
+	// each to the Device's paper capability.
+	{
+		serviceID: "paper.printer.PrinterService",
+		policy:    PolicyAnyPlugin,
+		methods:   []string{"WatchPrinters", "Print"},
+	},
+	{
+		serviceID: "paper.scanner.ScannerService",
+		policy:    PolicyAnyPlugin,
+		methods:   []string{"WatchScanners", "Scan"},
+	},
 	// OS services forwarded by DeviceResource.AccessOSServices, which already
 	// pins each service to the Space-scoped os-host capability.
 	{

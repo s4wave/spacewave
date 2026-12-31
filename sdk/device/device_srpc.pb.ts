@@ -7,6 +7,8 @@ import {
   AccessCheckoutRootResponse,
   AccessOSServicesRequest,
   AccessOSServicesResponse,
+  AccessPaperRequest,
+  AccessPaperResponse,
   DeviceAvailability,
   ReportDeviceStatusRequest,
   ReportDeviceStatusResponse,
@@ -73,6 +75,17 @@ export const DeviceResourceServiceDefinition = {
       O: AccessOSServicesResponse,
       kind: MethodKind.Unary,
     },
+    /**
+     * AccessPaper opens the printers and scanners the Device can reach.
+     *
+     * @generated from rpc s4wave.device.DeviceResourceService.AccessPaper
+     */
+    AccessPaper: {
+      name: 'AccessPaper',
+      I: AccessPaperRequest,
+      O: AccessPaperResponse,
+      kind: MethodKind.Unary,
+    },
   },
 } as const
 
@@ -119,6 +132,16 @@ export interface DeviceResourceService {
     request: AccessOSServicesRequest,
     abortSignal?: AbortSignal,
   ): Promise<AccessOSServicesResponse>
+
+  /**
+   * AccessPaper opens the printers and scanners the Device can reach.
+   *
+   * @generated from rpc s4wave.device.DeviceResourceService.AccessPaper
+   */
+  AccessPaper(
+    request: AccessPaperRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<AccessPaperResponse>
 }
 
 /**
@@ -169,6 +192,17 @@ export interface DeviceResourceServiceHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): Promise<AccessOSServicesResponse>
+
+  /**
+   * AccessPaper opens the printers and scanners the Device can reach.
+   *
+   * @generated from rpc s4wave.device.DeviceResourceService.AccessPaper
+   */
+  AccessPaper(
+    request: AccessPaperRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<AccessPaperResponse>
 }
 
 export const DeviceResourceServiceServiceName =
@@ -185,6 +219,7 @@ export class DeviceResourceServiceClient implements DeviceResourceService {
     this.ReportDeviceStatus = this.ReportDeviceStatus.bind(this)
     this.AccessCheckoutRoot = this.AccessCheckoutRoot.bind(this)
     this.AccessOSServices = this.AccessOSServices.bind(this)
+    this.AccessPaper = this.AccessPaper.bind(this)
   }
   /**
    * @generated from rpc s4wave.device.DeviceResourceService.WatchDeviceState
@@ -269,5 +304,24 @@ export class DeviceResourceServiceClient implements DeviceResourceService {
       abortSignal || undefined,
     )
     return AccessOSServicesResponse.fromBinary(result)
+  }
+
+  /**
+   * AccessPaper opens the printers and scanners the Device can reach.
+   *
+   * @generated from rpc s4wave.device.DeviceResourceService.AccessPaper
+   */
+  async AccessPaper(
+    request: AccessPaperRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<AccessPaperResponse> {
+    const requestMsg = AccessPaperRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      DeviceResourceServiceDefinition.methods.AccessPaper.name,
+      AccessPaperRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return AccessPaperResponse.fromBinary(result)
   }
 }

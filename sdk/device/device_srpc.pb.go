@@ -23,6 +23,8 @@ type SRPCDeviceResourceServiceClient interface {
 	AccessCheckoutRoot(ctx context.Context, in *AccessCheckoutRootRequest) (*AccessCheckoutRootResponse, error)
 
 	AccessOSServices(ctx context.Context, in *AccessOSServicesRequest) (*AccessOSServicesResponse, error)
+	// AccessPaper opens the printers and scanners the Device can reach.
+	AccessPaper(ctx context.Context, in *AccessPaperRequest) (*AccessPaperResponse, error)
 }
 
 type srpcDeviceResourceServiceClient struct {
@@ -136,6 +138,15 @@ func (c *srpcDeviceResourceServiceClient) AccessOSServices(ctx context.Context, 
 	return out, nil
 }
 
+func (c *srpcDeviceResourceServiceClient) AccessPaper(ctx context.Context, in *AccessPaperRequest) (*AccessPaperResponse, error) {
+	out := new(AccessPaperResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "AccessPaper", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 type SRPCDeviceResourceServiceServer interface {
 	WatchDeviceState(*WatchDeviceStateRequest, SRPCDeviceResourceService_WatchDeviceStateStream) error
 
@@ -146,6 +157,8 @@ type SRPCDeviceResourceServiceServer interface {
 	AccessCheckoutRoot(context.Context, *AccessCheckoutRootRequest) (*AccessCheckoutRootResponse, error)
 
 	AccessOSServices(context.Context, *AccessOSServicesRequest) (*AccessOSServicesResponse, error)
+	// AccessPaper opens the printers and scanners the Device can reach.
+	AccessPaper(context.Context, *AccessPaperRequest) (*AccessPaperResponse, error)
 }
 
 const SRPCDeviceResourceServiceServiceID = "s4wave.device.DeviceResourceService"
@@ -179,6 +192,7 @@ func (SRPCDeviceResourceServiceHandler) GetMethodIDs() []string {
 		"ReportDeviceStatus",
 		"AccessCheckoutRoot",
 		"AccessOSServices",
+		"AccessPaper",
 	}
 }
 
@@ -201,6 +215,8 @@ func (d *SRPCDeviceResourceServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_AccessCheckoutRoot(d.impl, strm)
 	case "AccessOSServices":
 		return true, d.InvokeMethod_AccessOSServices(d.impl, strm)
+	case "AccessPaper":
+		return true, d.InvokeMethod_AccessPaper(d.impl, strm)
 	default:
 		return false, nil
 	}
@@ -254,6 +270,18 @@ func (SRPCDeviceResourceServiceHandler) InvokeMethod_AccessOSServices(impl SRPCD
 		return err
 	}
 	out, err := impl.AccessOSServices(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
+func (SRPCDeviceResourceServiceHandler) InvokeMethod_AccessPaper(impl SRPCDeviceResourceServiceServer, strm srpc.Stream) error {
+	req := new(AccessPaperRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.AccessPaper(strm.Context(), req)
 	if err != nil {
 		return err
 	}
@@ -327,5 +355,13 @@ type SRPCDeviceResourceService_AccessOSServicesStream interface {
 }
 
 type srpcDeviceResourceService_AccessOSServicesStream struct {
+	srpc.Stream
+}
+
+type SRPCDeviceResourceService_AccessPaperStream interface {
+	srpc.Stream
+}
+
+type srpcDeviceResourceService_AccessPaperStream struct {
 	srpc.Stream
 }

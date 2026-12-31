@@ -4709,6 +4709,40 @@
             "os/workspace/workspace.proto"
           ]
         },
+        "github.com/s4wave/spacewave/paper": {
+          "hash": "4f34fe76e079d012fb940e25ba7ede54354b5cc07e65126da78597d353140bb2",
+          "generatedFiles": [
+            "paper/paper.pb.go",
+            "paper/paper.pb.ts"
+          ],
+          "protoFiles": [
+            "paper/paper.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/paper/printer": {
+          "hash": "4d1ec06d72c8cdf03106ab1cabd689192dd798c2cff555fd51820d53d7d83120",
+          "generatedFiles": [
+            "paper/printer/printer.pb.go",
+            "paper/printer/printer.pb.ts",
+            "paper/printer/printer_srpc.pb.go",
+            "paper/printer/printer_srpc.pb.ts"
+          ],
+          "protoFiles": [
+            "paper/printer/printer.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/paper/scanner": {
+          "hash": "08c3e0271c6b9f54f49e84ff3c0c7117e735f9758fc6253e039c57582ef1d3e8",
+          "generatedFiles": [
+            "paper/scanner/scanner.pb.go",
+            "paper/scanner/scanner.pb.ts",
+            "paper/scanner/scanner_srpc.pb.go",
+            "paper/scanner/scanner_srpc.pb.ts"
+          ],
+          "protoFiles": [
+            "paper/scanner/scanner.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/plugin/cli": {
           "hash": "f490b6db60121269dd0cae1f27c9c156d2e19dca2f8f744931a98ebb5d857be0",
           "generatedFiles": [
@@ -5109,7 +5143,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/device": {
-          "hash": "6c7cf1ca8abda0b0160a65b66c6e7acf89fafc2df5f6a7fb4c8cb1a1241e32aa",
+          "hash": "03389bb3d8b8d19c866382ac59f6c7adea7008d5c6b369f989cc9d663e879644",
           "generatedFiles": [
             "sdk/device/device.pb.go",
             "sdk/device/device.pb.ts",
@@ -5185,7 +5219,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/flowgraph/registry": {
-          "hash": "e552becc09481b2dd59ae25c01ac07ebe443778ca464ecb8dcaa7526e021a987",
+          "hash": "7bc1a48e3e55c393b6a925e9e435087ffe45bdd01638d3954eb712f05bd4b5dc",
           "generatedFiles": [
             "sdk/flowgraph/registry/registry.pb.go",
             "sdk/flowgraph/registry/registry.pb.ts",
@@ -5310,6 +5344,21 @@
           ],
           "protoFiles": [
             "sdk/org/org.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/sdk/paper": {
+          "hash": "f0da5923ae47eeeb7984486b376f12fffefd96ac3e2a000c2728bc032be55822",
+          "generatedFiles": [
+            "sdk/paper/paper.pb.go",
+            "sdk/paper/paper.pb.ts",
+            "sdk/paper/paper_srpc.pb.go",
+            "sdk/paper/paper_srpc.pb.ts",
+            "sdk/paper/paper_typeid.pb.go",
+            "sdk/paper/paper_typeid.pb.ts",
+            "sdk/paper/paper_worldref.pb.go"
+          ],
+          "protoFiles": [
+            "sdk/paper/paper.proto"
           ]
         },
         "github.com/s4wave/spacewave/sdk/plugin/approval": {

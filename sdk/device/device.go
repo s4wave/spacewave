@@ -2,6 +2,7 @@ package s4wave_device
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/pkg/errors"
@@ -22,6 +23,9 @@ const (
 	DeviceCapabilityKindFlowgraphNode = "flowgraph-node"
 	// DeviceCapabilityKindOSHost identifies a Space-scoped Linux OS services host.
 	DeviceCapabilityKindOSHost = "os-host"
+	// DeviceCapabilityKindPaper identifies the printers and scanners a Device
+	// can reach.
+	DeviceCapabilityKindPaper = "paper"
 	// DeviceCapabilityKindPoseTrack identifies a pose track served by a Device,
 	// which moves the SpatialFrames whose LivePose names its node.
 	DeviceCapabilityKindPoseTrack = "pose-track"
@@ -426,6 +430,17 @@ func (d *Device) FindSelectableOSHost(spaceID string) *DeviceCapability {
 // capability for spaceID.
 func (d *Device) HasSelectableOSHost(spaceID string) bool {
 	return d.FindSelectableOSHost(spaceID) != nil
+}
+
+// FindSelectablePaper returns the Device's running paper capability, or nil.
+func (d *Device) FindSelectablePaper() *DeviceCapability {
+	index := slices.IndexFunc(d.GetCapabilities(), func(c *DeviceCapability) bool {
+		return c.GetKind() == DeviceCapabilityKindPaper && DeviceCapabilityIsSelectable(c)
+	})
+	if index < 0 || !d.IsSelectable() || d.GetRevokedAt().SizeVT() != 0 {
+		return nil
+	}
+	return d.GetCapabilities()[index]
 }
 
 // _ is a type assertion.

@@ -28,6 +28,8 @@ export const DeviceCapabilityKindCamera = 'camera'
 /** DeviceCapabilityKindDisplay identifies a display track with input. */
 export const DeviceCapabilityKindDisplay = 'display'
 
+/** DeviceCapabilityKindPaper identifies the printers and scanners a Device can reach. */
+export const DeviceCapabilityKindPaper = 'paper'
 /** DeviceCapabilityKindOSHost identifies a Space-scoped Linux OS services host. */
 export const DeviceCapabilityKindOSHost = 'os-host'
 

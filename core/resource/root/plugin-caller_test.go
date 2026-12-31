@@ -27,6 +27,8 @@ import (
 	os_build_service "github.com/s4wave/spacewave/os/build/service"
 	os_sources_service "github.com/s4wave/spacewave/os/sources/service"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
+	paper_printer "github.com/s4wave/spacewave/paper/printer"
+	paper_scanner "github.com/s4wave/spacewave/paper/scanner"
 	resource "github.com/s4wave/spacewave/resource"
 	resource_client "github.com/s4wave/spacewave/resource/client"
 	resource_server "github.com/s4wave/spacewave/resource/server"
@@ -50,6 +52,7 @@ import (
 	s4wave_layout "github.com/s4wave/spacewave/sdk/layout"
 	s4wave_objecttype_registry "github.com/s4wave/spacewave/sdk/objecttype/registry"
 	s4wave_org "github.com/s4wave/spacewave/sdk/org"
+	s4wave_paper "github.com/s4wave/spacewave/sdk/paper"
 	s4wave_plugin_registration "github.com/s4wave/spacewave/sdk/plugin/registration"
 	s4wave_process "github.com/s4wave/spacewave/sdk/process"
 	s4wave_prom "github.com/s4wave/spacewave/sdk/prom"
@@ -739,6 +742,8 @@ var rootTreeHandlers = []srpc.Handler{
 	os_build_service.NewSRPCOSBuildServiceHandler(nil, ""),
 	os_sources_service.NewSRPCOSSourcesServiceHandler(nil, ""),
 	os_workspace.NewSRPCWorkspaceAuthoringServiceHandler(nil, ""),
+	paper_printer.NewSRPCPrinterServiceHandler(nil, ""),
+	paper_scanner.NewSRPCScannerServiceHandler(nil, ""),
 	s4wave_account.NewSRPCAccountResourceServiceHandler(nil, ""),
 	s4wave_block_cursor.NewSRPCBlockCursorResourceServiceHandler(nil, ""),
 	s4wave_block_transaction.NewSRPCBlockTransactionResourceServiceHandler(nil, ""),
@@ -758,6 +763,8 @@ var rootTreeHandlers = []srpc.Handler{
 	s4wave_layout.NewSRPCLayoutHostHandler(nil, ""),
 	s4wave_objecttype_registry.NewSRPCObjectTypeRegistryResourceServiceHandler(nil, ""),
 	s4wave_org.NewSRPCOrgResourceServiceHandler(nil, ""),
+	s4wave_paper.NewSRPCPrinterResourceServiceHandler(nil, ""),
+	s4wave_paper.NewSRPCScannerResourceServiceHandler(nil, ""),
 	s4wave_plugin_registration.NewSRPCGenerationServiceHandler(nil, ""),
 	s4wave_plugin_registration.NewSRPCRegistrationServiceHandler(nil, ""),
 	s4wave_process.NewSRPCPersistentExecutionServiceHandler(nil, ""),

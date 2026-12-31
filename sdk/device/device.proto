@@ -349,6 +349,21 @@ service DeviceResourceService {
   rpc ReportDeviceStatus(ReportDeviceStatusRequest) returns (ReportDeviceStatusResponse);
   rpc AccessCheckoutRoot(AccessCheckoutRootRequest) returns (AccessCheckoutRootResponse);
   rpc AccessOSServices(AccessOSServicesRequest) returns (AccessOSServicesResponse);
+  // AccessPaper opens the printers and scanners the Device can reach.
+  rpc AccessPaper(AccessPaperRequest) returns (AccessPaperResponse);
+}
+
+// AccessPaperRequest opens the Device's PrinterService and ScannerService.
+message AccessPaperRequest {
+}
+
+// AccessPaperResponse contains the resource that serves both.
+message AccessPaperResponse {
+  // ResourceId is the child resource whose mux forwards PrinterService and
+  // ScannerService calls to the Device.
+  uint32 resource_id = 1;
+  // CapabilityId is the ID of the Device's paper capability.
+  string capability_id = 2;
 }
 
 // DeviceAvailabilityState describes reachability over the authenticated transport.

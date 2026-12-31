@@ -1310,6 +1310,47 @@ func (x *RetireDeviceOp) GetTimestamp() *timestamppb.Timestamp {
 	return nil
 }
 
+// AccessPaperRequest opens the Device's PrinterService and ScannerService.
+type AccessPaperRequest struct {
+	unknownFields []byte
+}
+
+func (x *AccessPaperRequest) Reset() {
+	*x = AccessPaperRequest{}
+}
+
+func (*AccessPaperRequest) ProtoMessage() {}
+
+// AccessPaperResponse contains the resource that serves both.
+type AccessPaperResponse struct {
+	unknownFields []byte
+	// ResourceId is the child resource whose mux forwards PrinterService and
+	// ScannerService calls to the Device.
+	ResourceId uint32 `protobuf:"varint,1,opt,name=resource_id,json=resourceId,proto3" json:"resourceId,omitempty"`
+	// CapabilityId is the ID of the Device's paper capability.
+	CapabilityId string `protobuf:"bytes,2,opt,name=capability_id,json=capabilityId,proto3" json:"capabilityId,omitempty"`
+}
+
+func (x *AccessPaperResponse) Reset() {
+	*x = AccessPaperResponse{}
+}
+
+func (*AccessPaperResponse) ProtoMessage() {}
+
+func (x *AccessPaperResponse) GetResourceId() uint32 {
+	if x != nil {
+		return x.ResourceId
+	}
+	return 0
+}
+
+func (x *AccessPaperResponse) GetCapabilityId() string {
+	if x != nil {
+		return x.CapabilityId
+	}
+	return ""
+}
+
 // DeviceAvailability joins the durable Device with its current transport reachability.
 // It is an ephemeral projection and is never written into the World.
 type DeviceAvailability struct {
@@ -2001,6 +2042,38 @@ func (m *RetireDeviceOp) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
+func (m *AccessPaperRequest) CloneVT() *AccessPaperRequest {
+	if m == nil {
+		return (*AccessPaperRequest)(nil)
+	}
+	r := new(AccessPaperRequest)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *AccessPaperRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *AccessPaperResponse) CloneVT() *AccessPaperResponse {
+	if m == nil {
+		return (*AccessPaperResponse)(nil)
+	}
+	r := new(AccessPaperResponse)
+	r.ResourceId = m.ResourceId
+	r.CapabilityId = m.CapabilityId
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *AccessPaperResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *DeviceAvailability) CloneVT() *DeviceAvailability {
 	if m == nil {
 		return (*DeviceAvailability)(nil)
@@ -2644,6 +2717,46 @@ func (this *RetireDeviceOp) EqualVT(that *RetireDeviceOp) bool {
 
 func (this *RetireDeviceOp) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*RetireDeviceOp)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *AccessPaperRequest) EqualVT(that *AccessPaperRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *AccessPaperRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*AccessPaperRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *AccessPaperResponse) EqualVT(that *AccessPaperResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.ResourceId != that.ResourceId {
+		return false
+	}
+	if this.CapabilityId != that.CapabilityId {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *AccessPaperResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*AccessPaperResponse)
 	if !ok {
 		return false
 	}
@@ -4569,6 +4682,86 @@ func (x *RetireDeviceOp) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the AccessPaperRequest message to JSON.
+func (x *AccessPaperRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the AccessPaperRequest to JSON.
+func (x *AccessPaperRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the AccessPaperRequest message from JSON.
+func (x *AccessPaperRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		// no fields
+	})
+}
+
+// UnmarshalJSON unmarshals the AccessPaperRequest from JSON.
+func (x *AccessPaperRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the AccessPaperResponse message to JSON.
+func (x *AccessPaperResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.ResourceId != 0 || s.HasField("resourceId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("resourceId")
+		s.WriteUint32(x.ResourceId)
+	}
+	if x.CapabilityId != "" || s.HasField("capabilityId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("capabilityId")
+		s.WriteString(x.CapabilityId)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the AccessPaperResponse to JSON.
+func (x *AccessPaperResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the AccessPaperResponse message from JSON.
+func (x *AccessPaperResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "resource_id", "resourceId":
+			s.AddField("resource_id")
+			x.ResourceId = s.ReadUint32()
+		case "capability_id", "capabilityId":
+			s.AddField("capability_id")
+			x.CapabilityId = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the AccessPaperResponse from JSON.
+func (x *AccessPaperResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the DeviceAvailability message to JSON.
 func (x *DeviceAvailability) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -6119,6 +6312,80 @@ func (m *RetireDeviceOp) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *AccessPaperRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *AccessPaperRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *AccessPaperRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *AccessPaperResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *AccessPaperResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *AccessPaperResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.CapabilityId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.CapabilityId)
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.ResourceId != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ResourceId))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *DeviceAvailability) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -6896,6 +7163,28 @@ func (m *RetireDeviceOp) SizeVT() (n int) {
 	return n
 }
 
+func (m *AccessPaperRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *AccessPaperResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ResourceId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.CapabilityId)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *DeviceAvailability) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -7621,6 +7910,40 @@ func (x *RetireDeviceOp) MarshalProtoText() string {
 }
 
 func (x *RetireDeviceOp) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *AccessPaperRequest) MarshalProtoText() string {
+	if x == nil {
+		return "AccessPaperRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	protobuf_go_lite.TextStartMessage(&sb, "AccessPaperRequest")
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *AccessPaperRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *AccessPaperResponse) MarshalProtoText() string {
+	if x == nil {
+		return "AccessPaperResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "AccessPaperResponse")
+	if x.ResourceId != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "resource_id")
+		protobuf_go_lite.TextWriteUint(&sb, x.ResourceId)
+	}
+	if x.CapabilityId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "capability_id")
+		protobuf_go_lite.TextWriteString(&sb, x.CapabilityId)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *AccessPaperResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -9351,6 +9674,111 @@ func (m *RetireDeviceOp) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *AccessPaperRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: AccessPaperRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 || wire>>3 > 0x7fffffff {
+			return fmt.Errorf("proto: AccessPaperRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *AccessPaperResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: AccessPaperResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 || wire>>3 > 0x7fffffff {
+			return fmt.Errorf("proto: AccessPaperResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ResourceId", wireType)
+			}
+			m.ResourceId = 0
+			m.ResourceId, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CapabilityId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.CapabilityId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

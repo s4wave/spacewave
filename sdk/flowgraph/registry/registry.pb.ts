@@ -152,6 +152,11 @@ export interface CompileRequest {
    * approval for the Space when the Device grants it nothing.
    */
   launchApproval?: LaunchApproval
+  /**
+   * DeviceObjectKey is the object key of the Device that will run the compiled
+   * controllers.
+   */
+  deviceObjectKey?: string
 }
 
 export const CompileRequest: MessageType<CompileRequest> =
@@ -166,6 +171,7 @@ export const CompileRequest: MessageType<CompileRequest> =
       [6, 'engine_id', 9],
       [7, 'space_id', 9],
       [8, 'launch_approval', 11, 0, LaunchApproval.codec],
+      [9, 'device_object_key', 9],
     ],
   )
 
