@@ -574,9 +574,13 @@ func (e *scopedReadEngine) filterChangeSet(
 						admittedChanged = true
 					}
 				}
-			} else if had {
-				delete(admitted, k)
-				admittedChanged = true
+			} else {
+				// The key left the scope. A watch that resumes after that
+				// never listed the key, but its caller may have read it.
+				if had {
+					delete(admitted, k)
+					admittedChanged = true
+				}
 				if removed == nil {
 					removed = make(map[string]struct{})
 				}
@@ -585,7 +589,7 @@ func (e *scopedReadEngine) filterChangeSet(
 		}
 	}
 
-	// Filter changed keys strictly to admitted or just-removed-from-admitted keys.
+	// Filter changed keys strictly to admitted keys and keys that just left the scope.
 	isVisibleKey := func(k string) bool {
 		if _, ok := admitted[k]; ok {
 			return true
