@@ -228,8 +228,7 @@ func (r *runner) finish(ctx context.Context, activation *s4wave_flowgraph.Flowgr
 	// Task so workers drop keypair demand while keeping its body and outputs.
 	// A child run retires its own Tasks.
 	activation.Done = true
-	visits := r.visits(nodeID)
-	visits.Spend = addSpend(visits.Spend, end.spend)
+	countSpend(r.run, nodeID, end.spend)
 	if taskKey := activation.GetTaskKey(); taskKey != "" {
 		if err := forge_task.RetireTask(ctx, r.ws, taskKey, ""); err != nil {
 			return err
@@ -364,6 +363,21 @@ func (r *runner) readSpend(ctx context.Context, output *forge_value.Value) (uint
 // wraps back below a Step's bound.
 func addSpend(a, b uint64) uint64 {
 	return a + min(b, math.MaxUint64-a)
+}
+
+// countSpend adds the spend of an ended activation to its Step's counters.
+func countSpend(run *s4wave_flowgraph.FlowgraphRun, nodeID string, spend uint64) {
+	visits := (&runner{run: run}).visits(nodeID)
+	visits.Spend = addSpend(visits.Spend, spend)
+}
+
+// totalSpend sums what the Steps of a run spent.
+func totalSpend(run *s4wave_flowgraph.FlowgraphRun) uint64 {
+	var spend uint64
+	for _, visits := range run.GetVisits() {
+		spend = addSpend(spend, visits.GetSpend())
+	}
+	return spend
 }
 
 // deliver queues a completed output for each Step input connected to the node's

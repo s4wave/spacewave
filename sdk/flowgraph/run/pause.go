@@ -100,8 +100,9 @@ func PauseRunWithOptions(
 }
 
 // cancelInFlightForPause cancels every unfinished activation of run, marks
-// effectful canceled activations with an unknown receipt, and requeues their
-// inputs and unacknowledged live inbox arrivals so Resume can run them later.
+// effectful canceled activations with an unknown receipt, counts what canceled
+// child runs had spent, and requeues their inputs and unacknowledged live inbox
+// arrivals so Resume can run them later.
 func cancelInFlightForPause(
 	ctx context.Context,
 	ws world.WorldState,
@@ -114,9 +115,11 @@ func cancelInFlightForPause(
 			continue
 		}
 		if childKey := activation.GetChildRunKey(); childKey != "" {
-			if err := cancelChildRun(ctx, ws, childKey); err != nil {
+			spend, err := cancelChildRun(ctx, ws, childKey)
+			if err != nil {
 				return err
 			}
+			countSpend(run, activation.GetNodeId(), spend)
 		} else if err := cancelTask(ctx, ws, activation.GetTaskKey()); err != nil {
 			return err
 		}

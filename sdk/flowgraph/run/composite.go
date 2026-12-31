@@ -136,9 +136,7 @@ func (r *runner) childCompletion(ctx context.Context, activation *s4wave_flowgra
 
 	// Charge what the child's Steps spent to the composite Step, also when the
 	// child failed.
-	for _, visits := range childRun.GetVisits() {
-		end.spend = addSpend(end.spend, visits.GetSpend())
-	}
+	end.spend = totalSpend(childRun)
 	return end, nil
 }
 

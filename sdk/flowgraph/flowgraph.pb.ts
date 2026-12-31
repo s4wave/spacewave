@@ -3154,8 +3154,9 @@ export interface FlowgraphVisits {
    */
   count?: number
   /**
-   * Spend is the total spend the completed activations reported. Outputs reused
-   * from an earlier Task add none, as their spend counted where they were made.
+   * Spend is the total spend the completed activations reported and canceled
+   * child runs had reached. Outputs reused from an earlier Task add none, as
+   * their spend counted where they were made.
    */
   spend?: bigint
   /**

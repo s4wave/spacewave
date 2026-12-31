@@ -694,6 +694,84 @@ func TestCachedResultCountsNoSpend(t *testing.T) {
 	}
 }
 
+// TestCanceledChildCountsSpend cancels a composite Step whose child run spent 5
+// in one Step and runs another. The 5 count against the Step's bound, so it runs
+// once more after a resume and is then held, and the canceled run keeps them.
+func TestCanceledChildCountsSpend(t *testing.T) {
+	for _, kind := range []string{"child", "grandchild"} {
+		t.Run(kind, func(t *testing.T) {
+			// Start a child graph of two Steps, the grandchild through a graph of
+			// one composite Step.
+			e := newFinishEnv(t)
+			e.graph("flowgraph/pair", finishNodes{
+				"paid": e.step(nil, []string{"out"}),
+				"last": e.step([]string{"in"}, []string{"result"}),
+			}, finishConnections{"next": finishConnect("paid", "out", "last", "in")})
+			graphKey := "flowgraph/pair"
+			if kind == "grandchild" {
+				graphKey = "flowgraph/middle"
+				e.graph(graphKey, finishNodes{
+					"middle": finishNode(&s4wave_flowgraph.FlowgraphStep{CompositeFlowgraphKey: "flowgraph/pair"}, nil, []string{"result"}),
+				}, nil)
+			}
+			work := finishNode(&s4wave_flowgraph.FlowgraphStep{
+				CompositeFlowgraphKey: graphKey,
+				Bound:                 &s4wave_flowgraph.FlowgraphBound{MaxSpend: 6},
+			}, nil, []string{"result"})
+			e.start(finishNodes{"work": work}, nil)
+
+			// Cancel the child twice after its first Step has spent, resuming in
+			// between.
+			for attempt := range uint64(2) {
+				e.complete(e.runningTask(), map[string][]byte{"out": []byte("value"), s4wave_flowgraph.SpendOutputName: []byte("5")})
+				e.mustAdvance()
+				for range 2 {
+					// A repeated pause finds nothing more to count.
+					e.exec(func(ctx context.Context, tx world.WorldState) error {
+						_, err := PauseRun(ctx, tx, finishRunKey, s4wave_flowgraph.FlowgraphPauseMode_FLOWGRAPH_PAUSE_MODE_CANCEL_IN_FLIGHT, "stop")
+						return err
+					})
+				}
+				if got, want := e.readRun(finishRunKey).GetVisits()["work"].GetSpend(), 5*(attempt+1); got != want {
+					t.Fatalf("spend after cancel %d = %d, want %d", attempt+1, got, want)
+				}
+				e.exec(func(ctx context.Context, tx world.WorldState) error {
+					return ResumeRunWithOptions(ctx, tx, finishRunKey, &s4wave_flowgraph.ResumeFlowgraphRunRequest{
+						EffectDecisions: map[string]s4wave_flowgraph.FlowgraphEffectDecision{
+							"work": s4wave_flowgraph.FlowgraphEffectDecision_FLOWGRAPH_EFFECT_DECISION_APPROVE_RERUN,
+						},
+					})
+				})
+				e.mustAdvance()
+			}
+			run := e.readRun(finishRunKey)
+			if len(run.GetActivations()) != 2 || run.GetPauseReason() != "step reached its bound of 6 spend" {
+				t.Fatalf("run has %d activations and reason %q, want 2 and its spend bound", len(run.GetActivations()), run.GetPauseReason())
+			}
+		})
+	}
+}
+
+// TestCanceledRunKeepsChildSpend cancels a whole run while its child run has
+// spent 5 and still runs.
+func TestCanceledRunKeepsChildSpend(t *testing.T) {
+	// Spend 5 in the first Step of the child.
+	e := newFinishEnv(t)
+	e.graph("flowgraph/pair", finishNodes{
+		"paid": e.step(nil, []string{"out"}),
+		"last": e.step([]string{"in"}, []string{"result"}),
+	}, finishConnections{"next": finishConnect("paid", "out", "last", "in")})
+	e.start(finishNodes{"work": finishNode(&s4wave_flowgraph.FlowgraphStep{CompositeFlowgraphKey: "flowgraph/pair"}, nil, []string{"result"})}, nil)
+	e.complete(e.runningTask(), map[string][]byte{"out": []byte("value"), s4wave_flowgraph.SpendOutputName: []byte("5")})
+	e.mustAdvance()
+
+	// Cancel the run, which reports the spend from then on.
+	e.exec(func(ctx context.Context, tx world.WorldState) error { return CancelRun(ctx, tx, finishRunKey) })
+	if got := e.readRun(finishRunKey).GetVisits()["work"].GetSpend(); got != 5 {
+		t.Errorf("spend of the canceled run = %d, want 5", got)
+	}
+}
+
 // TestSpendStopsAtLargestValue adds spend past the largest value, which must not
 // wrap below a bound.
 func TestSpendStopsAtLargestValue(t *testing.T) {

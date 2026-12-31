@@ -517,7 +517,7 @@ func repinStandingRunToSnapshot(
 			continue
 		}
 		if childKey := activation.GetChildRunKey(); childKey != "" {
-			if err := cancelChildRun(ctx, ws, childKey); err != nil {
+			if _, err := cancelChildRun(ctx, ws, childKey); err != nil {
 				return false, err
 			}
 		} else if err := cancelTask(ctx, ws, activation.GetTaskKey()); err != nil {
@@ -581,9 +581,11 @@ func CancelRun(ctx context.Context, ws world.WorldState, runKey string) error {
 			continue
 		}
 		if childKey := activation.GetChildRunKey(); childKey != "" {
-			if err := cancelChildRun(ctx, ws, childKey); err != nil {
+			spend, err := cancelChildRun(ctx, ws, childKey)
+			if err != nil {
 				return err
 			}
+			countSpend(next, activation.GetNodeId(), spend)
 		} else if err := cancelTask(ctx, ws, activation.GetTaskKey()); err != nil {
 			return err
 		}
@@ -604,20 +606,28 @@ func CancelRun(ctx context.Context, ws world.WorldState, runKey string) error {
 	return err
 }
 
-// cancelChildRun cancels a child run, leaving one that already settled.
-func cancelChildRun(ctx context.Context, ws world.WorldState, childKey string) error {
+// cancelChildRun cancels a child run, leaving one that already completed, and
+// returns what the run had spent.
+func cancelChildRun(ctx context.Context, ws world.WorldState, childKey string) (uint64, error) {
 	// Read the child run.
-	obj, child, _, err := readRun(ctx, ws, childKey)
+	obj, child, err := readRunBody(ctx, ws, childKey)
 	world.ReleaseObjectState(obj)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
-	// Leave a complete run its result, and cancel any other run.
+	// Leave a complete run its result.
 	if child.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_COMPLETE {
-		return nil
+		return totalSpend(child), nil
 	}
-	return CancelRun(ctx, ws, childKey)
+
+	// Cancel any other run, which adds what its own child runs had spent.
+	if err := CancelRun(ctx, ws, childKey); err != nil {
+		return 0, err
+	}
+	obj, child, err = readRunBody(ctx, ws, childKey)
+	world.ReleaseObjectState(obj)
+	return totalSpend(child), err
 }
 
 // cancelTask asks the unfinished current Pass of a Task to cancel, so its
