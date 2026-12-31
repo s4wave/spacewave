@@ -95,6 +95,8 @@ func NewCliCommands(
 		newAptCommand(getBus),
 		newForgeCommand(getBus),
 		newOSCommand(getBus),
+		newPrinterCommand(),
+		newScannerCommand(),
 		newSandboxCommand(getBus),
 		newVmCommand(getBus),
 		newPluginCommand(getBus, frees),
