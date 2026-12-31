@@ -210,15 +210,21 @@ func (w *watchLoopWakeState) beginWait(ctx context.Context) (context.Context, fu
 
 // Execute runs the ControlLoop execution loop.
 func (c *WatchLoop) Execute(ctx context.Context, ws world.WorldState) error {
+	// Do nothing without a handler.
 	if c == nil || (c.handler == nil && c.changesHandler == nil) {
 		return nil
 	}
 
 	// Each call starts with no previous run, so a handler that kept state
-	// across calls derives it again.
+	// across calls derives it again. The slot remembers the head each run
+	// read, so a World replaced at the same seqno runs the handler again.
 	var since watchLoopSince
+	slot := &world.WatchSlot{}
+	defer slot.Close()
+
+	// Run iterations until one ends the loop.
 	for {
-		done, err := c.executeOnce(ctx, ws, &since)
+		done, err := c.executeOnce(ctx, ws, slot, &since)
 		if done {
 			return err
 		}
@@ -233,23 +239,24 @@ func (c *WatchLoop) Execute(ctx context.Context, ws world.WorldState) error {
 // allocates a server-side resource per GetObject, so a loop that watches a
 // long-running object would otherwise accumulate one handle per revision for as
 // long as it runs.
-func (c *WatchLoop) executeOnce(ctx context.Context, ws world.WorldState, since *watchLoopSince) (bool, error) {
+func (c *WatchLoop) executeOnce(ctx context.Context, ws world.WorldState, slot *world.WatchSlot, since *watchLoopSince) (bool, error) {
 	// Stop once the loop is canceled.
 	if ctx.Err() != nil {
 		return true, context.Canceled
 	}
 
 	// Record the World sequence number the handler observes.
-	seqno, err := ws.GetSeqno(ctx)
+	seqno, err := slot.ObserveSeqno(ctx, ws)
 	if err != nil {
 		return true, err
 	}
+	root := slot.Observed().Root
 
 	// Merge the changes since the previous successful run for a handler that
 	// asks for them, before the handler reads anything.
 	var changes *world.ChangeSet
 	if c.changesHandler != nil {
-		changes = since.changesThrough(ctx, ws, seqno)
+		changes = since.changesThrough(ctx, ws, seqno, root)
 		if ctx.Err() != nil {
 			return true, context.Canceled
 		}
@@ -300,7 +307,7 @@ func (c *WatchLoop) executeOnce(ctx context.Context, ws world.WorldState, since 
 			rootRef, rev,
 			changes,
 		)
-		since.record(seqno, err)
+		since.record(seqno, root, err)
 	} else {
 		waitForChanges, err = c.handler(
 			ctx, c.le,
@@ -350,7 +357,7 @@ func (c *WatchLoop) executeOnce(ctx context.Context, ws world.WorldState, since 
 
 	// Wait for a change to the watched object, its creation or deletion, or
 	// to anything else the handler read.
-	_, err = reads.WaitChange(wakeCtx, ws, seqno)
+	_, err = reads.WaitChange(world.WithWatchSlot(wakeCtx, slot), ws, seqno)
 	finishWake()
 
 	// Wake cancels the wait context. Storage snapshot initialization may wrap

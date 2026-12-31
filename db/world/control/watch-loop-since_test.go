@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
+	"github.com/s4wave/spacewave/net/hash"
 )
 
 // scriptedFeedWorld reports a scripted change feed through WatchChanges. Its
@@ -74,6 +76,7 @@ func TestWatchLoopSinceChangesThrough(t *testing.T) {
 		{name: "no previous run", since: watchLoopSince{}, feed: &scriptedFeedWorld{}, to: 5, wantNil: true},
 		{name: "run that failed", since: watchLoopSince{seqno: 3}, feed: &scriptedFeedWorld{}, to: 5, wantNil: true},
 		{name: "world replaced by a lower seqno", since: watchLoopSince{seqno: 9, ok: true}, feed: &scriptedFeedWorld{}, to: 5, wantNil: true},
+		{name: "world replaced at the same seqno", since: watchLoopSince{seqno: 5, root: &block.BlockRef{Hash: &hash.Hash{HashType: hash.HashType_HashType_BLAKE3}}, ok: true}, feed: &scriptedFeedWorld{}, to: 5, wantNil: true},
 		{name: "world has not moved", since: watchLoopSince{seqno: 5, ok: true}, feed: &scriptedFeedWorld{}, to: 5},
 		{
 			name:  "merges the revisions through the seqno",
@@ -130,7 +133,7 @@ func TestWatchLoopSinceChangesThrough(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Merge the scripted feed.
-			got := tt.since.changesThrough(t.Context(), tt.feed, tt.to)
+			got := tt.since.changesThrough(t.Context(), tt.feed, tt.to, nil)
 
 			// Check unknown, empty or merged changes.
 			if tt.wantNil {
@@ -167,7 +170,7 @@ func TestWatchLoopSinceStalledFeed(t *testing.T) {
 	since := watchLoopSince{seqno: 3, ok: true}
 
 	// The wait ends with the context and reports unknown changes.
-	if got := since.changesThrough(ctx, feed, 9); got != nil {
+	if got := since.changesThrough(ctx, feed, 9, nil); got != nil {
 		t.Fatalf("changes = %+v, want nil", got)
 	}
 }
