@@ -399,6 +399,12 @@ func (c *Controller) Execute(ctx context.Context) error {
 		// ignoreWatchPrefixes are prefixes to ignore from watching
 		ignoreWatchPrefixes := []string{"vendor", "node_modules", ".bldr", "(disabled)"}
 
+		// A failed build stays failed while it waits for a change.
+		watchState, watchError := ManifestBuilderLifecycleStateDone, ""
+		if buildOwner.prevErr != nil {
+			watchState, watchError = ManifestBuilderLifecycleStateError, buildOwner.prevErr.Error()
+		}
+
 		// No builder of a sub-manifest runs beside a cached result, so watch
 		// its inputs here.
 		var subManifestInputs map[string]struct{}
@@ -428,13 +434,14 @@ func (c *Controller) Execute(ctx context.Context) error {
 
 		if len(watchedFiles) == 0 {
 			c.setLifecycleStatus(ManifestBuilderLifecycleStatus{
-				State:                   ManifestBuilderLifecycleStateDone,
+				State:                   watchState,
 				CacheHit:                cacheHit,
 				FullRebuild:             fullRebuild,
 				HotRebuild:              hotRebuild,
 				WatchedFileCount:        0,
 				DependencyRebuildReason: buildOwner.rebuildReasonSnapshot(),
 				Summary:                 "watching for rebuild triggers",
+				Error:                   watchError,
 			})
 
 			if subManifestCount == 0 {
@@ -509,13 +516,14 @@ func (c *Controller) Execute(ctx context.Context) error {
 			len(watchedFiles), sourceWatcher.GetDirCount(), subManifestCount,
 		)
 		c.setLifecycleStatus(ManifestBuilderLifecycleStatus{
-			State:                   ManifestBuilderLifecycleStateDone,
+			State:                   watchState,
 			CacheHit:                cacheHit,
 			FullRebuild:             fullRebuild,
 			HotRebuild:              hotRebuild,
 			WatchedFileCount:        len(watchedFiles),
 			DependencyRebuildReason: buildOwner.rebuildReasonSnapshot(),
 			Summary:                 "watching for changes",
+			Error:                   watchError,
 		})
 		changedFiles, eventCount, err := sourceWatcher.Wait(attempt.ctx, time.Millisecond*100)
 		if ctx.Err() != nil {

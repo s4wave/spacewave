@@ -234,6 +234,39 @@ func TestRebuildKeepsChangedFiles(t *testing.T) {
 	h.expect("a4+c5", "a3+c5")
 }
 
+// TestFailedRebuildStaysFailed fails a rebuild and corrects it. The status must
+// show the error for as long as the builder waits for the correction.
+func TestFailedRebuildStaysFailed(t *testing.T) {
+	// Fail, and wait until the builder watches again.
+	h := newIncrementalHarness(t, "a1", "c1")
+	defer h.start(nil)()
+	h.expect("a1+c1", "")
+	h.write("main.txt", "broken")
+	h.expect("main.txt is broken", "")
+	watching := func() ManifestBuilderLifecycleStatus {
+		t.Helper()
+		for range 500 {
+			statuses := h.sink.nonEmptySnapshot()
+			if last := statuses[len(statuses)-1]; last.Summary == "watching for changes" {
+				return last
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal("the builder does not watch")
+		return ManifestBuilderLifecycleStatus{}
+	}
+	if got := watching(); got.State != ManifestBuilderLifecycleStateError || got.Error != "main.txt is broken" {
+		t.Fatalf("status after a failed build = %+v", got)
+	}
+
+	// Correct it.
+	h.write("main.txt", "a2")
+	h.expect("a2+c1", "")
+	if got := watching(); got.State != ManifestBuilderLifecycleStateDone || got.Error != "" {
+		t.Fatalf("status after the correction = %+v", got)
+	}
+}
+
 // TestRebuildAfterFirstFailure corrects an input that failed the first build, of
 // the parent or of the child.
 func TestRebuildAfterFirstFailure(t *testing.T) {
