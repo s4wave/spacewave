@@ -49,6 +49,10 @@ type watchLoopWaiter struct {
 // next iteration. A handler that needs the object state afterwards acquires its
 // own handle with world.WorldState.GetObject.
 //
+// The loop wakes for a change to what the handler read through world. A handler
+// that uses a value someone else read from the World adds that value's reads
+// with world.AddViewReads. The loop does not serve world.RerunAt.
+//
 // le may be nil
 type WatchLoopHandler = func(
 	ctx context.Context,
@@ -298,11 +302,13 @@ func (c *WatchLoop) executeOnce(ctx context.Context, ws world.WorldState, slot *
 	}
 
 	// Run the handler. An unhandled operation waits for the next change, and
-	// any other error is logged unless it reflects cancellation.
+	// any other error is logged unless it reflects cancellation. The handler's
+	// context collects the finished read sets it adds with AddViewReads.
 	var waitForChanges bool
+	handlerCtx, finishReads := world.WithViewReads(ctx, reads)
 	if c.changesHandler != nil {
 		waitForChanges, err = c.changesHandler(
-			ctx, c.le,
+			handlerCtx, c.le,
 			handlerWs, objState,
 			rootRef, rev,
 			changes,
@@ -310,11 +316,12 @@ func (c *WatchLoop) executeOnce(ctx context.Context, ws world.WorldState, slot *
 		since.record(seqno, root, err)
 	} else {
 		waitForChanges, err = c.handler(
-			ctx, c.le,
+			handlerCtx, c.le,
 			handlerWs, objState,
 			rootRef, rev,
 		)
 	}
+	_ = finishReads()
 	switch {
 	case errors.Is(err, world.ErrUnhandledOp):
 		if c.le != nil {
