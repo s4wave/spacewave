@@ -632,25 +632,17 @@ func clearWaiting(ctx context.Context, waiting forge_lib_docker.Waiting, grant *
 	return errors.Wrap(err, "clear capacity wait")
 }
 
-// reserve waits for the Worker to admit work and tries one debit under the
-// active claim.
+// reserve waits for the Worker to admit work, stops what an earlier run left,
+// and tries one debit under the active claim.
 func (w *WorkerAdmission) reserve(
 	ctx context.Context,
 	executionKey string,
 	request *forge_runtime.ResourceRequest,
 	conf *forge_lib_docker.Config,
 ) (*workerDockerReservation, error) {
-	// Wait for the Worker to admit work.
-	w.mtx.Lock()
-	for !w.active {
-		changed := w.changed
-		w.mtx.Unlock()
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-changed:
-		}
-		w.mtx.Lock()
+	// Wait until this Worker can run the Execution.
+	if err := w.lockActive(ctx, executionKey); err != nil {
+		return nil, err
 	}
 	defer w.mtx.Unlock()
 
@@ -673,6 +665,50 @@ func (w *WorkerAdmission) reserve(
 		conf:       conf.CloneVT(),
 		devices:    devices,
 	}, nil
+}
+
+// lockActive waits until the Worker admits work and no earlier run of the
+// Execution holds a reservation, then returns with mtx held. The Execution
+// controller starts a run only after the one before it drained, so a
+// reservation that is left belongs to a runtime whose stop did not confirm.
+// lockActive stops it first, since a runtime launches once per reservation. It
+// fails without mtx when that stop fails again.
+func (w *WorkerAdmission) lockActive(ctx context.Context, executionKey string) error {
+	for {
+		// Wait for the Worker to admit work.
+		w.mtx.Lock()
+		if !w.active {
+			changed := w.changed
+			w.mtx.Unlock()
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-changed:
+			}
+			continue
+		}
+
+		// Take the Worker when the Execution holds nothing on it.
+		key := forge_runtime.BuildReservationObjectKey(executionKey)
+		left, err := w.admission.LookupReservation(ctx, key)
+		if errors.Is(err, forge_runtime.ErrReservationNotFound) ||
+			err == nil && (left.State.Terminal() || left.WorkerObjectKey != w.workerKey) {
+			return nil
+		}
+		w.mtx.Unlock()
+		if err != nil {
+			return err
+		}
+
+		// Stop what the earlier run left, then look again.
+		receipt, err := w.stopAndRelease(ctx, key, left.Generation)
+		if err == nil && !receipt.GetRuntimeStopped() {
+			err = errors.New("runtime stop did not confirm")
+		}
+		if err != nil {
+			return errors.Wrap(err, "stop the runtime of an earlier run")
+		}
+	}
 }
 
 // cardDevices returns the host device nodes of the reserved cards, each once,
@@ -857,25 +893,17 @@ func (a *workerSandboxAdmission) Reserve(
 	}
 }
 
-// reserveOnce waits for the Worker claim to become active and debits one
-// generation-fenced Reservation.
+// reserveOnce waits for the Worker claim to become active, stops what an earlier
+// run left, and debits one generation-fenced Reservation.
 func (a *workerSandboxAdmission) reserveOnce(
 	ctx context.Context,
 	executionKey string,
 	request *forge_runtime.ResourceRequest,
 ) (*workerSandboxReservation, error) {
-	// Wait for the Worker to admit work.
+	// Wait until this Worker can run the Execution.
 	w := a.worker
-	w.mtx.Lock()
-	for !w.active {
-		changed := w.changed
-		w.mtx.Unlock()
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-changed:
-		}
-		w.mtx.Lock()
+	if err := w.lockActive(ctx, executionKey); err != nil {
+		return nil, err
 	}
 	defer w.mtx.Unlock()
 
