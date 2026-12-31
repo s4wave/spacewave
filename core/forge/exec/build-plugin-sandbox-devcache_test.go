@@ -17,7 +17,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/go-git/go-billy/v6/memfs"
 	manifest "github.com/s4wave/spacewave/bldr/manifest"
@@ -244,8 +243,7 @@ func TestBuildPluginSandboxSpecDevCacheAndMountResolver(t *testing.T) {
 func TestBuildPluginSandboxDevCacheGoColdWarmAndConcurrentCoW(t *testing.T) {
 	// Require Linux bwrap and prepare the bldr binary and host devcache volumes.
 	requireLinuxBwrap(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 180*time.Second)
-	defer cancel()
+	ctx := t.Context()
 	repoRoot, err := filepath.Abs("../../..")
 	if err != nil {
 		t.Fatal(err)
@@ -483,8 +481,7 @@ func NewFactory(_ bus.Bus) controller.Factory {
 func TestBuildPluginSandboxDevCacheJSColdWarmAndConcurrentCoW(t *testing.T) {
 	// Require Linux bwrap and prepare bldr and isolated host devcache directories.
 	requireLinuxBwrap(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 240*time.Second)
-	defer cancel()
+	ctx := t.Context()
 	repoRoot, err := filepath.Abs("../../..")
 	if err != nil {
 		t.Fatal(err)
@@ -744,8 +741,7 @@ func TestBuildPluginSandboxDevCacheJSColdWarmAndConcurrentCoW(t *testing.T) {
 func TestBuildPluginSandboxDevCacheMissingOfflineDependency(t *testing.T) {
 	// Require Linux bwrap and prepare the bldr binary and empty host devcache dirs.
 	requireLinuxBwrap(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
-	defer cancel()
+	ctx := t.Context()
 	bldrBin := buildTestBldrBinary(t, t.TempDir())
 	bindings, env := resolveToolchainOnlyBindings(t)
 

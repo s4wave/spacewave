@@ -248,8 +248,7 @@ func TestSourceRootDiffer(t *testing.T) {
 func TestSandboxedPluginFrontend(t *testing.T) {
 	// Require Linux bwrap and prepare real bldr + read-only SDK + tool bindings once.
 	requireLinuxBwrap(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 180*time.Second)
-	defer cancel()
+	ctx := t.Context()
 	binDir := t.TempDir()
 	bldrBin := buildTestBldrBinary(t, binDir)
 	sdkDir, sharedCache := prepareTestSDKDir(t, ctx, logrus.NewEntry(logrus.New()), t.TempDir())

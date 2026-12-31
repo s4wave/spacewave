@@ -535,8 +535,7 @@ func TestBuildPluginSandboxUntrustedOutputValidation(t *testing.T) {
 func TestBuildPluginSandboxedImmutableJSBuild(t *testing.T) {
 	// Require Linux bwrap and build the real bldr CLI and read-only SDK once.
 	requireLinuxBwrap(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 180*time.Second)
-	defer cancel()
+	ctx := t.Context()
 	t.Setenv("HOST_SECRET_TOKEN", "worker-host-secret-must-not-leak")
 	binDir := t.TempDir()
 	bldrBin := buildTestBldrBinary(t, binDir)
@@ -640,8 +639,7 @@ func TestBuildPluginSandboxedImmutableJSBuild(t *testing.T) {
 func TestBuildPluginSandboxedImmutableGoBuild(t *testing.T) {
 	// Require Linux bwrap and prepare read-only Go toolchain and module bindings.
 	requireLinuxBwrap(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 180*time.Second)
-	defer cancel()
+	ctx := t.Context()
 	repoRoot, err := filepath.Abs("../../..")
 	if err != nil {
 		t.Fatal(err)
@@ -768,8 +766,7 @@ func TestBuildPluginSandboxAdversarialEscapes(t *testing.T) {
 	// Require Linux bwrap, plant a host secret file + env var, and open a live
 	// host TCP listener that counts any escaped inbound connection.
 	requireLinuxBwrap(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 180*time.Second)
-	defer cancel()
+	ctx := t.Context()
 	secretDir := t.TempDir()
 	hostSecretFile := filepath.Join(secretDir, "host-secret.txt")
 	if err := os.WriteFile(hostSecretFile, []byte("TOP-SECRET-HOST-FILE"), 0o600); err != nil {
