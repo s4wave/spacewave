@@ -10,9 +10,9 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// takeoverDaemonSocket shuts down an existing daemon listener or
-// removes a stale socket so a new listener can bind to sockPath, and
-// reports whether a live listener handed off the socket. A DenyError
+// takeoverDaemonSocket shuts down an existing daemon listener so a new
+// one can bind to sockPath once it holds the lease, and reports whether
+// a live listener handed off the socket. A DenyError
 // from the peer is wrapped with guidance mentioning the Spacewave
 // desktop app so the CLI error message is actionable.
 func takeoverDaemonSocket(

@@ -138,9 +138,9 @@ func TestTakeoverSocketWaitsForHandoffCompletionEvent(t *testing.T) {
 	assertSocketAccepts(t, sock)
 }
 
-// TestTakeoverSocketRemovesStaleFile asserts that TakeoverSocket
-// removes an orphaned socket file when no daemon answers.
-func TestTakeoverSocketRemovesStaleFile(t *testing.T) {
+// TestTakeoverSocketKeepsUnansweredSocket asserts that TakeoverSocket leaves a
+// socket nobody accepts on: a starting daemon's looks the same as an orphan.
+func TestTakeoverSocketKeepsUnansweredSocket(t *testing.T) {
 	// Leave an orphaned socket at the daemon path.
 	ctx := context.Background()
 	sock := filepath.Join(makeShortTakeoverDir(t, "takeover-stale"), "d.sock")
@@ -156,9 +156,9 @@ func TestTakeoverSocketRemovesStaleFile(t *testing.T) {
 		t.Fatal("takeover reported a handoff from a stale socket")
 	}
 
-	// Require the orphaned daemon socket path to be removed.
-	if _, err := os.Stat(sock); !os.IsNotExist(err) {
-		t.Fatalf("expected socket removed; stat err=%v", err)
+	// Require the socket to stay for the lease holder to judge.
+	if _, err := os.Stat(sock); err != nil {
+		t.Fatalf("takeover removed a socket it holds no lease for: %v", err)
 	}
 }
 
@@ -207,8 +207,8 @@ func TestEnsureSocketAvailableRemovesStaleFile(t *testing.T) {
 
 // TestTakeoverSocketReclaimsWhenYieldingPeerExitsBeforeCompletion
 // asserts that connection closure after yield is treated as owner
-// death, not as a permanent handoff wait. The stale path is removed
-// and a replacement can serve without a timeout.
+// death, not as a permanent handoff wait. The replacement then reclaims
+// the stale path and serves without a timeout.
 func TestTakeoverSocketReclaimsWhenYieldingPeerExitsBeforeCompletion(t *testing.T) {
 	// Start a daemon that exits before acknowledging completed shutdown.
 	ctx := t.Context()
@@ -222,6 +222,9 @@ func TestTakeoverSocketReclaimsWhenYieldingPeerExitsBeforeCompletion(t *testing.
 	}
 	if handedOff {
 		t.Fatal("takeover reported a handoff from a peer that never acknowledged")
+	}
+	if err := EnsureSocketAvailable(ctx, logrus.NewEntry(logrus.New()), sock); err != nil {
+		t.Fatalf("reclaim after peer exit: %v", err)
 	}
 	replacement, err := net.ListenUnix("unix", &net.UnixAddr{Name: sock, Net: "unix"})
 	if err != nil {

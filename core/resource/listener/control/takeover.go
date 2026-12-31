@@ -27,11 +27,14 @@ func (e *SocketInUseError) Error() string {
 	return "daemon socket " + e.Path + " is already in use"
 }
 
-// TakeoverSocket ensures that the Unix socket at sockPath is free to be
-// bound by requesting a live daemon to yield it or removing a stale file.
+// TakeoverSocket asks a live daemon listening on sockPath to yield it.
 // handedOff reports that a live daemon acknowledged the request and released
 // the socket. Its runtime may still be releasing its other resources. A peer
 // that disconnects without acknowledging reports no handoff.
+//
+// A socket that nobody accepts on stays in place: a daemon that is starting
+// binds its socket before it listens, so only the holder of the state root's
+// lease may call EnsureSocketAvailable to remove it.
 func TakeoverSocket(
 	ctx context.Context,
 	le *logrus.Entry,
@@ -41,14 +44,16 @@ func TakeoverSocket(
 }
 
 // EnsureSocketAvailable verifies that the Unix socket at sockPath is free to
-// be bound. A live listener is an error. A stale socket file is removed.
+// be bound. A live listener is an error. A stale socket file is removed. The
+// caller must hold the lease of the state root the socket serves.
 func EnsureSocketAvailable(ctx context.Context, le *logrus.Entry, sockPath string) error {
 	_, err := prepareSocket(ctx, le, sockPath, false)
 	return err
 }
 
 // prepareSocket protects a live listener unless explicit takeover is
-// accepted, and reports whether a live listener handed off the socket.
+// accepted, and reports whether a live listener handed off the socket. Only
+// without a takeover does it remove a stale socket.
 func prepareSocket(
 	ctx context.Context,
 	le *logrus.Entry,
@@ -79,13 +84,16 @@ func prepareSocket(
 		return false, errors.Wrap(err, "watch daemon socket directory")
 	}
 
-	// Connect to the daemon or reclaim a socket whose listener is gone.
+	// Connect to the daemon, if one listens.
 	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", sockPath)
 	if err != nil {
 		// Only a refused connection proves a stale socket. Permission
 		// and other transport errors leave the existing path untouched.
 		if !NoListener(err) {
 			return false, errors.Wrap(err, "connect to daemon socket")
+		}
+		if allowTakeover {
+			return false, nil
 		}
 		le.WithError(err).Warn("removing stale daemon socket")
 		if err := os.Remove(sockPath); err != nil && !os.IsNotExist(err) {
@@ -120,10 +128,7 @@ func prepareSocket(
 		if !NoListener(probeErr) {
 			return false, errors.Wrap(probeErr, "confirm daemon socket release")
 		}
-		le.WithError(err).Warn("takeover peer exited before handoff completion; removing stale daemon socket")
-		if removeErr := os.Remove(sockPath); removeErr != nil && !os.IsNotExist(removeErr) {
-			return false, errors.Wrap(removeErr, "remove stale daemon socket after peer exit")
-		}
+		le.WithError(err).Warn("takeover peer exited before handoff completion")
 		return false, nil
 	}
 	if err := waitForSocketRelease(ctx, watcher, socketInfo, sockPath); err != nil {

@@ -52,9 +52,9 @@ func TestTakeoverDaemonSocketShutsDownDesktopListener(t *testing.T) {
 	_ = os.Remove(sock)
 }
 
-// TestTakeoverDaemonSocketRemovesStaleSocket asserts takeover removes
-// a leftover socket file when nothing is listening on it.
-func TestTakeoverDaemonSocketRemovesStaleSocket(t *testing.T) {
+// TestTakeoverDaemonSocketKeepsUnansweredSocket asserts takeover leaves a
+// socket nothing accepts on for the holder of the lease to judge.
+func TestTakeoverDaemonSocketKeepsUnansweredSocket(t *testing.T) {
 	// Create a stale socket path.
 	ctx := context.Background()
 	sock := filepath.Join(shortSocketDir(t), "stale.sock")
@@ -69,15 +69,15 @@ func TestTakeoverDaemonSocketRemovesStaleSocket(t *testing.T) {
 		t.Fatalf("close listener: %v", err)
 	}
 
-	// Takeover may remove the orphan socket and make the path available.
+	// Takeover succeeds, since no daemon answers.
 	le := logrus.NewEntry(logrus.New())
-	if _, err := takeoverDaemonSocket(ctx, le, sock); err != nil {
-		t.Fatalf("takeover: %v", err)
+	if handedOff, err := takeoverDaemonSocket(ctx, le, sock); err != nil || handedOff {
+		t.Fatalf("takeover = %v, %v, want no handoff", handedOff, err)
 	}
 
-	// Require the stale socket to be gone.
-	if _, err := os.Stat(sock); !os.IsNotExist(err) {
-		t.Fatalf("expected socket removed; stat err=%v", err)
+	// Require the socket to stay.
+	if _, err := os.Stat(sock); err != nil {
+		t.Fatalf("takeover removed a socket it holds no lease for: %v", err)
 	}
 }
 

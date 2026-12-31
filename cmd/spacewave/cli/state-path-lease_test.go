@@ -301,13 +301,7 @@ func TestPrepareDaemonRuntimeRemovesStaleExplicitSocket(t *testing.T) {
 	// Leave a stale explicit socket on the state path.
 	statePath := shortSocketDir(t)
 	sockPath := filepath.Join(shortSocketDir(t), "runtime.sock")
-	listener, err := net.Listen("unix", sockPath)
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	if err := listener.Close(); err != nil {
-		t.Fatalf("close stale listener: %v", err)
-	}
+	leaveUnansweredSocket(t, sockPath)
 
 	// Prepare the runtime and confirm the stale socket is removed.
 	lease, err := prepareDaemonRuntime(
@@ -323,6 +317,53 @@ func TestPrepareDaemonRuntimeRemovesStaleExplicitSocket(t *testing.T) {
 	defer lease.release()
 	if _, err := os.Stat(sockPath); !os.IsNotExist(err) {
 		t.Fatalf("stale explicit socket remains: %v", err)
+	}
+}
+
+// TestPrepareDaemonRuntimeTakeoverKeepsStartingSocket leaves the socket of a
+// runtime that holds the lease and has bound its socket but does not listen
+// yet, in a takeover and in a stop. Its listener would otherwise start on a
+// path no client can reach.
+func TestPrepareDaemonRuntimeTakeoverKeepsStartingSocket(t *testing.T) {
+	// Hold the lease in another process over a socket that refuses connections.
+	statePath := shortSocketDir(t)
+	startStatePathLeaseHolder(t, statePath)
+	sockPath := filepath.Join(statePath, socketName)
+	leaveUnansweredSocket(t, sockPath)
+
+	// The takeover fails, since the runtime cannot be asked to yield yet.
+	lease, err := prepareDaemonRuntime(t.Context(), nil, statePath, sockPath, claimTakeover)
+	if lease != nil {
+		_ = lease.release()
+		t.Fatal("takeover acquired a lease held by a starting runtime")
+	}
+	if _, ok := errors.AsType[*StatePathLeaseHeldError](err); !ok {
+		t.Fatalf("takeover error = %v, want a held lease", err)
+	}
+	if _, err := os.Stat(sockPath); err != nil {
+		t.Fatalf("takeover removed the starting runtime's socket: %v", err)
+	}
+
+	// A stop finds no listener and leaves the socket too.
+	if err := runStop(t.Context(), sockPath); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	if _, err := os.Stat(sockPath); err != nil {
+		t.Fatalf("stop removed the starting runtime's socket: %v", err)
+	}
+}
+
+// leaveUnansweredSocket leaves a socket at sockPath that refuses connections,
+// as an orphan and a socket bound but not yet listened on both do.
+func leaveUnansweredSocket(t *testing.T, sockPath string) {
+	t.Helper()
+	lis, err := net.ListenUnix("unix", &net.UnixAddr{Name: sockPath, Net: "unix"})
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	lis.SetUnlinkOnClose(false)
+	if err := lis.Close(); err != nil {
+		t.Fatalf("close listener: %v", err)
 	}
 }
 

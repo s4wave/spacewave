@@ -36,8 +36,8 @@ func runStop(ctx context.Context, sockPath string) error {
 	// Dial the daemon socket, treating a missing listener as already stopped.
 	conn, err := connectDaemonDial(ctx, sockPath)
 	if err != nil {
-		if handled, handleErr := handleUnavailableDaemonSocket(sockPath, err); handled {
-			return handleErr
+		if reportUnavailableDaemon(err) {
+			return nil
 		}
 		return errors.Wrapf(err, "connect to %s", sockPath)
 	}
@@ -56,8 +56,8 @@ func runStop(ctx context.Context, sockPath string) error {
 			_ = probe.Close()
 			return errors.Wrap(err, "stop daemon")
 		}
-		if handled, handleErr := handleUnavailableDaemonSocket(sockPath, probeErr); handled {
-			return handleErr
+		if reportUnavailableDaemon(probeErr) {
+			return nil
 		}
 		return errors.Wrapf(err, "stop daemon; verify listener exit: %v", probeErr)
 	}
@@ -65,24 +65,14 @@ func runStop(ctx context.Context, sockPath string) error {
 	return nil
 }
 
-// handleUnavailableDaemonSocket reports errors that prove no daemon listener
-// remains and removes the stale socket, if any. Other dial errors must remain
-// fatal to the stop command.
-func handleUnavailableDaemonSocket(sockPath string, dialErr error) (bool, error) {
-	// Keep dial errors that leave the socket's owner unknown fatal.
+// reportUnavailableDaemon reports errors that prove no daemon listener remains.
+// Other dial errors must remain fatal to the stop command. A stale socket stays
+// in place, since a daemon may be starting on it: the next start removes it
+// under the lease of the state root.
+func reportUnavailableDaemon(dialErr error) bool {
 	if !listener_control.NoListener(dialErr) {
-		return false, nil
+		return false
 	}
-
-	// Remove the stale socket and report whether there was one.
-	err := os.Remove(sockPath)
-	if os.IsNotExist(err) {
-		os.Stdout.WriteString("No Spacewave daemon is running.\n")
-		return true, nil
-	}
-	if err != nil {
-		return true, errors.Wrap(err, "remove stale daemon socket")
-	}
-	os.Stdout.WriteString("No Spacewave daemon is running; removed a stale daemon socket.\n")
-	return true, nil
+	os.Stdout.WriteString("No Spacewave daemon is running.\n")
+	return true
 }
