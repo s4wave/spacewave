@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"testing"
@@ -501,5 +502,68 @@ func TestFailureEventNamesItsActivation(t *testing.T) {
 				t.Errorf("failure event = %v, want ID %q", event, want)
 			}
 		})
+	}
+}
+
+// TestFailedCompletionCountsSpend completes a Task that reports a spend of 5 and
+// then fails: a sink refuses its value, its routing key is malformed, or it
+// chooses no port. The spend counts once, so a Step bounded at 5 does not run
+// again, and a bound of 6 lets it run once more and then holds it.
+func TestFailedCompletionCountsSpend(t *testing.T) {
+	spend := map[string][]byte{s4wave_flowgraph.SpendOutputName: []byte("5")}
+	failures := map[string]func(kind string) map[string][]byte{
+		"refused": func(kind string) map[string][]byte { return finishOutputs(kind, []byte("value"), spend) },
+		"malformed": func(kind string) map[string][]byte {
+			outputs := finishOutputs(kind, []byte("value"), spend)
+			outputs[s4wave_flowgraph.KeyOutputName] = []byte("two\nlines")
+			return outputs
+		},
+		"unchosen": func(string) map[string][]byte { return spend },
+	}
+	for _, name := range slices.Sorted(maps.Keys(failures)) {
+		for _, kind := range finishKinds {
+			t.Run(name+"/"+kind, func(t *testing.T) {
+				// Fail the Step twice, resuming in between.
+				e := newFinishEnv(t)
+				e.taken("sink/one")
+				work := e.work(kind, nil, nil)
+				work.GetStep().Bound = &s4wave_flowgraph.FlowgraphBound{MaxSpend: 6}
+				e.start(finishNodes{"work": work, "one": finishSink("sink/one")},
+					finishConnections{"one": finishConnect("work", "result", "one", "state")})
+				for attempt := range uint64(2) {
+					e.complete(e.runningTask(), failures[name](kind))
+					e.mustAdvance()
+					e.mustAdvance()
+					if got, want := e.readRun(finishRunKey).GetVisits()["work"].GetSpend(), 5*(attempt+1); got != want {
+						t.Fatalf("spend after attempt %d = %d, want %d", attempt+1, got, want)
+					}
+					e.exec(func(ctx context.Context, tx world.WorldState) error {
+						return ResumeRunWithOptions(ctx, tx, finishRunKey, &s4wave_flowgraph.ResumeFlowgraphRunRequest{
+							EffectDecisions: map[string]s4wave_flowgraph.FlowgraphEffectDecision{
+								"work": s4wave_flowgraph.FlowgraphEffectDecision_FLOWGRAPH_EFFECT_DECISION_APPROVE_RERUN,
+							},
+						})
+					})
+					e.mustAdvance()
+				}
+
+				// The bound holds the Step after the second attempt.
+				run := e.readRun(finishRunKey)
+				if len(run.GetActivations()) != 2 || run.GetPauseReason() != "step reached its bound of 6 spend" {
+					t.Errorf("run has %d activations and reason %q, want 2 and its spend bound", len(run.GetActivations()), run.GetPauseReason())
+				}
+			})
+		}
+	}
+}
+
+// TestSpendStopsAtLargestValue adds spend past the largest value, which must not
+// wrap below a bound.
+func TestSpendStopsAtLargestValue(t *testing.T) {
+	if got := addSpend(math.MaxUint64-1, 5); got != math.MaxUint64 {
+		t.Errorf("spend = %d, want the largest value", got)
+	}
+	if got := addSpend(3, 4); got != 7 {
+		t.Errorf("spend = %d, want 7", got)
 	}
 }

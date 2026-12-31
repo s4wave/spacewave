@@ -158,7 +158,7 @@ type completion struct {
 	// outputName is the output of task that leaves port. It differs from port
 	// when a child run's output is renamed.
 	outputName string
-	// spend is what the activation reported.
+	// spend is what the activation reported, also when it failed.
 	spend uint64
 	// failure says why the Step failed, empty after a success.
 	failure string
@@ -202,9 +202,9 @@ func (r *runner) route(ctx context.Context) error {
 // the chosen port's connections, committing it to the object sinks they reach
 // in the same transaction. A failed activation, or one a sink refuses, requeues
 // its inputs and pauses the run at its Step, unless its failure port takes the
-// failure. Either way the live inputs the activation never acknowledged return
-// to the arrivals with their keys, so the next readiness pass starts a successor
-// that receives them.
+// failure. Either way the reported spend counts, and the live inputs the
+// activation never acknowledged return to the arrivals with their keys, so the
+// next readiness pass starts a successor that receives them.
 func (r *runner) finish(ctx context.Context, activation *s4wave_flowgraph.FlowgraphActivation, end *completion) error {
 	// Resolve the routing key and commit the sinks of a successful outcome.
 	nodeID, key, failure := activation.GetNodeId(), activation.GetKey(), end.failure
@@ -222,10 +222,12 @@ func (r *runner) finish(ctx context.Context, activation *s4wave_flowgraph.Flowgr
 		}
 	}
 
-	// Mark the activation done and retire its one-shot Task so workers drop
-	// keypair demand while keeping its body and outputs. A child run retires
-	// its own Tasks.
+	// Mark the activation done, count its spend once, and retire its one-shot
+	// Task so workers drop keypair demand while keeping its body and outputs.
+	// A child run retires its own Tasks.
 	activation.Done = true
+	visits := r.visits(nodeID)
+	visits.Spend = addSpend(visits.Spend, end.spend)
 	if taskKey := activation.GetTaskKey(); taskKey != "" {
 		if err := forge_task.RetireTask(ctx, r.ws, taskKey, ""); err != nil {
 			return err
@@ -254,12 +256,11 @@ func (r *runner) finish(ctx context.Context, activation *s4wave_flowgraph.Flowgr
 	}
 	r.returnInbox(activation)
 
-	// Record the confirmed receipt, capture provenance and spend, then deliver.
+	// Record the confirmed receipt and capture provenance, then deliver.
 	activation.Receipt = s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_CONFIRMED
 	activation.Output = end.port
 	r.clearStaleNode(nodeID)
 	r.recordCapture(activation, end)
-	r.visits(nodeID).Spend += end.spend
 	r.deliver(nodeID, end, key)
 	return nil
 }
@@ -289,7 +290,8 @@ func (r *runner) taskCompletion(ctx context.Context, activation *s4wave_flowgrap
 }
 
 // outcome reads the output port a completed activation chose and the spend it
-// reported. failure describes a Step failure; err is a World error.
+// reported, also when it chose no port. failure describes a Step failure; err is
+// a World error.
 func (r *runner) outcome(ctx context.Context, nodeID string, task *forge_task.Task) (
 	port string,
 	spend uint64,
@@ -323,7 +325,7 @@ func (r *runner) outcome(ctx context.Context, nodeID string, task *forge_task.Ta
 
 	// Require exactly one chosen port.
 	if len(ports) != 1 {
-		return "", 0, "step set " + strconv.Itoa(len(ports)) + " output ports, want one", nil
+		return "", spend, "step set " + strconv.Itoa(len(ports)) + " output ports, want one", nil
 	}
 	return ports[0], spend, "", nil
 }
@@ -342,6 +344,12 @@ func (r *runner) readSpend(ctx context.Context, output *forge_value.Value) (uint
 		return 0, "spend: " + err.Error(), nil
 	}
 	return spend, "", nil
+}
+
+// addSpend adds two spends. The sum stops at the largest value, so it never
+// wraps back below a Step's bound.
+func addSpend(a, b uint64) uint64 {
+	return a + min(b, math.MaxUint64-a)
 }
 
 // deliver queues a completed output for each Step input connected to the node's
