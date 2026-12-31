@@ -2,6 +2,8 @@ package resource_root_test
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -252,6 +254,63 @@ func (e *spaceEnv) waitHandles(t *testing.T, want int) {
 	}
 }
 
+// expectSessions fails unless the only listed Session is e's, unchanged.
+func (e *spaceEnv) expectSessions(t *testing.T) {
+	t.Helper()
+	list, err := e.sessCtrl.ListSessions(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].GetSessionIndex() != e.sessIdx || !list[0].GetSessionRef().EqualVT(e.sessRef) {
+		t.Fatalf("sessions = %v, want only %v", list, e.sessRef)
+	}
+}
+
+// TestSpaceMountsReleaseInAnyOrder opens one Space through two clients and
+// releases them in both orders. The one left keeps working, the last one leaves
+// nothing mounted, and the Space opens again with what both wrote.
+func TestSpaceMountsReleaseInAnyOrder(t *testing.T) {
+	e := newSpaceEnv(t)
+	ctx := t.Context()
+	first, second := e.connect(t), e.connect(t)
+	for round, order := range [][2]int{{0, 1}, {1, 0}} {
+		// Write through both mounts.
+		mounts := []*spaceMount{e.mountSpace(t, first), e.mountSpace(t, second)}
+		e.waitHandles(t, 10)
+		for i, m := range mounts {
+			if err := useWorld(ctx, m.engine, fmt.Sprintf("object/%d/%d", round, i)); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// Release one and use the other.
+		mounts[order[0]].release()
+		e.waitHandles(t, 6)
+		e.waitMounts(t, 3)
+		if err := useWorld(ctx, mounts[order[1]].engine, fmt.Sprintf("object/%d/left", round)); err != nil {
+			t.Fatalf("order %v: the mount left stopped working: %v", order, err)
+		}
+
+		// Release the other, which leaves the two clients' roots.
+		mounts[order[1]].release()
+		e.waitHandles(t, 2)
+		e.waitMounts(t, 0)
+		e.expectSessions(t)
+	}
+
+	// Open the Space again.
+	m := e.mountSpace(t, first)
+	defer m.release()
+	ws := world.NewEngineWorldState(m.engine, false)
+	for _, key := range []string{"object/0/0", "object/0/1", "object/0/left", "object/1/0", "object/1/1", "object/1/left"} {
+		obj, err := world.MustGetObject(ctx, ws, key)
+		world.ReleaseObjectState(obj)
+		if err != nil {
+			t.Fatalf("%s after reopening: %v", key, err)
+		}
+	}
+}
+
 // TestSpaceWorldOutlivesItsSpaceHandle releases the handles a World was opened
 // through while no one else has the Space open. The World, then a transaction
 // opened through it, must keep working until its own release, which unmounts
@@ -301,5 +360,177 @@ func TestSpaceWorldOutlivesItsSpaceHandle(t *testing.T) {
 		tx.Discard()
 		e.waitHandles(t, 1)
 		e.waitMounts(t, 0)
+	}
+}
+
+// TestFailedAdmissionChangesNothing refuses mounts of a Session and a Space
+// that do not exist. The Session list, the Space list, the mounts and the
+// handles must stay as they were.
+func TestFailedAdmissionChangesNothing(t *testing.T) {
+	// Open the Space once.
+	e := newSpaceEnv(t)
+	client := e.connect(t)
+	m := e.mountSpace(t, client)
+	rootClient, err := client.AccessRootResource().GetClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := s4wave_root.NewSRPCRootResourceServiceClient(rootClient)
+	sess := s4wave_session.NewSRPCSessionResourceServiceClient(m.sessionClient)
+	account, provider := e.sessRef.CloneVT(), e.sessRef.CloneVT()
+	account.ProviderResourceRef.ProviderAccountId = "01j00000000000000000000999"
+	provider.ProviderResourceRef.ProviderId = "nobody"
+
+	// Refuse each mount.
+	for name, mount := range map[string]func(ctx context.Context) (bool, error){
+		"account": func(ctx context.Context) (bool, error) {
+			resp, err := root.MountSession(ctx, &s4wave_root.MountSessionRequest{SessionRef: account})
+			return resp.GetResourceId() != 0, err
+		},
+		"provider": func(ctx context.Context) (bool, error) {
+			resp, err := root.MountSession(ctx, &s4wave_root.MountSessionRequest{SessionRef: provider})
+			return resp.GetResourceId() != 0, err
+		},
+		"session index": func(ctx context.Context) (bool, error) {
+			resp, err := root.MountSessionByIdx(ctx, &s4wave_root.MountSessionByIdxRequest{SessionIdx: e.sessIdx + 1})
+			return resp.GetResourceId() != 0 || !resp.GetNotFound(), err
+		},
+		"space": func(ctx context.Context) (bool, error) {
+			resp, err := sess.MountSharedObject(ctx, &s4wave_session.MountSharedObjectRequest{SharedObjectId: "01j0000000000000000000000z"})
+			return resp.GetResourceId() != 0 || resp.GetHealth().GetStatus() != sobject.SharedObjectHealthStatus_SHARED_OBJECT_HEALTH_STATUS_CLOSED, err
+		},
+	} {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		admitted, err := mount(ctx)
+		cancel()
+		if admitted {
+			t.Fatalf("%s: admitted, %v", name, err)
+		}
+		e.waitHandles(t, 5)
+		e.waitMounts(t, 3)
+		e.expectSessions(t)
+	}
+
+	// List the one Space still, and use it.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	list, err := sess.WatchResourcesList(ctx, &s4wave_session.WatchResourcesListRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := list.Recv()
+	if err != nil || len(resp.GetSpacesList()) != 1 {
+		t.Fatalf("spaces = %v, %v, want one", resp, err)
+	}
+	if err := useWorld(ctx, m.engine, "after"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestSpaceWatchResumesOneObject interrupts the change stream of one object and
+// resumes it. Commits to other objects reach neither stream, the missed commit
+// arrives once, and a released handle cannot resume.
+func TestSpaceWatchResumesOneObject(t *testing.T) {
+	// Create the object and follow it.
+	e := newSpaceEnv(t)
+	m := e.mountSpace(t, e.connect(t))
+	ctx := t.Context()
+	if err := useWorld(ctx, m.engine, "watched"); err != nil {
+		t.Fatal(err)
+	}
+	seqno, err := m.engine.GetSeqno(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	interest, err := world.NewNamedInterest([]string{"watched"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type change struct {
+		seqno   uint64
+		unknown bool
+		keys    []string
+	}
+	follow := func(engine world.Engine, after uint64) (<-chan change, <-chan error, func()) {
+		ctx, cancel := context.WithCancel(ctx)
+		changes, done := make(chan change, 16), make(chan error, 1)
+		go func() {
+			done <- world.WatchInterestedChanges(ctx, engine, after, interest, func(seqno uint64, set *world.ChangeSet) error {
+				changes <- change{seqno, set.Unknown, set.Keys}
+				return nil
+			})
+		}()
+		t.Cleanup(cancel)
+		return changes, done, func() { cancel(); <-done }
+	}
+	touch := func() uint64 {
+		t.Helper()
+		ws := world.NewEngineWorldState(m.engine, true)
+		obj, err := world.MustGetObject(ctx, ws, "watched")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer world.ReleaseObjectState(obj)
+		if _, err := obj.IncrementRev(ctx); err != nil {
+			t.Fatal(err)
+		}
+		seqno, err := m.engine.GetSeqno(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return seqno
+	}
+	expect := func(changes <-chan change, want uint64) {
+		t.Helper()
+		select {
+		case got := <-changes:
+			if got.unknown || got.seqno < want || !slices.Equal(got.keys, []string{"watched"}) {
+				t.Fatalf("change = %+v, want watched at %d", got, want)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("no change at %d", want)
+		}
+	}
+	quiet := func(changes <-chan change) {
+		t.Helper()
+		select {
+		case got := <-changes:
+			t.Fatalf("unexpected change %+v", got)
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+
+	// Interrupt the stream after an unrelated commit.
+	changes, _, stop := follow(m.engine, seqno)
+	if err := useWorld(ctx, m.engine, "other"); err != nil {
+		t.Fatal(err)
+	}
+	quiet(changes)
+	stop()
+
+	// Change the object and another one while no stream runs, then resume.
+	missed := touch()
+	if err := useWorld(ctx, m.engine, "another"); err != nil {
+		t.Fatal(err)
+	}
+	changes, _, stop = follow(m.engine, seqno)
+	expect(changes, missed)
+	quiet(changes)
+	if err := useWorld(ctx, m.engine, "unrelated"); err != nil {
+		t.Fatal(err)
+	}
+	quiet(changes)
+	expect(changes, touch())
+	stop()
+
+	// Refuse to resume through the handle once it is released.
+	m.engine.Release()
+	e.waitHandles(t, 4)
+	changes, ended, _ := follow(m.engine, seqno)
+	select {
+	case <-ended:
+		quiet(changes)
+	case <-time.After(10 * time.Second):
+		t.Fatal("a released handle resumed")
 	}
 }
