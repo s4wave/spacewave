@@ -310,62 +310,56 @@ func (r *BackupRunner) capturePathInPlace(
 		return fl.Sync(ctx, nil)
 	}
 
-	// Capture a single top-level symlink or regular dotfile under liveFilesKey.
+	// Replace the live entry in one commit, after everything it needs was read
+	// from disk. A failure before then keeps the last captured entry, and no
+	// reader finds the entry missing.
 	bgCtx := block.WithBackground(ctx)
-	obj, found, err := ws.GetObject(bgCtx, liveFilesKey)
-	defer world.ReleaseObjectState(obj)
-	if err != nil {
+	batch := unixfs_world.NewBatchFSWriter(ws, liveFilesKey, unixfs_world.FSType_FSType_FS_NODE, "")
+	defer batch.Release()
+	parent, name := dest[:len(dest)-1], dest[len(dest)-1]
+	for i, dir := range parent {
+		if err := batch.AddDir(bgCtx, parent[:i], dir, 0o755, now); err != nil {
+			return err
+		}
+	}
+	if err := batch.Remove(parent, name); err != nil {
 		return err
 	}
-	if !found {
-		return errors.Errorf("live unixfs object %q missing", liveFilesKey)
-	}
 
-	// Ensure parent directories exist when capturing a nested single file or link.
-	for i := 1; i < len(dest); i++ {
-		_, _, _ = unixfs_world.FsMknod(
-			bgCtx, obj, "", unixfs_world.FSType_FSType_FS_NODE,
-			[][]string{dest[:i]}, unixfs.NewFSCursorNodeType_Dir(), 0o755, now,
-		)
-	}
-
-	// Remove any previous entry at dest before writing the updated file or link.
-	_, _, _ = unixfs_world.FsRemove(bgCtx, obj, "", unixfs_world.FSType_FSType_FS_NODE, [][]string{dest}, now)
-	if info.Mode()&os.ModeSymlink != 0 {
+	// Add the symlink or regular file. Another kind of file has no content.
+	switch {
+	case info.Mode()&os.ModeSymlink != 0:
+		// Split the target into the path components UnixFS stores.
 		target, err := os.Readlink(absPath)
 		if err != nil {
 			return err
 		}
-		isAbs := strings.HasPrefix(target, "/")
-		trimmed := strings.TrimPrefix(filepath.ToSlash(target), "/")
 		var tgtParts []string
-		if trimmed != "" {
+		if trimmed := strings.TrimPrefix(filepath.ToSlash(target), "/"); trimmed != "" {
 			tgtParts = strings.Split(trimmed, "/")
 		}
-		_, _, err = unixfs_world.FsSymlink(bgCtx, obj, "", unixfs_world.FSType_FSType_FS_NODE, dest, tgtParts, isAbs, now)
-		return err
+		if err := batch.AddSymlink(bgCtx, parent, name, tgtParts, strings.HasPrefix(target, "/"), now); err != nil {
+			return err
+		}
+	case info.Mode().IsRegular():
+		data, err := os.ReadFile(absPath)
+		if err != nil {
+			return err
+		}
+		if err := batch.AddFile(
+			bgCtx,
+			parent,
+			name,
+			unixfs.NewFSCursorNodeType_File(),
+			int64(len(data)),
+			bytes.NewReader(data),
+			info.Mode().Perm(),
+			info.ModTime(),
+		); err != nil {
+			return err
+		}
 	}
-	if !info.Mode().IsRegular() {
-		return nil
-	}
-	data, err := os.ReadFile(absPath)
-	if err != nil {
-		return err
-	}
-	_, _, err = unixfs_world.FsMknodWithContent(
-		bgCtx,
-		ws,
-		obj,
-		"",
-		unixfs_world.FSType_FSType_FS_NODE,
-		dest,
-		unixfs.NewFSCursorNodeType_File(),
-		int64(len(data)),
-		bytes.NewReader(data),
-		info.Mode().Perm(),
-		info.ModTime(),
-	)
-	return err
+	return batch.Commit(bgCtx)
 }
 
 // sealSnapshot clones the live UnixFS root ref into snapshotFilesKey (O(1)

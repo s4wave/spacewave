@@ -227,6 +227,41 @@ func readSnapshotFile(t *testing.T, eng *world_block.Engine, le *logrus.Entry, f
 	return unixfs.ReadFile(ctx, cur)
 }
 
+// readSnapshotEntry reads the contents of a file or the target of a link at the
+// top of a UnixFS object.
+func readSnapshotEntry(t *testing.T, eng *world_block.Engine, le *logrus.Entry, filesObjKey, name string) (string, error) {
+	// Open the entry in the current World.
+	t.Helper()
+	ctx := t.Context()
+	rtx, err := eng.NewTransaction(ctx, false)
+	if err != nil {
+		return "", err
+	}
+	defer rtx.Discard()
+	root, err := unixfs_world.BuildFSFromUnixfsRef(ctx, le, rtx, "", &unixfs_world.UnixfsRef{ObjectKey: filesObjKey}, false, false, time.Time{})
+	if err != nil {
+		return "", err
+	}
+	defer root.Release()
+	entry, err := root.Lookup(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	defer entry.Release()
+
+	// Read it as what it is.
+	nodeType, err := entry.GetNodeType(ctx)
+	if err != nil {
+		return "", err
+	}
+	if nodeType.GetIsSymlink() {
+		target, isAbs, err := entry.Readlink(ctx, "")
+		return unixfs.JoinLinkTarget(target, isAbs), err
+	}
+	data, err := unixfs.ReadFile(ctx, entry)
+	return string(data), err
+}
+
 // TestMacBackupPhase4EndToEnd exercises the complete Phase 4 contract over a
 // test home directory with personal files, a Space-delegated repo with a
 // path-mismatched submodule, dirty/unpushed Git worktrees, a mock ~/.spacewave/
