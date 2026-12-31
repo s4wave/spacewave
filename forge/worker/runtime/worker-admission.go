@@ -5,6 +5,7 @@ package forge_worker_runtime
 import (
 	"context"
 	stderrors "errors"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -56,6 +57,9 @@ type WorkerAdmission struct {
 	active bool
 	// changed closes and is replaced whenever active changes.
 	changed chan struct{}
+	// unstopped maps each reservation whose release did not confirm the stop of
+	// its runtime to the generation to stop. Renew tries these stops again.
+	unstopped map[string]uint64
 	// declaration is the last declaration to restore after pending stops finish.
 	declaration *s4wave_device.ForgeWorkerDeclaration
 	// sandboxRegistry probes active s4fs-ns or kvm-qemu runtimes to advertise
@@ -116,6 +120,7 @@ func NewWorkerAdmission(eng world.Engine, workerKey string, peerID peer.ID, clai
 		peerID:    peerID,
 		claimID:   claimID,
 		changed:   make(chan struct{}),
+		unstopped: make(map[string]uint64),
 	}
 }
 
@@ -266,12 +271,60 @@ func (w *WorkerAdmission) stopReservations(ctx context.Context) (denied, err err
 // stopAndRelease stops the runtime of one reservation and credits its capacity
 // once. A stop can last as long as the runtime's stop timeout, so mtx covers
 // only the read of the claim. Claim renewal and other work go on meanwhile, and
-// the claim epoch and the reservation generation fence the credit.
+// the claim epoch and the reservation generation fence the credit. A stop that
+// fails or does not confirm leaves the capacity debited, and Renew tries it
+// again unless this Worker must not stop the runtime.
 func (w *WorkerAdmission) stopAndRelease(ctx context.Context, key string, generation uint64) (*forge_runtime.CleanupReceipt, error) {
+	// Stop under the claim held now.
 	w.mtx.Lock()
 	ref, epoch := w.ref, w.epoch
 	w.mtx.Unlock()
-	return w.admission.StopAndRelease(ctx, ref, epoch, key, generation)
+	receipt, err := w.admission.StopAndRelease(ctx, ref, epoch, key, generation)
+
+	// Remember the reservation while this generation still holds its capacity.
+	settled := err == nil && receipt.GetRuntimeStopped() || errors.Is(err, forge_runtime.ErrStopDenied)
+	if !settled {
+		res, lookupErr := w.admission.LookupReservation(ctx, key)
+		settled = errors.Is(lookupErr, forge_runtime.ErrReservationNotFound) ||
+			lookupErr == nil && (res.State.Terminal() || res.Generation != generation)
+	}
+	w.mtx.Lock()
+	if !settled {
+		w.unstopped[key] = generation
+	} else if w.unstopped[key] == generation {
+		delete(w.unstopped, key)
+	}
+	w.mtx.Unlock()
+	return receipt, err
+}
+
+// retryStops tries the stops again that did not confirm when their Execution
+// released them. It returns ErrWorkerStopPending while one remains. The caller
+// holds mtx, which it releases meanwhile.
+func (w *WorkerAdmission) retryStops(ctx context.Context) error {
+	// Take the reservations to stop.
+	if len(w.unstopped) == 0 {
+		return nil
+	}
+	pending := maps.Clone(w.unstopped)
+	w.mtx.Unlock()
+	defer w.mtx.Lock()
+
+	// Try each stop once.
+	var failed []error
+	for key, generation := range pending {
+		receipt, err := w.stopAndRelease(ctx, key, generation)
+		if err == nil && !receipt.GetRuntimeStopped() {
+			err = errors.New("runtime stop did not confirm")
+		}
+		if err != nil {
+			failed = append(failed, errors.Wrapf(err, "reservation %s", key))
+		}
+	}
+	if len(failed) != 0 {
+		return pendingStopError(stderrors.Join(failed...))
+	}
+	return nil
 }
 
 // pendingStopError returns ErrWorkerStopPending with cause as its reason, if
@@ -293,7 +346,7 @@ func deniedStopError(denied error) error {
 }
 
 // Renew extends the live Worker claim while this execution owns capacity, and
-// finishes a pending drain. It returns ErrWorkerStopDenied as ApplyDeclaration
+// finishes a pending drain or stop. It returns ErrWorkerStopDenied as ApplyDeclaration
 // does.
 func (w *WorkerAdmission) Renew(ctx context.Context) error {
 	// Hold the Worker claim state and skip renewal after drain completes.
@@ -313,10 +366,13 @@ func (w *WorkerAdmission) Renew(ctx context.Context) error {
 		return err
 	}
 
-	// Reconcile draining capacity only when Docker launch permits cleanup.
+	// Credit the capacity of runtimes that did not stop when their Execution
+	// ended. A draining Worker stops them with all others below.
 	if capacity.OwnerState != forge_runtime.CapacityOwnerState_CAPACITY_OWNER_STATE_DRAINING {
-		return nil
+		return w.retryStops(ctx)
 	}
+
+	// Reconcile draining capacity only when Docker launch permits cleanup.
 	if !w.launchMtx.TryLock() {
 		return nil
 	}
