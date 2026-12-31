@@ -55,6 +55,8 @@ type runner struct {
 	gates map[string]gateSnapshot
 	// pausedSet mirrors r.run.PausedBranches for O(1) branch-pause checks.
 	pausedSet map[pausedBranchKey]bool
+	// connections indexes graph's connections once a completion needs them.
+	connections connectionIndex
 	// fillDeviceChecked memoizes generic fill-eligible Device placement per advance call.
 	fillDeviceChecked bool
 	// fillDevicePlacement is the memoized placement selected when fillDeviceChecked is true.
@@ -356,10 +358,7 @@ func addSpend(a, b uint64) uint64 {
 // chosen port, in connection ID order, so a port with several connections forks
 // the run.
 func (r *runner) deliver(nodeID string, end *completion, key string) {
-	for _, connection := range outgoing(r.graph, nodeID) {
-		if connection.GetOutputPort() != end.port {
-			continue
-		}
+	for _, connection := range r.leaving(nodeID, end.port, s4wave_flowgraph.StepNodeTypeID) {
 		arrival := newArrival(connection, key)
 		arrival.Source = &s4wave_flowgraph.FlowgraphArrival_TaskOutput{
 			TaskOutput: &s4wave_flowgraph.FlowgraphTaskOutput{TaskKey: end.taskKey, OutputName: end.outputName},
@@ -390,8 +389,8 @@ func newArrival(connection *s4wave_flowgraph.FlowgraphConnection, key string) *s
 // rule for one sink.
 func (r *runner) commitSinks(ctx context.Context, nodeID string, end *completion) (string, error) {
 	// Find the sinks the port feeds.
-	sinks := feedsSinks(r.graph, nodeID, end.port)
-	if len(sinks) == 0 {
+	connections := r.leaving(nodeID, end.port, s4wave_flowgraph.ObjectSinkNodeTypeID)
+	if len(connections) == 0 {
 		return "", nil
 	}
 
@@ -406,18 +405,18 @@ func (r *runner) commitSinks(ctx context.Context, nodeID string, end *completion
 	}
 
 	// Keep one sink per object, since they all write the same value.
-	types := make(map[string]string, len(sinks))
-	unique := make([]*s4wave_flowgraph.FlowgraphNode, 0, len(sinks))
-	for _, sink := range sinks {
+	types := make(map[string]string, len(connections))
+	sinks := make([]*s4wave_flowgraph.FlowgraphNode, 0, len(connections))
+	for _, connection := range connections {
+		sink := r.graph.GetNodes()[connection.GetInputNode()]
 		key, typeID := sink.GetObjectKey(), sink.GetParameters()[s4wave_flowgraph.ObjectSinkTypeParameter]
 		if other, shared := types[key]; !shared {
 			types[key] = typeID
-			unique = append(unique, sink)
+			sinks = append(sinks, sink)
 		} else if other != typeID {
 			return "object sinks want " + key + " as both " + other + " and " + typeID, nil
 		}
 	}
-	sinks = unique
 
 	// Check every sink's object before writing any, so a refusal writes none.
 	objs := make([]world.ObjectState, len(sinks))
@@ -470,21 +469,47 @@ func (r *runner) commitSinks(ctx context.Context, nodeID string, end *completion
 	return "", nil
 }
 
-// feedsSinks returns the object sinks a node's port connects to, in
+// outputEnd names an output port of one node.
+type outputEnd struct {
+	// nodeID is the node.
+	nodeID string
+	// port is its output port.
+	port string
+}
+
+// connectionIndex lists a graph's connections by the output port they leave, in
 // connection ID order.
-func feedsSinks(graph *s4wave_flowgraph.Flowgraph, nodeID, port string) []*s4wave_flowgraph.FlowgraphNode {
-	var sinks []*s4wave_flowgraph.FlowgraphNode
+type connectionIndex map[outputEnd][]*s4wave_flowgraph.FlowgraphConnection
+
+// indexConnections indexes graph in one pass over its connections.
+func indexConnections(graph *s4wave_flowgraph.Flowgraph) connectionIndex {
 	connections := graph.GetConnections()
+	index := make(connectionIndex, len(connections))
 	for _, id := range slices.Sorted(maps.Keys(connections)) {
 		connection := connections[id]
-		if connection.GetOutputNode() != nodeID || connection.GetOutputPort() != port {
-			continue
-		}
-		if sink := graph.GetNodes()[connection.GetInputNode()]; sink.GetTypeId() == s4wave_flowgraph.ObjectSinkNodeTypeID {
-			sinks = append(sinks, sink)
+		end := outputEnd{nodeID: connection.GetOutputNode(), port: connection.GetOutputPort()}
+		index[end] = append(index[end], connection)
+	}
+	return index
+}
+
+// leaving returns the connections from a node's port into nodes of a type. The
+// first call of an advance indexes the graph, and each call then visits only the
+// port's own connections.
+func (r *runner) leaving(nodeID, port, typeID string) []*s4wave_flowgraph.FlowgraphConnection {
+	// Index the graph on first use.
+	if r.connections == nil {
+		r.connections = indexConnections(r.graph)
+	}
+
+	// Keep the port's connections that end at the type.
+	var out []*s4wave_flowgraph.FlowgraphConnection
+	for _, connection := range r.connections[outputEnd{nodeID: nodeID, port: port}] {
+		if r.graph.GetNodes()[connection.GetInputNode()].GetTypeId() == typeID {
+			out = append(out, connection)
 		}
 	}
-	return sinks
+	return out
 }
 
 // outgoing returns the connections from a node into Step inputs, in
@@ -1133,12 +1158,7 @@ func (r *runner) routeFailure(ctx context.Context, activation *s4wave_flowgraph.
 	if failurePort == "" {
 		return false, nil
 	}
-	var conns []*s4wave_flowgraph.FlowgraphConnection
-	for _, conn := range outgoing(r.graph, nodeID) {
-		if conn.GetOutputPort() == failurePort {
-			conns = append(conns, conn)
-		}
-	}
+	conns := r.leaving(nodeID, failurePort, s4wave_flowgraph.StepNodeTypeID)
 	if len(conns) == 0 {
 		return false, nil
 	}

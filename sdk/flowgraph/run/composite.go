@@ -218,14 +218,13 @@ func compositeOutcome(
 	childRun *s4wave_flowgraph.FlowgraphRun,
 ) (parentPort string, terminal *s4wave_flowgraph.FlowgraphActivation, failure string) {
 	// Collect terminal child activations whose chosen output has no outgoing Step wire.
+	child := &runner{graph: childGraph}
 	var terminals []*s4wave_flowgraph.FlowgraphActivation
 	for _, act := range childRun.GetActivations() {
 		if !act.GetDone() || act.GetOutput() == "" {
 			continue
 		}
-		if !slices.ContainsFunc(outgoing(childGraph, act.GetNodeId()), func(conn *s4wave_flowgraph.FlowgraphConnection) bool {
-			return conn.GetOutputPort() == act.GetOutput()
-		}) {
+		if len(child.leaving(act.GetNodeId(), act.GetOutput(), s4wave_flowgraph.StepNodeTypeID)) == 0 {
 			terminals = append(terminals, act)
 		}
 	}

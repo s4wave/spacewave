@@ -602,3 +602,37 @@ func TestSinksSharingAnObject(t *testing.T) {
 		})
 	}
 }
+
+// TestSinkChoiceIgnoresUnrelatedConnections chooses the sinks of a port that has
+// one connection in graphs of 100 and 1,000 connections. After the first choice
+// of an advance, one more costs the same in both.
+func TestSinkChoiceIgnoresUnrelatedConnections(t *testing.T) {
+	cost := make(map[int]float64)
+	for _, size := range []int{100, 1000} {
+		// Build a graph whose other connections leave another node.
+		graph := &s4wave_flowgraph.Flowgraph{
+			Nodes: finishNodes{
+				"work":  finishNode(&s4wave_flowgraph.FlowgraphStep{}, nil, []string{"result"}),
+				"next":  finishNode(&s4wave_flowgraph.FlowgraphStep{}, []string{"in"}, nil),
+				"other": finishNode(&s4wave_flowgraph.FlowgraphStep{}, nil, []string{"out"}),
+			},
+			Connections: finishConnections{"work": finishConnect("work", "result", "next", "in")},
+		}
+		for i := range size - 1 {
+			graph.Connections["other"+strconv.Itoa(i)] = finishConnect("other", "out", "next", "in")
+		}
+
+		// Choose again, as each further completion of an advance does.
+		r := &runner{graph: graph, run: &s4wave_flowgraph.FlowgraphRun{}}
+		choose := func() {
+			if failure, err := r.commitSinks(t.Context(), "work", &completion{port: "result"}); err != nil || failure != "" {
+				t.Fatal(failure, err)
+			}
+		}
+		choose()
+		cost[size] = testing.AllocsPerRun(100, choose)
+	}
+	if cost[100] != cost[1000] {
+		t.Errorf("one more choice allocates %v times with 100 connections and %v times with 1,000", cost[100], cost[1000])
+	}
+}
