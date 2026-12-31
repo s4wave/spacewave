@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aperturerobotics/go-websocket"
@@ -35,6 +36,18 @@ type WebBridge struct {
 	ln net.Listener
 	// srv is the HTTP server serving /, /healthz, and /ws.
 	srv *http.Server
+	// cancel ends the open requests, including the WebSocket clients that
+	// http.Server.Shutdown neither tracks nor closes.
+	cancel context.CancelFunc
+	// clientsMtx orders the admission of a WebSocket client with closing.
+	clientsMtx sync.Mutex
+	// closing refuses further WebSocket clients.
+	closing bool
+	// clients counts the WebSocket clients being served.
+	clients sync.WaitGroup
+	// closeOnce joins concurrent Close calls on the result closeErr.
+	closeOnce sync.Once
+	closeErr  error
 }
 
 // ValidateLoopbackListenAddr verifies addr binds strictly to a loopback host
@@ -111,16 +124,16 @@ func (b *WebBridge) Start(ctx context.Context) error {
 	mux.HandleFunc("/healthz", b.handleHealth)
 	mux.HandleFunc("/", b.handleIndex)
 	mux.HandleFunc("/ws", b.handleWS)
+	clientCtx, cancel := context.WithCancel(ctx)
+	b.cancel = cancel
 	b.srv = &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return clientCtx },
 	}
-	go func() {
-		<-ctx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-		defer cancel()
-		_ = b.srv.Shutdown(shutdownCtx)
-	}()
+
+	// Serve until ctx ends or Close.
+	context.AfterFunc(clientCtx, func() { _ = b.Close() })
 	go func() {
 		if serveErr := b.srv.Serve(ln); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 			b.le.WithError(serveErr).Warn("web bridge server exited")
@@ -129,14 +142,36 @@ func (b *WebBridge) Start(ctx context.Context) error {
 	return nil
 }
 
-// Close shuts down the HTTP server and closes its listener.
+// Close shuts down the HTTP server, closes its listener and disconnects the
+// WebSocket clients. It returns once none is served anymore.
 func (b *WebBridge) Close() error {
 	if b.srv == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	return b.srv.Shutdown(ctx)
+	b.closeOnce.Do(func() {
+		// Refuse new clients and end the ones being served.
+		b.clientsMtx.Lock()
+		b.closing = true
+		b.clientsMtx.Unlock()
+		b.cancel()
+
+		// Stop the server, then join the clients it handed over.
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		b.closeErr = b.srv.Shutdown(ctx)
+		b.clients.Wait()
+	})
+	return b.closeErr
+}
+
+// admitClient counts a WebSocket client unless the bridge is closing.
+func (b *WebBridge) admitClient() bool {
+	b.clientsMtx.Lock()
+	defer b.clientsMtx.Unlock()
+	if !b.closing {
+		b.clients.Add(1)
+	}
+	return !b.closing
 }
 
 // handleHealth responds 200 OK for readiness probes.
@@ -167,19 +202,36 @@ func (b *WebBridge) handleWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized: invalid session token", http.StatusUnauthorized)
 		return
 	}
+	if !b.admitClient() {
+		http.Error(w, "unavailable: the daemon is stopping", http.StatusServiceUnavailable)
+		return
+	}
+	defer b.clients.Done()
 
 	// Upgrade to WebSocket and serve multiplexed SRPC over the net.Conn wrapper.
 	wsConn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		return
 	}
-	netConn := websocket.NetConn(r.Context(), wsConn, websocket.MessageBinary)
+	netConn := &webSocketConn{Conn: websocket.NetConn(r.Context(), wsConn, websocket.MessageBinary), ws: wsConn}
 	defer func() { _ = netConn.Close() }()
 	mc, mcErr := srpc.NewMuxedConn(netConn, false, nil)
 	if mcErr != nil {
 		return
 	}
 	_ = srpc.NewServer(b.invoker).AcceptMuxedConn(r.Context(), mc)
+}
+
+// webSocketConn is the net.Conn of a WebSocket that closes without the closing
+// handshake, in which a client that never answers holds Close up for seconds.
+type webSocketConn struct {
+	net.Conn
+	ws *websocket.Conn
+}
+
+// Close drops the connection.
+func (c *webSocketConn) Close() error {
+	return c.ws.CloseNow()
 }
 
 // checkToken verifies the session token from ?token= or Authorization: Bearer in constant time.

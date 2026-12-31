@@ -3,9 +3,13 @@
 package spacewave_cli
 
 import (
+	"context"
 	"net/http"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/aperturerobotics/go-websocket"
 	"github.com/aperturerobotics/starpc/srpc"
 )
 
@@ -61,5 +65,56 @@ func TestWebBridgeLoopbackAndSecurityGuards(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 for LaunchURL, got %d", resp.StatusCode)
+	}
+}
+
+// TestWebBridgeCloseDisconnectsClients requires that a stopped bridge serves no
+// WebSocket client: the daemon behind it is gone, and a browser that stays
+// connected would never look for the next one.
+func TestWebBridgeCloseDisconnectsClients(t *testing.T) {
+	for _, stop := range []string{"close", "cancel"} {
+		t.Run(stop, func(t *testing.T) {
+			// Connect a client.
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			bridge, err := NewWebBridge(nil, "127.0.0.1:0", srpc.NewMux())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := bridge.Start(ctx); err != nil {
+				t.Fatal(err)
+			}
+			dialCtx, dialCancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer dialCancel()
+			url := strings.Replace(bridge.LaunchURL(), "http://", "ws://", 1)
+			conn, _, err := websocket.Dial(dialCtx, strings.Replace(url, "/?", "/ws?", 1), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = conn.CloseNow() }()
+
+			// Stop the bridge. The client reads nothing meanwhile, which must
+			// not hold up the stop.
+			if stop == "cancel" {
+				cancel()
+			}
+			stopping := time.Now()
+			if err := bridge.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if took := time.Since(stopping); took > 4*time.Second {
+				t.Fatalf("a client that does not answer held up the stop for %v", took)
+			}
+
+			// The client must see the end of its connection.
+			for {
+				if _, _, err := conn.Read(dialCtx); err != nil {
+					break
+				}
+			}
+			if dialCtx.Err() != nil {
+				t.Fatal("the client is still connected to the stopped bridge")
+			}
+		})
 	}
 }
