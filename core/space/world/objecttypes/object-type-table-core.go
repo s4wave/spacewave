@@ -32,6 +32,8 @@ import (
 	s4wave_git_world "github.com/s4wave/spacewave/sdk/git/world"
 	s4wave_kv_world "github.com/s4wave/spacewave/sdk/kv/world"
 	s4wave_layout_world "github.com/s4wave/spacewave/sdk/layout/world"
+	s4wave_paper "github.com/s4wave/spacewave/sdk/paper"
+	s4wave_paper_world "github.com/s4wave/spacewave/sdk/paper/world"
 	s4wave_sandbox "github.com/s4wave/spacewave/sdk/sandbox"
 	s4wave_sandbox_world "github.com/s4wave/spacewave/sdk/sandbox/world"
 	s4wave_sshhost "github.com/s4wave/spacewave/sdk/sshhost"
@@ -70,6 +72,9 @@ var commonObjectTypes = map[string]objecttype.ObjectType{
 	s4wave_device.ComputersDashboardTypeID:    s4wave_device_world.ComputersDashboardType,
 	s4wave_terminal.TerminalTypeID:            s4wave_terminal_world.TerminalType,
 	s4wave_camera.CameraTypeID:                s4wave_camera_world.CameraType,
+	s4wave_paper.PrinterTypeID:                s4wave_paper_world.PrinterType,
+	s4wave_paper.ScannerTypeID:                s4wave_paper_world.ScannerType,
+	s4wave_paper.ConnectionTypeID:             s4wave_paper_world.ConnectionType,
 	s4wave_display.DisplayTypeID:              s4wave_display_world.DisplayType,
 	s4wave_sshhost.SshHostTypeID:              s4wave_sshhost_world.SshHostType,
 	s4wave_appconnector.AppConnectorTypeID:    s4wave_appconnector_world.AppConnectorType,

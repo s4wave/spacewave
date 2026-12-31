@@ -25,6 +25,7 @@ var coreNodeTypes = map[string]struct{}{
 	OSHostNodeTypeID:       {},
 	EventSourceNodeTypeID:  {},
 	ObjectSinkNodeTypeID:   {},
+	PaperNodeTypeID:        {},
 	"alarm/watch":          {},
 	"apriltag-detector":    {},
 	"display-wall":         {},
