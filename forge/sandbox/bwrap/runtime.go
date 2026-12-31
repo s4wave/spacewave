@@ -57,8 +57,10 @@ type Runtime struct {
 	// consent checks local DevicePolicy before starting a sandbox.
 	consent forge_sandbox.PolicyConsent
 
-	// mtx guards instances.
+	// mtx guards instances and starting.
 	mtx sync.Mutex
+	// starting holds the runtime IDs of launches in progress.
+	starting map[string]struct{}
 	// instances maps runtime IDs to running bwrap instances.
 	instances map[string]*instance
 }
@@ -71,6 +73,7 @@ func NewRuntime(bwrapPath string, consent forge_sandbox.PolicyConsent) *Runtime 
 	return &Runtime{
 		bwrapPath: bwrapPath,
 		consent:   consent,
+		starting:  make(map[string]struct{}),
 		instances: make(map[string]*instance),
 	}
 }
@@ -156,6 +159,13 @@ func (r *Runtime) Start(ctx context.Context, req *forge_sandbox.StartRequest) (*
 		return nil, errors.Wrapf(forge_sandbox.ErrBackendUnavailable, "bwrap executable %q not found: %v", binPath, err)
 	}
 
+	// Take the runtime ID, which must name no other running instance.
+	releaseID, err := r.claimRuntimeID(ctx, req.RuntimeID)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseID()
+
 	// Configure the subprocess in its own process group with captured or
 	// streamed stdout and stderr.
 	cmd := exec.Command(binPath, args...) //nolint:gosec // operator-configured bwrap binary and validated args
@@ -238,6 +248,45 @@ func (r *Runtime) Start(ctx context.Context, req *forge_sandbox.StartRequest) (*
 	}, nil
 }
 
+// claimRuntimeID reserves runtimeID for one launch. An instance that is tracked
+// under it and still runs keeps it, since Stop could no longer reach that one
+// once another took its place. An instance that exited is stopped first, which
+// removes what it left. release ends the claim, after which the registered
+// instance keeps the id.
+func (r *Runtime) claimRuntimeID(ctx context.Context, runtimeID string) (release func(), err error) {
+	// Refuse a second launch, and a launch over an instance that still runs.
+	r.mtx.Lock()
+	_, busy := r.starting[runtimeID]
+	inst := r.instances[runtimeID]
+	if inst != nil {
+		select {
+		case <-inst.done:
+		default:
+			busy = true
+		}
+	}
+	if busy {
+		r.mtx.Unlock()
+		return nil, errors.Errorf("bwrap: runtime %q is already running", runtimeID)
+	}
+	r.starting[runtimeID] = struct{}{}
+	r.mtx.Unlock()
+	release = func() {
+		r.mtx.Lock()
+		delete(r.starting, runtimeID)
+		r.mtx.Unlock()
+	}
+
+	// Clean up after an instance that exited without a confirmed stop.
+	if inst != nil {
+		if _, err := r.Stop(ctx, runtimeID); err != nil {
+			release()
+			return nil, errors.Wrap(err, "bwrap: stop earlier runtime")
+		}
+	}
+	return release, nil
+}
+
 // Stop terminates the bwrap process group, waits for confirmed process exit,
 // and returns a CleanupReceipt with RuntimeStopped set to true. The instance
 // stays tracked in r.instances until exit is confirmed so retries never report
@@ -309,7 +358,9 @@ func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.Cl
 
 	// Remove the confirmed-stopped instance and return its terminal receipt.
 	r.mtx.Lock()
-	delete(r.instances, runtimeID)
+	if r.instances[runtimeID] == inst {
+		delete(r.instances, runtimeID)
+	}
 	r.mtx.Unlock()
 	return &forge_runtime.CleanupReceipt{
 		ReservationObjectKey: inst.reservationKey,
