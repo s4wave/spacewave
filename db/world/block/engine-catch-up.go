@@ -6,19 +6,22 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 )
 
-// catchUpSubscriber resolves a retained span to the worker's captured base.
+// catchUpSubscriber resolves the retained span from start to the worker's
+// captured base. Without a start it reports the published head as unknown.
 // Registration precedes the capture, so handOut covers every later advance.
-func (e *Engine) catchUpSubscriber(ctx context.Context, w *engineChangeWatch, sub *changeSubscriber, afterSeqno uint64) error {
+func (e *Engine) catchUpSubscriber(ctx context.Context, w *engineChangeWatch, sub *changeSubscriber, start *watchedHead) error {
 	// Capture the base and its evidence without publication authority.
 	locked := e.changeBcast.Lock()
 	if e.feedClosed {
 		locked.Unlock()
 		return e.closedErr()
 	}
-	seqno := w.baseSeqno
+	head := w.baseHeadLocked()
 	plan := watchSpanPlan{unknown: world.UnknownCatchUpGap}
-	if after := e.watchedHeadLocked(afterSeqno); after != nil {
-		plan = e.watchSpanPlanLocked(after.publication, after.ref, w.basePublication)
+	if start != nil {
+		plan = e.watchSpanPlanLocked(start.publication, start.ref, w.basePublication)
+	} else if p := e.pub.Load(); p != nil {
+		head = feedHead{seqno: p.seqno, publication: p.publication, root: p.rootRef()}
 	}
 	locked.Unlock()
 
@@ -26,7 +29,7 @@ func (e *Engine) catchUpSubscriber(ctx context.Context, w *engineChangeWatch, su
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	sub.add(seqno, resolveWatchSpan(plan))
+	sub.add(head, resolveWatchSpan(plan))
 	return nil
 }
 

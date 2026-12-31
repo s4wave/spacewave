@@ -23,6 +23,11 @@ type WatchSlot struct {
 	held WatchSlotHolder
 	// covered is the seqno the last call that put the slot back covered.
 	covered uint64
+	// observing is set while ObserveSeqno runs, when an Engine reports the
+	// head it answers for.
+	observing bool
+	// observed is the head the watcher last read or was told of, or zero.
+	observed Head
 }
 
 // WatchSlotHolder is a subscription a change feed keeps in a WatchSlot.
@@ -46,6 +51,45 @@ func WatchSlotFromContext(ctx context.Context) *WatchSlot {
 	return slot
 }
 
+// ObserveSeqno returns the seqno of w and remembers the head that has it, when
+// w is an Engine that knows the slot. A seqno alone does not name a head: a
+// World that is replaced can hold other contents at the same seqno. A change
+// feed call made with the slot after that seqno starts from the remembered
+// head, so it reports a replacement that landed after ObserveSeqno.
+func (s *WatchSlot) ObserveSeqno(ctx context.Context, w WorldWaitSeqno) (uint64, error) {
+	// Accept one head while the seqno is read.
+	s.mtx.Lock()
+	s.observing, s.observed = true, Head{}
+	s.mtx.Unlock()
+	defer func() {
+		s.mtx.Lock()
+		s.observing = false
+		s.mtx.Unlock()
+	}()
+	return w.GetSeqno(WithWatchSlot(ctx, s))
+}
+
+// NoteHead records the head an Engine answers GetSeqno for. It does nothing
+// outside ObserveSeqno, so other reads of the seqno leave the slot alone.
+func (s *WatchSlot) NoteHead(head Head) {
+	s.mtx.Lock()
+	defer s.mtx.Unlock()
+	if s.observing {
+		s.observed = head
+	}
+}
+
+// Observed returns the head the watcher last read or was told of. Its Root is
+// nil when no Engine reported one, or without a slot.
+func (s *WatchSlot) Observed() Head {
+	if s == nil {
+		return Head{}
+	}
+	s.mtx.Lock()
+	defer s.mtx.Unlock()
+	return s.observed
+}
+
 // Take claims the slot for one call and returns the subscription it kept,
 // which may be nil. ok is false when another call holds the slot or it is
 // closed. The caller then subscribes on its own.
@@ -62,15 +106,18 @@ func (s *WatchSlot) Take() (held WatchSlotHolder, ok bool) {
 }
 
 // Put ends the call that took the slot and keeps held, which may be nil, for
-// the next call. covered is the seqno through which the call reported every
-// change its interest accepts, or 0 when it cannot say. A caller that starts
-// its next call after covered misses none of them. After Close it releases
-// held instead.
-func (s *WatchSlot) Put(held WatchSlotHolder, covered uint64) {
+// the next call. covered is the head through which the call reported every
+// change its interest accepts, or zero when it cannot say. A caller that starts
+// its next call after the head's seqno misses none of them. After Close it
+// releases held instead.
+func (s *WatchSlot) Put(held WatchSlotHolder, covered Head) {
 	// Return the subscription unless the slot has already closed.
 	s.mtx.Lock()
 	s.busy = false
-	s.covered = covered
+	s.covered = covered.Seqno
+	if !covered.Root.GetEmpty() {
+		s.observed = covered
+	}
 	if !s.closed {
 		s.held = held
 		held = nil

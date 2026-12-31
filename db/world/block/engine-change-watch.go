@@ -73,11 +73,11 @@ type engineChangeWatch struct {
 	// idle closes when the last watcher leaves so the watch releases its base
 	// without waiting for another head.
 	idle chan struct{}
-	// handed is the seqno of the last span handed to the subscribers,
-	// stored after every subscriber the span selects received the span. A
-	// subscriber holding no changes has seen every change through that
-	// seqno that selects the subscriber.
-	handed atomic.Uint64
+	// handed is the head of the last span handed to the subscribers, stored
+	// after every subscriber the span selects received the span. A
+	// subscriber holding no changes has seen every change through that head
+	// that selects the subscriber.
+	handed atomic.Pointer[feedHead]
 }
 
 // changeSpan is one comparison of the change watch: the changes from the head
@@ -354,8 +354,9 @@ func (e *Engine) runChangeWatch(w *engineChangeWatch) {
 		}
 		w.wakeKeysLocked(keys, nextHead, revs)
 		prevRelease := w.advanceLocked(next, nextSeqno, nextHead, nextRelease, changes)
+		reached := w.baseHeadLocked()
 		locked.Unlock()
-		w.handOut(nextSeqno, changes)
+		w.handOut(reached, changes)
 		prevRelease()
 	}
 }
@@ -433,6 +434,7 @@ func (e *Engine) readWatchedRevs(ctx context.Context, w *engineChangeWatch, head
 // the held head base at seqno and publication, which release lets go. The
 // caller starts its loop.
 func newEngineChangeWatch(bcast *broadcast.Broadcast, base *bucket_lookup.Cursor, seqno, publication uint64, release func()) *engineChangeWatch {
+	// Start with no watchers.
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &engineChangeWatch{
 		bcast:           bcast,
@@ -447,7 +449,10 @@ func newEngineChangeWatch(bcast *broadcast.Broadcast, base *bucket_lookup.Cursor
 		index:           world.NewChangeIndex[*changeSubscriber](),
 		idle:            make(chan struct{}),
 	}
-	w.handed.Store(seqno)
+
+	// No span was handed out past the base yet.
+	head := w.baseHeadLocked()
+	w.handed.Store(&head)
 	return w
 }
 
@@ -467,6 +472,11 @@ func (w *engineChangeWatch) leave(sub *changeSubscriber) {
 // bcast.
 func (w *engineChangeWatch) baseRefLocked() *bucket.ObjectRef {
 	return w.base.GetRef()
+}
+
+// baseHeadLocked identifies the base. The caller must hold bcast.
+func (w *engineChangeWatch) baseHeadLocked() feedHead {
+	return feedHead{seqno: w.baseSeqno, publication: w.basePublication, root: w.base.GetRef().GetRootRef()}
 }
 
 // waitLocked releases the bcast lock the caller holds and waits until changed
@@ -507,13 +517,13 @@ func (w *engineChangeWatch) advanceLocked(
 	return prevRelease
 }
 
-// handOut hands the span reaching seqno to the subscribers a changed key
+// handOut hands the span reaching head to the subscribers a changed key
 // selects, and to the other selected ones that accept it, then marks it handed.
 // It runs after advanceLocked recorded the span: a subscriber indexes itself
 // before it reads the base, so one missing from the index here reads a base
 // at or past this span and merges it from the history or its catch-up
 // instead. The caller must not hold bcast.
-func (w *engineChangeWatch) handOut(seqno uint64, changes *world.ChangeSet) {
+func (w *engineChangeWatch) handOut(head feedHead, changes *world.ChangeSet) {
 	// Find the subscribers the changes select.
 	w.indexMtx.Lock()
 	accepted, tested := w.index.Candidates(changes)
@@ -522,19 +532,19 @@ func (w *engineChangeWatch) handOut(seqno uint64, changes *world.ChangeSet) {
 	// Hand the changes out, testing the merely named subscribers outside
 	// the locks.
 	for _, sub := range accepted {
-		sub.add(seqno, changes)
+		sub.add(head, changes)
 	}
 	for _, sub := range tested {
 		if sub.interest.Load().Accepts(changes) {
-			sub.add(seqno, changes)
+			sub.add(head, changes)
 		}
 	}
-	w.handed.Store(seqno)
+	w.handed.Store(&head)
 }
 
 // handedSeqno returns the seqno of the last span handed to the subscribers.
 func (w *engineChangeWatch) handedSeqno() uint64 {
-	return w.handed.Load()
+	return w.handed.Load().seqno
 }
 
 // releaseBase releases the retention hold on the base of a stopped watch.

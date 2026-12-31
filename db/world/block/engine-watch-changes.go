@@ -39,6 +39,17 @@ type watchSpanPlan struct {
 	unknown world.UnknownCause
 }
 
+// feedHead identifies one published head to the change feed. The publication
+// orders heads: a seqno can repeat or move back when the World is replaced.
+type feedHead struct {
+	// seqno is the World seqno of the head.
+	seqno uint64
+	// publication is the local publication number, above zero.
+	publication uint64
+	// root is the root of the head, or nil when it is not proven.
+	root *block.BlockRef
+}
+
 // changeSubscriber is one WatchChanges call on the change watch. Its pending
 // changes have their own lock, so merging them never holds the Engine bcast.
 type changeSubscriber struct {
@@ -54,8 +65,8 @@ type changeSubscriber struct {
 	// subscriber merges no changes then, since the next call catches up from
 	// its own afterSeqno.
 	idle bool
-	// seqno is the seqno of the newest head merged into changes.
-	seqno uint64
+	// head is the newest head merged into changes.
+	head feedHead
 	// changes merges the changes not yet reported.
 	changes world.ChangeMerger
 }
@@ -85,7 +96,9 @@ func (s *slotSubscriber) ReleaseWatch() {
 	s.w.leave(s.sub)
 }
 
-// WatchChanges calls cb with later revisions whose changes touches accepts.
+// WatchChanges calls cb with later heads whose changes touches accepts. A World
+// replaced at the same or a lower seqno is a later head too: cb receives its
+// seqno, which may then repeat or move back.
 // Calls coalesce while cb runs. cb must not modify the shared ChangeSet.
 // Retained exact transition summaries preserve intermediate changes, including
 // changes that cancel between the endpoints. A missing summary, overwritten
@@ -115,45 +128,57 @@ func (e *Engine) WatchIndexedChanges(
 	if err != nil {
 		return err
 	}
-	var covered uint64
+	var covered feedHead
 	defer func() { done(covered) }()
 
-	// Copy the recorded spans when the change watch starts past afterSeqno and
-	// recorded every span since the head at afterSeqno. A reconnect wave
-	// subscribes thousands of watchers at once, so the merge runs unlocked.
+	// Copy the recorded spans when the change watch starts past the caller's
+	// head and recorded every span since. A reconnect wave subscribes thousands
+	// of watchers at once, so the merge runs unlocked.
 	locked := e.changeBcast.Lock()
-	caughtUp := afterSeqno >= w.baseSeqno
+	start, proven := e.watchStartLocked(afterSeqno, world.WatchSlotFromContext(ctx).Observed())
+	base := w.baseHeadLocked()
+	caughtUp := start != nil && start.publication >= base.publication
 	var spans []changeSpan
-	if base := e.watchedHeadLocked(afterSeqno); !caughtUp && base != nil {
-		spans, caughtUp = w.spansSinceLocked(afterSeqno, base.ref)
+	if start != nil && !caughtUp {
+		spans, caughtUp = w.spansSinceLocked(start.seqno, start.ref)
 	}
-	baseSeqno := w.baseSeqno
 	locked.Unlock()
 
-	// Merge recorded spans or the retained transition summaries from afterSeqno. The first wake checks whether the watch already ended.
+	// Merge recorded spans or the retained transition summaries from the
+	// caller's head. The first wake checks whether the watch already ended.
+	var seen feedHead
+	if start != nil {
+		seen = start.head()
+	}
 	if len(spans) != 0 {
-		sub.add(baseSeqno, mergeSpans(spans))
+		sub.add(base, mergeSpans(spans))
 	}
 	if !caughtUp {
-		if err := e.catchUpSubscriber(ctx, w, sub, afterSeqno); err != nil {
+		if err := e.catchUpSubscriber(ctx, w, sub, start); err != nil {
 			return err
 		}
 	}
+	accepted := interest
+	if !proven {
+		accepted = e.acceptNextChange(w, sub, seen)
+	}
 	sub.signal()
 
-	// Report each change past afterSeqno.
+	// Report each change past the caller's head.
 	for {
 		// Take the merged changes, or wait for the next. A wake that brings
 		// no changes may report that the watch ended.
-		seqno, changes := sub.take()
+		head, changes := sub.take()
 		for changes == nil {
 			select {
 			case <-ctx.Done():
-				covered = sub.coveredThrough(w, afterSeqno)
+				if proven {
+					covered = sub.coveredThrough(w, seen)
+				}
 				return ctx.Err()
 			case <-sub.wake:
 			}
-			if seqno, changes = sub.take(); changes == nil {
+			if head, changes = sub.take(); changes == nil {
 				if err := e.changeWatchErr(); err != nil {
 					return err
 				}
@@ -162,18 +187,45 @@ func (e *Engine) WatchIndexedChanges(
 
 		// Skip changes the caller already saw, and catch-up changes or
 		// changes merged before the filter ran that it rejects.
-		if seqno <= afterSeqno || !interest.Accepts(changes) {
+		if head.publication <= seen.publication || !accepted.Accepts(changes) {
 			continue
 		}
-		if err := cb(seqno, changes); err != nil {
+
+		// The first change past a head the caller may not have read is
+		// unknown. Later ones go through the caller's interest again.
+		if !proven {
+			changes, proven, accepted = world.NewUnknownChangeSet(world.UnknownReplacedWorld), true, interest
+			sub.interest.Store(interest)
+			w.indexSub(sub, interest)
+		}
+		if err := cb(head.seqno, changes); err != nil {
 			return err
 		}
-		afterSeqno = seqno
+		seen = head
 	}
 }
 
+// acceptNextChange makes sub accept every change after seen and returns the
+// interest that does. The caller read one of several heads with one seqno, and
+// the change feed cannot tell which, so the next change it reports is unknown.
+func (e *Engine) acceptNextChange(w *engineChangeWatch, sub *changeSubscriber, seen feedHead) *world.ChangeInterest {
+	// Index the subscriber for every change.
+	all := world.NewChangeInterest(nil)
+	sub.interest.Store(all)
+	w.indexSub(sub, all)
+
+	// A head handed out before the index changed may have missed sub.
+	locked := e.changeBcast.Lock()
+	base := w.baseHeadLocked()
+	locked.Unlock()
+	if base.publication > seen.publication {
+		sub.add(base, world.NewUnknownChangeSet(world.UnknownReplacedWorld))
+	}
+	return all
+}
+
 // subscribeChanges joins the change watch with a subscriber indexed by
-// interest, and returns done, which ends the call with the seqno the call
+// interest, and returns done, which ends the call with the head the call
 // covered. A subscriber keeps the watch running until the subscriber leaves.
 //
 // With a WatchSlot in ctx, subscribeChanges reuses the subscriber the slot
@@ -181,12 +233,12 @@ func (e *Engine) WatchIndexedChanges(
 // subscriber merged, and moves its index entry by the difference between
 // the interests, so a view that reruns after each change touches only the
 // names its reads gained or lost. done puts the subscriber back in the slot
-// with the seqno the call covered, and the slot leaves the watch when the
+// with the head the call covered, and the slot leaves the watch when the
 // slot closes. The reuse keeps a fresh subscriber's order, indexing before
 // the caller reads the watch's base, so the caller's catch-up from
 // afterSeqno covers every change the emptied subscriber dropped. Without a
 // slot, done leaves the watch.
-func (e *Engine) subscribeChanges(ctx context.Context, interest *world.ChangeInterest) (*engineChangeWatch, *changeSubscriber, func(covered uint64), error) {
+func (e *Engine) subscribeChanges(ctx context.Context, interest *world.ChangeInterest) (*engineChangeWatch, *changeSubscriber, func(covered feedHead), error) {
 	// Claim the slot and the subscriber it kept on this Engine.
 	slot := world.WatchSlotFromContext(ctx)
 	var kept *slotSubscriber
@@ -227,7 +279,7 @@ func (e *Engine) subscribeChanges(ctx context.Context, interest *world.ChangeInt
 	}
 	if err != nil {
 		if slot != nil {
-			slot.Put(nil, 0)
+			slot.Put(nil, world.Head{})
 		}
 		return nil, nil, nil, err
 	}
@@ -236,7 +288,7 @@ func (e *Engine) subscribeChanges(ctx context.Context, interest *world.ChangeInt
 	// this call reports only what its catch-up and the watch hand it.
 	if kept != nil {
 		sub.mtx.Lock()
-		sub.idle, sub.seqno, sub.changes = false, 0, newPendingChanges()
+		sub.idle, sub.head, sub.changes = false, feedHead{}, newPendingChanges()
 		sub.mtx.Unlock()
 		select {
 		case <-sub.wake:
@@ -253,14 +305,48 @@ func (e *Engine) subscribeChanges(ctx context.Context, interest *world.ChangeInt
 
 	// End the call by keeping the subscriber in the slot, idle, or by leaving.
 	if slot == nil {
-		return w, sub, func(uint64) { w.leave(sub) }, nil
+		return w, sub, func(feedHead) { w.leave(sub) }, nil
 	}
-	return w, sub, func(covered uint64) {
+	return w, sub, func(covered feedHead) {
 		sub.mtx.Lock()
 		sub.idle, sub.changes = true, newPendingChanges()
 		sub.mtx.Unlock()
-		slot.Put(&slotSubscriber{w: w, sub: sub}, covered)
+		slot.Put(&slotSubscriber{w: w, sub: sub}, world.Head{Root: covered.root, Seqno: covered.seqno})
 	}, nil
+}
+
+// head identifies h to the change feed.
+func (h *watchedHead) head() feedHead {
+	return feedHead{seqno: h.seqno, publication: h.publication, root: h.ref.GetRootRef()}
+}
+
+// watchStartLocked returns the retained head a caller watching after seqno has
+// read, or nil when none is known to be it. observed is the head the caller
+// read, when its slot knows it. proven is false when the World was replaced at
+// the current seqno and only observed could tell whether the caller read the
+// current head. The caller holds the feed lock.
+func (e *Engine) watchStartLocked(seqno uint64, observed world.Head) (start *watchedHead, proven bool) {
+	// Find the newest head with the observed root.
+	latest := e.latestNotice.Load()
+	if observed.Seqno == seqno && !observed.Root.GetEmpty() {
+		for i := range e.watchedHeads {
+			h := e.watchedHeads[i].Load()
+			if h != nil && h.seqno == seqno && h.ref.GetRootRef().EqualsRef(observed.Root) &&
+				latest.publication-h.publication < changeWatchHeads &&
+				(start == nil || h.publication > start.publication) {
+				start = h
+			}
+		}
+		return start, true
+	}
+
+	// Without it, a past seqno names a head unless several had it. The
+	// current seqno names the current head, or an earlier one it replaced.
+	start = e.watchedHeadLocked(seqno)
+	if start == nil && seqno == latest.seqno {
+		return latest, false
+	}
+	return start, true
 }
 
 // watchedHeadLocked returns an unambiguous retained revision, or nil.
@@ -370,47 +456,49 @@ func (e *Engine) watchSpanPlanLocked(first uint64, firstRef *bucket.ObjectRef, l
 	return plan
 }
 
-// add merges the changes up to the head at seqno and wakes the subscriber.
-// Merging is a union, so spans may arrive in any order.
-func (s *changeSubscriber) add(seqno uint64, changes *world.ChangeSet) {
+// add merges the changes up to head and wakes the subscriber. Merging is a
+// union, so spans may arrive in any order.
+func (s *changeSubscriber) add(head feedHead, changes *world.ChangeSet) {
 	// Merge under the subscriber's lock, then wake it.
 	s.mtx.Lock()
 	if s.idle {
 		s.mtx.Unlock()
 		return
 	}
-	s.seqno = max(s.seqno, seqno)
+	if head.publication > s.head.publication {
+		s.head = head
+	}
 	s.changes.Add(changes)
 	s.mtx.Unlock()
 	s.signal()
 }
 
-// coveredThrough returns the seqno through which a caller that reported every
-// change it took, the last after afterSeqno, has seen every change naming the
+// coveredThrough returns the head through which a caller that reported every
+// change it took, the last at seen, has seen every change naming the
 // subscriber: the last span w handed out, unless changes wait untaken. The
 // caller must have caught up, so every later span reaches the subscriber
 // through w.
-func (s *changeSubscriber) coveredThrough(w *engineChangeWatch, afterSeqno uint64) uint64 {
+func (s *changeSubscriber) coveredThrough(w *engineChangeWatch, seen feedHead) feedHead {
 	// Load handed first: every span through it was added before the store.
-	handed := w.handedSeqno()
+	handed := *w.handed.Load()
 	s.mtx.Lock()
 	defer s.mtx.Unlock()
-	if !s.changes.Empty() {
-		return afterSeqno
+	if !s.changes.Empty() || handed.publication <= seen.publication {
+		return seen
 	}
-	return max(afterSeqno, handed)
+	return handed
 }
 
-// take returns and clears the merged changes and the seqno they reach.
-func (s *changeSubscriber) take() (uint64, *world.ChangeSet) {
+// take returns and clears the merged changes and the head they reach.
+func (s *changeSubscriber) take() (feedHead, *world.ChangeSet) {
 	// Hand off the pending changes and leave none.
 	s.mtx.Lock()
-	seqno, pending := s.seqno, s.changes
+	head, pending := s.head, s.changes
 	s.changes = newPendingChanges()
 	s.mtx.Unlock()
 
 	// Build their union unlocked, so the change watch never waits for the sort.
-	return seqno, pending.Changes()
+	return head, pending.Changes()
 }
 
 // changeWatchErr returns why change subscribers must stop, or nil.

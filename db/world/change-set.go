@@ -50,8 +50,8 @@ const (
 	// UnknownCatchUpGap is a watcher starting at a revision the watch's ring
 	// no longer holds.
 	UnknownCatchUpGap UnknownCause = "catch-up-gap"
-	// UnknownReplacedWorld is an engine replaced by a World with a lower
-	// revision.
+	// UnknownReplacedWorld is a World replaced by another at the same or a
+	// lower revision, where the changes between the two are not known.
 	UnknownReplacedWorld UnknownCause = "replaced-world"
 	// UnknownNoFeed is a World without a change feed, which reports each
 	// revision as unknown.

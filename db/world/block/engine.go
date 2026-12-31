@@ -1493,6 +1493,11 @@ func (e *Engine) GetSeqno(ctx context.Context) (uint64, error) {
 	if p == nil {
 		return 0, e.closedErr()
 	}
+
+	// Tell a watcher which head has this seqno.
+	if slot := world.WatchSlotFromContext(ctx); slot != nil {
+		slot.NoteHead(world.Head{Root: p.rootRef(), Seqno: p.seqno})
+	}
 	return p.seqno, nil
 }
 

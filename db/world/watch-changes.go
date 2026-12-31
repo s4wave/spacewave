@@ -118,13 +118,17 @@ func WatchInterestedChanges(
 // WatchViewOptions tunes WatchViewWith. The zero value is WatchView's behavior.
 type WatchViewOptions struct {
 	// AfterSeqno is a seqno the caller already holds the view at. When it is
-	// above zero, the first evaluation waits for the World to pass it.
+	// above zero, the first evaluation waits for the World to pass it, or to
+	// be replaced by one below it.
 	AfterSeqno uint64
 	// MinInterval is the least time between the starts of two evaluations. A
 	// burst of touching commits reruns the view once per interval, and the rerun
 	// reads the newest head. Zero reruns as soon as a change or deadline arrives.
 	MinInterval time.Duration
 }
+
+// errViewPassed ends the wait for the World to pass a view's starting seqno.
+var errViewPassed = errors.New("world passed the view's seqno")
 
 // WatchView runs view immediately and again when a change touches its reads or
 // its earliest RerunAt deadline arrives. It is WatchViewWith with zero options.
@@ -157,15 +161,18 @@ func WatchViewWith(
 		ws = NewEngineWorldState(engine, false)
 	}
 
-	// A caller that already holds a seqno needs only later changes.
+	// A caller that already holds a seqno needs only later changes. The change
+	// feed also reports a World replaced below that seqno.
 	if opts.AfterSeqno > 0 {
-		if _, err := source.WaitSeqno(ctx, opts.AfterSeqno+1); err != nil {
+		err := WatchChanges(ctx, source, opts.AfterSeqno, func(uint64, *ChangeSet) error { return errViewPassed })
+		if !errors.Is(err, errViewPassed) {
 			return err
 		}
 	}
 
 	// Keep one change feed subscription across the waits, so each rerun's
-	// wait moves it by the reads that changed instead of renaming them all.
+	// wait moves it by the reads that changed instead of renaming them all,
+	// and starts from the head the evaluation read.
 	slot := &WatchSlot{}
 	defer slot.Close()
 	waitCtx := WithWatchSlot(ctx, slot)
@@ -184,7 +191,7 @@ func WatchViewWith(
 
 		// Run the view against the head, recording its reads.
 		started := time.Now()
-		seqno, err := source.GetSeqno(ctx)
+		seqno, err := slot.ObserveSeqno(ctx, source)
 		if err != nil {
 			return err
 		}
