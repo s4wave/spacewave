@@ -39,7 +39,6 @@ func newBstoreSyncOwnerWithRoutine(
 		sc:      sc,
 		execute: execute,
 	}
-	opts = append(opts, routine.WithExitCb(o.recordExit))
 	o.jobs = routine.NewRoutineContainerWithLogger(
 		le.WithField("routine", "bstore-sync"),
 		opts...,
@@ -62,11 +61,19 @@ func (o *bstoreSyncOwner) Stop() {
 	}
 }
 
+// run executes one sync attempt and records its failure before it returns. The
+// container may start the next attempt before it calls an exit callback, so
+// recording there could put an old error over the state of a newer attempt.
 func (o *bstoreSyncOwner) run(ctx context.Context) error {
-	return o.execute(ctx)
+	err := o.execute(ctx)
+	if ctx.Err() == nil {
+		o.recordFailure(err)
+	}
+	return err
 }
 
-func (o *bstoreSyncOwner) recordExit(err error) {
+// recordFailure logs a failed attempt and records it in the sync telemetry.
+func (o *bstoreSyncOwner) recordFailure(err error) {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return
 	}
