@@ -290,7 +290,9 @@ func (w *WorkerAdmission) stopAndRelease(ctx context.Context, key string, genera
 	}
 	w.mtx.Lock()
 	if !settled {
-		w.unstopped[key] = generation
+		if w.unstopped[key] < generation {
+			w.unstopped[key] = generation
+		}
 	} else if w.unstopped[key] == generation {
 		delete(w.unstopped, key)
 	}
