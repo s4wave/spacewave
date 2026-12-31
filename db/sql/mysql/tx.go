@@ -37,26 +37,30 @@ func (t *Tx) GetBlockTransaction() *block.Transaction {
 }
 
 // Commit commits the transaction to storage.
-// Can return an error to indicate tx failure.
-func (t *Tx) Commit(ctx context.Context) (cerr error) {
+// Can return an error to indicate tx failure. A write transaction that was
+// already committed or discarded returns ErrDiscarded, since this call wrote
+// nothing.
+func (t *Tx) Commit(ctx context.Context) error {
+	// End the transaction once.
 	if !t.write {
 		t.Discard()
 		return nil
 	}
-	if t.commitOnce.CompareAndSwap(false, true) {
-		defer t.unlock()
-		t.bcs.SetBlock(t.root, true)
-		if err := t.flushTables(ctx); err != nil {
-			return err
-		}
-		res, _, err := t.tx.Write(ctx, true)
-		if err != nil {
-			cerr = err
-		} else {
-			cerr = t.store.commit(res, t.root.SizeVT() == 0)
-		}
+	if !t.commitOnce.CompareAndSwap(false, true) {
+		return tx.ErrDiscarded
 	}
-	return
+	defer t.unlock()
+
+	// Write the tables and the catalog, then commit their root.
+	t.bcs.SetBlock(t.root, true)
+	if err := t.flushTables(ctx); err != nil {
+		return err
+	}
+	res, _, err := t.tx.Write(ctx, true)
+	if err != nil {
+		return err
+	}
+	return t.store.commit(res, t.root.SizeVT() == 0)
 }
 
 // Discard cancels the transaction.
