@@ -1,19 +1,28 @@
+//go:build !js
+
 package flowgraph_run
 
 import (
 	"bytes"
 	"cmp"
 	"context"
+	"fmt"
 	"maps"
 	"math"
+	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/blob"
+	hydra_testbed "github.com/s4wave/spacewave/db/testbed"
+	volume_s4db "github.com/s4wave/spacewave/db/volume/s4db"
 	"github.com/s4wave/spacewave/db/world"
+	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	forge_cluster "github.com/s4wave/spacewave/forge/cluster"
 	forge_lib_util_presence "github.com/s4wave/spacewave/forge/lib/util/presence"
@@ -49,10 +58,38 @@ type finishEnv struct {
 
 // newFinishEnv starts a World with a Cluster and no Worker.
 func newFinishEnv(t *testing.T) *finishEnv {
+	t.Helper()
+	return openFinishEnv(t, testbed.Default)
+}
+
+// newFinishFileEnv is newFinishEnv for a World in a database file. The function
+// it returns closes the World and opens it again.
+func newFinishFileEnv(t *testing.T) (*finishEnv, func(*finishEnv) *finishEnv) {
+	t.Helper()
+	conf := &volume_s4db.Config{Path: filepath.Join(t.TempDir(), "world")}
+	open := func(ctx context.Context, _ ...world_testbed.Option) (*testbed.Testbed, error) {
+		tb, err := world_testbed.WithTestbedOptions(ctx, []hydra_testbed.Option{hydra_testbed.WithVolumeConfig(conf)}, nil)
+		if err != nil {
+			return nil, err
+		}
+		return testbed.NewTestbed(tb)
+	}
+	return openFinishEnv(t, open), func(e *finishEnv) *finishEnv {
+		if _, err := e.tb.Engine.Sync(e.ctx); err != nil {
+			t.Fatal(err)
+		}
+		e.tb.Release()
+		return openFinishEnv(t, open)
+	}
+}
+
+// openFinishEnv starts a testbed and creates its Cluster on first use.
+func openFinishEnv(t *testing.T, open func(context.Context, ...world_testbed.Option) (*testbed.Testbed, error)) *finishEnv {
 	// Start the testbed with the Forge operations.
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	t.Cleanup(cancel)
-	tb, err := testbed.Default(ctx)
+	tb, err := open(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,8 +104,14 @@ func newFinishEnv(t *testing.T) *finishEnv {
 
 	// Create the Cluster and resolve one Target.
 	sender := tb.Volume.GetPeerID()
-	if _, _, err := forge_cluster.CreateCluster(ctx, tb.WorldState, finishClusterKey, "finish", sender, sender); err != nil {
+	found, err := tb.WorldState.HasObject(ctx, finishClusterKey)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if !found {
+		if _, _, err := forge_cluster.CreateCluster(ctx, tb.WorldState, finishClusterKey, "finish", sender, sender); err != nil {
+			t.Fatal(err)
+		}
 	}
 	target, err := target_json.ResolveYAML(ctx, tb.Bus, []byte(`
 outputs:
@@ -908,5 +951,127 @@ func TestStandingRunShowsLastResult(t *testing.T) {
 				t.Errorf("value = %v, want the last result", value)
 			}
 		})
+	}
+}
+
+// describe summarizes what the run, its Task and its sinks hold.
+func (e *finishEnv) describe(taskKey string) string {
+	// Describe the Step's first activation.
+	e.Helper()
+	run := e.readRun(finishRunKey)
+	work := run.GetActivations()[0]
+	ended := "running"
+	if work.GetDone() {
+		ended = "ended"
+		if work.GetOutput() != "" {
+			ended += " on " + work.GetOutput()
+		}
+	}
+	receipt := strings.ToLower(strings.TrimPrefix(work.GetReceipt().String(), "FLOWGRAPH_RECEIPT_STATE_"))
+
+	// Count what waits, inside the activation and for the next one.
+	next := 0
+	for _, activation := range run.GetActivations()[1:] {
+		if activation.GetNodeId() == "next" {
+			next++
+		}
+	}
+	waiting := 0
+	for _, arrival := range run.GetArrivals() {
+		if arrival.GetNodeId() == "work" {
+			waiting++
+		}
+	}
+	return fmt.Sprintf("%s, receipt %s, spend %d, inbox %d, waiting %d, next %d, sinks %s and %s, retired %t",
+		ended, receipt, run.GetVisits()["work"].GetSpend(), len(work.GetInbox()), waiting, next, e.sink("sink/one"), e.sink("sink/two"), e.retired(taskKey))
+}
+
+// TestCompletionOutcomes compares what four endings leave behind for a result of
+// a Task, a child run and a child run's child run: the output is renamed on its
+// way out, the routing key's block is missing, the routing key is malformed, or
+// the second of two sinks refuses. The Step spends 5 and has one live input that
+// it never acknowledged. Every kind leaves the same, a second advance changes
+// nothing, and a World opened again from its file holds it all.
+func TestCompletionOutcomes(t *testing.T) {
+	cases := []struct {
+		name    string
+		key     []byte
+		noKey   bool
+		refused bool
+		want    string
+	}{
+		{name: "renamed", noKey: true, want: "ended on result, receipt confirmed, spend 5, inbox 0, waiting 0, next 1, sinks value and value, retired true"},
+		{name: "missing block", want: "running, receipt unspecified, spend 0, inbox 1, waiting 0, next 0, sinks absent and absent, retired false"},
+		{name: "malformed key", key: []byte("two\nlines"), want: "ended, receipt unspecified, spend 5, inbox 0, waiting 2, next 0, sinks absent and absent, retired true"},
+		{name: "refused sink", noKey: true, refused: true, want: "ended, receipt unspecified, spend 5, inbox 0, waiting 2, next 0, sinks absent and theirs, retired true"},
+	}
+	for _, test := range cases {
+		for _, kind := range finishKinds {
+			t.Run(test.name+"/"+kind, func(t *testing.T) {
+				// Start the Step with a live input in its inbox.
+				e, reopen := newFinishFileEnv(t)
+				if test.refused {
+					e.taken("sink/two")
+				}
+				work := e.work(kind, nil, nil)
+				work.GetStep().Keyed = true
+				e.start(finishNodes{
+					"work": work, "next": e.step([]string{"in"}, []string{"done"}),
+					"one": finishSink("sink/one"), "two": finishSink("sink/two"),
+				}, finishConnections{
+					"next": finishConnect("work", "result", "next", "in"),
+					"one":  finishConnect("work", "result", "one", "state"),
+					"two":  finishConnect("work", "result", "two", "state"),
+				})
+				e.exec(func(ctx context.Context, tx world.WorldState) error {
+					obj, run, _, err := readRun(ctx, tx, finishRunKey)
+					defer world.ReleaseObjectState(obj)
+					if err != nil {
+						return err
+					}
+					_, _, err = world.AccessObjectState(ctx, obj, true, func(cursor *block.Cursor) error {
+						run.Arrivals = append(run.Arrivals, &s4wave_flowgraph.FlowgraphArrival{NodeId: "work"})
+						cursor.SetBlock(run, true)
+						return nil
+					})
+					return err
+				})
+				e.mustAdvance()
+
+				// Complete its Task.
+				reserved := map[string][]byte{s4wave_flowgraph.SpendOutputName: []byte("5")}
+				if !test.noKey {
+					reserved[s4wave_flowgraph.KeyOutputName] = test.key
+				}
+				task := e.runningTask()
+				missing, err := block.BuildBlockRef([]byte("missing"), nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				e.late = missing
+				e.complete(task, finishOutputs(kind, []byte("value"), reserved))
+
+				// Only a missing block fails the transaction.
+				for range 2 {
+					err := e.advance()
+					if missing := !test.noKey && test.key == nil; missing != errors.Is(err, block.ErrNotFound) || !missing && err != nil {
+						t.Fatalf("advance returned %v", err)
+					}
+					if got := e.describe(task); got != test.want {
+						t.Fatalf("run is\n%s, want\n%s", got, test.want)
+					}
+				}
+
+				// Read the same from the file.
+				before := e.readRun(finishRunKey)
+				e = reopen(e)
+				if after := e.readRun(finishRunKey); !after.EqualVT(before) {
+					t.Errorf("run opened again is %v, want %v", after, before)
+				}
+				if got := e.describe(task); got != test.want {
+					t.Errorf("run opened again is\n%s, want\n%s", got, test.want)
+				}
+			})
+		}
 	}
 }
