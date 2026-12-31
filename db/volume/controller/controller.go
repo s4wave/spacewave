@@ -60,11 +60,14 @@ type Controller struct {
 	// on this instance and is not counted.
 	constructionFailures int
 
-	// terminalMtx guards terminalErr and terminalDone.
+	// terminalMtx guards the fields below.
 	terminalMtx sync.Mutex
+	// constructErr is the failure that ended the last construction, or nil.
+	constructErr error
 	// terminalErr records a permanent (non-retryable) construction failure.
 	// Once set, the controller has stopped restarting and GetVolume returns
 	// this error instead of waiting for a volume that can never be constructed.
+	// Close sets it too: the loader restarts a new controller, never this one.
 	terminalErr error
 	// terminalDone is closed once terminalErr is set.
 	terminalDone chan struct{}
@@ -345,6 +348,11 @@ func (c *Controller) constructVolume(ctx context.Context) (volume.Volume, error)
 			c.setTerminal(err)
 			return nil, nil
 		}
+
+		// Keep the cause for the waiters that Close wakes.
+		c.terminalMtx.Lock()
+		c.constructErr = err
+		c.terminalMtx.Unlock()
 		return nil, err
 	}
 }
@@ -375,7 +383,8 @@ func (c *Controller) getTerminal() error {
 // GetVolume may wait for the volume to be ready. If construction failed
 // permanently (for example, the browser denied OPFS storage for this profile),
 // GetVolume returns that error instead of waiting for a volume that can never
-// be constructed.
+// be constructed. A controller closed before its volume was ready returns the
+// failure that ended it, since the loader starts a new controller in its place.
 func (c *Controller) GetVolume(ctx context.Context) (volume.Volume, error) {
 	pair, err := c.waitVolumePair(ctx)
 	if err != nil {
@@ -411,13 +420,29 @@ func (c *Controller) waitVolumePair(ctx context.Context) (*volumeCtxPair, error)
 		}
 	}()
 
-	// Wait for the ready volume or its permanent construction failure.
-	return c.volume.WaitValue(ctx, errCh)
+	// Wait for the ready volume or its permanent construction failure. The end
+	// of ctx may follow the failure, so report the failure over it.
+	pair, err := c.volume.WaitValue(ctx, errCh)
+	if err != nil {
+		if terr := c.getTerminal(); terr != nil {
+			return nil, terr
+		}
+		return nil, err
+	}
+	return pair, nil
 }
 
-// Close releases any resources used by the controller.
-// Error indicates any issue encountered releasing.
+// Close wakes the waiters for a volume that never became ready. The bus closes
+// the controller once its execution failed or ended.
 func (c *Controller) Close() error {
+	// Report the failure that ended the construction, if one did.
+	c.terminalMtx.Lock()
+	err := c.constructErr
+	c.terminalMtx.Unlock()
+	if err == nil {
+		err = volume.ErrVolumeClosed
+	}
+	c.setTerminal(fmt.Errorf("volume controller closed before its volume was ready: %w", err))
 	return nil
 }
 

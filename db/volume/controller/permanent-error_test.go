@@ -113,3 +113,34 @@ func TestExecuteStopsAfterConsecutiveTransientFailures(t *testing.T) {
 		t.Fatalf("GetVolume error %v is not classified permanent", err)
 	}
 }
+
+// TestCloseWakesVolumeWaiters proves that a controller whose construction
+// failed does not leave its waiters behind when the bus closes it. The loader
+// starts another controller, so a volume can never reach these waiters.
+func TestCloseWakesVolumeWaiters(t *testing.T) {
+	// Wait for the volume of a controller that cannot construct it.
+	cause := errors.New("open state volume: not a volume")
+	ctrl := NewController(logrus.NewEntry(logrus.New()), &Config{}, nil, nil,
+		func(context.Context, *logrus.Entry) (volume.Volume, error) { return nil, cause })
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	waited := make(chan error, 1)
+	go func() {
+		_, err := ctrl.GetVolume(ctx)
+		waited <- err
+	}()
+
+	// Fail and close it, as the bus does.
+	if err := ctrl.Execute(ctx); !errors.Is(err, cause) {
+		t.Fatalf("Execute = %v, want the construction failure", err)
+	}
+	if err := ctrl.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-waited; !errors.Is(err, cause) {
+		t.Fatalf("waiter got %v, want the construction failure", err)
+	}
+	if _, err := ctrl.GetVolume(ctx); !errors.Is(err, cause) || volume.IsPermanent(err) {
+		t.Fatalf("GetVolume after the close = %v, want the failure, which a new controller may retry", err)
+	}
+}
