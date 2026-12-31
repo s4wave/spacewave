@@ -5,7 +5,6 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -141,8 +140,7 @@ func (l *tunnelListener) Addr() net.Addr { return &net.TCPAddr{} }
 // with the client behind a proxy that ends TLS.
 func TestEndToEnd(t *testing.T) {
 	// Build both programs.
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	bin := t.TempDir()
 	if out, err := exec.CommandContext(ctx, "go", "build", "-o", bin, ".", "../duet-bridge").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
