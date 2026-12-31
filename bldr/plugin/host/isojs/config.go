@@ -14,8 +14,8 @@ import (
 // ConfigID is the config identifier for the IsoJS plugin host.
 const ConfigID = ControllerID
 
-// DefaultMaxHeapBytes is the default per-plugin JS heap limit (64 MiB).
-const DefaultMaxHeapBytes uint64 = 64 << 20
+// DefaultMaxHeapBytes is the default per-plugin JS heap limit (512 MiB).
+const DefaultMaxHeapBytes uint64 = 512 << 20
 
 // Config configures the pure-Go IsoJS plugin host controller.
 type Config struct {
