@@ -153,6 +153,7 @@ func (c *Controller) BuildTargetsWithPlatforms(
 
 	// Expand the selected build targets into manifest builder configurations.
 	var manifestBuilderConfs []*ManifestBuilderConfig
+	var targetNames []string
 	for _, target := range targets {
 		// Ignore empty build target selectors.
 		target = strings.TrimSpace(target)
@@ -182,8 +183,8 @@ func (c *Controller) BuildTargetsWithPlatforms(
 					resolved.BuildPolicy,
 					buildTarget.GetManifestOverrides(),
 				)
-				c.publisher.addBuildTarget(mbc, target)
 				manifestBuilderConfs = append(manifestBuilderConfs, mbc)
+				targetNames = append(targetNames, target)
 			}
 		}
 	}
@@ -195,6 +196,12 @@ func (c *Controller) BuildTargetsWithPlatforms(
 		return err
 	}
 	defer releaseManifestBuilderRefs(refs)
+
+	// Credit each build to the targets it serves, and await them.
+	for i, ref := range refs {
+		c.publisher.addBuildTarget(ref.GetManifestBuilderConfig(), targetNames[i])
+		ref.refreshStatus()
+	}
 	manifestRefs, _, err := awaitManifestBuilderRefs(ctx, refs)
 	if err != nil {
 		return err
