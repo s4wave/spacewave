@@ -498,6 +498,18 @@ func (c *Controller) Close() error {
 		c.frontend.Close()
 	}
 	c.routines.Wait()
+
+	// No routine is left to resolve what the callers still wait for. A finished
+	// build keeps its result.
+	for _, builder := range c.manifestBuilders.GetKeysWithData() {
+		results := builder.Data.resultPromiseCtr
+		if finished, _ := results.GetPromise(); finished == nil {
+			results.SetResult(nil, errControllerClosed)
+		}
+	}
+	for _, remote := range c.remotes.GetKeysWithData() {
+		remote.Data.resultPromise.SetResult(nil, errControllerClosed)
+	}
 	close(done)
 	return nil
 }
