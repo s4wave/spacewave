@@ -56,6 +56,8 @@ type PlacedFlowgraphNode struct {
 	NodeID string
 	// Node is the authored node.
 	Node *FlowgraphNode
+	// DeviceKey is the object key of the Device running the node.
+	DeviceKey string
 	// DevicePeerID is the peer ID of the Device running the node.
 	DevicePeerID string
 	// EngineID is the ID of the World engine holding the Flowgraph, which a

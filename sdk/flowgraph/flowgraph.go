@@ -31,6 +31,8 @@ const (
 	ForgeWorkerNodeTypeID = "forge-worker"
 	// OSHostNodeTypeID selects the Space-scoped Linux OS services host a Device serves.
 	OSHostNodeTypeID = "os-host"
+	// PaperNodeTypeID selects the printers and scanners a Device can reach.
+	PaperNodeTypeID = "paper"
 	// StepNodeTypeID selects a node that runs once per activation.
 	StepNodeTypeID = "step"
 	// EventSourceNodeTypeID selects a node bound to an object that serves

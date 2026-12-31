@@ -32,6 +32,8 @@ import (
 	s4wave_layout_world "github.com/s4wave/spacewave/sdk/layout/world"
 	s4wave_org "github.com/s4wave/spacewave/sdk/org"
 	s4wave_org_world "github.com/s4wave/spacewave/sdk/org/world"
+	s4wave_paper "github.com/s4wave/spacewave/sdk/paper"
+	s4wave_paper_world "github.com/s4wave/spacewave/sdk/paper/world"
 	s4wave_sandbox "github.com/s4wave/spacewave/sdk/sandbox"
 	s4wave_secret_world "github.com/s4wave/spacewave/sdk/secret/world"
 	s4wave_sshhost "github.com/s4wave/spacewave/sdk/sshhost"
@@ -80,6 +82,15 @@ func BuiltInRegistry() (*Registry, error) {
 		NewSchemaRefusalHandler(s4wave_device.ComputersDashboardTypeID, ClassificationExternalRef, "device dashboard payload is external and not admitted for rewrite"),
 		NewSchemaHandler(s4wave_terminal.TerminalTypeID, ClassificationRewrite, true, false, false, false, false, inspectTerminal, rewriteTerminal),
 		NewSchemaHandler(s4wave_camera.CameraTypeID, ClassificationRewrite, true, false, false, false, false, inspectCamera, rewriteCamera),
+		NewSchemaHandler(
+			s4wave_paper.PrinterTypeID, ClassificationRewrite, false, false, false, false, false,
+			inspectBody[s4wave_paper.Printer](nil), rewriteBody[s4wave_paper.Printer](nil),
+		),
+		NewSchemaHandler(
+			s4wave_paper.ScannerTypeID, ClassificationRewrite, false, false, false, false, false,
+			inspectBody[s4wave_paper.Scanner](nil), rewriteBody[s4wave_paper.Scanner](nil),
+		),
+		NewSchemaHandler(s4wave_paper.ConnectionTypeID, ClassificationRewrite, true, false, false, true, false, inspectBody(connectionKeys), rewriteBody(connectionKeys)),
 		NewSchemaHandler(s4wave_display.DisplayTypeID, ClassificationRewrite, true, false, false, false, false, inspectDisplay, rewriteDisplay),
 		NewSchemaHandler(s4wave_sshhost.SshHostTypeID, ClassificationRewrite, true, false, false, false, false, inspectSSHHost, rewriteSSHHost),
 		NewSchemaHandler(s4wave_appconnector.AppConnectorTypeID, ClassificationRewrite, true, false, false, false, false, inspectAppConnector, rewriteAppConnector),
@@ -111,6 +122,7 @@ var (
 	_ = s4wave_device_world.DeviceType
 	_ = s4wave_terminal_world.TerminalType
 	_ = s4wave_camera_world.CameraType
+	_ = s4wave_paper_world.PrinterType
 	_ = s4wave_display_world.DisplayType
 	_ = s4wave_sshhost_world.SshHostType
 	_ = s4wave_appconnector_world.AppConnectorType

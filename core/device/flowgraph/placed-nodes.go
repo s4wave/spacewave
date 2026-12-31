@@ -60,6 +60,7 @@ func readPlacedNodes(
 				FlowgraphKey: flowgraphKey,
 				NodeID:       nodeID,
 				Node:         node,
+				DeviceKey:    deviceKey,
 				DevicePeerID: devicePeerID,
 				EngineID:     engineID,
 				SpaceID:      spaceID,

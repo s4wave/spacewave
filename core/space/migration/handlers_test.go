@@ -32,6 +32,7 @@ import (
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 	s4wave_kv_world "github.com/s4wave/spacewave/sdk/kv/world"
 	s4wave_layout_world "github.com/s4wave/spacewave/sdk/layout/world"
+	s4wave_paper "github.com/s4wave/spacewave/sdk/paper"
 	s4wave_secret "github.com/s4wave/spacewave/sdk/secret"
 	s4wave_sshhost "github.com/s4wave/spacewave/sdk/sshhost"
 	s4wave_terminal "github.com/s4wave/spacewave/sdk/terminal"
@@ -78,6 +79,9 @@ func TestBuiltInHandlersDecodeAndSerializePopulatedWorldPayloads(t *testing.T) {
 		{"app-snapshot", s4wave_appconnector.AppSnapshotTypeID, s4wave_appconnector.NewAppSnapshotBlock()},
 		{"secret", s4wave_secret.SecretTypeID, s4wave_secret.NewSecretBlock()},
 		{"alarm", s4wave_alarm.AlarmTypeID, &s4wave_alarm.Alarm{Title: "disk"}},
+		{"printer", s4wave_paper.PrinterTypeID, s4wave_paper.NewPrinterBlock()},
+		{"scanner", s4wave_paper.ScannerTypeID, s4wave_paper.NewScannerBlock()},
+		{"connection", s4wave_paper.ConnectionTypeID, &s4wave_paper.Connection{DeviceObjectKey: "device", MachineObjectKey: "printer"}},
 	}
 	for _, fixture := range fixtures {
 		setObjectBlock(t, ctx, tb.WorldState, fixture.key, fixture.typeID, fixture.payload)

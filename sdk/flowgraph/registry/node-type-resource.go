@@ -133,14 +133,15 @@ func streamPluginNodeStatus(ctx, lifetime context.Context, ctrl controller.Contr
 func NewCompileRequest(node *s4wave_flowgraph.PlacedFlowgraphNode) *CompileRequest {
 	// Copy the placement and all remote connection identities.
 	req := &CompileRequest{
-		FlowgraphKey:   node.FlowgraphKey,
-		NodeId:         node.NodeID,
-		Node:           node.Node.CloneVT(),
-		DevicePeerId:   node.DevicePeerID,
-		EngineId:       node.EngineID,
-		SpaceId:        node.SpaceID,
-		LaunchApproval: node.LaunchApproval.CloneVT(),
-		Connections:    make([]*PlacedConnection, len(node.Connections)),
+		FlowgraphKey:    node.FlowgraphKey,
+		NodeId:          node.NodeID,
+		Node:            node.Node.CloneVT(),
+		DeviceObjectKey: node.DeviceKey,
+		DevicePeerId:    node.DevicePeerID,
+		EngineId:        node.EngineID,
+		SpaceId:         node.SpaceID,
+		LaunchApproval:  node.LaunchApproval.CloneVT(),
+		Connections:     make([]*PlacedConnection, len(node.Connections)),
 	}
 	for i, conn := range node.Connections {
 		req.Connections[i] = &PlacedConnection{
@@ -159,6 +160,7 @@ func (r *CompileRequest) PlacedNode() *s4wave_flowgraph.PlacedFlowgraphNode {
 		FlowgraphKey:   r.GetFlowgraphKey(),
 		NodeID:         r.GetNodeId(),
 		Node:           r.GetNode().CloneVT(),
+		DeviceKey:      r.GetDeviceObjectKey(),
 		DevicePeerID:   r.GetDevicePeerId(),
 		EngineID:       r.GetEngineId(),
 		SpaceID:        r.GetSpaceId(),
