@@ -399,10 +399,13 @@ func (e *crossSpaceBridgePluginEndpoint) OpenWorldView(
 		if engineRef != nil {
 			engineRef.Release()
 		}
+
+		// Read a revocation before canceling the lease for this failure.
+		revocation := context.Cause(leaseCtx)
 		e.svc.table.closeLease(leaseID)
 		cancelLease(nil)
-		if leaseCtx.Err() != nil {
-			return nil, context.Cause(leaseCtx)
+		if revocation != nil {
+			return nil, revocation
 		}
 		return nil, s4wave_space_bridge.NewError(
 			s4wave_space_bridge.ErrCodeTargetUnmounted,
