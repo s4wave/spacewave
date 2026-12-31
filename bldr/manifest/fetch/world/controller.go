@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
@@ -63,6 +64,8 @@ type manifestCollectionKey struct {
 type manifestCollection struct {
 	// key identifies the world collection.
 	key manifestCollectionKey
+	// reads records what the traversal reads, until promise resolves.
+	reads *world.ReadSet
 	// promise resolves after the graph traversal completes.
 	promise *promise.Promise[*manifestCollectionSnapshot]
 }
@@ -70,6 +73,8 @@ type manifestCollection struct {
 type manifestCollectionSnapshot struct {
 	// key identifies the world collection that produced this snapshot.
 	key manifestCollectionKey
+	// reads is what the collection read from the World.
+	reads *world.ReadSet
 	// manifests is immutable after collection completes.
 	manifests map[string][]*bldr_manifest_world.CollectedManifest
 	// manifestErrs records non-fatal unreadable manifests from collection.
@@ -128,7 +133,9 @@ func (c *Controller) HandleDirective(
 
 // collectManifests returns the immutable manifest map for the current World
 // sequence, configured object keys, and active FetchManifest ID union. One
-// controller-owned traversal serves all resolvers without tying it to a waiter.
+// controller-owned traversal serves all resolvers without tying it to a waiter,
+// and its reads join the watch loop running with ctx, so a change to what it
+// read wakes each of them.
 func (c *Controller) collectManifests(
 	ctx context.Context,
 	ws world.WorldState,
@@ -151,11 +158,13 @@ func (c *Controller) collectManifests(
 		if cached := c.collectionSnapshot; cached != nil && cached.key.equal(key) {
 			snapshot = cached
 			c.mtx.Unlock()
+			world.AddViewReads(ctx, snapshot.reads, time.Time{})
 		} else {
 			collection := c.collection
 			if collection == nil || !collection.key.equal(key) {
 				collection = &manifestCollection{
 					key:     key,
+					reads:   world.NewReadSet(),
 					promise: promise.NewPromise[*manifestCollectionSnapshot](),
 				}
 				c.collection = collection
@@ -163,7 +172,11 @@ func (c *Controller) collectManifests(
 			}
 			c.mtx.Unlock()
 
+			// A failed collection may succeed after a change to what it read.
 			snapshot, err = collection.promise.Await(ctx)
+			if ctx.Err() == nil {
+				world.AddViewReads(ctx, collection.reads, time.Time{})
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -232,7 +245,9 @@ func (c *Controller) collectManifestsAsync(
 	ws world.WorldState,
 	collection *manifestCollection,
 ) {
-	// Traverse the manifest graph for the collection's key.
+	// Traverse the manifest graph for the collection's key, recording the reads
+	// for every waiter instead of for the one that lent ws.
+	ws = collection.reads.Track(world.Untracked(ws))
 	manifests, manifestErrs, err := bldr_manifest_world.CollectStartupManifestsForManifestIDsResettingUnsupportedHash(
 		ctx,
 		c.le,
@@ -248,6 +263,7 @@ func (c *Controller) collectManifestsAsync(
 	}
 	snapshot := &manifestCollectionSnapshot{
 		key:          collection.key,
+		reads:        collection.reads,
 		manifests:    manifests,
 		manifestErrs: manifestErrs,
 	}
