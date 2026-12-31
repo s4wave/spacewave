@@ -7,6 +7,7 @@ import (
 
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
 	bldr_manifest_builder "github.com/s4wave/spacewave/bldr/manifest/builder"
+	bldr_platform "github.com/s4wave/spacewave/bldr/platform"
 	"github.com/sirupsen/logrus"
 )
 
@@ -88,5 +89,18 @@ func TestStartupCacheRejectsDifferentDeclaration(t *testing.T) {
 		if validate(change) == "" {
 			t.Errorf("reused the cached manifest after the %s changed", name)
 		}
+	}
+}
+
+// TestStartupCacheReusesPlatformIndependentOutput reuses the output of a bundler,
+// which it commits for no platform, in a build for one.
+func TestStartupCacheReusesPlatformIndependentOutput(t *testing.T) {
+	directory := t.TempDir()
+	writeSettledFile(t, filepath.Join(directory, "main.go"), "package main\n")
+	cached := buildStartupBuilderResult(t, directory, newTestBuilderControllerProto(t))
+	cached.GetManifest().GetMeta().PlatformId = bldr_platform.NewNonePlatform().GetPlatformID()
+	cached.ManifestRef.Meta = cached.GetManifest().GetMeta().CloneVT()
+	if _, builds := runStartupExecuteTest(t, directory, cached, true); builds != 0 {
+		t.Fatalf("compiler calls = %d, want 0", builds)
 	}
 }
