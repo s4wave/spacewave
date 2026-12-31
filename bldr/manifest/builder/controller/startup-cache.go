@@ -24,6 +24,7 @@ import (
 	bldr_manifest_build "github.com/s4wave/spacewave/bldr/manifest/build"
 	bldr_manifest_builder "github.com/s4wave/spacewave/bldr/manifest/builder"
 	bldr_manifest_world "github.com/s4wave/spacewave/bldr/manifest/world"
+	bldr_platform "github.com/s4wave/spacewave/bldr/platform"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
@@ -115,11 +116,15 @@ func (c *Controller) validateStartupBuilderResult(
 
 // matchesDeclaration reports whether conf requests a manifest that would carry
 // the metadata, dependencies and web packages of cached. The revision differs
-// with every build.
+// with every build. A bundler commits platform independent output for no
+// platform, whichever platform the request names.
 func matchesDeclaration(conf *bldr_manifest_builder.BuilderConfig, cached *bldr_manifest.Manifest) bool {
 	// Compare the metadata apart from the revision.
 	requested := conf.GetManifestMeta().CloneVT()
 	requested.Rev = cached.GetMeta().GetRev()
+	if cached.GetMeta().GetPlatformId() == bldr_platform.PlatformID_NONE {
+		requested.PlatformId = bldr_platform.PlatformID_NONE
+	}
 	if !requested.EqualVT(cached.GetMeta()) {
 		return false
 	}
