@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
+	bldr_manifest_builder "github.com/s4wave/spacewave/bldr/manifest/builder"
+	"github.com/sirupsen/logrus"
 )
 
 // TestStartupCacheRejectsDifferentBuildIdentity prevents cached development or
@@ -40,5 +42,51 @@ func TestStartupCacheRejectsDifferentBuildIdentity(t *testing.T) {
 				t.Fatal("compiler did not return the requested build identity")
 			}
 		})
+	}
+}
+
+// TestStartupCacheRejectsDifferentDeclaration changes what the project declares
+// about a manifest beside its sources. The manifest records it, so a cached one
+// must not stand in for the new declaration.
+func TestStartupCacheRejectsDifferentDeclaration(t *testing.T) {
+	// Validate a cached result against the declaration it was built from.
+	directory := t.TempDir()
+	writeSettledFile(t, filepath.Join(directory, "main.go"), "package main\n")
+	builder := newTestBuilderControllerProto(t)
+	validate := func(change func(*bldr_manifest_builder.BuilderConfig)) string {
+		t.Helper()
+		cached := buildStartupBuilderResult(t, directory, builder)
+		conf := &bldr_manifest_builder.BuilderConfig{
+			ManifestMeta: cached.GetManifest().GetMeta().CloneVT(),
+			SourcePath:   directory,
+		}
+		conf.ManifestMeta.Rev++
+		cached.Manifest.Deps = []string{"provider"}
+		conf.Deps = []string{"provider"}
+		change(conf)
+		ctrl := NewController(logrus.NewEntry(logrus.New()), nil, NewConfig(conf, builder, nil, false, cached))
+		result, err := ctrl.validateStartupBuilderResult(t.Context(), ctrl.le, &testStartupCacheBuilder{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.reason
+	}
+	testStartupCacheBuilderState.cacheSafe.Store(true)
+	if reason := validate(func(*bldr_manifest_builder.BuilderConfig) {}); reason != "" {
+		t.Fatalf("rejected its own declaration: %s", reason)
+	}
+
+	// Change each part.
+	for name, change := range map[string]func(*bldr_manifest_builder.BuilderConfig){
+		"deps":         func(c *bldr_manifest_builder.BuilderConfig) { c.Deps = []string{"other"} },
+		"web packages": func(c *bldr_manifest_builder.BuilderConfig) { c.WebPkgs = []*bldr_manifest.WebPkgAssets{{Path: "p"}} },
+		"description":  func(c *bldr_manifest_builder.BuilderConfig) { c.ManifestMeta.Description = "new" },
+		"background":   func(c *bldr_manifest_builder.BuilderConfig) { c.ManifestMeta.Background = true },
+		"node types":   func(c *bldr_manifest_builder.BuilderConfig) { c.ManifestMeta.NodeTypeIds = []string{"new"} },
+		"op types":     func(c *bldr_manifest_builder.BuilderConfig) { c.ManifestMeta.OpTypeIds = []string{"new"} },
+	} {
+		if validate(change) == "" {
+			t.Errorf("reused the cached manifest after the %s changed", name)
+		}
 	}
 }
