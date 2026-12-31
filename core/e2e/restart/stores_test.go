@@ -80,15 +80,24 @@ type stores struct {
 // interval and grace, so its upkeep runs beside the writes. The database has a
 // block cache of its own, which starts empty.
 func openStores(t *testing.T, path string, commits []string, gitDir string) *stores {
+	return openStoresWithGC(t, path, commits, gitDir, true)
+}
+
+// openStoresWithGC opens the database at path, running background GC only when
+// runGC is true so read-byte measurements do not count overlapping GC scans.
+func openStoresWithGC(t *testing.T, path string, commits []string, gitDir string, runGC bool) *stores {
 	// Open the World.
 	t.Helper()
 	ctx := t.Context()
-	tb, err := testbed.WithTestbedOptions(ctx, []db_testbed.Option{db_testbed.WithVolumeConfig(&volume_s4db.Config{
-		Path:         path,
-		CacheBytes:   32 << 20,
-		VolumeConfig: &volume_controller.Config{GcIntervalDur: "10ms"},
-		StoreConfig:  &store_kvtx.Config{CollectorFrees: true, CollectorGraceDur: "250ms"},
-	})}, nil)
+	volCfg := &volume_s4db.Config{
+		Path:       path,
+		CacheBytes: 32 << 20,
+	}
+	if runGC {
+		volCfg.VolumeConfig = &volume_controller.Config{GcIntervalDur: "10ms"}
+		volCfg.StoreConfig = &store_kvtx.Config{CollectorFrees: true, CollectorGraceDur: "250ms"}
+	}
+	tb, err := testbed.WithTestbedOptions(ctx, []db_testbed.Option{db_testbed.WithVolumeConfig(volCfg)}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -117,6 +117,9 @@ func (a *Agent) upload(ctx context.Context, out *events, oid string, size int64,
 		}
 
 		// Stream the file into the Store, reporting progress as it is read.
+		if size < 0 {
+			return ErrSizeMismatch
+		}
 		f, err := os.Open(path)
 		if err != nil {
 			return err

@@ -161,7 +161,7 @@ func measureReads(t *testing.T, count int) []readCost {
 			return h.Run(ctx, strings.NewReader("push "+commits[10*count]+":refs/heads/master\n\n"), io.Discard)
 		}},
 	} {
-		s := openStores(t, path, commits, gitDir)
+		s := openStoresWithGC(t, path, commits, gitDir, false)
 		ctx, counter := block.WithReadCounter(ctx)
 		start := fileReads(t)
 		if err := op.run(ctx, s); err != nil {
