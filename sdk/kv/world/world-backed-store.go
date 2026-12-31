@@ -38,18 +38,58 @@ type WorldBackedStore struct {
 	// guards it.
 	worldRoot *bucket.ObjectRef
 
-	// mtx guards tx.
+	// mtx guards tx, admitted and closed.
 	mtx sync.Mutex
 	// writeMtx serializes write transactions. A client holds it for the life of
 	// its write transaction, so every wait for it ends with the waiter's context.
 	writeMtx csync.Mutex
 	// tx is the open write transaction, if any.
 	tx *worldBackedTx
+	// admitted is set while a holder of writeMtx uses the inner store and stage.
+	admitted bool
+	// closed refuses new holders of writeMtx once Close ran. The admitted holder
+	// releases the stage when it leaves.
+	closed bool
 }
 
 // errRootCaptured is what captureCommittedRoot returns to end the inner commit
 // without publishing its root to readers.
 var errRootCaptured = errors.New("kv/store: root captured for the world operation")
+
+// admit takes writeMtx to use the inner store and stage, and returns the release
+// that gives them up. It returns ErrInvalidSnapshot once the store closed.
+func (s *WorldBackedStore) admit(ctx context.Context) (func(), error) {
+	// Wait for the current holder.
+	release, err := s.writeMtx.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	// Refuse a closed store, whose stage is gone.
+	s.mtx.Lock()
+	closed := s.closed
+	s.admitted = !closed
+	s.mtx.Unlock()
+	if closed {
+		release()
+		return nil, kvtx.ErrInvalidSnapshot
+	}
+
+	// Give up the hold, releasing what a Close left to it, before the next one.
+	return func() {
+		// End the hold, so a later Close releases the stage itself.
+		s.mtx.Lock()
+		s.admitted = false
+		closed := s.closed
+		s.mtx.Unlock()
+
+		// Release the stage of a store that closed meanwhile, then writeMtx.
+		if closed {
+			s.inner.ReleaseRoot(s.stage.Release)
+		}
+		release()
+	}, nil
+}
 
 // NewWorldBackedStore opens a KVTX store against a world object's current
 // root. The store stages its writes until it publishes the root that
@@ -124,13 +164,23 @@ func (s *WorldBackedStore) baseRoot(ref *bucket.ObjectRef) *bucket.ObjectRef {
 	return ref
 }
 
-// Close releases the root cursor and stage owned by the store.
+// Close releases the root cursor and stage owned by the store. A write
+// transaction still open, such as one waiting for its World operation when its
+// client disconnected, keeps both until it ends.
 func (s *WorldBackedStore) Close() {
-	if s == nil || s.stage == nil {
+	// Close the store once, leaving the release to an admitted holder.
+	if s == nil {
 		return
 	}
-	s.inner.ReleaseRoot(s.stage.Release)
-	s.stage = nil
+	s.mtx.Lock()
+	idle := !s.closed && !s.admitted
+	s.closed = true
+	s.mtx.Unlock()
+
+	// Release an idle store now. Open readers finish on their own snapshots.
+	if idle {
+		s.inner.ReleaseRoot(s.stage.Release)
+	}
 }
 
 // WatchPrefix streams current key/value snapshots for a prefix after world commits.
@@ -248,7 +298,7 @@ func (s *WorldBackedStore) scanWatchPrefix(
 	limits kvtx.WatchLimits,
 ) ([]kvtx.WatchEntry, *bucket.ObjectRef, error) {
 	// Refresh the block root and open a read transaction between writes.
-	release, err := s.writeMtx.Lock(ctx)
+	release, err := s.admit(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -329,7 +379,7 @@ func (s *WorldBackedStore) NewTransaction(ctx context.Context, write bool) (kvtx
 	}
 
 	// Wait for the current writer, then leave a stage the World retired.
-	release, err := s.writeMtx.Lock(ctx)
+	release, err := s.admit(ctx)
 	if err != nil {
 		return nil, err
 	}
