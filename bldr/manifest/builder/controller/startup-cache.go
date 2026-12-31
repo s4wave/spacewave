@@ -70,13 +70,10 @@ func (c *Controller) validateStartupBuilderResult(
 		}, nil
 	}
 
-	// Source identity alone cannot make another build type or platform reusable.
-	requested := c.c.GetBuilderConfig().GetManifestMeta()
-	cached := startupBuilderResult.GetManifest().GetMeta()
-	if requested.GetManifestId() != cached.GetManifestId() ||
-		requested.GetBuildType() != cached.GetBuildType() ||
-		requested.GetPlatformId() != cached.GetPlatformId() {
-		return &startupValidationResult{reason: "startup manifest build identity changed"}, nil
+	// The manifest records these beside its sources, so source identity alone
+	// cannot make a result for another declaration reusable.
+	if !matchesDeclaration(c.c.GetBuilderConfig(), startupBuilderResult.GetManifest()) {
+		return &startupValidationResult{reason: "startup manifest declaration changed"}, nil
 	}
 
 	// Validate source files and controller inputs before checking stored output.
@@ -114,6 +111,22 @@ func (c *Controller) validateStartupBuilderResult(
 		builderResult:  startupBuilderResult.CloneVT(),
 		subManifestIDs: subManifestIDs,
 	}, nil
+}
+
+// matchesDeclaration reports whether conf requests a manifest that would carry
+// the metadata, dependencies and web packages of cached. The revision differs
+// with every build.
+func matchesDeclaration(conf *bldr_manifest_builder.BuilderConfig, cached *bldr_manifest.Manifest) bool {
+	// Compare the metadata apart from the revision.
+	requested := conf.GetManifestMeta().CloneVT()
+	requested.Rev = cached.GetMeta().GetRev()
+	if !requested.EqualVT(cached.GetMeta()) {
+		return false
+	}
+
+	// Compare what CommitManifest copies from the request.
+	return slices.Equal(conf.GetDeps(), cached.GetDeps()) &&
+		slices.EqualFunc(conf.GetWebPkgs(), cached.GetWebPkgs(), (*bldr_manifest.WebPkgAssets).EqualVT)
 }
 
 // validateStartupManifestAvailability verifies the cached manifest DAG is
