@@ -145,94 +145,147 @@ func readRun(ctx context.Context, ws world.WorldState, runKey string) (
 	return obj, run, graph, err
 }
 
-// route marks each completed activation done and delivers its chosen output
-// along the chosen port's connections, committing it to the object sinks they
-// reach in the same transaction. A failed activation, or one a sink refuses,
-// requeues its inputs
-// and pauses the run at its Step. Either way, the live inputs the activation
-// never acknowledged return to the arrivals with their keys, so the next
-// readiness pass starts a successor that receives them. A standing run then
-// drops the activations it routed, keeping the newest of each Step in Settled:
-// their Tasks and the Job keep the record, so the run holds only the activations
-// still running and at most one settled activation per Step.
+// completion is how one activation ended. An ordinary Step's own Task and the
+// last Task of a composite Step's child run both report one, and finish applies
+// the same rule to each.
+type completion struct {
+	// port is the output port the Step chose, empty after a failure.
+	port string
+	// task is the completed Task whose output leaves port, nil after a failure.
+	task *forge_task.Task
+	// taskKey is the key of task.
+	taskKey string
+	// outputName is the output of task that leaves port. It differs from port
+	// when a child run's output is renamed.
+	outputName string
+	// spend is what the activation reported.
+	spend uint64
+	// failure says why the Step failed, empty after a success.
+	failure string
+}
+
+// route finishes each activation that ended since the last advance. A standing
+// run then drops the activations it routed, keeping the newest of each Step in
+// Settled: their Tasks and the Job keep the record, so the run holds only the
+// activations still running and at most one settled activation per Step.
 func (r *runner) route(ctx context.Context) error {
 	if r.run.GetStanding() {
 		defer r.dropSettled()
 	}
 	for _, activation := range r.run.GetActivations() {
-		// Skip routed activations and advance nested composite child runs.
+		// Skip routed activations.
 		if activation.GetDone() {
 			continue
 		}
+
+		// Read how the activation ended, advancing a composite Step's child
+		// run first. A nil completion is still running.
+		complete := r.taskCompletion
 		if activation.GetChildRunKey() != "" {
-			if err := r.routeComposite(ctx, activation); err != nil {
-				return err
-			}
-			continue
+			complete = r.childCompletion
 		}
-		task, err := forge_task.LookupTaskBody(ctx, r.ws, activation.GetTaskKey())
+		end, err := complete(ctx, activation)
 		if err != nil {
 			return err
 		}
-		if !task.IsComplete() {
+		if end == nil {
 			continue
 		}
-
-		// Read the outcome. A Step failure leaves the inputs for a
-		// resume.
-		port, spend, failure, err := r.outcome(ctx, activation.GetNodeId(), task)
-		if err != nil {
+		if err := r.finish(ctx, activation, end); err != nil {
 			return err
 		}
-
-		// Resolve the routing key before committing a successful outcome.
-		key := activation.GetKey()
-		if failure == "" {
-			key, failure, err = r.routingKey(ctx, task, key)
-			if err != nil {
-				return err
-			}
-		}
-		if failure == "" {
-			failure, err = r.commitSinks(ctx, activation.GetNodeId(), port, task)
-			if err != nil {
-				return err
-			}
-		}
-		// Mark the completed activation done and retire its one-shot Task so
-		// workers drop keypair demand while keeping its body and outputs.
-		activation.Done = true
-		if err := forge_task.RetireTask(ctx, r.ws, activation.GetTaskKey(), ""); err != nil {
-			return err
-		}
-		if failure != "" {
-			if r.graph.GetNodes()[activation.GetNodeId()].GetStep().IsEffectful() {
-				activation.Receipt = s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNKNOWN
-			}
-			routed, err := r.routeFailure(ctx, activation, failure)
-			if err != nil {
-				return err
-			}
-			if routed {
-				r.returnInbox(activation)
-				continue
-			}
-			r.run.Arrivals = append(r.run.Arrivals, activation.GetInputs()...)
-			r.returnInbox(activation)
-			r.pauseBranchWithReceipt(activation.GetNodeId(), activation.GetKey(), "", failure, activation.GetReceipt())
-			continue
-		}
-		r.returnInbox(activation)
-
-		// Record the confirmed receipt, capture provenance, spend, and chosen output.
-		activation.Receipt = s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_CONFIRMED
-		activation.Output = port
-		r.clearStaleNode(activation.GetNodeId())
-		r.recordCapture(activation, port)
-		r.visits(activation.GetNodeId()).Spend += spend
-		r.deliver(activation.GetNodeId(), port, activation.GetTaskKey(), key)
 	}
 	return nil
+}
+
+// finish marks an ended activation done and delivers its chosen output along
+// the chosen port's connections, committing it to the object sinks they reach
+// in the same transaction. A failed activation, or one a sink refuses, requeues
+// its inputs and pauses the run at its Step, unless its failure port takes the
+// failure. Either way the live inputs the activation never acknowledged return
+// to the arrivals with their keys, so the next readiness pass starts a successor
+// that receives them.
+func (r *runner) finish(ctx context.Context, activation *s4wave_flowgraph.FlowgraphActivation, end *completion) error {
+	// Resolve the routing key and commit the sinks of a successful outcome.
+	nodeID, key, failure := activation.GetNodeId(), activation.GetKey(), end.failure
+	var err error
+	if failure == "" {
+		key, failure, err = r.routingKey(ctx, end.task, key)
+		if err != nil {
+			return err
+		}
+	}
+	if failure == "" {
+		failure, err = r.commitSinks(ctx, nodeID, end)
+		if err != nil {
+			return err
+		}
+	}
+
+	// Mark the activation done and retire its one-shot Task so workers drop
+	// keypair demand while keeping its body and outputs. A child run retires
+	// its own Tasks.
+	activation.Done = true
+	if taskKey := activation.GetTaskKey(); taskKey != "" {
+		if err := forge_task.RetireTask(ctx, r.ws, taskKey, ""); err != nil {
+			return err
+		}
+	}
+
+	// Route a failure through failure_port, or requeue the inputs and pause.
+	if failure != "" {
+		effect, err := resolveStepEffectiveEffect(ctx, r.ws, r.graph.GetNodes()[nodeID].GetStep(), nil)
+		if err != nil {
+			return err
+		}
+		if effect != nil {
+			activation.Receipt = s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNKNOWN
+		}
+		routed, err := r.routeFailure(ctx, activation, failure)
+		if err != nil {
+			return err
+		}
+		if !routed {
+			r.run.Arrivals = append(r.run.Arrivals, activation.GetInputs()...)
+			r.pauseBranchWithReceipt(nodeID, activation.GetKey(), "", failure, activation.GetReceipt())
+		}
+		r.returnInbox(activation)
+		return nil
+	}
+	r.returnInbox(activation)
+
+	// Record the confirmed receipt, capture provenance and spend, then deliver.
+	activation.Receipt = s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_CONFIRMED
+	activation.Output = end.port
+	r.clearStaleNode(nodeID)
+	r.recordCapture(activation, end)
+	r.visits(nodeID).Spend += end.spend
+	r.deliver(nodeID, end, key)
+	return nil
+}
+
+// taskCompletion reads how an ordinary Step's activation ended, or nil while
+// its Task runs.
+func (r *runner) taskCompletion(ctx context.Context, activation *s4wave_flowgraph.FlowgraphActivation) (*completion, error) {
+	// Wait for the Task.
+	task, err := forge_task.LookupTaskBody(ctx, r.ws, activation.GetTaskKey())
+	if err != nil || !task.IsComplete() {
+		return nil, err
+	}
+
+	// Read the outcome. A Step failure leaves the inputs for a resume.
+	port, spend, failure, err := r.outcome(ctx, activation.GetNodeId(), task)
+	if err != nil {
+		return nil, err
+	}
+	return &completion{
+		port:       port,
+		task:       task,
+		taskKey:    activation.GetTaskKey(),
+		outputName: port,
+		spend:      spend,
+		failure:    failure,
+	}, nil
 }
 
 // outcome reads the output port a completed activation chose and the spend it
@@ -291,23 +344,17 @@ func (r *runner) readSpend(ctx context.Context, output *forge_value.Value) (uint
 	return spend, "", nil
 }
 
-// deliver queues an output for each Step input connected to a node's port, in
-// connection ID order, so a port with several connections forks the run.
-func (r *runner) deliver(nodeID, port, taskKey, key string) {
-	r.deliverOutput(nodeID, port, taskKey, port, key)
-}
-
-// deliverOutput queues a Task's outputName for each Step input connected to
-// nodeID's port, allowing composite Steps to forward a child Task's output
-// even when its port name differs from the parent node's output port name.
-func (r *runner) deliverOutput(nodeID, port, taskKey, outputName, key string) {
+// deliver queues a completed output for each Step input connected to the node's
+// chosen port, in connection ID order, so a port with several connections forks
+// the run.
+func (r *runner) deliver(nodeID string, end *completion, key string) {
 	for _, connection := range outgoing(r.graph, nodeID) {
-		if connection.GetOutputPort() != port {
+		if connection.GetOutputPort() != end.port {
 			continue
 		}
 		arrival := newArrival(connection, key)
 		arrival.Source = &s4wave_flowgraph.FlowgraphArrival_TaskOutput{
-			TaskOutput: &s4wave_flowgraph.FlowgraphTaskOutput{TaskKey: taskKey, OutputName: outputName},
+			TaskOutput: &s4wave_flowgraph.FlowgraphTaskOutput{TaskKey: end.taskKey, OutputName: end.outputName},
 		}
 		r.run.Arrivals = append(r.run.Arrivals, arrival)
 	}
@@ -324,34 +371,28 @@ func newArrival(connection *s4wave_flowgraph.FlowgraphConnection, key string) *s
 	}
 }
 
-// commitSinks writes the output a completed activation chose on port as the
-// state of each object sink the port feeds. It runs in the transaction that
-// routes the activation, so a sink's object changes exactly when the
-// activation routes, and once. A sink whose object exists without the sink's
-// type belongs to another writer: failure identifies the object and no sink
-// is written, so the run pauses at the Step with its inputs kept. A missing
-// object is created with the sink's type. ObjectSink.tla models the rule.
-func (r *runner) commitSinks(ctx context.Context, nodeID, port string, task *forge_task.Task) (string, error) {
-	return r.commitSinksOutput(ctx, nodeID, port, task, port)
-}
-
-// commitSinksOutput writes task's outputName to each object sink connected to
-// nodeID's port.
-func (r *runner) commitSinksOutput(ctx context.Context, nodeID, port string, task *forge_task.Task, outputName string) (string, error) {
+// commitSinks writes the output a completed activation chose as the state of
+// each object sink its port feeds. It runs in the transaction that routes the
+// activation, so a sink's object changes exactly when the activation routes, and
+// once. A sink whose object exists without the sink's type belongs to another
+// writer: failure identifies the object and no sink is written, so the run
+// pauses at the Step with its inputs kept. A missing object is created with the
+// sink's type. ObjectSink.tla models the rule.
+func (r *runner) commitSinks(ctx context.Context, nodeID string, end *completion) (string, error) {
 	// Find the sinks the port feeds.
-	sinks := feedsSinks(r.graph, nodeID, port)
+	sinks := feedsSinks(r.graph, nodeID, end.port)
 	if len(sinks) == 0 {
 		return "", nil
 	}
 
 	// Resolve the chosen value.
-	output, _ := task.GetValueSet().LookupOutput(outputName)
+	output, _ := end.task.GetValueSet().LookupOutput(end.outputName)
 	ref, err := output.ToBucketRef()
 	if err != nil {
 		return "", err
 	}
 	if ref.GetRootRef().GetEmpty() {
-		return "output " + port + " feeds an object sink but holds no value", nil
+		return "output " + end.port + " feeds an object sink but holds no value", nil
 	}
 
 	// Check every sink's object before writing any, so a refusal writes none.
@@ -1108,7 +1149,7 @@ func (r *runner) routeFailure(ctx context.Context, activation *s4wave_flowgraph.
 		arrival.Source = &s4wave_flowgraph.FlowgraphArrival_Event{
 			Event: &s4wave_flowgraph.FlowgraphEvent{
 				ObjectKey: failKey,
-				EventId:   activation.GetTaskKey(),
+				EventId:   baseKey,
 				Port:      failurePort,
 			},
 		}
@@ -1153,7 +1194,7 @@ func (r *runner) clearStaleNode(nodeID string) {
 
 // recordCapture records the capture timestamp and source on both activation
 // and r.run.Captures when activation completed a capture Step.
-func (r *runner) recordCapture(activation *s4wave_flowgraph.FlowgraphActivation, port string) {
+func (r *runner) recordCapture(activation *s4wave_flowgraph.FlowgraphActivation, end *completion) {
 	// Skip Steps that are not declared as captures.
 	nodeID := activation.GetNodeId()
 	if !r.graph.GetNodes()[nodeID].GetStep().IsCapture() {
@@ -1164,8 +1205,8 @@ func (r *runner) recordCapture(activation *s4wave_flowgraph.FlowgraphActivation,
 	rec := &s4wave_flowgraph.FlowgraphCaptureRecord{
 		CapturedAt:         timestamp.Now(),
 		Source:             captureSource(r.graph, nodeID, activation.GetInputs()),
-		TaskKey:            activation.GetTaskKey(),
-		OutputPort:         port,
+		TaskKey:            end.taskKey,
+		OutputPort:         end.port,
 		FlowgraphRevision:  activation.GetFlowgraphRevision(),
 		PreparedRevisionId: activation.GetPreparedRevisionId(),
 		Attempt:            activation.GetAttempt(),

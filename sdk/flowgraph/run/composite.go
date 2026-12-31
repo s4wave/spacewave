@@ -97,95 +97,81 @@ func (r *runner) activateComposite(
 	return nil
 }
 
-// routeComposite advances an active composite Step's child run and routes its
-// terminal output (or failure/pause) back into the parent run once settled.
-func (r *runner) routeComposite(ctx context.Context, activation *s4wave_flowgraph.FlowgraphActivation) error {
+// childCompletion advances a composite Step's child run and reads how it ended,
+// or nil while it runs, waits at a closed gate, or is held by its owner.
+func (r *runner) childCompletion(ctx context.Context, activation *s4wave_flowgraph.FlowgraphActivation) (*completion, error) {
 	// Advance the child run and inspect its settled state.
 	childRunKey := activation.GetChildRunKey()
 	if _, err := advance(ctx, r.ws, childRunKey); err != nil {
-		return err
+		return nil, err
 	}
-	childObj, childRun, childGraph, err := readRun(ctx, r.ws, childRunKey)
-	defer world.ReleaseObjectState(childObj)
+	childObj, childRun, err := readRunBody(ctx, r.ws, childRunKey)
+	world.ReleaseObjectState(childObj)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if childRun.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING {
-		return nil
+		return nil, nil
 	}
 	if childRun.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED && (isGateOnlyPause(childRun) || childRun.GetPause().IsActive()) {
-		return nil
+		return nil, nil
 	}
 
-	// Determine the composite outcome: failure on pause/cancel, or terminal output on complete.
-	var (
-		outPort      string
-		childTaskKey string
-		childOutPort string
-		failure      string
-	)
+	// Follow the output of a complete child to its Task. A paused or cancelled
+	// child is a failure.
+	nodeID, end := activation.GetNodeId(), &completion{}
 	switch childRun.GetState() {
 	case s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_COMPLETE:
-		outPort, childTaskKey, childOutPort, failure = compositeOutcome(
-			r.graph.GetNodes()[activation.GetNodeId()],
-			childGraph,
-			childRun,
-		)
+		end, err = childOutput(ctx, r.ws, childRunKey, outputPorts(r.graph.GetNodes()[nodeID]))
+		if err != nil {
+			return nil, err
+		}
 	case s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED:
-		failure = formatCompositeFailure(activation.GetNodeId(), childRun.GetFlowgraphKey(), childRun, "paused")
+		end.failure = formatCompositeFailure(nodeID, childRun.GetFlowgraphKey(), childRun, "paused")
 	case s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_CANCELLED:
-		failure = formatCompositeFailure(activation.GetNodeId(), childRun.GetFlowgraphKey(), childRun, "cancelled")
+		end.failure = formatCompositeFailure(nodeID, childRun.GetFlowgraphKey(), childRun, "cancelled")
 	default:
-		failure = "composite run ended in state " + childRun.GetState().String()
+		end.failure = "composite run ended in state " + childRun.GetState().String()
 	}
 
-	// Commit any object sinks wired to the composite node's chosen output port.
-	if failure == "" && childTaskKey != "" {
-		childTask, err := forge_task.LookupTaskBody(ctx, r.ws, childTaskKey)
-		if err != nil {
-			return err
-		}
-		failure, err = r.commitSinksOutput(ctx, activation.GetNodeId(), outPort, childTask, childOutPort)
-		if err != nil {
-			return err
-		}
+	// Charge what the child's Steps spent to the composite Step.
+	for _, visits := range childRun.GetVisits() {
+		end.spend += visits.GetSpend()
 	}
+	return end, nil
+}
 
-	// Route failure through failure_port or pause this branch; otherwise deliver output.
-	activation.Done = true
+// childOutput finds the output of a complete child run that leaves one of the
+// composite Step's output ports, and the Task that produced it. A child that
+// ended in a composite Step of its own is followed into that Step's child run.
+func childOutput(ctx context.Context, ws world.WorldState, childRunKey string, ports []string) (*completion, error) {
+	// Match the child's terminal output to one of the ports.
+	obj, run, graph, err := readRun(ctx, ws, childRunKey)
+	world.ReleaseObjectState(obj)
+	if err != nil {
+		return nil, err
+	}
+	port, terminal, failure := compositeOutcome(ports, graph, run)
 	if failure != "" {
-		if r.graph.GetNodes()[activation.GetNodeId()].GetStep().IsEffectful() {
-			activation.Receipt = s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNKNOWN
-		}
-		routed, err := r.routeFailure(ctx, activation, failure)
+		return &completion{failure: failure}, nil
+	}
+
+	// Follow the port a nested composite Step chose, and rename its output.
+	if nested := terminal.GetChildRunKey(); nested != "" {
+		end, err := childOutput(ctx, ws, nested, []string{terminal.GetOutput()})
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if routed {
-			r.returnInbox(activation)
-			return nil
-		}
-		r.run.Arrivals = append(r.run.Arrivals, activation.GetInputs()...)
-		r.returnInbox(activation)
-		r.pauseBranchWithReceipt(activation.GetNodeId(), activation.GetKey(), "", failure, activation.GetReceipt())
-		return nil
+		end.port = port
+		return end, nil
 	}
-	r.returnInbox(activation)
 
-	// Accumulate child run spend and record the confirmed outcome and capture.
-	var childSpend uint64
-	for _, v := range childRun.GetVisits() {
-		childSpend += v.GetSpend()
+	// Read the Task that produced the value.
+	task, err := forge_task.LookupTaskBody(ctx, ws, terminal.GetTaskKey())
+	if err != nil {
+		return nil, err
 	}
-	activation.Receipt = s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_CONFIRMED
-	activation.Output = outPort
-	r.clearStaleNode(activation.GetNodeId())
-	r.recordCapture(activation, outPort)
-
-	// Charge spend to the composite Step and forward the child output downstream.
-	r.visits(activation.GetNodeId()).Spend += childSpend
-	r.deliverOutput(activation.GetNodeId(), outPort, childTaskKey, childOutPort, activation.GetKey())
-	return nil
+	return &completion{port: port, task: task, taskKey: terminal.GetTaskKey(), outputName: terminal.GetOutput()}, nil
 }
 
 // mapCompositeInputs translates parent arrivals on a composite Step's input
@@ -223,53 +209,49 @@ func mapCompositeInputs(
 	return mapped
 }
 
-// compositeOutcome selects the parent output port and backing child Task output
-// from a completed child FlowgraphRun.
+// compositeOutcome selects the one of the parent's output ports that a completed
+// child FlowgraphRun chose and the child activation that produced its value.
 func compositeOutcome(
-	parentNode *s4wave_flowgraph.FlowgraphNode,
+	parentPorts []string,
 	childGraph *s4wave_flowgraph.Flowgraph,
 	childRun *s4wave_flowgraph.FlowgraphRun,
-) (parentPort, childTaskKey, childOutPort, failure string) {
+) (parentPort string, terminal *s4wave_flowgraph.FlowgraphActivation, failure string) {
 	// Collect terminal child activations whose chosen output has no outgoing Step wire.
-	type terminal struct {
-		taskKey string
-		port    string
-	}
-	var terminals []terminal
+	var terminals []*s4wave_flowgraph.FlowgraphActivation
 	for _, act := range childRun.GetActivations() {
 		if !act.GetDone() || act.GetOutput() == "" {
 			continue
 		}
-		hasOutgoing := false
-		for _, conn := range outgoing(childGraph, act.GetNodeId()) {
-			if conn.GetOutputPort() == act.GetOutput() {
-				hasOutgoing = true
-				break
-			}
-		}
-		if !hasOutgoing {
-			terminals = append(terminals, terminal{taskKey: act.GetTaskKey(), port: act.GetOutput()})
+		if !slices.ContainsFunc(outgoing(childGraph, act.GetNodeId()), func(conn *s4wave_flowgraph.FlowgraphConnection) bool {
+			return conn.GetOutputPort() == act.GetOutput()
+		}) {
+			terminals = append(terminals, act)
 		}
 	}
 
-	// Match a terminal output by name against the parent node's declared output ports.
-	for _, t := range terminals {
-		if p := parentNode.FindPort(t.port); p != nil && p.GetDirection() == s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT {
-			return t.port, t.taskKey, t.port, ""
+	// Match a terminal output by name against the parent's output ports.
+	for _, act := range terminals {
+		if slices.Contains(parentPorts, act.GetOutput()) {
+			return act.GetOutput(), act, ""
 		}
 	}
 
 	// Fall back to mapping a single terminal output to a single declared parent output port.
-	var parentOuts []string
-	for _, p := range parentNode.GetPorts() {
+	if len(terminals) == 1 && len(parentPorts) == 1 {
+		return parentPorts[0], terminals[0], ""
+	}
+	return "", nil, "composite run produced no output matching a declared output port"
+}
+
+// outputPorts returns the names of the output ports declared on node.
+func outputPorts(node *s4wave_flowgraph.FlowgraphNode) []string {
+	var ports []string
+	for _, p := range node.GetPorts() {
 		if p.GetDirection() == s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT {
-			parentOuts = append(parentOuts, p.GetName())
+			ports = append(ports, p.GetName())
 		}
 	}
-	if len(terminals) == 1 && len(parentOuts) == 1 {
-		return parentOuts[0], terminals[0].taskKey, terminals[0].port, ""
-	}
-	return "", "", "", "composite run produced no output matching a declared output port"
+	return ports
 }
 
 // newChildRunKey allocates an unused nested child run key under r.runKey.

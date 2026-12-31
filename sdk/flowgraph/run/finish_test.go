@@ -1,0 +1,505 @@
+package flowgraph_run
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"maps"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/blob"
+	"github.com/s4wave/spacewave/db/world"
+	world_types "github.com/s4wave/spacewave/db/world/types"
+	forge_cluster "github.com/s4wave/spacewave/forge/cluster"
+	forge_lib_util_presence "github.com/s4wave/spacewave/forge/lib/util/presence"
+	forge_target "github.com/s4wave/spacewave/forge/target"
+	target_json "github.com/s4wave/spacewave/forge/target/json"
+	forge_task "github.com/s4wave/spacewave/forge/task"
+	"github.com/s4wave/spacewave/forge/testbed"
+	forge_value "github.com/s4wave/spacewave/forge/value"
+	forge_world "github.com/s4wave/spacewave/forge/world"
+	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
+)
+
+const (
+	// finishRunKey is the run a finishEnv drives.
+	finishRunKey = "flowgraph-run/finish"
+	// finishClusterKey is the Cluster its Jobs belong to. It has no Worker, so
+	// each test completes the Tasks itself.
+	finishClusterKey = "cluster/finish"
+	// finishSinkType is the World type of the test's object sinks.
+	finishSinkType = "test/state"
+)
+
+// finishEnv advances a run by hand and completes its Tasks with chosen outputs.
+type finishEnv struct {
+	*testing.T
+	ctx context.Context
+	tb  *testbed.Testbed
+	// target is a valid Target for every ordinary Step.
+	target *forge_target.Target
+}
+
+// newFinishEnv starts a World with a Cluster and no Worker.
+func newFinishEnv(t *testing.T) *finishEnv {
+	// Start the testbed with the Forge operations.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	t.Cleanup(cancel)
+	tb, err := testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tb.Release)
+	tb.StaticResolver.AddFactory(forge_lib_util_presence.NewFactory(tb.Bus))
+	opc := world.NewLookupOpController("forge-ops", tb.EngineID, world.NewSchema(forge_world.Types).LookupOp)
+	releaseOps, err := tb.Bus.AddController(ctx, opc, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(releaseOps)
+
+	// Create the Cluster and resolve one Target.
+	sender := tb.Volume.GetPeerID()
+	if _, _, err := forge_cluster.CreateCluster(ctx, tb.WorldState, finishClusterKey, "finish", sender, sender); err != nil {
+		t.Fatal(err)
+	}
+	target, err := target_json.ResolveYAML(ctx, tb.Bus, []byte(`
+outputs:
+  - name: "out"
+    outputType: OutputType_EXEC
+    execOutput: "out"
+exec:
+  controller:
+    id: forge/lib/util/presence
+    config:
+      path: "/nonexistent"
+      presentOutput: "out"
+      absentOutput: "out"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &finishEnv{T: t, ctx: ctx, tb: tb, target: target}
+}
+
+// exec runs fn in one write transaction.
+func (e *finishEnv) exec(fn func(ctx context.Context, tx world.WorldState) error) {
+	e.Helper()
+	if err := world.ExecTransaction(e.ctx, e.tb.Engine, true, fn); err != nil {
+		e.Fatal(err)
+	}
+}
+
+// graph creates a Flowgraph.
+func (e *finishEnv) graph(key string, nodes map[string]*s4wave_flowgraph.FlowgraphNode, connections map[string]*s4wave_flowgraph.FlowgraphConnection) {
+	e.Helper()
+	e.exec(func(ctx context.Context, tx world.WorldState) error {
+		op := &s4wave_flowgraph.CreateFlowgraphOp{ObjectKey: key, Name: key}
+		if _, err := op.ApplyWorldOp(ctx, nil, tx, e.tb.Volume.GetPeerID()); err != nil {
+			return err
+		}
+		_, err := s4wave_flowgraph.UpdateFlowgraph(ctx, tx, key, &s4wave_flowgraph.UpdateFlowgraphRequest{SetNodes: nodes, SetConnections: connections})
+		return err
+	})
+}
+
+// step builds a Step running the shared Target.
+func (e *finishEnv) step(inputs, outputs []string) *s4wave_flowgraph.FlowgraphNode {
+	return finishNode(&s4wave_flowgraph.FlowgraphStep{Target: e.target.CloneVT()}, inputs, outputs)
+}
+
+// finishNode builds a Step node with activation ports.
+func finishNode(step *s4wave_flowgraph.FlowgraphStep, inputs, outputs []string) *s4wave_flowgraph.FlowgraphNode {
+	node := &s4wave_flowgraph.FlowgraphNode{
+		TypeId:       s4wave_flowgraph.StepNodeTypeID,
+		StepPresence: &s4wave_flowgraph.FlowgraphNode_Step{Step: step},
+	}
+	for _, name := range inputs {
+		node.Ports = append(node.Ports, finishPort(name, s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_INPUT))
+	}
+	for _, name := range outputs {
+		node.Ports = append(node.Ports, finishPort(name, s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT))
+	}
+	return node
+}
+
+// finishPort builds an activation port.
+func finishPort(name string, direction s4wave_flowgraph.FlowgraphPortDirection) *s4wave_flowgraph.FlowgraphPort {
+	return &s4wave_flowgraph.FlowgraphPort{Name: name, Direction: direction, TypeId: "activation"}
+}
+
+// finishSink builds an object sink.
+func finishSink(objectKey string) *s4wave_flowgraph.FlowgraphNode {
+	return &s4wave_flowgraph.FlowgraphNode{
+		TypeId:     s4wave_flowgraph.ObjectSinkNodeTypeID,
+		ObjectKey:  objectKey,
+		Parameters: map[string]string{s4wave_flowgraph.ObjectSinkTypeParameter: finishSinkType},
+		Ports:      []*s4wave_flowgraph.FlowgraphPort{finishPort("state", s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_INPUT)},
+	}
+}
+
+// finishConnect builds a connection.
+func finishConnect(outputNode, outputPort, inputNode, inputPort string) *s4wave_flowgraph.FlowgraphConnection {
+	return &s4wave_flowgraph.FlowgraphConnection{OutputNode: outputNode, OutputPort: outputPort, InputNode: inputNode, InputPort: inputPort}
+}
+
+// advance advances the run once in its own transaction.
+func (e *finishEnv) advance() error {
+	return world.ExecTransaction(e.ctx, e.tb.Engine, true, func(ctx context.Context, tx world.WorldState) error {
+		_, err := advance(ctx, tx, finishRunKey)
+		return err
+	})
+}
+
+// mustAdvance advances the run and fails the test on a World error.
+func (e *finishEnv) mustAdvance() {
+	e.Helper()
+	if err := e.advance(); err != nil {
+		e.Fatal(err)
+	}
+}
+
+// readRun reads a run.
+func (e *finishEnv) readRun(key string) *s4wave_flowgraph.FlowgraphRun {
+	e.Helper()
+	run, _, err := s4wave_flowgraph.ReadFlowgraphRun(e.ctx, e.tb.WorldState, key)
+	if err != nil {
+		e.Fatal(err)
+	}
+	return run
+}
+
+// runningTask returns the one running Task, inside any child run.
+func (e *finishEnv) runningTask() string {
+	e.Helper()
+	var keys []string
+	e.exec(func(ctx context.Context, tx world.WorldState) error {
+		obj, run, graph, err := readRun(ctx, tx, finishRunKey)
+		defer world.ReleaseObjectState(obj)
+		if err != nil {
+			return err
+		}
+		keys, err = (&runner{runKey: finishRunKey, ws: tx, graph: graph, run: run}).running(ctx)
+		return err
+	})
+	if len(keys) != 1 {
+		e.Fatalf("running Tasks = %v, want one", keys)
+	}
+	return keys[0]
+}
+
+// complete completes a Task with a blob per output. A nil blob refers to a
+// block that is not stored.
+func (e *finishEnv) complete(taskKey string, outputs map[string][]byte) {
+	e.Helper()
+	e.exec(func(ctx context.Context, tx world.WorldState) error {
+		// Store each output's blob, or refer to an absent block.
+		var values forge_value.ValueSlice
+		for _, name := range slices.Sorted(maps.Keys(outputs)) {
+			data := outputs[name]
+			if data == nil {
+				ref, err := block.BuildBlockRef([]byte("absent "+name), nil)
+				if err != nil {
+					return err
+				}
+				values = append(values, forge_value.NewValueWithBlockRef(name, ref))
+				continue
+			}
+			ref, err := world.AccessObject(ctx, tx.AccessWorldState, nil, func(cursor *block.Cursor) error {
+				_, err := blob.BuildBlob(ctx, int64(len(data)), bytes.NewReader(data), cursor, nil)
+				return err
+			})
+			if err != nil {
+				return err
+			}
+			values = append(values, forge_value.NewValueWithBlockRef(name, ref.GetRootRef()))
+		}
+
+		// Mark the Task complete, as its Worker would.
+		obj, err := world.MustGetObject(ctx, tx, taskKey)
+		if err != nil {
+			return err
+		}
+		defer world.ReleaseObjectState(obj)
+		_, _, err = world.AccessObjectState(ctx, obj, true, func(cursor *block.Cursor) error {
+			task, err := block.UnmarshalBlock[forge_task.Task](ctx, cursor)
+			if err != nil {
+				return err
+			}
+			task.TaskState = forge_task.State_TaskState_COMPLETE
+			task.Result = forge_value.NewResultWithSuccess()
+			if task.ValueSet == nil {
+				task.ValueSet = &forge_target.ValueSet{}
+			}
+			task.ValueSet.Outputs = values
+			cursor.SetBlock(task, true)
+			return nil
+		})
+		return err
+	})
+}
+
+// sink reads an object sink's bytes, or "absent".
+func (e *finishEnv) sink(key string) string {
+	e.Helper()
+	obj, found, err := e.tb.WorldState.GetObject(e.ctx, key)
+	defer world.ReleaseObjectState(obj)
+	if err != nil {
+		e.Fatal(err)
+	}
+	if !found {
+		return "absent"
+	}
+	var data []byte
+	_, _, err = world.AccessObjectState(e.ctx, obj, false, func(cursor *block.Cursor) error {
+		var err error
+		data, err = blob.FetchToBytes(e.ctx, cursor)
+		return err
+	})
+	if err != nil {
+		return "unreadable"
+	}
+	return string(data)
+}
+
+// taken creates an object another writer owns.
+func (e *finishEnv) taken(key string) {
+	e.Helper()
+	e.exec(func(ctx context.Context, tx world.WorldState) error {
+		obj, _, err := world.CreateWorldObject(ctx, tx, key, func(cursor *block.Cursor) error {
+			_, err := blob.BuildBlob(ctx, 6, bytes.NewReader([]byte("theirs")), cursor, nil)
+			return err
+		})
+		world.ReleaseObjectState(obj)
+		if err != nil {
+			return err
+		}
+		return world_types.SetObjectType(ctx, tx, key, "test/other")
+	})
+}
+
+// finishNodes and finishConnections shorten the graph literals below.
+type (
+	finishNodes       = map[string]*s4wave_flowgraph.FlowgraphNode
+	finishConnections = map[string]*s4wave_flowgraph.FlowgraphConnection
+)
+
+// finishKinds names where a Step's result comes from: its own Task, the Task of
+// a child run, or the Task of a child run's child run.
+var finishKinds = []string{"task", "child", "grandchild"}
+
+// work builds a Step of one of the finishKinds that leaves on the output port
+// "result". A child's Task calls the same output "out".
+func (e *finishEnv) work(kind string, inputs, outputs []string) *s4wave_flowgraph.FlowgraphNode {
+	// An ordinary Step runs its own Task.
+	e.Helper()
+	outputs = append([]string{"result"}, outputs...)
+	if kind == "task" {
+		return e.step(inputs, outputs)
+	}
+
+	// A composite Step runs a child graph, whose output it renames.
+	graphKey := "flowgraph/leaf"
+	e.graph(graphKey, finishNodes{"leaf": e.step(inputs, []string{"out"})}, nil)
+	if kind == "grandchild" {
+		graphKey = "flowgraph/middle"
+		e.graph(graphKey, finishNodes{
+			"middle": finishNode(&s4wave_flowgraph.FlowgraphStep{CompositeFlowgraphKey: "flowgraph/leaf"}, inputs, []string{"between"}),
+		}, nil)
+	}
+	return finishNode(&s4wave_flowgraph.FlowgraphStep{CompositeFlowgraphKey: graphKey}, inputs, outputs)
+}
+
+// outputs builds the Task outputs of a Step of a kind, with value as its result.
+func finishOutputs(kind string, value []byte, reserved map[string][]byte) map[string][]byte {
+	outputs := maps.Clone(reserved)
+	if outputs == nil {
+		outputs = make(map[string][]byte)
+	}
+	name := "out"
+	if kind == "task" {
+		name = "result"
+	}
+	outputs[name] = value
+	return outputs
+}
+
+// start starts the run of a graph and advances it once.
+func (e *finishEnv) start(nodes finishNodes, connections finishConnections) {
+	e.Helper()
+	e.graph("flowgraph/top", nodes, connections)
+	e.exec(func(ctx context.Context, tx world.WorldState) error {
+		return StartRun(ctx, tx, e.tb.Volume.GetPeerID(), finishRunKey, "flowgraph/top", finishClusterKey, nil)
+	})
+	e.mustAdvance()
+}
+
+// retired reports whether a Task is retired.
+func (e *finishEnv) retired(taskKey string) bool {
+	e.Helper()
+	quad := world.NewGraphQuadWithKeys(taskKey, forge_task.PredObjectRetired.String(), taskKey, "")
+	links, err := e.tb.WorldState.LookupGraphQuads(e.ctx, quad, 1)
+	if err != nil {
+		e.Fatal(err)
+	}
+	return len(links) != 0
+}
+
+// TestResultLeavesStepByOneRule completes a Step whose result comes from its own
+// Task, a child run and a child run's child run. Each delivers the same value
+// once, under the name its Task gave it, to the next Step and to both sinks,
+// with the routing key the Task reported.
+func TestResultLeavesStepByOneRule(t *testing.T) {
+	for _, kind := range finishKinds {
+		t.Run(kind, func(t *testing.T) {
+			// Complete the Step and advance twice.
+			e := newFinishEnv(t)
+			work := e.work(kind, nil, nil)
+			work.GetStep().Capture = &s4wave_flowgraph.FlowgraphCapture{Source: "camera"}
+			e.start(finishNodes{
+				"work": work, "next": e.step([]string{"in"}, []string{"done"}),
+				"one": finishSink("sink/one"), "two": finishSink("sink/two"),
+			}, finishConnections{
+				"next": finishConnect("work", "result", "next", "in"),
+				"one":  finishConnect("work", "result", "one", "state"),
+				"two":  finishConnect("work", "result", "two", "state"),
+			})
+			task := e.runningTask()
+			outputs := finishOutputs(kind, []byte("value"), map[string][]byte{
+				s4wave_flowgraph.SpendOutputName: []byte("5"),
+				s4wave_flowgraph.KeyOutputName:   []byte("topic"),
+			})
+			e.complete(task, outputs)
+			e.mustAdvance()
+			first := e.readRun(finishRunKey)
+			e.mustAdvance()
+			run := e.readRun(finishRunKey)
+			if !run.EqualVT(first) {
+				t.Fatalf("a second advance changed the run from %v to %v", first, run)
+			}
+
+			// The next Step reads the Task's output under the reported key.
+			if got := len(run.GetActivations()); got != 2 {
+				t.Fatalf("activations = %d, want the Step and the next one", got)
+			}
+			name := "out"
+			if kind == "task" {
+				name = "result"
+			}
+			input := run.GetActivations()[1].GetInputs()[0]
+			if input.GetTaskOutput().GetTaskKey() != task || input.GetTaskOutput().GetOutputName() != name || input.GetKey() != "topic" {
+				t.Errorf("next Step's input = %v, want output %q of %q with key topic", input, name, task)
+			}
+
+			// Both sinks hold the value, and the Step is settled.
+			if one, two := e.sink("sink/one"), e.sink("sink/two"); one != "value" || two != "value" {
+				t.Errorf("sinks = %q and %q, want value in both", one, two)
+			}
+			done := run.GetActivations()[0]
+			if !done.GetDone() || done.GetOutput() != "result" || done.GetReceipt() != s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_CONFIRMED {
+				t.Errorf("activation = %v, want a confirmed result", done)
+			}
+			if got := done.GetCapture().GetTaskKey(); got != task {
+				t.Errorf("capture Task = %q, want %q", got, task)
+			}
+			if got := run.GetVisits()["work"].GetSpend(); got != 5 {
+				t.Errorf("spend = %d, want 5", got)
+			}
+			if !e.retired(task) {
+				t.Error("Task is not retired")
+			}
+		})
+	}
+}
+
+// TestFailureLeavesStepByOneRule fails a Step after its Task ran: the second of
+// two sinks refuses the value, or the routing key is malformed. The Step pauses
+// with its inputs kept, no sink changes, and an effect inside a child run leaves
+// the same unknown receipt as one on the Step itself.
+func TestFailureLeavesStepByOneRule(t *testing.T) {
+	for _, malformed := range []bool{false, true} {
+		for _, kind := range finishKinds {
+			t.Run(kind+"/malformed="+strconv.FormatBool(malformed), func(t *testing.T) {
+				// Build an effectful Step whose second sink another writer owns.
+				e := newFinishEnv(t)
+				e.target.Outputs = append(e.target.Outputs, &forge_target.Output{
+					Name:       s4wave_flowgraph.SpendOutputName,
+					OutputType: forge_target.OutputType_OutputType_EXEC,
+					ExecOutput: s4wave_flowgraph.SpendOutputName,
+				})
+				e.taken("sink/two")
+				e.start(finishNodes{
+					"work": e.work(kind, nil, nil),
+					"one":  finishSink("sink/one"), "two": finishSink("sink/two"),
+				}, finishConnections{
+					"one": finishConnect("work", "result", "one", "state"),
+					"two": finishConnect("work", "result", "two", "state"),
+				})
+
+				// Complete its Task.
+				reserved := map[string][]byte{s4wave_flowgraph.SpendOutputName: []byte("5")}
+				if malformed {
+					reserved[s4wave_flowgraph.KeyOutputName] = []byte("two\nlines")
+				}
+				task := e.runningTask()
+				e.complete(task, finishOutputs(kind, []byte("value"), reserved))
+				e.mustAdvance()
+
+				// The run pauses at the Step with its start arrival kept.
+				run := e.readRun(finishRunKey)
+				if run.GetState() != s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED || run.GetPausedNode() != "work" {
+					t.Errorf("run is %s at %q, want paused at work", run.GetState(), run.GetPausedNode())
+				}
+				if len(run.GetActivations()) != 1 || !run.GetActivations()[0].GetDone() || run.GetActivations()[0].GetOutput() != "" {
+					t.Errorf("activations = %v, want one that ended without an output", run.GetActivations())
+				}
+				if len(run.GetArrivals()) != 1 || run.GetArrivals()[0].GetNodeId() != "work" {
+					t.Errorf("arrivals = %v, want the Step's own", run.GetArrivals())
+				}
+				if len(run.GetPausedBranches()) != 1 || run.GetPausedBranches()[0].GetReceipt() != s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNKNOWN {
+					t.Errorf("paused branches = %v, want one with an unknown receipt", run.GetPausedBranches())
+				}
+
+				// No sink changed and the Task is retired.
+				if one, two := e.sink("sink/one"), e.sink("sink/two"); one != "absent" || two != "theirs" {
+					t.Errorf("sinks = %q and %q, want absent and theirs", one, two)
+				}
+				if !e.retired(task) {
+					t.Error("Task is not retired")
+				}
+			})
+		}
+	}
+}
+
+// TestFailureEventNamesItsActivation fails a Step wired through its failure
+// port. The event's ID names the Task or child run that failed.
+func TestFailureEventNamesItsActivation(t *testing.T) {
+	for _, kind := range finishKinds {
+		t.Run(kind, func(t *testing.T) {
+			// Fail the Step by choosing no port.
+			e := newFinishEnv(t)
+			work := e.work(kind, nil, []string{"bad"})
+			work.GetStep().FailurePort = "bad"
+			e.start(finishNodes{"work": work, "fix": e.step([]string{"in"}, []string{"done"})},
+				finishConnections{"bad": finishConnect("work", "bad", "fix", "in")})
+			e.complete(e.runningTask(), nil)
+			e.mustAdvance()
+
+			// The failure reaches the next Step under the failed activation's name.
+			run := e.readRun(finishRunKey)
+			if len(run.GetActivations()) != 2 {
+				t.Fatalf("activations = %v, want the failed Step and its handler", run.GetActivations())
+			}
+			failed, event := run.GetActivations()[0], run.GetActivations()[1].GetInputs()[0].GetEvent()
+			want := cmp.Or(failed.GetTaskKey(), failed.GetChildRunKey())
+			if event.GetEventId() != want || event.GetObjectKey() != want+"/failure" {
+				t.Errorf("failure event = %v, want ID %q", event, want)
+			}
+		})
+	}
+}
