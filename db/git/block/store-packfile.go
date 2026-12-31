@@ -488,17 +488,7 @@ func (w *storePackfileWriter) Close() error {
 	w.pack.PackSize = w.pack.GetPackBlob().GetTotalSize()
 	w.pack.IdxSize = uint64(idxBuf.Len()) //nolint:gosec
 
-	// Discard any cached reader, chunks, and index for a replaced pack.
-	if err := r.evictPackCacheEntry(packHash); err != nil {
-		return err
-	}
-	r.packIndexLoaded = false
-
-	// Store the metadata under the pack checksum, then its index blob.
-	key := slices.Clone(packHash.Bytes())
-	if err := r.packTree.SetCursorAtKey(r.ctx, key, w.packCs, false); err != nil {
-		return err
-	}
+	// Store the index blob beside the pack.
 	w.pack.IdxBlob, err = blob.BuildBlob(
 		r.ctx,
 		int64(idxBuf.Len()),
@@ -510,7 +500,19 @@ func (w *storePackfileWriter) Close() error {
 		return err
 	}
 	clearBlobChunkerArgs(w.pack.IdxBlob)
-	return w.pack.Validate()
+	if err := w.pack.Validate(); err != nil {
+		return err
+	}
+
+	// Discard any cached reader, chunks, and index for a replaced pack.
+	if err := r.evictPackCacheEntry(packHash); err != nil {
+		return err
+	}
+	r.packIndexLoaded = false
+
+	// Attach the complete pack under its checksum. A pack without its index
+	// would make every object lookup in the repository fail.
+	return r.packTree.SetCursorAtKey(r.ctx, slices.Clone(packHash.Bytes()), w.packCs, false)
 }
 
 // indexPack parses the stored pack blob and returns its object index.
