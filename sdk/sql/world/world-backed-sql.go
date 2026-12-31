@@ -33,7 +33,7 @@ type WorldBackedSql struct {
 	// worldRoot is the object root the World last gave the database. txMtx
 	// protects it.
 	worldRoot *bucket.ObjectRef
-	// mtx guards tx.
+	// mtx guards tx, admitted and closed.
 	mtx sync.Mutex
 	// txMtx orders new transactions with pending World publication.
 	txMtx csync.Mutex
@@ -43,6 +43,46 @@ type WorldBackedSql struct {
 	failure error
 	// tx is the open write transaction, if any.
 	tx *worldBackedSqlTx
+	// admitted is set while a holder of txMtx uses the database and stage.
+	admitted bool
+	// closed refuses new holders of txMtx once Close ran. The admitted holder
+	// releases the stage when it leaves.
+	closed bool
+}
+
+// admit takes txMtx to use the database and stage, and returns the release that
+// gives them up. It returns ErrClosed once the database closed.
+func (s *WorldBackedSql) admit(ctx context.Context) (func(), error) {
+	// Wait for the current holder.
+	release, err := s.txMtx.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	// Refuse a closed database, whose stage is gone.
+	s.mtx.Lock()
+	closed := s.closed
+	s.admitted = !closed
+	s.mtx.Unlock()
+	if closed {
+		release()
+		return nil, ErrClosed
+	}
+
+	// Give up the hold, releasing what a Close left to it, before the next one.
+	return func() {
+		// End the hold, so a later Close releases the stage itself.
+		s.mtx.Lock()
+		s.admitted = false
+		closed := s.closed
+		s.mtx.Unlock()
+
+		// Release the stage of a database that closed meanwhile, then txMtx.
+		if closed {
+			s.releaseStage()
+		}
+		release()
+	}, nil
 }
 
 // NewWorldBackedSql opens a world-backed SQL database at the object's current
@@ -120,14 +160,30 @@ func (s *WorldBackedSql) baseRoot(ref *bucket.ObjectRef) *bucket.ObjectRef {
 	return ref
 }
 
-// Close releases the database's cursor and stage.
+// Close releases the database's cursor and stage. A write transaction still
+// open, such as one waiting for its World operation when its client
+// disconnected, keeps both until it ends.
 func (s *WorldBackedSql) Close() {
-	if s == nil || s.stage == nil {
+	// Close the database once, leaving the release to an admitted holder.
+	if s == nil {
 		return
 	}
+	s.mtx.Lock()
+	idle := !s.closed && !s.admitted
+	s.closed = true
+	s.mtx.Unlock()
+
+	// Release an idle database now.
+	if idle {
+		s.releaseStage()
+	}
+}
+
+// releaseStage closes the inner database and releases its stage. It runs once,
+// from Close or from the holder of txMtx that Close left it to.
+func (s *WorldBackedSql) releaseStage() {
 	_ = s.inner.Close()
 	s.stage.Release()
-	s.stage = nil
 }
 
 // NewSqlTransaction opens a SQL transaction.
@@ -138,7 +194,7 @@ func (s *WorldBackedSql) NewSqlTransaction(
 ) (hydra_sql.SqlTransaction, error) {
 	// Admit readers only before or after a writer's World publication, never between
 	// its inner commit and publication. Existing readers retain the inner read gate.
-	release, err := s.txMtx.Lock(ctx)
+	release, err := s.admit(ctx)
 	if err != nil {
 		return nil, err
 	}

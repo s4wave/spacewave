@@ -5,6 +5,9 @@ import "errors"
 // ErrCommitPersisted reports that SQL committed before the world root update failed.
 var ErrCommitPersisted = errors.New("sql/db: commit persisted before world root update failed")
 
+// ErrClosed reports a transaction opened on a database its owner closed.
+var ErrClosed = errors.New("sql/db: database is closed")
+
 // ErrLoadConflict reports that another transaction advanced the database while a
 // transaction loaded a table in bulk. The caller repeats the load.
 var ErrLoadConflict = errors.New("sql/db: database changed during a bulk load")
