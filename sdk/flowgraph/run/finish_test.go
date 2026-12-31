@@ -43,6 +43,8 @@ type finishEnv struct {
 	tb  *testbed.Testbed
 	// target is a valid Target for every ordinary Step.
 	target *forge_target.Target
+	// late is the block a nil output of complete refers to.
+	late *block.BlockRef
 }
 
 // newFinishEnv starts a World with a Cluster and no Worker.
@@ -198,31 +200,31 @@ func (e *finishEnv) runningTask() string {
 	return keys[0]
 }
 
-// complete completes a Task with a blob per output. A nil blob refers to a
-// block that is not stored.
+// blob stores a blob through a World and returns its block.
+func (e *finishEnv) blob(ctx context.Context, storage world.WorldStorage, data []byte) (*block.BlockRef, error) {
+	ref, err := world.AccessObject(ctx, storage.AccessWorldState, nil, func(cursor *block.Cursor) error {
+		_, err := blob.BuildBlob(ctx, int64(len(data)), bytes.NewReader(data), cursor, nil)
+		return err
+	})
+	return ref.GetRootRef(), err
+}
+
+// complete completes a Task with a blob per output. A nil blob refers to the
+// late block, which need not be stored.
 func (e *finishEnv) complete(taskKey string, outputs map[string][]byte) {
 	e.Helper()
 	e.exec(func(ctx context.Context, tx world.WorldState) error {
-		// Store each output's blob, or refer to an absent block.
+		// Store each output's blob, or refer to the late block.
 		var values forge_value.ValueSlice
 		for _, name := range slices.Sorted(maps.Keys(outputs)) {
-			data := outputs[name]
-			if data == nil {
-				ref, err := block.BuildBlockRef([]byte("absent "+name), nil)
-				if err != nil {
+			ref := e.late
+			if data := outputs[name]; data != nil {
+				var err error
+				if ref, err = e.blob(ctx, tx, data); err != nil {
 					return err
 				}
-				values = append(values, forge_value.NewValueWithBlockRef(name, ref))
-				continue
 			}
-			ref, err := world.AccessObject(ctx, tx.AccessWorldState, nil, func(cursor *block.Cursor) error {
-				_, err := blob.BuildBlob(ctx, int64(len(data)), bytes.NewReader(data), cursor, nil)
-				return err
-			})
-			if err != nil {
-				return err
-			}
-			values = append(values, forge_value.NewValueWithBlockRef(name, ref.GetRootRef()))
+			values = append(values, forge_value.NewValueWithBlockRef(name, ref))
 		}
 
 		// Mark the Task complete, as its Worker would.

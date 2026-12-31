@@ -150,21 +150,16 @@ func (c *Controller) processState(
 		return true, nil
 	}
 
-	// Advance the run atomically and collect the post-advance watched gates.
+	// Advance the run atomically.
 	var (
 		running      []string
-		gateKeys     []string
 		standing     bool
 		nextSeqAfter uint64
 	)
 	err := world.ExecTransaction(ctx, c.engine, true, func(ctx context.Context, tx world.WorldState) error {
-		// Advance the run first, then inspect the post-advance watched gate set.
+		// Advance the run first, then read what pruning needs from it.
 		var err error
 		running, err = advance(ctx, tx, c.conf.GetObjectKey())
-		if err != nil {
-			return err
-		}
-		gateKeys, err = watchedGateKeys(ctx, tx, c.conf.GetObjectKey())
 		if err != nil {
 			return err
 		}
@@ -184,6 +179,14 @@ func (c *Controller) processState(
 	}
 	if standing {
 		c.maybeTriggerStandingPrune(nextSeqAfter)
+	}
+
+	// Collect the gates of the run and its active child runs. Reading them
+	// through ws also makes the loop wake when a child run changes by itself,
+	// as when its owner resumes it.
+	gateKeys, err := watchedGateKeys(ctx, ws, c.conf.GetObjectKey())
+	if err != nil {
+		return true, err
 	}
 
 	// Watch exactly the Tasks of the running activations and referenced gates.
