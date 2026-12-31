@@ -21,7 +21,7 @@ import (
 // other streams hold the link. The retained-B/op metric is the heap that each
 // released stream leaves behind until the peer's demand ends.
 func BenchmarkOpenStreamWithPeerEx(b *testing.B) {
-	for _, others := range []int{100, 1000} {
+	for _, others := range []int{1, 100, 1000} {
 		b.Run("others="+strconv.Itoa(others), func(b *testing.B) {
 			// Serve one live link to the peer.
 			log := logrus.New()
