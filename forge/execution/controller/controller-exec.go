@@ -64,9 +64,10 @@ func (c *Controller) executeClaimed(claimCtx context.Context, execConf *ExecConf
 	// the durable completion after processExec has drained and closed the target.
 	ctx, ctxCancel := context.WithCancel(claimCtx)
 	defer ctxCancel()
-	stopCancel := context.AfterFunc(c.cancelCtx, ctxCancel)
+	canceled := c.canceled.Load().ctx
+	stopCancel := context.AfterFunc(canceled, ctxCancel)
 	defer stopCancel()
-	if c.cancelCtx.Err() != nil {
+	if canceled.Err() != nil {
 		ctxCancel()
 	}
 
@@ -80,12 +81,12 @@ func (c *Controller) executeClaimed(claimCtx context.Context, execConf *ExecConf
 	retry := (&backoff.Backoff{}).Construct()
 	for {
 		// Run and drain each target before deciding whether it was interrupted.
-		execErr = c.processExec(ctx, execConf)
+		execErr = c.processExec(ctx, execConf, canceled)
 		if claimCtx.Err() != nil {
 			return nil
 		}
 		replayWaits := errors.Is(execErr, sobject.ErrReplayWaits) && !errors.Is(execErr, world.ErrDurabilityUnknown)
-		if c.cancelCtx.Err() != nil ||
+		if canceled.Err() != nil ||
 			(!replayWaits && !errors.Is(execErr, srpc.ErrReset) && !errors.Is(execErr, srpc.ErrClosedBeforeCompletion)) {
 			break
 		}
@@ -113,7 +114,7 @@ func (c *Controller) executeClaimed(claimCtx context.Context, execConf *ExecConf
 	bo := (&backoff.Backoff{}).Construct()
 	for {
 		// Settle the target only while this controller retains its claim.
-		err := c.completeExecution(claimCtx, execConf, execErr)
+		err := c.completeExecution(claimCtx, execConf, canceled, execErr)
 		var drainErr *drainError
 		if err == nil || errors.As(err, &drainErr) {
 			return err
@@ -183,7 +184,8 @@ func (e *drainError) Unwrap() error {
 }
 
 // completeExecution records the execution result in one World transaction.
-func (c *Controller) completeExecution(ctx context.Context, execConf *ExecConfig, execErr error) error {
+// canceled is done once the cancellation of this Execution was observed.
+func (c *Controller) completeExecution(ctx context.Context, execConf *ExecConfig, canceled context.Context, execErr error) error {
 	// Open the write transaction that records the result.
 	completeTx, err := c.busEngine.NewTransaction(ctx, true)
 	if err != nil {
@@ -199,15 +201,8 @@ func (c *Controller) completeExecution(ctx context.Context, execConf *ExecConfig
 	}
 
 	// The durable state decides cancellation: a cancel committed while the
-	// target finished may not have reached CancelWaitCh yet.
-	canceling := exec.GetExecutionState() == forge_execution.State_ExecutionState_CANCELING
-	if !canceling {
-		select {
-		case <-c.CancelWaitCh():
-			canceling = true
-		default:
-		}
-	}
+	// target finished may not have been observed yet.
+	canceling := exec.GetExecutionState() == forge_execution.State_ExecutionState_CANCELING || canceled.Err() != nil
 
 	// Choose the result from the cancellation state and the target outcome.
 	var res *forge_value.Result
@@ -239,10 +234,12 @@ func (c *Controller) completeExecution(ctx context.Context, execConf *ExecConfig
 // processExec processes the exec portion of the Target config.
 //
 // Transport interruptions are retried by executeClaimed. Handler errors become
-// the execution result.
+// the execution result. canceled is done once the cancellation of this
+// Execution was observed.
 func (c *Controller) processExec(
 	ctx context.Context,
 	execConf *ExecConfig,
+	canceled context.Context,
 ) error {
 	// Skip target execution when its controller configuration is disabled or empty.
 	tgt := execConf.GetTarget()
@@ -401,7 +398,7 @@ func (c *Controller) processExec(
 	defer stage.Release()
 
 	// Build the execution handle and pass it to the controller.
-	execCtx := forge_target.WithExecCancelSignal(ctx, c.CancelWaitCh())
+	execCtx := forge_target.WithExecCancelSignal(ctx, canceled.Done())
 	execCtrlHandle := newExecControllerHandle(
 		execCtx,
 		c,

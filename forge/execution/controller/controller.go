@@ -72,10 +72,24 @@ type Controller struct {
 	// canceled. ProcessState does not start that epoch again, even if a late
 	// renewal commits, because the exited routine would ignore the same state.
 	endedClaim atomic.Pointer[forge_execution.Claim]
-	// cancelCtx closes once durable cancellation is observed, including for late listeners.
-	cancelCtx context.Context
-	// cancel signals durable cancellation independently of controller restarts.
+	// canceled signals the durable cancellation of the observed Execution,
+	// including to late listeners and across controller restarts. An Execution
+	// created again under the same key gets a new signal.
+	canceled atomic.Pointer[cancelSignal]
+}
+
+// cancelSignal reports that one Execution was canceled durably.
+type cancelSignal struct {
+	// ctx is done once the cancellation is observed.
+	ctx context.Context
+	// cancel ends ctx.
 	cancel context.CancelFunc
+}
+
+// newCancelSignal returns a signal that is not canceled.
+func newCancelSignal() *cancelSignal {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &cancelSignal{ctx: ctx, cancel: cancel}
 }
 
 // NewController constructs a new Execution controller that renews its claim by
@@ -122,7 +136,7 @@ func newController(
 		claimWorkers: workers,
 		claimLease:   claimLease,
 	}
-	c.cancelCtx, c.cancel = context.WithCancel(context.Background())
+	c.canceled.Store(newCancelSignal())
 	c.busEngine = world.NewBusEngine(nil, bus, conf.GetEngineId())
 	c.ws = world.NewEngineWorldState(c.busEngine, true)
 	c.objLoop = world_control.NewWatchLoop(
@@ -166,9 +180,9 @@ func StartControllerWithConfig(
 }
 
 // CancelWaitCh returns a channel that closes once durable cancellation of
-// the execution has been observed.
+// the observed Execution has been observed.
 func (c *Controller) CancelWaitCh() <-chan struct{} {
-	return c.cancelCtx.Done()
+	return c.canceled.Load().ctx.Done()
 }
 
 // GetControllerInfo returns information about the controller.
@@ -257,14 +271,20 @@ func (c *Controller) processExecutionState(
 		}
 	}
 
-	// Check whether the Execution is complete.
+	// Check whether the Execution is canceled or complete. A cancellation is
+	// never taken back, so an Execution that waits or runs after one was created
+	// again under this key.
 	currState := exState.GetExecutionState()
-	if currState == forge_execution.State_ExecutionState_CANCELING {
-		c.cancel()
-	}
-	if currState == forge_execution.State_ExecutionState_COMPLETE {
+	switch currState {
+	case forge_execution.State_ExecutionState_CANCELING:
+		c.canceled.Load().cancel()
+	case forge_execution.State_ExecutionState_COMPLETE:
 		le.Debug("execution is marked as complete")
 		return nil, nil, false, nil
+	default:
+		if c.canceled.Load().ctx.Err() != nil {
+			c.canceled.Store(newCancelSignal())
+		}
 	}
 
 	// Require a local peer before claiming or observing work for recovery.

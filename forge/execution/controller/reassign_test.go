@@ -3,6 +3,7 @@ package execution_controller
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	configset_proto "github.com/aperturerobotics/controllerbus/controller/configset/proto"
@@ -60,7 +61,7 @@ func TestReplacedExecutionRefusesLateWrites(t *testing.T) {
 		write func(ctx context.Context, c *Controller, execConf *ExecConfig, handle *execControllerHandle) error
 	}{
 		{name: "completion", write: func(ctx context.Context, c *Controller, execConf *ExecConfig, _ *execControllerHandle) error {
-			return c.completeExecution(ctx, execConf, nil)
+			return c.completeExecution(ctx, execConf, context.Background(), nil)
 		}},
 		{name: "outputs", write: func(ctx context.Context, _ *Controller, execConf *ExecConfig, handle *execControllerHandle) error {
 			late := forge_value.NewValueWithBlockRef("late", execConf.GetExecution().GetTargetRef())
@@ -130,12 +131,92 @@ func TestReplacedExecutionRefusesLateWrites(t *testing.T) {
 			}
 
 			// The second Execution settles under its own claim.
-			if err := ctrl.completeExecution(ctx, process(), nil); err != nil {
+			if err := ctrl.completeExecution(ctx, process(), context.Background(), nil); err != nil {
 				t.Fatal(err)
 			}
 			if state := f.lookup(t); !state.GetResult().IsSuccessful() {
 				t.Fatalf("second Execution settled as %v", state)
 			}
+		})
+	}
+}
+
+// TestRemovedExecutionRunsAgain removes a running Execution, creates it again
+// under the same key while the first run drains, and requires the same
+// controller to run and settle the second one. An unrelated Execution of the
+// Worker settles meanwhile.
+func TestRemovedExecutionRunsAgain(t *testing.T) {
+	for _, tc := range []struct {
+		// name identifies the state the first Execution is removed in.
+		name string
+		// cancel cancels the first Execution before its removal.
+		cancel bool
+	}{
+		{name: "running"},
+		{name: "canceling", cancel: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Start an Execution whose target takes a while to drain.
+				const drain = 3 * time.Second
+				f := newLeaseLossFixture(t, func(ctx context.Context) error {
+					<-ctx.Done()
+					time.Sleep(drain)
+					return ctx.Err()
+				})
+				ctx := t.Context()
+				_, ref, err := StartControllerWithConfig(ctx, f.tb.Bus, f.conf)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(ref.Release)
+				<-f.handler.started
+
+				// Cancel it when requested, then remove it and create it again.
+				if tc.cancel {
+					obj, err := world.MustGetObject(ctx, f.tb.WorldState, f.conf.GetObjectKey())
+					if err != nil {
+						t.Fatal(err)
+					}
+					applyClaimed(t, f.tb.Volume.GetPeerID(), obj, execution_tx.NewTxCancel())
+					world.ReleaseObjectState(obj)
+					synctest.Wait()
+				}
+				f.reassign(t)
+
+				// Run an unrelated Execution while the first run still drains.
+				unrelated := &leaseLossFixture{tb: f.tb, handler: f.handler, conf: f.conf.CloneVT()}
+				unrelated.conf.ObjectKey = "test/unrelated-execution"
+				unrelated.conf.ClaimId = unrelated.conf.BuildUniqueID()
+				unrelated.reassign(t)
+				_, unrelatedRef, err := StartControllerWithConfig(ctx, f.tb.Bus, unrelated.conf)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(unrelatedRef.Release)
+				waitCtx, stop := context.WithTimeout(ctx, time.Minute)
+				defer stop()
+				if _, err := forge_execution.WaitExecutionComplete(waitCtx, f.tb.Logger, f.tb.WorldState, unrelated.conf.GetObjectKey()); err != nil {
+					t.Fatal(err)
+				}
+				select {
+				case <-f.handler.drained:
+					t.Fatal("unrelated Execution waited for the removed run")
+				default:
+				}
+
+				// Require one more run and one successful result.
+				state, err := forge_execution.WaitExecutionComplete(waitCtx, f.tb.Logger, f.tb.WorldState, f.conf.GetObjectKey())
+				if err != nil {
+					t.Fatalf("second Execution did not settle: %v", err)
+				}
+				if !state.GetResult().IsSuccessful() || state.GetClaim().GetEpoch() != 1 {
+					t.Fatalf("second Execution settled as %v", state)
+				}
+				if got := f.handler.runs.Load(); got != 3 {
+					t.Fatalf("target runs = %d, want 3", got)
+				}
+			})
 		})
 	}
 }
