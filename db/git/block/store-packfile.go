@@ -184,7 +184,7 @@ func (r *Store) lookupPackedObject(ot plumbing.ObjectType, h plumbing.Hash) (plu
 			copy(r.packOrder[1:i+1], r.packOrder[0:i])
 			r.packOrder[0] = entry
 		}
-		pack, err := r.openPackfileReader(entry, nil)
+		pack, err := r.openPackfileReader(entry)
 		if err != nil {
 			return nil, err
 		}
@@ -247,30 +247,34 @@ func (r *Store) iterPackedObjects(ot plumbing.ObjectType, seen map[plumbing.Hash
 	return out, nil
 }
 
-// buildPackfileReader returns a reader for a pack selected by its cursor.
+// buildPackfileReader returns a reader for the pack whose metadata block is at cs.
 func (r *Store) buildPackfileReader(cs *block.Cursor) (*go_git_packfile.Packfile, error) {
 	entry, err := r.packCacheEntry(cs)
 	if err != nil {
 		return nil, err
 	}
-	return r.openPackfileReader(entry, cs)
+	return r.openPackfileReader(entry)
 }
 
 // openPackfileReader retains a bounded set of open pack data readers.
-func (r *Store) openPackfileReader(entry *storePackCacheEntry, cs *block.Cursor) (*go_git_packfile.Packfile, error) {
+func (r *Store) openPackfileReader(entry *storePackCacheEntry) (*go_git_packfile.Packfile, error) {
 	// Reuse an open reader and mark it as recently used.
 	if entry.pack != nil {
 		r.packLRU.MoveToFront(entry.recent)
 		return entry.pack, nil
 	}
 
-	// Attach the shared chunk pool, object cache, and decoded index to a new reader.
-	dataCursor := entry.dataCursor
-	if dataCursor == nil && cs != nil {
-		dataCursor = cs.FollowSubBlock(1)
-		entry.dataCursor = dataCursor
+	// Load the pack's metadata block, which nothing before the first read of the
+	// pack's data needs.
+	if entry.dataCursor == nil {
+		if _, err := unmarshalPackfileCursor(r.ctx, entry.metaCursor); err != nil {
+			return nil, err
+		}
+		entry.dataCursor = entry.metaCursor.FollowSubBlock(1)
 	}
-	file, err := NewPackfileFileWithPool(r.ctx, "pack-"+entry.hash.String()+".pack", dataCursor, r.packChunkPool, entry.poolKey)
+
+	// Attach the shared chunk pool, object cache, and decoded index to a new reader.
+	file, err := NewPackfileFileWithPool(r.ctx, "pack-"+entry.hash.String()+".pack", entry.dataCursor, r.packChunkPool, entry.poolKey)
 	if err != nil {
 		return nil, err
 	}
@@ -298,10 +302,29 @@ func (r *Store) openPackfileReader(entry *storePackCacheEntry, cs *block.Cursor)
 	return packReader, nil
 }
 
-// packCacheEntry decodes a pack index once for the Store lifetime.
+// packCacheEntry returns the Store's entry for the pack whose metadata block is
+// at cs. It takes the index from sharedPackIndexes when it can, and then reads
+// no block of the pack.
 func (r *Store) packCacheEntry(cs *block.Cursor) (*storePackCacheEntry, error) {
-	// Read the pack identity and reuse its cached index when available.
-	pack, err := unmarshalPackfileCursor(r.ctx, cs)
+	// Look up a stored pack by its ref. A pack this transaction wrote or changed
+	// has no ref that names its content yet.
+	var key block.RefKey
+	ref := cs.GetRef()
+	stored := !cs.IsDirty() && !ref.GetEmpty()
+	if stored {
+		key = ref.Key()
+		if idx := sharedPackIndexes.get(key); idx != nil {
+			return r.addPackCacheEntry(idx.PackfileChecksum, idx, cs), nil
+		}
+	}
+
+	// Read a stored pack through a detached cursor, so that the Store's own
+	// cursors do not retain the data of every pack it only indexes.
+	readCursor := cs
+	if stored {
+		readCursor = cs.DetachTransaction()
+	}
+	pack, err := unmarshalPackfileCursor(r.ctx, readCursor)
 	if err != nil {
 		return nil, err
 	}
@@ -314,7 +337,7 @@ func (r *Store) packCacheEntry(cs *block.Cursor) (*storePackCacheEntry, error) {
 	}
 
 	// Decode the index without materializing its backing blob.
-	idxReader, err := NewPackfileFile(r.ctx, "idx-"+packHash.String()+".idx", cs.FollowSubBlock(2))
+	idxReader, err := NewPackfileFile(r.ctx, "idx-"+packHash.String()+".idx", readCursor.FollowSubBlock(2))
 	if err != nil {
 		return nil, err
 	}
@@ -324,16 +347,32 @@ func (r *Store) packCacheEntry(cs *block.Cursor) (*storePackCacheEntry, error) {
 		return nil, err
 	}
 
-	// Retain the decoded pack index, data cursor, and chunk-pool owner ID.
+	// Share the index of a stored pack. A later hit takes the pack's hash from
+	// the index, so leave out one that names a different pack.
+	if stored && idx.PackfileChecksum == packHash {
+		sharedPackIndexes.put(key, idx)
+	}
+	return r.addPackCacheEntry(packHash, idx, cs), nil
+}
+
+// addPackCacheEntry returns the Store's entry for the pack named packHash,
+// adding one with idx and the metadata cursor cs when there is none.
+func (r *Store) addPackCacheEntry(packHash plumbing.Hash, idx *idxfile.MemoryIndex, cs *block.Cursor) *storePackCacheEntry {
+	// Keep the entry whose reader and chunks may already be open.
+	if entry := r.packCache[packHash]; entry != nil {
+		return entry
+	}
+
+	// Give the new entry its own chunk-pool owner ID.
 	r.nextPackPoolKey++
 	entry := &storePackCacheEntry{
 		hash:       packHash,
 		poolKey:    r.nextPackPoolKey,
-		dataCursor: cs.FollowSubBlock(1),
+		metaCursor: cs,
 		idx:        idx,
 	}
 	r.packCache[packHash] = entry
-	return entry, nil
+	return entry
 }
 
 func (r *Store) packBlobBuildOpts() (*blob.BuildBlobOpts, error) {
@@ -386,7 +425,10 @@ type storePackCacheEntry struct {
 	hash plumbing.Hash
 	// poolKey identifies this pack's chunks inside Store.packChunkPool.
 	poolKey uint64
-	// dataCursor points to the pack's blob sub-block so reopens skip packTree.
+	// metaCursor points to the pack's metadata block, which may not be loaded.
+	metaCursor *block.Cursor
+	// dataCursor points to the pack's blob sub-block once a reader has opened,
+	// so reopens skip the metadata block.
 	dataCursor *block.Cursor
 	// idx remains available after the data reader is evicted.
 	idx *idxfile.MemoryIndex
