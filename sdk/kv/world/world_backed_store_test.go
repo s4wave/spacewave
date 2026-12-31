@@ -233,20 +233,20 @@ func TestWorldBackedStoreReportsCommitPersistedWhenWorldRootUpdateFails(t *testi
 	}
 	writeTx.Discard()
 
-	// Open a read transaction on the persisted inner KV root.
+	// Open a read transaction as another client does.
 	readTx, err := store.NewTransaction(ctx, false)
 	if err != nil {
 		t.Fatalf("NewTransaction(read): %v", err)
 	}
 	defer readTx.Discard()
 
-	// Require the inner KV store to retain the record after the World failure.
+	// Require the write the World refused to stay invisible to readers.
 	got, found, err := readTx.Get(ctx, []byte("persisted"))
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if !found || string(got) != "inner-root" {
-		t.Fatalf("inner store value = %q, %v; want inner-root, true", got, found)
+	if found {
+		t.Fatalf("readers see %q, which the World refused", got)
 	}
 
 	// Require the failed KV operation to leave the World root unchanged.
