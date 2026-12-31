@@ -175,6 +175,26 @@ func childOutput(ctx context.Context, ws world.WorldState, childRunKey string, p
 	return &completion{port: port, task: task, taskKey: terminal.GetTaskKey(), outputName: terminal.GetOutput()}, nil
 }
 
+// activationOutput returns the Task output that a routed activation delivered, or
+// nil when it delivered none.
+func activationOutput(ctx context.Context, ws world.WorldState, activation *s4wave_flowgraph.FlowgraphActivation) (*s4wave_flowgraph.FlowgraphTaskOutput, error) {
+	// An ordinary Step delivered its own Task's output.
+	port := activation.GetOutput()
+	if taskKey := activation.GetTaskKey(); taskKey != "" && port != "" {
+		return &s4wave_flowgraph.FlowgraphTaskOutput{TaskKey: taskKey, OutputName: port}, nil
+	}
+	if activation.GetChildRunKey() == "" || activation.GetReceipt() != s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_CONFIRMED {
+		return nil, nil
+	}
+
+	// A confirmed composite Step delivered the output its child run ended with.
+	end, err := childOutput(ctx, ws, activation.GetChildRunKey(), []string{port})
+	if err != nil || end.failure != "" {
+		return nil, err
+	}
+	return &s4wave_flowgraph.FlowgraphTaskOutput{TaskKey: end.taskKey, OutputName: end.outputName}, nil
+}
+
 // mapCompositeInputs translates parent arrivals on a composite Step's input
 // ports into arrivals for matching unconnected input ports in the child graph.
 func mapCompositeInputs(

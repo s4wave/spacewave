@@ -817,3 +817,94 @@ func TestDynamicChildOutlivesParent(t *testing.T) {
 		})
 	}
 }
+
+// TestReusedResultFeedsJoinAgain resumes a run with a new capture for one input
+// of a join. The other input is reused, whether a Task or a child run produced
+// it, so the join runs again with both.
+func TestReusedResultFeedsJoinAgain(t *testing.T) {
+	for _, kind := range finishKinds {
+		t.Run(kind, func(t *testing.T) {
+			// Run the join once and hold the run there.
+			e := newFinishEnv(t)
+			capture := e.step(nil, []string{"out"})
+			capture.GetStep().Capture = &s4wave_flowgraph.FlowgraphCapture{Source: "camera"}
+			e.start(finishNodes{"capture": capture, "work": e.work(kind, nil, nil), "join": e.step([]string{"left", "right"}, []string{"done"})},
+				finishConnections{"left": finishConnect("capture", "out", "join", "left"), "right": finishConnect("work", "result", "join", "right")})
+			e.complete(e.readRun(finishRunKey).GetActivations()[0].GetTaskKey(), map[string][]byte{"out": []byte("first")})
+			e.mustAdvance()
+			reused := e.runningTask()
+			e.complete(reused, finishOutputs(kind, []byte("reused"), nil))
+			e.mustAdvance()
+			e.exec(func(ctx context.Context, tx world.WorldState) error {
+				_, err := PauseRun(ctx, tx, finishRunKey, s4wave_flowgraph.FlowgraphPauseMode_FLOWGRAPH_PAUSE_MODE_FINISH_IN_FLIGHT, "look")
+				return err
+			})
+			e.complete(e.runningTask(), map[string][]byte{"done": []byte("first")})
+			e.mustAdvance()
+
+			// Take a new capture. The join needs both inputs again.
+			e.exec(func(ctx context.Context, tx world.WorldState) error {
+				return ResumeRunWithOptions(ctx, tx, finishRunKey, &s4wave_flowgraph.ResumeFlowgraphRunRequest{
+					CaptureDecisions: map[string]s4wave_flowgraph.FlowgraphCaptureDecision{
+						"capture": s4wave_flowgraph.FlowgraphCaptureDecision_FLOWGRAPH_CAPTURE_DECISION_NEW_CAPTURE,
+					},
+				})
+			})
+			e.mustAdvance()
+			e.complete(e.runningTask(), map[string][]byte{"out": []byte("second")})
+			e.mustAdvance()
+
+			// The second join reads the reused Task again.
+			run := e.readRun(finishRunKey)
+			last := run.GetActivations()[len(run.GetActivations())-1]
+			if last.GetNodeId() != "join" || last.GetDone() {
+				t.Fatalf("run is %s for %q and last activated %s, want the join running", run.GetState(), run.GetPauseReason(), last.GetNodeId())
+			}
+			if !slices.ContainsFunc(last.GetInputs(), func(input *s4wave_flowgraph.FlowgraphArrival) bool {
+				return input.GetPort() == "right" && input.GetTaskOutput().GetTaskKey() == reused
+			}) {
+				t.Errorf("join reads %v, want %q on the right", last.GetInputs(), reused)
+			}
+		})
+	}
+}
+
+// TestStandingRunShowsLastResult reads the value a Step of a standing run last
+// sent, after the run has dropped the activations that carried it.
+func TestStandingRunShowsLastResult(t *testing.T) {
+	for _, kind := range finishKinds {
+		t.Run(kind, func(t *testing.T) {
+			// Complete both Steps, then read the connection between them.
+			e := newFinishEnv(t)
+			e.start(finishNodes{"work": e.work(kind, nil, nil), "next": e.step([]string{"in"}, []string{"done"})},
+				finishConnections{"next": finishConnect("work", "result", "next", "in")})
+			e.exec(func(ctx context.Context, tx world.WorldState) error {
+				obj, run, _, err := readRun(ctx, tx, finishRunKey)
+				defer world.ReleaseObjectState(obj)
+				if err != nil {
+					return err
+				}
+				_, _, err = world.AccessObjectState(ctx, obj, true, func(cursor *block.Cursor) error {
+					run.Standing = true
+					cursor.SetBlock(run, true)
+					return nil
+				})
+				return err
+			})
+			e.complete(e.runningTask(), finishOutputs(kind, []byte("value"), nil))
+			e.mustAdvance()
+			e.complete(e.runningTask(), map[string][]byte{"done": []byte("end")})
+			e.mustAdvance()
+			if left := e.readRun(finishRunKey).GetActivations(); len(left) != 0 {
+				t.Fatalf("activations = %v, want none", left)
+			}
+			value, err := ReadValue(e.ctx, e.tb.WorldState, finishRunKey, "next")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(value.GetPreview()) != "value" {
+				t.Errorf("value = %v, want the last result", value)
+			}
+		})
+	}
+}

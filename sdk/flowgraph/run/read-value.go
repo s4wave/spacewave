@@ -36,7 +36,10 @@ func ReadValue(ctx context.Context, ws world.WorldState, runKey, connectionID st
 	}
 
 	// Pick the newest arrival on it and describe what it carries.
-	arrival, state := newestArrival(run, conn)
+	arrival, state, err := newestArrival(ctx, ws, run, conn)
+	if err != nil {
+		return nil, err
+	}
 	resp := &s4wave_flowgraph.WatchFlowgraphValueResponse{State: state, Key: arrival.GetKey()}
 	if arrival == nil {
 		return resp, nil
@@ -50,9 +53,11 @@ func ReadValue(ctx context.Context, ws world.WorldState, runKey, connectionID st
 
 // newestArrival returns the newest arrival that crossed conn, and where it is.
 func newestArrival(
+	ctx context.Context,
+	ws world.WorldState,
 	run *s4wave_flowgraph.FlowgraphRun,
 	conn *s4wave_flowgraph.FlowgraphConnection,
-) (*s4wave_flowgraph.FlowgraphArrival, s4wave_flowgraph.FlowgraphValueState) {
+) (*s4wave_flowgraph.FlowgraphArrival, s4wave_flowgraph.FlowgraphValueState, error) {
 	// Several connections may feed one input, so compare both ends.
 	crossed := func(arrival *s4wave_flowgraph.FlowgraphArrival) bool {
 		return arrival.GetNodeId() == conn.GetInputNode() && arrival.GetPort() == conn.GetInputPort() &&
@@ -62,7 +67,7 @@ func newestArrival(
 	// Look at the waiting arrivals, newest first.
 	for _, arrival := range slices.Backward(run.GetArrivals()) {
 		if crossed(arrival) {
-			return arrival, s4wave_flowgraph.FlowgraphValueState_FLOWGRAPH_VALUE_STATE_WAITING
+			return arrival, s4wave_flowgraph.FlowgraphValueState_FLOWGRAPH_VALUE_STATE_WAITING, nil
 		}
 	}
 
@@ -78,7 +83,7 @@ func newestArrival(
 				continue
 			}
 			if !activation.GetDone() {
-				return arrival, s4wave_flowgraph.FlowgraphValueState_FLOWGRAPH_VALUE_STATE_IN_USE
+				return arrival, s4wave_flowgraph.FlowgraphValueState_FLOWGRAPH_VALUE_STATE_IN_USE, nil
 			}
 			if consumed == nil {
 				consumed = arrival
@@ -88,18 +93,22 @@ func newestArrival(
 
 	// Then at what the producer last sent, which a standing run still records.
 	last := run.GetSettled()[conn.GetOutputNode()]
-	if consumed == nil && last.GetTaskKey() != "" && last.GetOutput() == conn.GetOutputPort() {
-		consumed = &s4wave_flowgraph.FlowgraphArrival{
-			Key: last.GetKey(),
-			Source: &s4wave_flowgraph.FlowgraphArrival_TaskOutput{
-				TaskOutput: &s4wave_flowgraph.FlowgraphTaskOutput{TaskKey: last.GetTaskKey(), OutputName: last.GetOutput()},
-			},
+	if consumed == nil && last.GetOutput() == conn.GetOutputPort() {
+		output, err := activationOutput(ctx, ws, last)
+		if err != nil {
+			return nil, s4wave_flowgraph.FlowgraphValueState_FLOWGRAPH_VALUE_STATE_NONE, err
+		}
+		if output != nil {
+			consumed = &s4wave_flowgraph.FlowgraphArrival{
+				Key:    last.GetKey(),
+				Source: &s4wave_flowgraph.FlowgraphArrival_TaskOutput{TaskOutput: output},
+			}
 		}
 	}
 	if consumed == nil {
-		return nil, s4wave_flowgraph.FlowgraphValueState_FLOWGRAPH_VALUE_STATE_NONE
+		return nil, s4wave_flowgraph.FlowgraphValueState_FLOWGRAPH_VALUE_STATE_NONE, nil
 	}
-	return consumed, s4wave_flowgraph.FlowgraphValueState_FLOWGRAPH_VALUE_STATE_CONSUMED
+	return consumed, s4wave_flowgraph.FlowgraphValueState_FLOWGRAPH_VALUE_STATE_CONSUMED, nil
 }
 
 // readTaskValue fills resp from the Task output an arrival refers to.

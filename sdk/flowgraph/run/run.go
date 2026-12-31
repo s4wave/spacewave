@@ -353,7 +353,9 @@ func ResumeRunWithOptions(
 	// Update paused branches, clear any active owner pause, and apply capture choices.
 	next.PausedBranches = keptBranches
 	next.Pause = nil
-	applyCaptureResume(next, graph, plan)
+	if err := applyCaptureResume(ctx, ws, next, graph, plan); err != nil {
+		return err
+	}
 
 	// Transition to RUNNING when work can proceed or no held branch remains;
 	// otherwise stay PAUSED on the remaining held branches without flickering.
@@ -665,10 +667,12 @@ func accepts(graph *s4wave_flowgraph.Flowgraph, arrival *s4wave_flowgraph.Flowgr
 // applyCaptureResume queues fresh capture triggers, records stale dependents
 // in run.StaleNodes, and re-supplies reused sibling outputs into stale joins.
 func applyCaptureResume(
+	ctx context.Context,
+	ws world.WorldState,
 	run *s4wave_flowgraph.FlowgraphRun,
 	graph *s4wave_flowgraph.Flowgraph,
 	plan *resumePlan,
-) {
+) error {
 	// Drop arrivals unaccepted by targetGraph, targeting reused captures, or
 	// emitted by captures, replaced Steps, and invalidated dependents.
 	run.Arrivals = slices.DeleteFunc(run.Arrivals, func(arrival *s4wave_flowgraph.FlowgraphArrival) bool {
@@ -696,7 +700,7 @@ func applyCaptureResume(
 		}
 	}
 	if len(plan.staleByNode) == 0 {
-		return
+		return nil
 	}
 
 	// Index each non-stale Step's latest confirmed activation for join re-supply.
@@ -738,22 +742,25 @@ func applyCaptureResume(
 				continue
 			}
 			act := latestConfirmed[upID]
-			if act == nil || act.GetOutput() != conn.GetOutputPort() || act.GetTaskKey() == "" {
+			if act == nil || act.GetOutput() != conn.GetOutputPort() {
 				continue
 			}
 			if hasWaitingArrivalOnPort(run, depID, conn.GetInputPort()) {
 				continue
 			}
-			arrival := newArrival(conn, act.GetKey())
-			arrival.Source = &s4wave_flowgraph.FlowgraphArrival_TaskOutput{
-				TaskOutput: &s4wave_flowgraph.FlowgraphTaskOutput{
-					TaskKey:    act.GetTaskKey(),
-					OutputName: conn.GetOutputPort(),
-				},
+			output, err := activationOutput(ctx, ws, act)
+			if err != nil {
+				return err
 			}
+			if output == nil {
+				continue
+			}
+			arrival := newArrival(conn, act.GetKey())
+			arrival.Source = &s4wave_flowgraph.FlowgraphArrival_TaskOutput{TaskOutput: output}
 			run.Arrivals = append(run.Arrivals, arrival)
 		}
 	}
+	return nil
 }
 
 // hasWaitingArrivalOnPort reports whether run already holds an arrival for
