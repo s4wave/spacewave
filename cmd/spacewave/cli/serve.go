@@ -247,6 +247,25 @@ func runServeCommand(
 		defer listenerStatus.SetListening(false)
 	}
 
+	// Refuse options that can never work before asking a running daemon to go.
+	if webListen != "" {
+		if err := ValidateLoopbackListenAddr(webListen); err != nil {
+			return errors.Wrap(err, "configure loopback web bridge")
+		}
+	}
+
+	// Register the cold configuration before the bus starts the local provider.
+	releaseColdPacks, err := configureServeColdPacks(c)
+	if err != nil {
+		return err
+	}
+	coldPacksOwned := releaseColdPacks != nil
+	defer func() {
+		if coldPacksOwned {
+			releaseColdPacks()
+		}
+	}()
+
 	// Pass the exact daemon socket to this daemon's desktop descendants.
 	previousDesktopSocket, hadDesktopSocket := os.LookupEnv(desktopDaemonSocketEnvVar)
 	if err := os.Setenv(desktopDaemonSocketEnvVar, sockPath); err != nil {
@@ -303,22 +322,14 @@ func runServeCommand(
 		return err
 	}
 
-	// Register the cold configuration before the bus starts the local provider.
-	releaseColdPacks, err := configureServeColdPacks(c)
-	if err != nil {
-		return err
-	}
-
 	// Transfer lease and cold configuration cleanup after bus construction.
 	cliBus := getBus()
 	if cliBus == nil {
-		if releaseColdPacks != nil {
-			releaseColdPacks()
-		}
 		return errors.New("bus not initialized")
 	}
 	if releaseColdPacks != nil {
 		cliBus.AddRelease(releaseColdPacks)
+		coldPacksOwned = false
 	}
 	le := cliBus.GetLogger()
 	cliBus.AddRelease(func() {

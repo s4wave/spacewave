@@ -445,3 +445,31 @@ func startLeavingLauncher(t *testing.T, statePath, pipeID string) {
 		_ = conn.Close()
 	}()
 }
+
+// TestServeRefusedOptionKeepsRunningDaemon refuses options that can never work
+// before a takeover asks the running daemon to stop.
+func TestServeRefusedOptionKeepsRunningDaemon(t *testing.T) {
+	for name, flags := range map[string][]string{
+		"web bridge for everyone": {"--web-listen", "0.0.0.0:0"},
+		"partial cold packs":      {"--cold-pack-store", "p/local/a/blk/b"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Run a daemon that would yield to the takeover.
+			statePath := shortSocketDir(t)
+			sockPath := filepath.Join(statePath, socketName)
+			stopped := false
+			startDesktopLikeListenerWithShutdown(t, t.Context(), sockPath, func() { stopped = true })
+
+			// The refused start leaves it running.
+			stage := serveStage{flags: append([]string{"--takeover"}, flags...)}
+			if res := runServeStage(t, statePath, stage, nil); res.err == nil {
+				t.Fatal("serve accepted the option")
+			}
+			conn, err := net.Dial("unix", sockPath)
+			if err != nil {
+				t.Fatalf("the running daemon was stopped (asked: %v): %v", stopped, err)
+			}
+			_ = conn.Close()
+		})
+	}
+}
