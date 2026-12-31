@@ -79,6 +79,7 @@ func (s *claimWorkers) acquire(le *logrus.Entry, key claimWorkerKey) (w *claimWo
 			engine:   world.NewBusEngine(ctx, s.bus, key.engineID),
 			phase:    hashParts(key.engineID, key.workerObjectKey, key.peerID),
 			reclaims: semaphore.NewWeighted(maxConcurrentReclaims),
+			runs:     make(map[string]chan struct{}),
 		}
 		s.workers[key] = w
 	}
@@ -94,11 +95,11 @@ func (s *claimWorkers) acquire(le *logrus.Entry, key claimWorkerKey) (w *claimWo
 	}
 }
 
-// claimWorker commits the claim renewals of one Worker's Executions together
-// and bounds its reclaims. Each renewal remains its own operation fenced by its
-// Execution's claim ID and epoch, so one refusal affects no other Execution. A
-// Worker that dies renews nothing, and each of its claims expires on its own
-// committed lease.
+// claimWorker commits the claim renewals of one Worker's Executions together,
+// bounds its reclaims and admits one run per Execution. Each renewal remains its
+// own operation fenced by its Execution's claim ID and epoch, so one refusal
+// affects no other Execution. A Worker that dies renews nothing, and each of its
+// claims expires on its own committed lease.
 type claimWorker struct {
 	// le reports renewal batches.
 	le *logrus.Entry
@@ -121,6 +122,9 @@ type claimWorker struct {
 	pending []*claimRenewal
 	// running is set while a goroutine commits batches.
 	running bool
+	// runs holds a channel for each Execution whose target runs or drains. It
+	// closes when that run ended.
+	runs map[string]chan struct{}
 }
 
 // claimRenewal is one lease's request to extend its claim.
@@ -161,6 +165,38 @@ func (w *claimWorker) admitReclaim(ctx context.Context) (release func(), err err
 		return nil, err
 	}
 	return func() { w.reclaims.Release(1) }, nil
+}
+
+// admitRun waits until no earlier run of the Execution is left on this Worker.
+// A controller released and started again resumes the claim of the first one,
+// which nothing else fences while its target drains. The caller must call
+// release once its target drained. waited reports that an earlier run ended
+// meanwhile. admitRun fails only when ctx ends.
+func (w *claimWorker) admitRun(ctx context.Context, objectKey string) (release func(), waited bool, err error) {
+	for ; ; waited = true {
+		// Take the Execution when it has no run.
+		w.mtx.Lock()
+		running := w.runs[objectKey]
+		if running == nil {
+			ended := make(chan struct{})
+			w.runs[objectKey] = ended
+			w.mtx.Unlock()
+			return func() {
+				w.mtx.Lock()
+				delete(w.runs, objectKey)
+				w.mtx.Unlock()
+				close(ended)
+			}, waited, nil
+		}
+		w.mtx.Unlock()
+
+		// Wait for the earlier run to drain.
+		select {
+		case <-ctx.Done():
+			return nil, waited, ctx.Err()
+		case <-running:
+		}
+	}
 }
 
 // nextRenewal returns the first renewal time after now on the Worker's cadence.
