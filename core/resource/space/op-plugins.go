@@ -17,7 +17,7 @@ import (
 const opPluginLoaderControllerID = "spacewave/space/op-plugin-loader"
 
 // opPluginLoader runs the plugins that replay of the Space's World asks for
-// with LoadOpPlugins, from the first request until the Space resource is
+// with LoadOpPlugins, from the first request until the Space's mount is
 // released, as a replay demand: a plugin the Space no longer lists still
 // loads, but only once the host scheduler admits its manifest root. A plugin
 // keeps running after its handler resolves, so later operations of its types

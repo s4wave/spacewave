@@ -10,6 +10,7 @@ import (
 	"github.com/pkg/errors"
 	cdn_copy "github.com/s4wave/spacewave/core/cdn"
 	resource_space "github.com/s4wave/spacewave/core/resource/space"
+	resource_world "github.com/s4wave/spacewave/core/resource/world"
 	"github.com/s4wave/spacewave/core/space"
 	space_resolve "github.com/s4wave/spacewave/core/space/resolve"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
@@ -85,17 +86,18 @@ func (r *CdnResource) MountCdnSpace(
 	spaceResource := resource_space.NewSpaceResource(r.le, r.b, body)
 	spaceResource.SetAppPluginIDs(r.appPluginIDs)
 
-	// Transfer Space service teardown and engine release to the client resource reference.
-	var releaseOnce sync.Once
-	release := func() {
-		releaseOnce.Do(func() {
-			spaceResource.Close()
-			if releaseEngine != nil {
-				releaseEngine()
-			}
-		})
-	}
-	id, err := resourceCtx.AddResource(spaceResource.GetMux(), release)
+	// Release the engine once the client released the Space and every resource it
+	// opened through it.
+	mount := resource_world.NewResourceLease(func() {
+		if releaseEngine != nil {
+			releaseEngine()
+		}
+	})
+	release := sync.OnceFunc(func() {
+		spaceResource.Close()
+		mount.Release()
+	})
+	id, err := resourceCtx.AddResource(mount.WrapInvoker(spaceResource.GetMux()), release)
 	if err != nil {
 		release()
 		return nil, errors.Wrap(err, "add cdn space resource")

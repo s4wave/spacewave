@@ -25,6 +25,7 @@ import (
 	"github.com/s4wave/spacewave/core/resource/session/status"
 	resource_sobject "github.com/s4wave/spacewave/core/resource/sobject"
 	resource_space "github.com/s4wave/spacewave/core/resource/space"
+	resource_world "github.com/s4wave/spacewave/core/resource/world"
 	"github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/space"
@@ -471,12 +472,9 @@ func (r *SessionResource) mountSpaceResponse(
 		releaseMountedSource()
 		return nil, err
 	}
-	releaseMountedSpace := func() {
-		spaceBodyRef.Release()
-		releaseMountedSource()
-	}
 
-	// Register the mounted Space body and transfer cleanup to its resource.
+	// Register the mounted Space body. The mount lasts until the caller releases
+	// the resource and every resource it opened through it.
 	spaceResource := resource_space.NewSpaceResourceWithSessionPeerIDAndHostPluginID(
 		r.le,
 		r.b,
@@ -489,14 +487,18 @@ func (r *SessionResource) mountSpaceResponse(
 	spaceResource.SetAppPluginIDs(r.appPluginIDs)
 	spaceResource.SetSessionKeyBundle(session.GetSessionKeyBundle(r.session))
 	releaseOpPlugins := spaceResource.StartOpPluginLoader(ctx)
+	mount := resource_world.NewResourceLease(func() {
+		releaseOpPlugins()
+		spaceBodyRef.Release()
+		releaseMountedSource()
+	})
 	releaseSpaceResource := func() {
 		spaceResource.Close()
-		releaseOpPlugins()
-		releaseMountedSpace()
+		mount.Release()
 	}
 	spaceBodyID, err := mountedresource.Add(
 		resourceCtx,
-		spaceResource.GetMux(),
+		mount.WrapInvoker(spaceResource.GetMux()),
 		spaceResource,
 		releaseSpaceResource,
 	)
@@ -506,7 +508,7 @@ func (r *SessionResource) mountSpaceResponse(
 	}
 
 	// Expose the mounted Space World to the caller.
-	spaceWorld, err := spaceResource.AccessWorld(ctx, &s4wave_space.AccessWorldRequest{})
+	spaceWorld, err := spaceResource.AccessWorld(mount.WrapContext(ctx), &s4wave_space.AccessWorldRequest{})
 	if err != nil {
 		resourceCtx.ReleaseResource(spaceBodyID)
 		return nil, err

@@ -2,62 +2,68 @@ package resource_world
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 
 	"github.com/aperturerobotics/starpc/srpc"
 	resource_server "github.com/s4wave/spacewave/resource/server"
 )
 
-// resourceLease runs release after an owning resource and every resource
+// ResourceLease runs release after an owning resource and every resource
 // registered through its RPCs, recursively, have been released.
 //
 // Adopted child resources can outlive their parent resource, so state shared
 // with those children stays open until the last of them is released.
-type resourceLease struct {
+type ResourceLease struct {
 	refs    atomic.Int64
 	release func()
 }
 
-// newResourceLease constructs a lease holding one reference for the owner.
-func newResourceLease(release func()) *resourceLease {
-	l := &resourceLease{release: release}
+// NewResourceLease constructs a lease holding one reference for the owner,
+// which drops it with Release. release runs once, even if a registration that
+// lost the race with the last release briefly takes a reference again.
+func NewResourceLease(release func()) *ResourceLease {
+	l := &ResourceLease{release: sync.OnceFunc(release)}
 	l.refs.Store(1)
 	return l
 }
 
 // acquire adds a reference to the lease.
-func (l *resourceLease) acquire() {
+func (l *ResourceLease) acquire() {
 	l.refs.Add(1)
 }
 
-// releaseRef drops a reference and runs release after the last one.
-func (l *resourceLease) releaseRef() {
+// Release drops a reference and runs release after the last one.
+func (l *ResourceLease) Release() {
 	if l.refs.Add(-1) == 0 {
 		l.release()
 	}
 }
 
-// wrapInvoker registers resources created by calls to inv under the lease.
-func (l *resourceLease) wrapInvoker(inv srpc.Invoker) srpc.Invoker {
+// WrapInvoker registers resources created by calls to inv under the lease.
+func (l *ResourceLease) WrapInvoker(inv srpc.Invoker) srpc.Invoker {
 	return &resourceLeaseInvoker{lease: l, inv: inv}
+}
+
+// WrapContext registers resources created by a direct call with ctx under the
+// lease.
+func (l *ResourceLease) WrapContext(ctx context.Context) context.Context {
+	resourceCtx := resource_server.GetResourceClientContext(ctx)
+	if resourceCtx == nil {
+		return ctx
+	}
+	return resource_server.WithResourceClientContext(ctx, &resourceLeaseContext{ResourceClientContext: resourceCtx, lease: l})
 }
 
 // resourceLeaseInvoker attaches a lease to the resource context of each call.
 type resourceLeaseInvoker struct {
-	lease *resourceLease
+	lease *ResourceLease
 	inv   srpc.Invoker
 }
 
 // InvokeMethod invokes the method with a leased resource context.
 func (i *resourceLeaseInvoker) InvokeMethod(serviceID, methodID string, strm srpc.Stream) (bool, error) {
-	ctx := strm.Context()
-	if resourceCtx := resource_server.GetResourceClientContext(ctx); resourceCtx != nil {
-		leaseCtx := &resourceLeaseContext{ResourceClientContext: resourceCtx, lease: i.lease}
-		strm = &resourceLeaseStream{
-			Stream: strm,
-			ctx:    resource_server.WithResourceClientContext(ctx, leaseCtx),
-		}
-	}
+	strm = &resourceLeaseStream{Stream: strm, ctx: i.lease.WrapContext(strm.Context())}
 	return i.inv.InvokeMethod(serviceID, methodID, strm)
 }
 
@@ -75,7 +81,7 @@ func (s *resourceLeaseStream) Context() context.Context {
 // resourceLeaseContext holds a lease reference for each child resource.
 type resourceLeaseContext struct {
 	resource_server.ResourceClientContext
-	lease *resourceLease
+	lease *ResourceLease
 }
 
 // AddResource adds a child resource holding a lease reference.
@@ -86,14 +92,14 @@ func (c *resourceLeaseContext) AddResource(mux srpc.Invoker, releaseFn func()) (
 // AddResourceValue adds a child resource value holding a lease reference.
 func (c *resourceLeaseContext) AddResourceValue(mux srpc.Invoker, value any, releaseFn func()) (uint32, error) {
 	c.lease.acquire()
-	id, err := c.ResourceClientContext.AddResourceValue(c.lease.wrapInvoker(mux), value, func() {
+	id, err := c.ResourceClientContext.AddResourceValue(c.lease.WrapInvoker(mux), value, func() {
 		if releaseFn != nil {
 			releaseFn()
 		}
-		c.lease.releaseRef()
+		c.lease.Release()
 	})
 	if err != nil {
-		c.lease.releaseRef()
+		c.lease.Release()
 		return 0, err
 	}
 	return id, nil

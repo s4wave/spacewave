@@ -546,13 +546,13 @@ func (r *EngineResource) addTrackedWorldState(
 	trackedResource := newWorldStateResource(
 		r.le, r.b, reads.Track(wtx), r.lookupOp, srpc.NewMux(), r.engine, true, r.mountEngine, r.traits, newMountOptions(r.worldStateOptions...),
 	)
-	txLease := newResourceLease(wtx.Discard)
+	txLease := NewResourceLease(wtx.Discard)
 	release := func() {
 		trackedResource.Close()
-		txLease.releaseRef()
+		txLease.Release()
 		onRelease()
 	}
-	resourceID, err := resourceCtx.AddResource(txLease.wrapInvoker(trackedResource.GetMux()), release)
+	resourceID, err := resourceCtx.AddResource(txLease.WrapInvoker(trackedResource.GetMux()), release)
 	if err != nil {
 		release()
 		return 0, 0, err

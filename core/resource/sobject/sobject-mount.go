@@ -8,6 +8,7 @@ import (
 	"github.com/pkg/errors"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	resource_space "github.com/s4wave/spacewave/core/resource/space"
+	resource_world "github.com/s4wave/spacewave/core/resource/world"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/space"
 	resource_server "github.com/s4wave/spacewave/resource/server"
@@ -117,15 +118,19 @@ func (r *SharedObjectResource) MountSharedObjectBody(
 	spaceResource.SetAppPluginIDs(r.appPluginIDs)
 	spaceResource.SetSessionKeyBundle(r.sessionKeyBundle)
 
-	// Run the plugins the Space resource's replay waits for until the client
-	// releases the resource.
+	// Run the plugins the Space resource's replay waits for, and keep the body
+	// mounted, until the client releases the resource and every resource it
+	// opened through it, such as the Space World.
 	releaseOpPlugins := spaceResource.StartOpPluginLoader(ctx)
-	release := func() {
-		spaceResource.Close()
+	mount := resource_world.NewResourceLease(func() {
 		releaseOpPlugins()
 		mountedSpaceRef.Release()
+	})
+	release := func() {
+		spaceResource.Close()
+		mount.Release()
 	}
-	id, err := resourceCtx.AddResourceValue(spaceResource.GetMux(), spaceResource, release)
+	id, err := resourceCtx.AddResourceValue(mount.WrapInvoker(spaceResource.GetMux()), spaceResource, release)
 	if err != nil {
 		release()
 		return nil, err
