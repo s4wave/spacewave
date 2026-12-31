@@ -375,7 +375,19 @@ func (e *scopedReadEngine) WatchIndexedChanges(
 	slot := new(world.WatchSlot)
 	defer slot.Close()
 	slottedBaseCtx := world.WithWatchSlot(watchCtx, slot)
-	curAfter := min(afterSeqno, seedSeqno)
+	curAfter := afterSeqno
+
+	// Refresh a caller ahead of the World, which was replaced below what the
+	// caller read. Every later report is news to the caller.
+	if seedSeqno < afterSeqno {
+		unknown := world.NewUnknownChangeSet(world.UnknownReplacedWorld)
+		if callerInterest.Accepts(unknown) {
+			if err := cb(seedSeqno, unknown); err != nil {
+				return err
+			}
+		}
+		curAfter = seedSeqno
+	}
 
 	// Loop until caller cancellation or lease termination, re-indexing on type changes.
 	for {
@@ -416,7 +428,7 @@ func (e *scopedReadEngine) WatchIndexedChanges(
 				admitted = refreshed
 				curAfter = seqno
 				restart = true
-				if seqno > afterSeqno && callerInterest.Accepts(changes) {
+				if callerInterest.Accepts(changes) {
 					if err := checkLeaseCtx(ctx, e.leaseCtx); err != nil {
 						return err
 					}
@@ -434,7 +446,7 @@ func (e *scopedReadEngine) WatchIndexedChanges(
 				return ferr
 			}
 			curAfter = seqno
-			if seqno > afterSeqno && filtered != nil && callerInterest.Accepts(filtered) {
+			if filtered != nil && callerInterest.Accepts(filtered) {
 				if err := checkLeaseCtx(ctx, e.leaseCtx); err != nil {
 					return err
 				}

@@ -164,8 +164,16 @@ func (e *Engine) WatchIndexedChanges(
 	}
 	sub.signal()
 
-	// Report each change past the caller's head.
+	// Report each change past the caller's head. Once ctx ended, changes not
+	// taken stay for the next call, which may follow other names.
 	for {
+		if ctx.Err() != nil {
+			if proven {
+				covered = sub.coveredThrough(w, seen)
+			}
+			return ctx.Err()
+		}
+
 		// Take the merged changes, or wait for the next. A wake that brings
 		// no changes may report that the watch ended.
 		head, changes := sub.take()
