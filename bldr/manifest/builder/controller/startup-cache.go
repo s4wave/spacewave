@@ -29,10 +29,7 @@ import (
 	"github.com/s4wave/spacewave/db/bucket"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	"github.com/s4wave/spacewave/db/unixfs"
-	"github.com/s4wave/spacewave/db/volume"
-	volume_s4db "github.com/s4wave/spacewave/db/volume/s4db"
 	"github.com/s4wave/spacewave/db/world"
-	"github.com/s4wave/spacewave/net/peer"
 	"github.com/sirupsen/logrus"
 )
 
@@ -158,25 +155,15 @@ func (c *Controller) validateStartupManifestAvailability(
 	ws := world.NewEngineWorldState(world.NewBusEngine(ctx, c.bus, engineID), false)
 	cachedBucketID := manifestRef.GetManifestRef().GetBucketId()
 
-	// Resolve the current volume from the builder peer or the storage cursor.
-	var currentVolumeID string
-	if builderConfig.GetPeerId() != "" {
-		peerID, err := peer.IDB58Decode(builderConfig.GetPeerId())
-		if err != nil {
-			return "", err
-		}
-		currentVolumeID = volume.NewVolumeID(volume_s4db.ControllerID, peerID)
+	// Resolve the volume and the bucket that hold the World. The builder's peer
+	// signs transactions and says nothing about where they are stored.
+	storageCursor, err := ws.BuildStorageCursor(ctx)
+	if err != nil {
+		return "", err
 	}
-	var currentBucketID string
-	if currentVolumeID == "" {
-		storageCursor, err := ws.BuildStorageCursor(ctx)
-		if err != nil {
-			return "", err
-		}
-		defer storageCursor.Release()
-		currentVolumeID = storageCursor.GetOpArgs().GetVolumeId()
-		currentBucketID = storageCursor.GetRefWithOpArgs().GetBucketId()
-	}
+	defer storageCursor.Release()
+	currentVolumeID := storageCursor.GetOpArgs().GetVolumeId()
+	currentBucketID := storageCursor.GetRefWithOpArgs().GetBucketId()
 
 	// Verify the cached manifest bucket exists in the current volume.
 	if currentVolumeID != "" && cachedBucketID != "" {
@@ -211,7 +198,7 @@ func (c *Controller) validateStartupManifestAvailability(
 
 	// Verify both the manifest DAG and the executable entrypoint remain readable.
 	entrypoint := startupBuilderResult.GetManifest().GetEntrypoint()
-	err := bldr_manifest_world.AccessStartupManifest(
+	err = bldr_manifest_world.AccessStartupManifest(
 		ctx,
 		le,
 		ws.AccessWorldState,

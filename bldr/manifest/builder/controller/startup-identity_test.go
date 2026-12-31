@@ -1,13 +1,16 @@
 package bldr_manifest_builder_controller
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
 	bldr_manifest_builder "github.com/s4wave/spacewave/bldr/manifest/builder"
 	bldr_platform "github.com/s4wave/spacewave/bldr/platform"
+	"github.com/s4wave/spacewave/bldr/testbed"
 	"github.com/sirupsen/logrus"
 )
 
@@ -102,5 +105,36 @@ func TestStartupCacheReusesPlatformIndependentOutput(t *testing.T) {
 	cached.ManifestRef.Meta = cached.GetManifest().GetMeta().CloneVT()
 	if _, builds := runStartupExecuteTest(t, directory, cached, true); builds != 0 {
 		t.Fatalf("compiler calls = %d, want 0", builds)
+	}
+}
+
+// TestStartupCacheFindsWorldVolume validates a stored result in a World whose
+// volume has nothing to do with the peer that signs the transactions.
+func TestStartupCacheFindsWorldVolume(t *testing.T) {
+	// Store a result in an in-memory volume.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	le := logrus.NewEntry(logrus.New())
+	tb, err := testbed.BuildTestbed(ctx, le)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Release()
+	directory := t.TempDir()
+	writeSettledFile(t, filepath.Join(directory, "main.go"), "package main\n")
+	builder := newTestBuilderControllerProto(t)
+	cached := buildStoredStartupBuilderResult(t, tb, directory, builder)
+
+	// Validate it for a builder that signs, as every configured builder does.
+	conf := &bldr_manifest_builder.BuilderConfig{
+		ManifestMeta: cached.GetManifest().GetMeta(),
+		SourcePath:   directory,
+		EngineId:     tb.GetWorldEngineID(),
+		PeerId:       tb.GetVolume().GetPeerID().String(),
+	}
+	ctrl := NewController(le, tb.GetBus(), NewConfig(conf, builder, nil, false, cached))
+	reason, err := ctrl.validateStartupManifestAvailability(ctx, le, cached)
+	if err != nil || reason != "" {
+		t.Fatalf("rejected a stored manifest: %q, %v", reason, err)
 	}
 }
