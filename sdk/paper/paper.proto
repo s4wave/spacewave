@@ -1,0 +1,210 @@
+syntax = "proto3";
+package s4wave.paper;
+
+import "google/protobuf/timestamp.proto";
+import "github.com/aperturerobotics/common/typeid/typeid.proto";
+import "github.com/s4wave/spacewave/db/world/world.proto";
+import "github.com/s4wave/spacewave/paper/printer/printer.proto";
+import "github.com/s4wave/spacewave/paper/scanner/scanner.proto";
+import "github.com/s4wave/spacewave/sdk/device/device.proto";
+
+option go_package = "github.com/s4wave/spacewave/sdk/paper;s4wave_paper";
+
+// The graph of one printer that two Devices can reach:
+//
+//   Device A <- Connection -> Printer <- Connection -> Device B
+//
+// A Printer or Scanner is the machine itself. A Connection is one Device's way
+// to it, so a machine has one Connection for each Device that reaches it. The
+// World holds only what stays true while everything is off. Whether a Device is
+// online and what the machine is doing are watched live and never stored.
+
+// Printer is the world-block state of a printer in a Space.
+message Printer {
+  option (typeid.id) = "spacewave/printer";
+
+  // Name is the display name for this printer.
+  string name = 1;
+  // Uuid is the UUID the printer reports, in lowercase. A Device that finds a
+  // printer with this UUID records its own Connection. It is empty for a
+  // printer that reports none, which only the Device that added it can reach.
+  string uuid = 2;
+  // CreatedAt is when this Printer object was created.
+  .google.protobuf.Timestamp created_at = 3;
+}
+
+// Scanner is the world-block state of a scanner in a Space.
+message Scanner {
+  option (typeid.id) = "spacewave/scanner";
+
+  // Name is the display name for this scanner.
+  string name = 1;
+  // Uuid is the UUID the scanner reports, used as Printer.uuid is.
+  string uuid = 2;
+  // CreatedAt is when this Scanner object was created.
+  .google.protobuf.Timestamp created_at = 3;
+}
+
+// Connection is the world-block state of one Device's way to reach one Printer
+// or Scanner. The Device that has the Connection is its only writer after the
+// operation that adds the machine.
+message Connection {
+  option (typeid.id) = "spacewave/paper-connection";
+
+  // DeviceObjectKey is the Device that reaches the machine.
+  string device_object_key = 1 [(world.ref) = {
+    predicate: "spacewave/paper/connection-device"
+    index: true
+  }];
+  // MachineObjectKey is the Printer or Scanner it reaches.
+  string machine_object_key = 2 [(world.ref) = {
+    predicate: "spacewave/paper/connection-machine"
+    index: true
+  }];
+  // EquipmentId is the paper.Identity id the Device knows the machine by.
+  string equipment_id = 3;
+  // CreatedAt is when the Device was first known to reach the machine.
+  .google.protobuf.Timestamp created_at = 4;
+}
+
+// CreatePrinterOp creates a Printer with the Connection of the Device that
+// found it. When object_key already has the printer with this uuid, it adds only
+// the Connection, so people who derive the key from the uuid share one object.
+message CreatePrinterOp {
+  option (typeid.id) = "spacewave/printer/create";
+
+  // ObjectKey is the key to create the Printer at.
+  string object_key = 1;
+  // Name is the Printer display name.
+  string name = 2;
+  // Uuid is the UUID the printer reports, or empty.
+  string uuid = 3;
+  // DeviceObjectKey is the Device that found the printer.
+  string device_object_key = 4;
+  // EquipmentId is the paper.Identity id the Device knows the printer by.
+  string equipment_id = 5;
+  // Timestamp is the creation timestamp.
+  .google.protobuf.Timestamp timestamp = 6;
+}
+
+// CreateScannerOp creates a Scanner with the Connection of the Device that
+// found it. When object_key already has the scanner with this uuid, it adds only
+// the Connection, so people who derive the key from the uuid share one object.
+message CreateScannerOp {
+  option (typeid.id) = "spacewave/scanner/create";
+
+  // ObjectKey is the key to create the Scanner at.
+  string object_key = 1;
+  // Name is the Scanner display name.
+  string name = 2;
+  // Uuid is the UUID the scanner reports, or empty.
+  string uuid = 3;
+  // DeviceObjectKey is the Device that found the scanner.
+  string device_object_key = 4;
+  // EquipmentId is the paper.Identity id the Device knows the scanner by.
+  string equipment_id = 5;
+  // Timestamp is the creation timestamp.
+  .google.protobuf.Timestamp timestamp = 6;
+}
+
+// ConnectOp records that a Device reaches a Printer or Scanner. Applying it
+// again for the same pair updates the one Connection between them.
+message ConnectOp {
+  option (typeid.id) = "spacewave/paper-connection/connect";
+
+  // DeviceObjectKey is the Device that reaches the machine.
+  string device_object_key = 1;
+  // MachineObjectKey is the Printer or Scanner it reaches.
+  string machine_object_key = 2;
+  // EquipmentId is the paper.Identity id the Device knows the machine by.
+  string equipment_id = 3;
+  // Timestamp is when the Device found the machine.
+  .google.protobuf.Timestamp timestamp = 4;
+}
+
+// Path is the live state of one Connection. It is never written to the World.
+message Path {
+  // ConnectionObjectKey is the key of the Connection.
+  string connection_object_key = 1;
+  // Device is the Device and its reachability from this Session.
+  .s4wave.device.DeviceAvailability device = 2;
+  // Error is why the Device gives no status, or empty.
+  string error = 3;
+}
+
+// PrinterPath is one way to a printer.
+message PrinterPath {
+  // Path is the Connection with its Device.
+  Path path = 1;
+  // Status is what the Device reports about the printer. It is unset until the
+  // Device answers.
+  .paper.printer.Printer status = 2;
+}
+
+// WatchPrinterRequest is a request to watch a Printer.
+message WatchPrinterRequest {
+}
+
+// WatchPrinterResponse contains the Printer, sent whole on each change.
+message WatchPrinterResponse {
+  // Printer is the Printer block state.
+  Printer printer = 1;
+  // Paths contains every way to the printer, best first. A job takes the first
+  // one that accepts its document.
+  repeated PrinterPath paths = 2;
+}
+
+// PrinterResourceService uses the printer of one Printer object.
+service PrinterResourceService {
+  // WatchPrinter reports the Printer at once, then its paths as they answer.
+  rpc WatchPrinter(WatchPrinterRequest) returns (stream WatchPrinterResponse);
+  // Print prints one document as PrinterService.Print does, over the best path.
+  // It tries the next path only until a Device is ready for the document, so
+  // the document never prints twice. The job's printer_id is ignored.
+  rpc Print(stream .paper.printer.PrintRequest) returns (stream .paper.printer.PrintProgress);
+}
+
+// ScannerPath is one way to a scanner.
+message ScannerPath {
+  // Path is the Connection with its Device.
+  Path path = 1;
+  // Status is what the Device reports about the scanner. It is unset until the
+  // Device answers.
+  .paper.scanner.Scanner status = 2;
+}
+
+// WatchScannerRequest is a request to watch a Scanner.
+message WatchScannerRequest {
+}
+
+// WatchScannerResponse contains the Scanner, sent whole on each change.
+message WatchScannerResponse {
+  // Scanner is the Scanner block state.
+  Scanner scanner = 1;
+  // Paths contains every way to the scanner, best first.
+  repeated ScannerPath paths = 2;
+}
+
+// ScanRequest starts one scan on the Scanner object's scanner.
+message ScanRequest {
+  // Settings are the choices for this scan.
+  .paper.scanner.ScanSettings settings = 1;
+}
+
+// BuildPdfResponse contains the next piece of the PDF.
+message BuildPdfResponse {
+  // Data is the next bytes of the PDF.
+  bytes data = 1;
+}
+
+// ScannerResourceService uses the scanner of one Scanner object.
+service ScannerResourceService {
+  // WatchScanner reports the Scanner at once, then its paths as they answer.
+  rpc WatchScanner(WatchScannerRequest) returns (stream WatchScannerResponse);
+  // Scan scans as ScannerService.Scan does, over the best path. It tries the
+  // next path only until a scanner is ready, so no sheet passes twice.
+  rpc Scan(ScanRequest) returns (stream .paper.scanner.PagePart);
+  // BuildPdf writes scanned pages as one PDF without contacting the scanner.
+  // The caller sends the pages in order and closes its side of the stream.
+  rpc BuildPdf(stream .paper.scanner.PagePart) returns (stream BuildPdfResponse);
+}

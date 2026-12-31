@@ -1,0 +1,161 @@
+syntax = "proto3";
+package paper.printer;
+
+import "github.com/s4wave/spacewave/paper/paper.proto";
+
+option go_package = "github.com/s4wave/spacewave/paper/printer;paper_printer";
+
+// Printer is one printer with its abilities and current state.
+message Printer {
+  // Identity describes the printer.
+  .paper.Identity identity = 1;
+  // State is what the printer is doing.
+  .paper.State state = 2;
+  // Detail explains the state in the printer's words, or is empty.
+  string detail = 3;
+  // QueuedJobs is the number of jobs waiting or printing.
+  uint32 queued_jobs = 4;
+  // Color reports whether the printer prints in color.
+  bool color = 5;
+  // TwoSided reports whether the printer prints on both sides of a sheet.
+  bool two_sided = 6;
+  // DocumentFormats lists the MIME types the printer accepts.
+  repeated string document_formats = 7;
+  // Media lists the paper sizes the printer accepts as PWG 5101.1 names, such
+  // as "na_letter_8.5x11in".
+  repeated string media = 8;
+  // DefaultMedia is the paper size used when a job names none.
+  string default_media = 9;
+}
+
+// Sides selects how pages land on the sheets.
+enum Sides {
+  // SIDES_DEFAULT keeps the printer's own setting.
+  SIDES_DEFAULT = 0;
+  // SIDES_ONE prints on one side of each sheet.
+  SIDES_ONE = 1;
+  // SIDES_TWO_LONG_EDGE prints on both sides, turned like a book.
+  SIDES_TWO_LONG_EDGE = 2;
+  // SIDES_TWO_SHORT_EDGE prints on both sides, turned like a wall calendar.
+  SIDES_TWO_SHORT_EDGE = 3;
+}
+
+// Scaling selects how a page is sized to the paper.
+enum Scaling {
+  // SCALING_DEFAULT keeps the printer's own setting.
+  SCALING_DEFAULT = 0;
+  // SCALING_ACTUAL_SIZE prints at the document's own size.
+  SCALING_ACTUAL_SIZE = 1;
+  // SCALING_FIT shrinks or grows each page to the printable area.
+  SCALING_FIT = 2;
+}
+
+// PageRange is a run of pages, counted from 1.
+message PageRange {
+  // First is the first page to print.
+  uint32 first = 1;
+  // Last is the last page to print.
+  uint32 last = 2;
+}
+
+// PrintSettings are the choices for one job. The zero value prints one copy of
+// every page with the printer's own settings.
+message PrintSettings {
+  // Copies is the number of copies. Zero prints one.
+  uint32 copies = 1;
+  // Sides selects one-sided or two-sided printing.
+  Sides sides = 2;
+  // Scaling selects how each page is sized to the paper.
+  Scaling scaling = 3;
+  // Media is the PWG 5101.1 name of the paper size, or empty for the default.
+  string media = 4;
+  // Monochrome prints a color document in black and white.
+  bool monochrome = 5;
+  // Pages selects the pages to print, in rising order without overlap. Empty
+  // prints every page.
+  repeated PageRange pages = 6;
+}
+
+// PrintJob describes the document a caller is about to send.
+message PrintJob {
+  // PrinterId selects the printer by its Identity id.
+  string printer_id = 1;
+  // Name is the job name shown in the printer's queue.
+  string name = 2;
+  // DocumentFormat is the MIME type of the document.
+  string document_format = 3;
+  // Settings are the choices for this job.
+  PrintSettings settings = 4;
+  // DocumentSize is the length of the document in bytes.
+  uint64 document_size = 5;
+}
+
+// PrintRequest is one message of a Print call: the job, then its document. The
+// Device prints only once it has the whole document, so an interrupted upload
+// prints nothing.
+message PrintRequest {
+  // Body is the job in the first message and document bytes in the others.
+  oneof body {
+    // Job opens the call.
+    PrintJob job = 1;
+    // Data is the next piece of the document.
+    bytes data = 2;
+  }
+}
+
+// JobState is how far a print job has come.
+enum JobState {
+  // JOB_STATE_UNKNOWN means the printer reported no state.
+  JOB_STATE_UNKNOWN = 0;
+  // JOB_STATE_READY means the Device found the printer, which accepts the
+  // document's format, and waits for the document. Nothing has printed.
+  JOB_STATE_READY = 1;
+  // JOB_STATE_QUEUED means the job waits its turn.
+  JOB_STATE_QUEUED = 2;
+  // JOB_STATE_PRINTING means the printer is working on the job.
+  JOB_STATE_PRINTING = 3;
+  // JOB_STATE_STOPPED means the job waits for a person, such as to load paper.
+  JOB_STATE_STOPPED = 4;
+  // JOB_STATE_COMPLETED means the printer finished the job.
+  JOB_STATE_COMPLETED = 5;
+  // JOB_STATE_CANCELED means a person canceled the job.
+  JOB_STATE_CANCELED = 6;
+  // JOB_STATE_FAILED means the printer gave up on the job.
+  JOB_STATE_FAILED = 7;
+}
+
+// PrintProgress reports a change of one print job. The Device ends the stream
+// after a completed, canceled or failed job.
+message PrintProgress {
+  // JobId is the job's number in the printer's queue.
+  int32 job_id = 1;
+  // State is how far the job has come.
+  JobState state = 2;
+  // Detail explains the state in the printer's words, or is empty.
+  string detail = 3;
+}
+
+// WatchPrintersRequest selects the printers to watch.
+message WatchPrintersRequest {
+  // PrinterId limits the watch to one printer. Empty watches every printer.
+  string printer_id = 1;
+}
+
+// WatchPrintersResponse contains the selected printers, sent whole on each
+// change. The Device sends the first once it has searched the network, so an
+// empty list means no printer answered.
+message WatchPrintersResponse {
+  // Printers lists the printers by name.
+  repeated Printer printers = 1;
+}
+
+// PrinterService finds and uses the printers a Device can reach.
+service PrinterService {
+  // WatchPrinters reports printers and their state while the caller listens.
+  rpc WatchPrinters(WatchPrintersRequest) returns (stream WatchPrintersResponse);
+  // Print sends one document to a printer and reports the job until it ends.
+  // The first report is JOB_STATE_READY. A caller that waits for it before it
+  // sends the document may try another Device when the call fails earlier.
+  // A caller that leaves after sending the document does not cancel the job.
+  rpc Print(stream PrintRequest) returns (stream PrintProgress);
+}

@@ -1,0 +1,134 @@
+syntax = "proto3";
+package paper.scanner;
+
+import "github.com/s4wave/spacewave/paper/paper.proto";
+
+option go_package = "github.com/s4wave/spacewave/paper/scanner;paper_scanner";
+
+// Source is where a scanner takes its paper from.
+enum Source {
+  // SOURCE_GLASS is the flat glass, which holds one page.
+  SOURCE_GLASS = 0;
+  // SOURCE_FEEDER is the document feeder, which scans the front of every sheet.
+  SOURCE_FEEDER = 1;
+  // SOURCE_FEEDER_TWO_SIDED is the document feeder scanning both sides.
+  SOURCE_FEEDER_TWO_SIDED = 2;
+}
+
+// ColorMode is the color of the scanned picture.
+enum ColorMode {
+  // COLOR_MODE_GRAY is 8-bit gray.
+  COLOR_MODE_GRAY = 0;
+  // COLOR_MODE_COLOR is 24-bit color.
+  COLOR_MODE_COLOR = 1;
+}
+
+// Size is the size of a page in hundredths of a millimeter, the PWG unit, in
+// which Letter is 21590 x 27940 and A4 is 21000 x 29700.
+message Size {
+  // Width is the short edge of an upright page.
+  uint32 width = 1;
+  // Height is the long edge of an upright page.
+  uint32 height = 2;
+}
+
+// SourceAbilities is what a scanner can do with one source.
+message SourceAbilities {
+  // Source is the source described.
+  Source source = 1;
+  // MaxSize is the largest area the source scans.
+  Size max_size = 2;
+  // Resolutions lists the supported dots per inch in rising order.
+  repeated uint32 resolutions = 3;
+  // ColorModes lists the supported color modes.
+  repeated ColorMode color_modes = 4;
+}
+
+// Scanner is one scanner with its abilities and current state.
+message Scanner {
+  // Identity describes the scanner.
+  .paper.Identity identity = 1;
+  // State is what the scanner is doing.
+  .paper.State state = 2;
+  // Detail explains the state, or is empty.
+  string detail = 3;
+  // Sources lists the scanner's sources. It is empty until the scanner answers.
+  repeated SourceAbilities sources = 4;
+  // FeederLoaded reports whether the document feeder holds paper.
+  bool feeder_loaded = 5;
+}
+
+// ScanSettings are the choices for one scan. The zero value scans Letter paper
+// on the glass in gray at the source's best resolution up to 600 dpi.
+message ScanSettings {
+  // Source is where the paper is.
+  Source source = 1;
+  // ColorMode is the color of the picture.
+  ColorMode color_mode = 2;
+  // Resolution is the dots per inch. Zero selects the highest that the source
+  // supports, up to 600.
+  uint32 resolution = 3;
+  // Size is the area to scan from the corner mark. Unset selects Letter.
+  Size size = 4;
+}
+
+// Page describes one scanned page, a JPEG picture.
+message Page {
+  // Width is the picture's width in pixels.
+  uint32 width = 1;
+  // Height is the picture's height in pixels.
+  uint32 height = 2;
+  // Resolution is the picture's dots per inch.
+  uint32 resolution = 3;
+  // ColorMode is the color of the picture.
+  ColorMode color_mode = 4;
+  // DataSize is the length of the JPEG in bytes.
+  uint64 data_size = 5;
+}
+
+// PagePart is one message of a page stream. Each page is a Page followed by
+// its JPEG in order, and the next page starts once DataSize bytes arrived.
+message PagePart {
+  // Body is a page's description or a piece of its picture.
+  oneof body {
+    // Page starts a page.
+    Page page = 1;
+    // Data is the next piece of the current page's JPEG.
+    bytes data = 2;
+    // Ready is set in the first message of a scan, before any paper moves.
+    bool ready = 3;
+  }
+}
+
+// ScanRequest starts one scan.
+message ScanRequest {
+  // ScannerId selects the scanner by its Identity id.
+  string scanner_id = 1;
+  // Settings are the choices for this scan.
+  ScanSettings settings = 2;
+}
+
+// WatchScannersRequest selects the scanners to watch.
+message WatchScannersRequest {
+  // ScannerId limits the watch to one scanner. Empty watches every scanner.
+  string scanner_id = 1;
+}
+
+// WatchScannersResponse contains the selected scanners, sent whole on each
+// change. The Device sends the first once it has searched the network, so an
+// empty list means no scanner answered.
+message WatchScannersResponse {
+  // Scanners lists the scanners by name.
+  repeated Scanner scanners = 1;
+}
+
+// ScannerService finds and uses the scanners a Device can reach.
+service ScannerService {
+  // WatchScanners reports scanners and their state while the caller listens.
+  rpc WatchScanners(WatchScannersRequest) returns (stream WatchScannersResponse);
+  // Scan scans the page on the glass, or every sheet in the feeder, and streams
+  // the pages in order. Ending the call early cancels the scan. The first
+  // message is ready. A caller may try another Device when the call fails
+  // earlier.
+  rpc Scan(ScanRequest) returns (stream PagePart);
+}

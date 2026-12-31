@@ -13,6 +13,8 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/protocol"
+	paper_printer "github.com/s4wave/spacewave/paper/printer"
+	paper_scanner "github.com/s4wave/spacewave/paper/scanner"
 	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_unixfs_world "github.com/s4wave/spacewave/sdk/unixfs/world"
 	s4wave_world "github.com/s4wave/spacewave/sdk/world"
@@ -219,6 +221,37 @@ func (r *DeviceResource) readOnlyWorldState() (world.WorldState, error) {
 		return r.ws, nil
 	}
 	return nil, errors.New("read-only checkout root access requires an engine-backed Device resource")
+}
+
+// AccessPaper opens a child resource that forwards PrinterService and
+// ScannerService calls to the Device over the viewer's Session transport.
+func (r *DeviceResource) AccessPaper(ctx context.Context, _ *AccessPaperRequest) (*AccessPaperResponse, error) {
+	// Require the running capability on the current Device.
+	owner, err := resource_server.MustGetResourceClientContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	device, err := r.readDeviceSnapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	capability := device.FindSelectablePaper()
+	if capability == nil {
+		return nil, errors.New("the Device does not share printers and scanners: place a paper node on it")
+	}
+	endpoint, err := NewEndpoint(device, capability)
+	if err != nil {
+		return nil, err
+	}
+
+	// Forward only the two services.
+	id, err := r.openRemoteServices(ctx, owner, endpoint, []string{
+		paper_printer.SRPCPrinterServiceServiceID, paper_scanner.SRPCScannerServiceServiceID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &AccessPaperResponse{ResourceId: id, CapabilityId: capability.GetId()}, nil
 }
 
 // readDeviceObject decodes the Device state held at the object's root.

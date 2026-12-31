@@ -1,0 +1,51 @@
+syntax = "proto3";
+package paper;
+
+option go_package = "github.com/s4wave/spacewave/paper;paper";
+
+// Config configures the controller that serves the printers and scanners a
+// Device can reach to the writers of one Space, and records in the Space which
+// of its Printers and Scanners the Device reaches.
+message Config {
+  // SpaceId is the shared object ID of the Space whose writers and owners may
+  // print and scan, besides the Sessions of the Device's own account.
+  string space_id = 1;
+  // ProtocolId is the Bifrost protocol that carries PrinterService and
+  // ScannerService calls.
+  string protocol_id = 2;
+  // EngineId is the World engine of the Space.
+  string engine_id = 3;
+  // DeviceObjectKey is the Device's own object in the Space.
+  string device_object_key = 4;
+}
+
+// Identity describes one printer or scanner.
+message Identity {
+  // Id identifies the equipment among those its Device reaches. It stays the
+  // same across restarts, address changes and drivers. It is the Uuid when the
+  // equipment has one, and otherwise a name that means nothing to other Devices.
+  string id = 1;
+  // Name is the name its owner gave it.
+  string name = 2;
+  // MakeAndModel is the manufacturer's name for it.
+  string make_and_model = 3;
+  // Location is where its owner says it stands, or empty.
+  string location = 4;
+  // Uuid is the UUID the equipment reports, in lowercase, or empty. Every
+  // Device that reaches the equipment sees the same one.
+  string uuid = 5;
+}
+
+// State is what a printer or scanner is doing.
+enum State {
+  // STATE_UNKNOWN means the equipment reported no state.
+  STATE_UNKNOWN = 0;
+  // STATE_IDLE means it is ready for work.
+  STATE_IDLE = 1;
+  // STATE_BUSY means it is working.
+  STATE_BUSY = 2;
+  // STATE_STOPPED means it needs a person, such as to load paper.
+  STATE_STOPPED = 3;
+  // STATE_UNREACHABLE means the Device got no answer from it.
+  STATE_UNREACHABLE = 4;
+}

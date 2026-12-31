@@ -162,6 +162,9 @@ type CompileRequest struct {
 	// LaunchApproval is the Device's grant to that Space's work, or an empty
 	// approval for the Space when the Device grants it nothing.
 	LaunchApproval *policy.LaunchApproval `protobuf:"bytes,8,opt,name=launch_approval,json=launchApproval,proto3" json:"launchApproval,omitempty"`
+	// DeviceObjectKey is the object key of the Device that will run the compiled
+	// controllers.
+	DeviceObjectKey string `protobuf:"bytes,9,opt,name=device_object_key,json=deviceObjectKey,proto3" json:"deviceObjectKey,omitempty"`
 }
 
 func (x *CompileRequest) Reset() {
@@ -224,6 +227,13 @@ func (x *CompileRequest) GetLaunchApproval() *policy.LaunchApproval {
 		return x.LaunchApproval
 	}
 	return nil
+}
+
+func (x *CompileRequest) GetDeviceObjectKey() string {
+	if x != nil {
+		return x.DeviceObjectKey
+	}
+	return ""
 }
 
 // PlacedConnection adds remote Device identity to an authored edge.
@@ -433,6 +443,7 @@ func (m *CompileRequest) CloneVT() *CompileRequest {
 	r.DevicePeerId = m.DevicePeerId
 	r.EngineId = m.EngineId
 	r.SpaceId = m.SpaceId
+	r.DeviceObjectKey = m.DeviceObjectKey
 	r.Node = protobuf_go_lite.CloneVTValue(m.Node)
 	r.Connections = protobuf_go_lite.CloneVTSlice(m.Connections)
 	r.LaunchApproval = protobuf_go_lite.CloneVTValue(m.LaunchApproval)
@@ -620,6 +631,9 @@ func (this *CompileRequest) EqualVT(that *CompileRequest) bool {
 		return false
 	}
 	if !protobuf_go_lite.IsEqualVT(this.LaunchApproval, that.LaunchApproval) {
+		return false
+	}
+	if this.DeviceObjectKey != that.DeviceObjectKey {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -990,6 +1004,11 @@ func (x *CompileRequest) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("launchApproval")
 		x.LaunchApproval.MarshalProtoJSON(s.WithField("launchApproval"))
 	}
+	if x.DeviceObjectKey != "" || s.HasField("deviceObjectKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("deviceObjectKey")
+		s.WriteString(x.DeviceObjectKey)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1054,6 +1073,9 @@ func (x *CompileRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.LaunchApproval = &policy.LaunchApproval{}
 			x.LaunchApproval.UnmarshalProtoJSON(s.WithField("launch_approval", true))
+		case "device_object_key", "deviceObjectKey":
+			s.AddField("device_object_key")
+			x.DeviceObjectKey = s.ReadString()
 		}
 	})
 }
@@ -1530,6 +1552,11 @@ func (m *CompileRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.DeviceObjectKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.DeviceObjectKey)
+		i--
+		dAtA[i] = 0x4a
+	}
 	if m.LaunchApproval != nil {
 		size, err := m.LaunchApproval.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -1851,6 +1878,7 @@ func (m *CompileRequest) SizeVT() (n int) {
 		l = m.LaunchApproval.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.DeviceObjectKey)
 	n += len(m.unknownFields)
 	return n
 }
@@ -2058,6 +2086,10 @@ func (x *CompileRequest) MarshalProtoText() string {
 	if x.LaunchApproval != nil {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "launch_approval")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.LaunchApproval)
+	}
+	if x.DeviceObjectKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "device_object_key")
+		protobuf_go_lite.TextWriteString(&sb, x.DeviceObjectKey)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -2520,6 +2552,16 @@ func (m *CompileRequest) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 9:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DeviceObjectKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.DeviceObjectKey = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

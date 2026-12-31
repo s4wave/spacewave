@@ -86,6 +86,9 @@ message CompileRequest {
   // LaunchApproval is the Device's grant to that Space's work, or an empty
   // approval for the Space when the Device grants it nothing.
   .s4wave.device.policy.LaunchApproval launch_approval = 8;
+  // DeviceObjectKey is the object key of the Device that will run the compiled
+  // controllers.
+  string device_object_key = 9;
 }
 
 // PlacedConnection adds remote Device identity to an authored edge.

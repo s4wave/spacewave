@@ -1009,6 +1009,45 @@ export const RetireDeviceOp: MessageType<RetireDeviceOp> =
   )
 
 /**
+ * AccessPaperRequest opens the Device's PrinterService and ScannerService.
+ *
+ * @generated from message s4wave.device.AccessPaperRequest
+ */
+export interface AccessPaperRequest {}
+
+export const AccessPaperRequest: MessageType<AccessPaperRequest> =
+  /* @__PURE__ */ createMessageType<AccessPaperRequest>(
+    's4wave.device.AccessPaperRequest',
+    () => [],
+  )
+
+/**
+ * AccessPaperResponse contains the resource that serves both.
+ *
+ * @generated from message s4wave.device.AccessPaperResponse
+ */
+export interface AccessPaperResponse {
+  /**
+   * ResourceId is the child resource whose mux forwards PrinterService and
+   * ScannerService calls to the Device.
+   */
+  resourceId?: number
+  /**
+   * CapabilityId is the ID of the Device's paper capability.
+   */
+  capabilityId?: string
+}
+
+export const AccessPaperResponse: MessageType<AccessPaperResponse> =
+  /* @__PURE__ */ createMessageType<AccessPaperResponse>(
+    's4wave.device.AccessPaperResponse',
+    () => [
+      [1, 'resource_id', 13],
+      [2, 'capability_id', 9],
+    ],
+  )
+
+/**
  * DeviceAvailability joins the durable Device with its current transport reachability.
  * It is an ephemeral projection and is never written into the World.
  *
