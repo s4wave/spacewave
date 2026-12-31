@@ -38,6 +38,24 @@ func (a *ProviderAccount) readAccountSettings(ctx context.Context) (*account_set
 // commitAccountSettingsOp writes op and waits for a readable snapshot whose
 // replay applied it.
 func commitAccountSettingsOp(ctx context.Context, so sobject.SharedObject, op *account_settings.AccountSettingsOp) error {
+	// Fail fast when an exposed local key cannot rotate, instead of hanging inside SOHost.lockToEncrypt.
+	if host, ok := so.(sobject.InviteHost); ok {
+		if rotator, ok := so.(sobject.KeyEpochRotator); ok {
+			state, err := host.GetSOHost().GetHostState(ctx)
+			if err != nil {
+				return err
+			}
+			exposure, err := host.GetSOHost().KeyExposure(ctx, state)
+			if err != nil {
+				return err
+			}
+			if exposure == sobject.SOKeyExposed {
+				if _, rotErr := rotator.RotateKeyEpoch(ctx); rotErr != nil {
+					return errors.Wrap(rotErr, "account settings key is exposed and cannot rotate locally; revoke the blocking peer with spacewave session revoke")
+				}
+			}
+		}
+	}
 	data, err := op.MarshalVT()
 	if err != nil {
 		return err

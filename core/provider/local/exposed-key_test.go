@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
+	account_settings "github.com/s4wave/spacewave/core/account/settings"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/sirupsen/logrus"
 )
@@ -121,5 +122,183 @@ func TestReadySessionReplacesExposedKey(t *testing.T) {
 	}
 	if slices.ContainsFunc(replaced.CurrentKeyEpoch().GetGrants(), func(g *sobject.SOGrant) bool { return g.GetPeerId() == readerSess.GetPeerId().String() }) {
 		t.Fatal("the removed reader received the new key")
+	}
+}
+
+// TestUnlinkExposedAccountSettingsAndFailFastCatalogWrite verifies that when
+// the account settings SharedObject has an exposed key whose config head was
+// signed by a stale non-self owner:
+//  1. CreateSharedObject fails fast with ErrKeyRotationShared instead of hanging;
+//  2. UnlinkDevice still rejects unrelated peers and this device's own peers;
+//  3. UnlinkDevice revokes the stale orphan owner across account settings and
+//     other exposed SharedObjects, rotating their keys to SOKeyFresh; and
+//  4. CreateSharedObject succeeds immediately afterwards.
+func TestUnlinkExposedAccountSettingsAndFailFastCatalogWrite(t *testing.T) {
+	// Set up an account, a stale retired owner, a removed reader, and an unrelated peer.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	_, _, acc, sess, release := setupProviderAndSessionInternal(ctx, t)
+	defer release()
+	_, _, _, staleOwner, releaseStale := setupProviderAndSessionInternal(ctx, t)
+	defer releaseStale()
+	_, _, _, removedReader, releaseReader := setupProviderAndSessionInternal(ctx, t)
+	defer releaseReader()
+	_, _, _, unrelated, releaseUnrelated := setupProviderAndSessionInternal(ctx, t)
+	defer releaseUnrelated()
+
+	// Create a second SharedObject before exposing account settings so we verify both recover.
+	secretRef, err := acc.CreateSharedObject(ctx, "existing-secret", &sobject.SharedObjectMeta{BodyType: "secret"}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	settingsRef, err := acc.GetAccountSettingsRef(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Add staleOwner (OWNER) and removedReader (READER) to both objects, then have
+	// staleOwner remove removedReader (leaving SOKeyExposed with staleOwner as head signer).
+	exposeObject := func(ref *sobject.SharedObjectRef) {
+		t.Helper()
+		mounted, rel, err := acc.MountSharedObject(ctx, ref, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rel()
+		so := mounted.(*SharedObject)
+		for _, p := range []struct {
+			peer *Session
+			role sobject.SOParticipantRole
+		}{
+			{staleOwner, sobject.SOParticipantRole_SOParticipantRole_OWNER},
+			{removedReader, sobject.SOParticipantRole_SOParticipantRole_READER},
+		} {
+			if _, _, _, err := sobject.AddSOParticipantWithBundle(
+				ctx, so.soHost, so.GetSharedObjectID(), so.localPriv, so.localPid.String(),
+				p.peer.GetPeerId().String(), p.peer.GetPrivKey().GetPublic(), p.peer.sessionBundle, p.role, "", "", nil,
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if removed, err := sobject.RemoveSOParticipant(ctx, so.soHost, removedReader.GetPeerId().String(), staleOwner.GetPrivKey(), nil); err != nil || !removed {
+			t.Fatalf("staleOwner removal: %v, %v", removed, err)
+		}
+	}
+	exposeObject(settingsRef)
+	exposeObject(secretRef)
+
+	// Synchronous catalog publication (CreateSharedObject) must fail fast instead of hanging.
+	if _, err := acc.CreateSharedObject(ctx, "blocked-secret", &sobject.SharedObjectMeta{BodyType: "secret"}, "", ""); !errors.Is(err, sobject.ErrKeyRotationShared) {
+		t.Fatalf("expected ErrKeyRotationShared from CreateSharedObject, got %v", err)
+	}
+
+	// UnlinkDevice still rejects unrelated peers and this device's own peers.
+	if err := acc.UnlinkDevice(ctx, unrelated.GetPeerId()); !errors.Is(err, ErrDeviceNotLinked) {
+		t.Fatalf("expected ErrDeviceNotLinked for unrelated peer, got %v", err)
+	}
+	if err := acc.UnlinkDevice(ctx, sess.GetPeerId()); !errors.Is(err, ErrDeviceNotLinked) {
+		t.Fatalf("expected ErrDeviceNotLinked for own session peer, got %v", err)
+	}
+	volPeer, err := acc.vol.GetPeer(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := acc.UnlinkDevice(ctx, volPeer.GetPeerID()); !errors.Is(err, ErrDeviceNotLinked) {
+		t.Fatalf("expected ErrDeviceNotLinked for own storage peer, got %v", err)
+	}
+
+	// UnlinkDevice revokes the stale orphan owner and rotates both SharedObjects to SOKeyFresh.
+	if err := acc.UnlinkDevice(ctx, staleOwner.GetPeerId()); err != nil {
+		t.Fatalf("UnlinkDevice staleOwner: %v", err)
+	}
+	for _, ref := range []*sobject.SharedObjectRef{settingsRef, secretRef} {
+		mounted, rel, err := acc.MountSharedObject(ctx, ref, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		so := mounted.(*SharedObject)
+		state, err := so.soHost.GetHostState(ctx)
+		if err != nil {
+			rel()
+			t.Fatal(err)
+		}
+		exposure, err := so.soHost.KeyExposure(ctx, state)
+		rel()
+		if err != nil || exposure != sobject.SOKeyFresh {
+			t.Fatalf("expected SOKeyFresh after unlink for %s, got %v (%v)", ref.GetProviderResourceRef().GetId(), exposure, err)
+		}
+	}
+
+	// CreateSharedObject now succeeds immediately.
+	if _, err := acc.CreateSharedObject(ctx, "unblocked-secret", &sobject.SharedObjectMeta{BodyType: "secret"}, "", ""); err != nil {
+		t.Fatalf("CreateSharedObject after unlink: %v", err)
+	}
+}
+
+// TestUnlinkLinkedSessionWhenAccountSettingsExposed verifies revoking a linked
+// AccountSession succeeds without deadlocking even when that Session signed the
+// exposed account settings config head.
+func TestUnlinkLinkedSessionWhenAccountSettingsExposed(t *testing.T) {
+	// Set up an account with one linked AccountSession and one reader to remove.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	_, _, acc, _, release := setupProviderAndSessionInternal(ctx, t)
+	defer release()
+	_, _, _, linkedSess, releaseLinked := setupProviderAndSessionInternal(ctx, t)
+	defer releaseLinked()
+	_, _, _, removedReader, releaseReader := setupProviderAndSessionInternal(ctx, t)
+	defer releaseReader()
+
+	settingsRef, err := acc.GetAccountSettingsRef(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mounted, rel, err := acc.MountSharedObject(ctx, settingsRef, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	so := mounted.(*SharedObject)
+	if err := commitAccountSettingsOp(ctx, so, &account_settings.AccountSettingsOp{
+		Op: &account_settings.AccountSettingsOp_UpsertAccountSession{
+			UpsertAccountSession: &account_settings.AccountSession{
+				PeerId:        linkedSess.GetPeerId().String(),
+				StoragePeerId: linkedSess.GetPeerId().String(),
+			},
+		},
+	}); err != nil {
+		rel()
+		t.Fatal(err)
+	}
+	for _, p := range []struct {
+		peer *Session
+		role sobject.SOParticipantRole
+	}{
+		{linkedSess, sobject.SOParticipantRole_SOParticipantRole_OWNER},
+		{removedReader, sobject.SOParticipantRole_SOParticipantRole_READER},
+	} {
+		if _, _, _, err := sobject.AddSOParticipantWithBundle(
+			ctx, so.soHost, so.GetSharedObjectID(), so.localPriv, so.localPid.String(),
+			p.peer.GetPeerId().String(), p.peer.GetPrivKey().GetPublic(), p.peer.sessionBundle, p.role, "", "", nil,
+		); err != nil {
+			rel()
+			t.Fatal(err)
+		}
+	}
+	if removed, err := sobject.RemoveSOParticipant(ctx, so.soHost, removedReader.GetPeerId().String(), linkedSess.GetPrivKey(), nil); err != nil || !removed {
+		rel()
+		t.Fatalf("linkedSess removal: %v, %v", removed, err)
+	}
+	rel()
+
+	// UnlinkDevice must remove linkedSess, rotate the exposed key, and mark it revoked.
+	if err := acc.UnlinkDevice(ctx, linkedSess.GetPeerId()); err != nil {
+		t.Fatalf("UnlinkDevice linkedSess: %v", err)
+	}
+	settings, err := acc.readAccountSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if member := settings.FindAccountSession(linkedSess.GetPeerId().String()); member == nil || !member.GetRevoked() {
+		t.Fatalf("expected linkedSess marked revoked, got %+v", member)
 	}
 }

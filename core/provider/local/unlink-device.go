@@ -40,11 +40,50 @@ func (a *ProviderAccount) UnlinkDevice(ctx context.Context, remotePeerID peer.ID
 	}
 	identities := []string{remotePeerIDStr}
 
-	// Refuse a peer that is neither a Session nor a paired Device of the account.
+	// Refuse a peer that is not a Session, paired Device, or stale non-self
+	// participant of the account settings SharedObject.
 	member := settings.FindAccountSession(remotePeerIDStr)
 	paired := findPairedDevice(settings, remotePeerIDStr)
 	if member == nil && paired == nil {
-		return errors.Wrap(ErrDeviceNotLinked, remotePeerIDStr)
+		// Never treat this device's own storage identity or mounted Sessions as orphans.
+		volPeer, volErr := a.vol.GetPeer(ctx, true)
+		if volErr != nil {
+			return volErr
+		}
+		isOwn := volPeer.GetPeerID().String() == remotePeerIDStr
+		if !isOwn {
+			for _, own := range a.ownSessionPeers(ctx) {
+				if own.String() == remotePeerIDStr {
+					isOwn = true
+					break
+				}
+			}
+		}
+		if isOwn {
+			return errors.Wrap(ErrDeviceNotLinked, remotePeerIDStr)
+		}
+
+		// Mount account settings read-only and verify remotePeerIDStr participates.
+		so, relSO, mountErr := a.MountSharedObject(ctx, accountSettingsRef, nil)
+		if mountErr != nil {
+			return mountErr
+		}
+		localSO, ok := so.(*SharedObject)
+		var orphan bool
+		if ok {
+			state, stateErr := localSO.soHost.GetHostState(ctx)
+			if stateErr != nil {
+				relSO()
+				return stateErr
+			}
+			orphan = slices.ContainsFunc(state.GetConfig().GetParticipants(), func(p *sobject.SOParticipantConfig) bool {
+				return p.GetPeerId() == remotePeerIDStr
+			})
+		}
+		relSO()
+		if !orphan {
+			return errors.Wrap(ErrDeviceNotLinked, remotePeerIDStr)
+		}
 	}
 
 	// Revoke the session member and release its replica peer.
@@ -56,8 +95,20 @@ func (a *ProviderAccount) UnlinkDevice(ctx context.Context, remotePeerID peer.ID
 		if member.GetRevokedByStoragePeerId() != "" && member.GetRevokedByStoragePeerId() != writer.GetPeerID().String() {
 			return errors.New("this Session's removal is already being completed by another replica")
 		}
-		// Commit revocation before removing grants so concurrent discovery
-		// fails closed.
+		storageShared := false
+		for _, other := range settings.GetSessions() {
+			if other.GetPeerId() != remotePeerIDStr && !other.GetRevoked() && other.GetStoragePeerId() == member.GetStoragePeerId() {
+				storageShared = true
+				break
+			}
+		}
+		if !storageShared && member.GetStoragePeerId() != remotePeerIDStr {
+			identities = append(identities, member.GetStoragePeerId())
+		}
+
+		// Commit revocation before removing grants so concurrent discovery fails
+		// closed. If the account settings key is exposed behind the peer being
+		// revoked, remove its participants first so the key rotates cleanly.
 		next := member.CloneVT()
 		next.Revoked = true
 		next.RevokedByStoragePeerId = writer.GetPeerID().String()
@@ -65,9 +116,15 @@ func (a *ProviderAccount) UnlinkDevice(ctx context.Context, remotePeerID peer.ID
 		if err != nil {
 			return err
 		}
-		err = commitAccountSettingsOp(ctx, so, &account_settings.AccountSettingsOp{
+		revokeOp := &account_settings.AccountSettingsOp{
 			Op: &account_settings.AccountSettingsOp_UpsertAccountSession{UpsertAccountSession: next},
-		})
+		}
+		err = commitAccountSettingsOp(ctx, so, revokeOp)
+		if errors.Is(err, sobject.ErrKeyRotationShared) {
+			if revokeErr := a.revokeSOPeers(ctx, so, remotePeerIDStr, identities, nil); revokeErr == nil {
+				err = commitAccountSettingsOp(ctx, so, revokeOp)
+			}
+		}
 		releaseSO()
 		if err != nil {
 			return err
@@ -78,16 +135,6 @@ func (a *ProviderAccount) UnlinkDevice(ctx context.Context, remotePeerID peer.ID
 		}
 		if accepted := settings.FindAccountSession(remotePeerIDStr); accepted.GetRevokedByStoragePeerId() != next.GetRevokedByStoragePeerId() {
 			return errors.New("another replica owns this Session's removal")
-		}
-		storageShared := false
-		for _, other := range settings.GetSessions() {
-			if other.GetPeerId() != remotePeerIDStr && !other.GetRevoked() && other.GetStoragePeerId() == member.GetStoragePeerId() {
-				storageShared = true
-				break
-			}
-		}
-		if !storageShared && member.GetStoragePeerId() != remotePeerIDStr {
-			identities = append(identities, member.GetStoragePeerId())
 		}
 	}
 	a.peerSync.DropPeer(remotePeerID)
@@ -122,10 +169,12 @@ func (a *ProviderAccount) UnlinkDevice(ctx context.Context, remotePeerID peer.ID
 			return errors.Wrap(err, "revoke object access: "+soID)
 		}
 
-		if soID == accountSettingsID {
-			if err := a.queueRemovePairedDevice(ctx, so, remotePeerIDStr); err != nil {
-				relSO()
-				return errors.Wrap(err, "remove paired device")
+		if soID == accountSettingsID && (member != nil || paired != nil) {
+			if paired != nil {
+				if err := a.queueRemovePairedDevice(ctx, so, remotePeerIDStr); err != nil {
+					relSO()
+					return errors.Wrap(err, "remove paired device")
+				}
 			}
 			if err := a.queueRemoveSessionPresentation(ctx, so, remotePeerIDStr); err != nil {
 				relSO()
