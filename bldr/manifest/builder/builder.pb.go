@@ -415,7 +415,8 @@ type InputManifest_File struct {
 	// Identity is optional.
 	Identity *InputManifest_FileIdentity `protobuf:"bytes,3,opt,name=identity,proto3" json:"identity,omitempty"`
 	// StartupOnly records files needed only for startup validation.
-	// These files are ignored by the live watch loop.
+	// The live watch loop ignores them, except the inputs of a sub-manifest
+	// while a cached result stands in for its builder.
 	StartupOnly bool `protobuf:"varint,4,opt,name=startup_only,json=startupOnly,proto3" json:"startupOnly,omitempty"`
 	// DirSuffix marks Path as a directory whose files ending in DirSuffix,
 	// such as ".sql", are read as inputs. The input is the list of those file

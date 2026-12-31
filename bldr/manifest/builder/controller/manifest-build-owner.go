@@ -4,6 +4,7 @@ package bldr_manifest_builder_controller
 
 import (
 	"context"
+	"path"
 	"slices"
 	"sync"
 
@@ -127,13 +128,45 @@ func (o *manifestBuildOwner) setChangedFiles(changedFiles []*bldr_manifest_build
 	o.setRebuildReason(changedFilesSummary(len(changedFiles)))
 }
 
-// addChangedFiles adds input files that changed since the previous result.
+// addChangedFiles adds input files that changed since the previous result. It
+// skips the inputs of a sub-manifest, whose own builder finds the change.
 func (o *manifestBuildOwner) addChangedFiles(changedFiles []*bldr_manifest_builder.InputManifest_File) {
+	// Collect each file once, reading the sub-manifests only when one may match.
+	var subManifestInputs map[string]struct{}
 	for _, file := range changedFiles {
+		if file.GetStartupOnly() {
+			if subManifestInputs == nil {
+				subManifestInputs = o.subManifestInputs()
+			}
+			if _, ok := subManifestInputs[path.Clean(file.GetPath())]; ok {
+				continue
+			}
+		}
 		if !slices.Contains(o.changedFiles, file) {
 			o.changedFiles = append(o.changedFiles, file)
 		}
 	}
+}
+
+// subManifestInputs returns the clean paths that the sub-manifests of the
+// previous result, at any depth, were built from.
+func (o *manifestBuildOwner) subManifestInputs() map[string]struct{} {
+	// Walk the results of the sub-manifests. Each lists the inputs of its own
+	// sub-manifests as startup only, so take those from their results.
+	paths := make(map[string]struct{})
+	var add func(*bldr_manifest_builder.BuilderResult)
+	add = func(result *bldr_manifest_builder.BuilderResult) {
+		for _, sub := range result.GetSubManifestResults() {
+			for _, file := range sub.GetInputManifest().GetFiles() {
+				if !file.GetStartupOnly() {
+					paths[path.Clean(file.GetPath())] = struct{}{}
+				}
+			}
+			add(sub)
+		}
+	}
+	add(o.prevResult)
+	return paths
 }
 
 // rebuildReasonSnapshot returns the current rebuild reason.

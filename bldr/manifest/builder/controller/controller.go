@@ -4,6 +4,7 @@ package bldr_manifest_builder_controller
 
 import (
 	"context"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -394,14 +395,23 @@ func (c *Controller) Execute(ctx context.Context) error {
 		// ignoreWatchPrefixes are prefixes to ignore from watching
 		ignoreWatchPrefixes := []string{"vendor", "node_modules", ".bldr", "(disabled)"}
 
+		// No builder of a sub-manifest runs beside a cached result, so watch
+		// its inputs here.
+		var subManifestInputs map[string]struct{}
+		if cacheHit {
+			subManifestInputs = buildOwner.subManifestInputs()
+		}
+
 		// build file watchlist
 		watchedFiles := make(map[string]*bldr_manifest_builder.InputManifest_File)
 	FilesLoop:
 		for _, inputFile := range inputFiles {
-			if inputFile.GetStartupOnly() {
-				continue
-			}
 			filePath := inputFile.GetPath()
+			if inputFile.GetStartupOnly() {
+				if _, ok := subManifestInputs[path.Clean(filePath)]; !ok {
+					continue
+				}
+			}
 			for _, prefix := range ignoreWatchPrefixes {
 				if strings.HasPrefix(filePath, prefix) {
 					continue FilesLoop

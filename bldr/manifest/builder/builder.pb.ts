@@ -266,7 +266,8 @@ export interface InputManifest_File {
   identity?: InputManifest_FileIdentity
   /**
    * StartupOnly records files needed only for startup validation.
-   * These files are ignored by the live watch loop.
+   * The live watch loop ignores them, except the inputs of a sub-manifest
+   * while a cached result stands in for its builder.
    */
   startupOnly?: boolean
   /**

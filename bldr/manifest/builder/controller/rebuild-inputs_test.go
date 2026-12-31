@@ -233,3 +233,26 @@ func TestRebuildKeepsChangedFiles(t *testing.T) {
 	h.write("child.txt", "c5")
 	h.expect("a4+c5", "a3+c5")
 }
+
+// TestRebuildAfterCacheHit changes the child of a parent that started from its
+// cached result, which builds neither.
+func TestRebuildAfterCacheHit(t *testing.T) {
+	// Build once, then start from the result.
+	h := newIncrementalHarness(t, "a1", "c1")
+	stop := h.start(nil)
+	h.expect("a1+c1", "")
+	stop()
+	h.parentBuilds.Store(0)
+	h.childBuilds.Store(0)
+	defer h.start(h.result)()
+	h.expect("a1+c1", "")
+	if parent, child := h.parentBuilds.Load(), h.childBuilds.Load(); parent != 0 || child != 0 {
+		t.Fatalf("the unchanged start built the parent %d and the child %d times", parent, child)
+	}
+
+	// Change the child, then the parent.
+	h.write("child.txt", "c2")
+	h.expect("a1+c2", "")
+	h.write("main.txt", "a2")
+	h.expect("a2+c2", "a1")
+}
