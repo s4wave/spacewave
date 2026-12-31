@@ -384,8 +384,10 @@ func newArrival(connection *s4wave_flowgraph.FlowgraphConnection, key string) *s
 // activation, so a sink's object changes exactly when the activation routes, and
 // once. A sink whose object exists without the sink's type belongs to another
 // writer: failure identifies the object and no sink is written, so the run
-// pauses at the Step with its inputs kept. A missing object is created with the
-// sink's type. ObjectSink.tla models the rule.
+// pauses at the Step with its inputs kept. So does a port that feeds one object
+// under two types. A missing object is created with the sink's type, and an
+// object that several sinks share is written once. ObjectSink.tla models the
+// rule for one sink.
 func (r *runner) commitSinks(ctx context.Context, nodeID string, end *completion) (string, error) {
 	// Find the sinks the port feeds.
 	sinks := feedsSinks(r.graph, nodeID, end.port)
@@ -402,6 +404,20 @@ func (r *runner) commitSinks(ctx context.Context, nodeID string, end *completion
 	if ref.GetRootRef().GetEmpty() {
 		return "output " + end.port + " feeds an object sink but holds no value", nil
 	}
+
+	// Keep one sink per object, since they all write the same value.
+	types := make(map[string]string, len(sinks))
+	unique := make([]*s4wave_flowgraph.FlowgraphNode, 0, len(sinks))
+	for _, sink := range sinks {
+		key, typeID := sink.GetObjectKey(), sink.GetParameters()[s4wave_flowgraph.ObjectSinkTypeParameter]
+		if other, shared := types[key]; !shared {
+			types[key] = typeID
+			unique = append(unique, sink)
+		} else if other != typeID {
+			return "object sinks want " + key + " as both " + other + " and " + typeID, nil
+		}
+	}
+	sinks = unique
 
 	// Check every sink's object before writing any, so a refusal writes none.
 	objs := make([]world.ObjectState, len(sinks))

@@ -567,3 +567,38 @@ func TestSpendStopsAtLargestValue(t *testing.T) {
 		t.Errorf("spend = %d, want 7", got)
 	}
 }
+
+// TestSinksSharingAnObject wires one output to two sinks of one object that does
+// not exist yet. Sinks that agree on its type write it once. Sinks that disagree
+// refuse, and pause the run at the Step.
+func TestSinksSharingAnObject(t *testing.T) {
+	for _, agree := range []bool{true, false} {
+		t.Run("agree="+strconv.FormatBool(agree), func(t *testing.T) {
+			// Complete a Step that feeds both sinks.
+			e := newFinishEnv(t)
+			second := finishSink("sink/one")
+			if !agree {
+				second.Parameters[s4wave_flowgraph.ObjectSinkTypeParameter] = "test/other"
+			}
+			e.start(finishNodes{"work": e.step(nil, []string{"result"}), "one": finishSink("sink/one"), "two": second},
+				finishConnections{
+					"one": finishConnect("work", "result", "one", "state"),
+					"two": finishConnect("work", "result", "two", "state"),
+				})
+			e.complete(e.runningTask(), map[string][]byte{"result": []byte("value")})
+			e.mustAdvance()
+
+			// The run completes with the value, or pauses without writing it.
+			state, value := s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_COMPLETE, "value"
+			if !agree {
+				state, value = s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED, "absent"
+			}
+			if run := e.readRun(finishRunKey); run.GetState() != state {
+				t.Errorf("run is %s, want %s", run.GetState(), state)
+			}
+			if got := e.sink("sink/one"); got != value {
+				t.Errorf("sink = %q, want %q", got, value)
+			}
+		})
+	}
+}
