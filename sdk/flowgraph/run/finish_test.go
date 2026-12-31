@@ -150,8 +150,13 @@ func finishConnect(outputNode, outputPort, inputNode, inputPort string) *s4wave_
 
 // advance advances the run once in its own transaction.
 func (e *finishEnv) advance() error {
+	return e.advanceRun(finishRunKey)
+}
+
+// advanceRun advances any run once in its own transaction.
+func (e *finishEnv) advanceRun(runKey string) error {
 	return world.ExecTransaction(e.ctx, e.tb.Engine, true, func(ctx context.Context, tx world.WorldState) error {
-		_, err := advance(ctx, tx, finishRunKey)
+		_, err := advance(ctx, tx, runKey)
 		return err
 	})
 }
@@ -698,6 +703,116 @@ func TestChildResultIsNewest(t *testing.T) {
 			}
 			if got := run.GetActivations()[1].GetInputs()[0].GetTaskOutput().GetTaskKey(); got != second {
 				t.Errorf("next Step reads %q, want %q", got, second)
+			}
+		})
+	}
+}
+
+// finishDynamicKey is a child run that a Step of the test's run started itself.
+const finishDynamicKey = "flowgraph-run/dynamic"
+
+// startDynamic starts finishDynamicKey for the running activation of the run.
+func (e *finishEnv) startDynamic() {
+	e.Helper()
+	e.graph("flowgraph/dynamic", finishNodes{"leaf": e.step(nil, []string{"out"})}, nil)
+	parentTask := e.runningTask()
+	e.exec(func(ctx context.Context, tx world.WorldState) error {
+		return StartChildRun(ctx, tx, "", finishDynamicKey, "flowgraph/dynamic", finishRunKey, parentTask, "done")
+	})
+}
+
+// completeDynamic completes the child run and advances it.
+func (e *finishEnv) completeDynamic() {
+	e.Helper()
+	e.complete(e.readRun(finishDynamicKey).GetActivations()[0].GetTaskKey(), map[string][]byte{"out": []byte("value")})
+	if err := e.advanceRun(finishDynamicKey); err != nil {
+		e.Fatal(err)
+	}
+}
+
+// TestDynamicChildReportsAfterOwnerPause pauses and resumes a child run that a
+// Step started. The Step hears nothing of the pause, and hears the completion
+// once.
+func TestDynamicChildReportsAfterOwnerPause(t *testing.T) {
+	// Pause the child as its owner.
+	e := newFinishEnv(t)
+	e.start(finishNodes{"work": e.step(nil, []string{"result"})}, nil)
+	e.startDynamic()
+	e.exec(func(ctx context.Context, tx world.WorldState) error {
+		_, err := PauseRun(ctx, tx, finishDynamicKey, s4wave_flowgraph.FlowgraphPauseMode_FLOWGRAPH_PAUSE_MODE_FINISH_IN_FLIGHT, "look")
+		return err
+	})
+	if err := e.advanceRun(finishDynamicKey); err != nil {
+		t.Fatal(err)
+	}
+	if inbox := e.readRun(finishRunKey).GetActivations()[0].GetInbox(); len(inbox) != 0 {
+		t.Errorf("inbox during the pause = %v, want none", inbox)
+	}
+
+	// Resume the child and complete it, advancing it once more than needed.
+	e.exec(func(ctx context.Context, tx world.WorldState) error { return ResumeRun(ctx, tx, finishDynamicKey) })
+	e.completeDynamic()
+	if err := e.advanceRun(finishDynamicKey); err != nil {
+		t.Fatal(err)
+	}
+	inbox := e.readRun(finishRunKey).GetActivations()[0].GetInbox()
+	if len(inbox) != 1 || inbox[0].GetArrival().GetEvent().GetPort() != ChildOutcomeComplete {
+		t.Errorf("inbox = %v, want one completion", inbox)
+	}
+}
+
+// TestDynamicChildOutlivesParent completes a child run after the run that
+// started it was cancelled, completed, or lost the Step to an edit. The parent
+// keeps no arrival it can never consume, and the link to the child is gone.
+func TestDynamicChildOutlivesParent(t *testing.T) {
+	endings := map[string]func(e *finishEnv){
+		"cancelled": func(e *finishEnv) {
+			e.exec(func(ctx context.Context, tx world.WorldState) error { return CancelRun(ctx, tx, finishRunKey) })
+		},
+		"complete": func(e *finishEnv) {
+			e.complete(e.runningTask(), map[string][]byte{"result": []byte("value")})
+			e.mustAdvance()
+		},
+		"removed": func(e *finishEnv) {
+			// Pin a graph without the Step, as a repin of a standing run does.
+			e.exec(func(ctx context.Context, tx world.WorldState) error {
+				obj, run, _, err := readRun(ctx, tx, finishRunKey)
+				defer world.ReleaseObjectState(obj)
+				if err != nil {
+					return err
+				}
+				_, _, err = world.AccessObjectState(ctx, obj, true, func(cursor *block.Cursor) error {
+					run.Activations[0].Done = true
+					cursor.SetBlock(run, true)
+					run.SetGraph(cursor, &s4wave_flowgraph.Flowgraph{Nodes: finishNodes{"other": e.step(nil, []string{"result"})}}, 3)
+					return nil
+				})
+				return err
+			})
+		},
+	}
+	for _, name := range slices.Sorted(maps.Keys(endings)) {
+		t.Run(name, func(t *testing.T) {
+			// End the parent first, then the child.
+			e := newFinishEnv(t)
+			e.start(finishNodes{"work": e.step(nil, []string{"result"})}, nil)
+			e.startDynamic()
+			endings[name](e)
+			e.completeDynamic()
+
+			// The parent holds nothing and the child is settled.
+			if arrivals := e.readRun(finishRunKey).GetArrivals(); len(arrivals) != 0 {
+				t.Errorf("parent arrivals = %v, want none", arrivals)
+			}
+			if !e.readRun(finishDynamicKey).GetParentDelivered() {
+				t.Error("child still owes its parent an outcome")
+			}
+			links, err := e.tb.WorldState.LookupGraphQuads(e.ctx, newActiveChildRunQuad(finishRunKey, ""), 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(links) != 0 {
+				t.Errorf("links to active child runs = %v, want none", links)
 			}
 		})
 	}

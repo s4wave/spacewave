@@ -113,7 +113,7 @@ func (r *runner) childCompletion(ctx context.Context, activation *s4wave_flowgra
 	if childRun.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING {
 		return nil, nil
 	}
-	if childRun.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED && (isGateOnlyPause(childRun) || childRun.GetPause().IsActive()) {
+	if childRun.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED && waitsToContinue(childRun) {
 		return nil, nil
 	}
 

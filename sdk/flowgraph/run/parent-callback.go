@@ -43,9 +43,10 @@ func WithParentCallback(cb *s4wave_flowgraph.FlowgraphParentCallback) StartOptio
 
 // StartChildRun creates and advances a nested child FlowgraphRun linked to an
 // existing parent Step activation. When the child run reaches a terminal state
-// (COMPLETE, non-gate PAUSED, or CANCELLED), advance or CancelRun delivers its
-// outcome into the parent activation's live-input inbox (or parent arrivals if
-// the activation already ended) in the same World transaction.
+// (COMPLETE, PAUSED by a failure, or CANCELLED), advance or CancelRun delivers
+// its outcome into the parent activation's live-input inbox (or parent arrivals
+// if the activation already ended) in the same World transaction. A parent run
+// that ended itself, or no longer has the Step, gets nothing.
 func StartChildRun(
 	ctx context.Context,
 	ws world.WorldState,
@@ -110,6 +111,7 @@ func StartChildRun(
 // deliverParentCallback atomically delivers a settled child run's terminal
 // outcome into its parent activation's live-input inbox (or parent arrivals
 // when the parent activation already ended) and marks childRun.ParentDelivered.
+// A parent that can no longer consume the outcome keeps no trace of it.
 func deliverParentCallback(ctx context.Context, ws world.WorldState, childRunKey string, childRun *s4wave_flowgraph.FlowgraphRun) error {
 	// Skip runs without a pending parent callback or not yet in a terminal state.
 	cb := childRun.GetParentCallback()
@@ -123,7 +125,7 @@ func deliverParentCallback(ctx context.Context, ws world.WorldState, childRunKey
 	case s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_CANCELLED:
 		outcomePort = ChildOutcomeCancelled
 	case s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED:
-		if isGateOnlyPause(childRun) {
+		if waitsToContinue(childRun) {
 			return nil
 		}
 		outcomePort = ChildOutcomePaused
@@ -131,18 +133,21 @@ func deliverParentCallback(ctx context.Context, ws world.WorldState, childRunKey
 		return nil
 	}
 
-	// Read the parent run; if it was deleted, clear the child link and mark delivered.
-	parentObj, parentRun, _, err := readRun(ctx, ws, cb.GetParentRunKey())
+	// Read the parent run. If it was deleted, ended, or lost the Step to an
+	// edit, clear the child link and mark delivered.
+	parentObj, parentRun, parentGraph, err := readRun(ctx, ws, cb.GetParentRunKey())
 	defer world.ReleaseObjectState(parentObj)
-	if err != nil {
-		if errors.Is(err, world.ErrObjectNotFound) {
-			if err := ws.DeleteGraphQuad(ctx, newActiveChildRunQuad(cb.GetParentRunKey(), childRunKey)); err != nil {
-				return err
-			}
-			childRun.ParentDelivered = true
-			return nil
-		}
+	if err != nil && !errors.Is(err, world.ErrObjectNotFound) {
 		return err
+	}
+	parentLive := parentRun.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING ||
+		parentRun.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED
+	if err != nil || !parentLive || parentGraph.GetNodes()[cb.GetParentNodeId()].GetTypeId() != s4wave_flowgraph.StepNodeTypeID {
+		if err := ws.DeleteGraphQuad(ctx, newActiveChildRunQuad(cb.GetParentRunKey(), childRunKey)); err != nil {
+			return err
+		}
+		childRun.ParentDelivered = true
+		return nil
 	}
 
 	// Append the child outcome to the running parent activation's inbox or to

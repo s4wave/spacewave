@@ -1048,6 +1048,12 @@ func isGateOnlyPause(run *s4wave_flowgraph.FlowgraphRun) bool {
 	return true
 }
 
+// waitsToContinue reports whether a paused child run is only held, by a closed
+// gate or by its owner, so its parent waits for the outcome.
+func waitsToContinue(run *s4wave_flowgraph.FlowgraphRun) bool {
+	return isGateOnlyPause(run) || run.GetPause().IsActive()
+}
+
 // checkGate reads and memoizes gateKey once per advance call, failing closed
 // when the gate object is absent or open is false.
 func (r *runner) checkGate(ctx context.Context, gateKey string) (gateSnapshot, error) {
