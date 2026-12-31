@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"sync"
 	"syscall"
 	"time"
 
@@ -335,6 +336,14 @@ func runServeCommand(
 	serveCtx, serveCancel := context.WithCancel(ctx)
 	defer serveCancel()
 
+	// Join the work that runs beside the listener. It uses the bus and the
+	// state root, so none of it may outlive the lease.
+	var background sync.WaitGroup
+	stopBackground := func() {
+		serveCancel()
+		background.Wait()
+	}
+
 	// Native core runs on the CLI bus. Dist core runs in the spacewave-core
 	// plugin process.
 	nativeCore := cliBus.GetPluginHostObjectKey() == ""
@@ -432,7 +441,9 @@ func runServeCommand(
 	// Give the host root the Forge Worker declaration the Reconciler accepts and
 	// the hold on this computer, which must be known before any Worker asks.
 	forgeWorker := device_flowgraph.NewForgeWorkerWatch()
-	forgeWorker.FollowHold(serveCtx, le, device_reclaim.DefaultHoldPath())
+	defer stopBackground()
+	holdStopped := forgeWorker.FollowHold(serveCtx, le, device_reclaim.DefaultHoldPath())
+	background.Go(func() { <-holdStopped })
 	nativeHostRoot.SetForgeWorkerSource(forgeWorker)
 	if nativeCore {
 		// Native core reaches the same host Resource service on its local bus.
@@ -457,8 +468,8 @@ func runServeCommand(
 	}
 
 	// Project the daemon's Device state into the Space.
-	startLocalSessionKeeper(serveCtx, le, resolved, deviceGrant, invoker)
-	startDeviceUpdateProjection(serveCtx, le, resolved, cliBus.GetBus(), invoker)
+	startLocalSessionKeeper(serveCtx, &background, le, resolved, deviceGrant, invoker)
+	startDeviceUpdateProjection(serveCtx, &background, le, resolved, cliBus.GetBus(), invoker)
 
 	// Serve the core Flowgraph node types.
 	releaseFlowgraphNodeTypes, err := cliBus.GetBus().AddController(serveCtx, flowgraph_nodetype.NewController(), nil)
@@ -499,9 +510,13 @@ func runServeCommand(
 
 	// Persistent services and pending uploads participate in the same idle
 	// count as public clients.
-	startWebListenerKeepalive(serveCtx, le, invoker, idleTracker)
-	startSyncKeepalive(serveCtx, le, invoker, idleTracker)
-	startFlowgraphReconciler(serveCtx, le, resolved, cliBus.GetBus(), invoker, devicePolicy, forgeWorker, idleTracker)
+	startWebListenerKeepalive(serveCtx, &background, le, invoker, idleTracker)
+	startSyncKeepalive(serveCtx, &background, le, invoker, idleTracker)
+	startFlowgraphReconciler(serveCtx, &background, le, resolved, cliBus.GetBus(), invoker, devicePolicy, forgeWorker, idleTracker)
+
+	// Stop the work above before the controllers it reads, also when a later
+	// stage fails.
+	defer stopBackground()
 
 	// Retain desktop demand independently of the connection that opens it.
 	// The os.system services route to a placed os/system node, for the
@@ -579,14 +594,14 @@ func runServeCommand(
 		le.Infof("web bridge listening at %s", webBridge.LaunchURL())
 	}
 	if udpListen != "" {
-		go func() {
+		background.Go(func() {
 			if err := serveUDPListener(serveCtx, le, readyClient, udpListen, udpPeers); err != nil {
 				le.WithError(err).Error("UDP listener stopped")
 			}
-		}()
+		})
 	}
 	updatePath := make(chan *daemonUpdateHandoff, 1)
-	go func() {
+	background.Go(func() {
 		handoff, err := watchDaemonUpdate(serveCtx, le, cliBus.GetBus(), resolved, idleTracker, desktopControl)
 		if err != nil {
 			if serveCtx.Err() == nil {
@@ -596,7 +611,7 @@ func runServeCommand(
 		}
 		updatePath <- handoff
 		_ = lis.Close()
-	}()
+	})
 
 	// Drain the claimed idle runtime before bus cleanup releases its state lease.
 	err = serveDaemonListener(serveCtx, serveCancel, lis, srv, controlHandler, idleTracker, listenerStatus)

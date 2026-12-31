@@ -4,6 +4,7 @@ package spacewave_cli
 
 import (
 	"context"
+	"sync"
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
@@ -48,8 +49,10 @@ type keeperSpaceWatch struct {
 // daemon serves requests. Their session transports and P2P controllers must
 // remain available after a short CLI request releases its own resource. A
 // non-empty grantPath selects the bootstrap grant the Device enrolls through.
+// The keeper runs in background until ctx ends.
 func startLocalSessionKeeper(
 	ctx context.Context,
+	background *sync.WaitGroup,
 	le *logrus.Entry,
 	statePath string,
 	grantPath string,
@@ -58,7 +61,7 @@ func startLocalSessionKeeper(
 	if invoker == nil {
 		return
 	}
-	go func() {
+	background.Go(func() {
 		// Build the SDK client from the invoker.
 		client, err := buildSDKClientFromInvoker(ctx, invoker)
 		if err != nil {
@@ -129,7 +132,7 @@ func startLocalSessionKeeper(
 			)
 			reconcileDeviceEnrollment(ctx, le, statePath, grantPath, client, mountDevice, &enrollmentCleanup)
 		}
-	}()
+	})
 }
 
 // reconcileDeviceEnrollment restores a persisted local Device enrollment once

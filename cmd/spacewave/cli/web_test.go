@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -71,7 +72,7 @@ func TestBackgroundWebListenerSurvivesClientDisconnectPastIdle(t *testing.T) {
 	defer idleTracker.close()
 
 	// Start the web listener keepalive.
-	startWebListenerKeepalive(ctx, le, resourceMux, idleTracker)
+	startWebListenerKeepalive(ctx, &sync.WaitGroup{}, le, resourceMux, idleTracker)
 
 	// Pipe a tracked daemon connection.
 	daemonMux := srpc.NewMux(resourceMux)

@@ -5,6 +5,7 @@ package spacewave_cli
 import (
 	"context"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
@@ -21,14 +22,15 @@ const syncKeepaliveRetryDelay = time.Second
 // pending. A short CLI write leaves its edits pending until the next sync
 // flush. The daemon outlives that flush so the edits reach the cloud.
 // startSyncKeepalive watches core through the Resource invoker, so native and
-// Dist core behave the same.
+// Dist core behave the same. The watch runs in background until ctx ends.
 func startSyncKeepalive(
 	ctx context.Context,
+	background *sync.WaitGroup,
 	le *logrus.Entry,
 	invoker srpc.Invoker,
 	idleTracker *daemonIdleTracker,
 ) {
-	go func() {
+	background.Go(func() {
 		for {
 			err := watchSyncKeepalive(ctx, le, invoker, idleTracker)
 			if ctx.Err() != nil {
@@ -42,7 +44,7 @@ func startSyncKeepalive(
 			case <-time.After(syncKeepaliveRetryDelay):
 			}
 		}
-	}()
+	})
 }
 
 // watchSyncKeepalive follows the session list and runs one sync watch per

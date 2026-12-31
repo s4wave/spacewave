@@ -5,6 +5,7 @@ package spacewave_cli
 import (
 	"context"
 	stderrors "errors"
+	"sync"
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
@@ -32,9 +33,11 @@ const deviceUpdateRetry = 30 * time.Second
 // startDeviceUpdateProjection starts the one producer of the Device's update
 // state. It watches the launcher, which updates a desktop daemon, and the
 // os/system node, which updates a Spacewave OS Device, and writes the latest
-// report of either onto the Device object, one write at a time.
+// report of either onto the Device object, one write at a time. It runs in
+// background until ctx ends.
 func startDeviceUpdateProjection(
 	ctx context.Context,
+	background *sync.WaitGroup,
 	le *logrus.Entry,
 	statePath string,
 	b bus.Bus,
@@ -43,7 +46,7 @@ func startDeviceUpdateProjection(
 	if b == nil || invoker == nil {
 		return
 	}
-	go func() {
+	background.Go(func() {
 		// Open the SDK client the projection writes the Device through.
 		client, err := buildSDKClientFromInvoker(ctx, invoker)
 		if err != nil {
@@ -54,14 +57,14 @@ func startDeviceUpdateProjection(
 		}
 		defer client.close()
 		updates := make(chan deviceUpdate)
-		go func() {
+		background.Go(func() {
 			if err := watchLauncherUpdates(ctx, b, updates); err != nil && ctx.Err() == nil {
 				le.WithError(err).Warn("launcher update watch stopped")
 			}
-		}()
-		go watchRevisionUpdates(ctx, le, b, updates)
+		})
+		background.Go(func() { watchRevisionUpdates(ctx, le, b, updates) })
 		runDeviceUpdateProjection(ctx, le, statePath, client, updates)
-	}()
+	})
 }
 
 // runDeviceUpdateProjection writes each update onto the Device until ctx

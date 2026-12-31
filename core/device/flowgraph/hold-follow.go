@@ -16,10 +16,13 @@ const holdWatchRetry = time.Second
 // FollowHold sets the hold saved at path before it returns, then follows it
 // until ctx ends. Call it before anything reads w, so that no Worker admits work
 // before the hold is known. While the file cannot be watched, w counts as held,
-// since a hold saved then would go unheard.
-func (w *ForgeWorkerWatch) FollowHold(ctx context.Context, le *logrus.Entry, path string) {
+// since a hold saved then would go unheard. The returned channel closes once the
+// watch of the file is released.
+func (w *ForgeWorkerWatch) FollowHold(ctx context.Context, le *logrus.Entry, path string) (stopped <-chan struct{}) {
 	w.SetHold(device_reclaim.ReadHold(path))
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		for {
 			// Follow the hold until the watch ends.
 			watched := false
@@ -47,4 +50,5 @@ func (w *ForgeWorkerWatch) FollowHold(ctx context.Context, le *logrus.Entry, pat
 			}
 		}
 	}()
+	return done
 }

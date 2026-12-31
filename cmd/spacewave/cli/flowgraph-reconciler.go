@@ -29,9 +29,10 @@ import (
 )
 
 // startFlowgraphReconciler runs the Flowgraph nodes placed on this Device in
-// every Space it serves, for the life of ctx.
+// every Space it serves, in background until ctx ends.
 func startFlowgraphReconciler(
 	ctx context.Context,
+	background *sync.WaitGroup,
 	le *logrus.Entry,
 	statePath string,
 	b bus.Bus,
@@ -46,7 +47,7 @@ func startFlowgraphReconciler(
 	}
 
 	// Run in the background so serving starts without waiting for a Space.
-	go func() {
+	background.Go(func() {
 		// Connect the SDK client the reconcilers read the Spaces through.
 		client, err := buildSDKClientFromInvoker(ctx, invoker)
 		if err != nil {
@@ -68,7 +69,7 @@ func startFlowgraphReconciler(
 		if err := runFlowgraphReconciler(ctx, le, statePath, b, client.followSessions, mount, store, forgeWorker, hold); err != nil && ctx.Err() == nil {
 			le.WithError(err).Warn("flowgraph reconciler stopped")
 		}
-	}()
+	})
 }
 
 // flowgraphTarget is a Space this Device serves and the daemon session it
@@ -126,7 +127,8 @@ var flowgraphRetryBackoff = &backoff.Backoff{
 // Spaces join and leave the set. A Space whose session the list lacks has no
 // Reconciler until the session returns or the setup names another, so it
 // waits without retrying. Each running Space's Reconciler mounts and retries
-// on its own, so one Space's failure leaves the others running.
+// on its own, so one Space's failure leaves the others running. It returns
+// once every Reconciler released its Space.
 func runFlowgraphReconciler(
 	ctx context.Context,
 	le *logrus.Entry,
@@ -144,14 +146,38 @@ func runFlowgraphReconciler(
 		label = setup.Label
 	}
 
+	// Count the running Reconcilers, and refuse one that starts too late.
+	var startMtx sync.Mutex
+	var stopping bool
+	var running sync.WaitGroup
+	start := func() bool {
+		startMtx.Lock()
+		defer startMtx.Unlock()
+		if !stopping {
+			running.Add(1)
+		}
+		return !stopping
+	}
+
 	// Run each served Space's Reconciler as a keyed routine.
 	reconcilers := keyed.NewKeyedWithLogger(func(target flowgraphTarget) (keyed.Routine, struct{}) {
 		return func(ctx context.Context) error {
+			if !start() {
+				return context.Canceled
+			}
+			defer running.Done()
 			return runServedSpace(ctx, le.WithField("space-id", target.spaceID), b, mount, target, label, store, forgeWorker, hold)
 		}, struct{}{}
 	}, le, keyed.WithRetry[flowgraphTarget, struct{}](flowgraphRetryBackoff))
 	reconcilers.SetContext(ctx, true)
-	defer reconcilers.ClearContext()
+	defer func() {
+		// Stop admission, end the running ones and wait for them.
+		startMtx.Lock()
+		stopping = true
+		startMtx.Unlock()
+		reconcilers.ClearContext()
+		running.Wait()
+	}()
 
 	// Follow the setup record and the policy, which together select the
 	// Spaces, and the session list, which places their sessions.

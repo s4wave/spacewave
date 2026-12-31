@@ -4,6 +4,7 @@ package spacewave_cli
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
@@ -18,14 +19,16 @@ const webListenerKeepaliveRetryDelay = time.Second
 
 // startWebListenerKeepalive holds the daemon idle tracker while core serves
 // background web listeners. It watches core through the Resource invoker, so
-// native and Dist core behave the same.
+// native and Dist core behave the same. The watch runs in background until ctx
+// ends.
 func startWebListenerKeepalive(
 	ctx context.Context,
+	background *sync.WaitGroup,
 	le *logrus.Entry,
 	invoker srpc.Invoker,
 	idleTracker *daemonIdleTracker,
 ) {
-	go func() {
+	background.Go(func() {
 		for {
 			err := watchWebListenerKeepalive(ctx, invoker, idleTracker)
 			if ctx.Err() != nil {
@@ -39,7 +42,7 @@ func startWebListenerKeepalive(
 			case <-time.After(webListenerKeepaliveRetryDelay):
 			}
 		}
-	}()
+	})
 }
 
 // watchWebListenerKeepalive holds one idle tracker release per listed web
