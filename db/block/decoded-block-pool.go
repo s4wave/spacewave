@@ -455,6 +455,29 @@ func (p *decodedBlockPool) stats() decodedBlockPoolStats {
 	return st
 }
 
+// lookup resolves key's pool key for scopeID and returns its entry, and
+// records the lookup. A key whose metadata was never interned has no entry, so
+// it counts as a miss like any other. The pool key is valid only on a hit.
+func (p *decodedBlockPool) lookup(scopeID uint64, key decodedBlockCacheKey) (decodedBlockPoolKey, decodedBlockCacheEntry, bool) {
+	// Count the miss of an unknown type on the shard its ref selects, so these
+	// misses spread over the shards too.
+	poolKey, ok := p.lookupPoolKey(scopeID, key)
+	if !ok {
+		refOnly := decodedBlockPoolKey{
+			scopeID:   scopeID,
+			digest:    key.ref.digest,
+			hashType:  key.ref.hashType,
+			hasDigest: key.ref.hasDigest,
+		}
+		p.shard(refOnly, key.ref.extra).misses.Add(1)
+		return decodedBlockPoolKey{}, decodedBlockCacheEntry{}, false
+	}
+
+	// Find the entry, which counts the hit or miss.
+	entry, ok := p.get(poolKey, key.ref.extra)
+	return poolKey, entry, ok
+}
+
 // get returns the entry for key and records the lookup.
 func (p *decodedBlockPool) get(key decodedBlockPoolKey, extra string) (decodedBlockCacheEntry, bool) {
 	// Find the entry and raise its count under the read lock.

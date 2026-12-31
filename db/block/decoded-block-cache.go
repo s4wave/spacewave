@@ -320,7 +320,8 @@ func (c *DecodedBlockCache) Lookup(
 }
 
 // holds reports whether Lookup of key would hit, without recording a hit or a
-// miss or retaining the block in the read operation's cache. c may be nil.
+// miss in the context's read counter or retaining the block in the read
+// operation's cache. The pool counts the lookup. c may be nil.
 func (c *DecodedBlockCache) holds(ctx context.Context, key decodedBlockCacheKey) bool {
 	// The read operation's cache, then a current shared-pool entry.
 	if readOperationContextFromContext(ctx).frontCache().lookup(key) != nil {
@@ -329,11 +330,7 @@ func (c *DecodedBlockCache) holds(ctx context.Context, key decodedBlockCacheKey)
 	if !c.enabled() {
 		return false
 	}
-	poolKey, ok := c.pool.lookupPoolKey(c.id, key)
-	if !ok {
-		return false
-	}
-	cached, ok := c.pool.get(poolKey, key.ref.extra)
+	_, cached, ok := c.pool.lookup(c.id, key)
 	return ok && cached.epochs == c.epochs(key.ref) && !removedSince(key.ref, cached.durableGen)
 }
 
@@ -354,14 +351,10 @@ func (c *DecodedBlockCache) lookupShared(
 
 	// Look up the shared entry and reject stale invalidation epochs and
 	// entries a durable store removed after admitting them.
-	poolKey, ok := c.pool.lookupPoolKey(c.id, key)
-	var cached decodedBlockCacheEntry
-	if ok {
-		cached, ok = c.pool.get(poolKey, key.ref.extra)
-		if ok && (cached.epochs != c.epochs(key.ref) || removedSince(key.ref, cached.durableGen)) {
-			c.pool.delIfCurrent(poolKey, key.ref.extra, cached.version)
-			ok = false
-		}
+	poolKey, cached, ok := c.pool.lookup(c.id, key)
+	if ok && (cached.epochs != c.epochs(key.ref) || removedSince(key.ref, cached.durableGen)) {
+		c.pool.delIfCurrent(poolKey, key.ref.extra, cached.version)
+		ok = false
 	}
 
 	// Record a cache miss when no current shared entry exists.

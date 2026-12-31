@@ -115,11 +115,7 @@ func (c *DecodedBlockCache) readSlot(key decodedBlockCacheKey) *decodedBlockRead
 	if !c.enabled() {
 		return nil
 	}
-	poolKey, ok := c.pool.lookupPoolKey(c.id, key)
-	if !ok {
-		return nil
-	}
-	entry, ok := c.pool.get(poolKey, key.ref.extra)
+	poolKey, entry, ok := c.pool.lookup(c.id, key)
 	if !ok || entry.read == nil || entry.epochs != c.epochs(key.ref) || removedSince(key.ref, entry.durableGen) {
 		return nil
 	}
