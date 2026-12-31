@@ -5,22 +5,18 @@ package resource_root
 import (
 	"context"
 	stderrors "errors"
-	"io"
 	"net"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
-	"github.com/aperturerobotics/util/pipesock"
 	"github.com/pkg/errors"
 	entrypoint_state "github.com/s4wave/spacewave/bldr/entrypoint/state"
+	"github.com/s4wave/spacewave/core/daemon"
+	listener_control "github.com/s4wave/spacewave/core/resource/listener/control"
 	session "github.com/s4wave/spacewave/core/session"
 	space "github.com/s4wave/spacewave/core/space"
-	"github.com/s4wave/spacewave/net/util/randstring"
 	resource "github.com/s4wave/spacewave/resource"
 	resource_client "github.com/s4wave/spacewave/resource/client"
 	s4wave_root "github.com/s4wave/spacewave/sdk/root"
@@ -28,14 +24,6 @@ import (
 )
 
 const spaceRootRuntimeSocketName = "spacewave.sock"
-
-const spaceRootRuntimeStartupReadyMessage = "ready"
-
-const spaceRootRuntimeStartupErrorPrefix = "error: "
-
-const spaceRootRuntimeStartupTimeoutEnvVar = "SPACEWAVE_DAEMON_STARTUP_TIMEOUT"
-
-var spaceRootRuntimeStartupTimeout = time.Minute
 
 // spaceRootRuntimeHooks holds native-only daemon runtime test overrides.
 type spaceRootRuntimeHooks struct {
@@ -97,9 +85,10 @@ func (s *CoreRootServer) WatchSpaceRootRuntime(
 		return err
 	}
 
-	// Connect to the root daemon and start it when requested.
+	// Connect to the root daemon. Start one only when nothing listens: a
+	// daemon that is slow or fails to answer still owns its socket.
 	client, err := s.connectSpaceRootRuntime(ctx, statePath)
-	if err != nil && req.GetAutostart() {
+	if req.GetAutostart() && stderrors.Is(err, errSpaceRootRuntimeAbsent) {
 		if err := strm.Send(&s4wave_root.WatchSpaceRootRuntimeResponse{
 			Status:     s4wave_root.SpaceRootRuntimeStatus_SpaceRootRuntimeStatus_STARTING,
 			AliasId:    alias.GetAliasId(),
@@ -108,12 +97,10 @@ func (s *CoreRootServer) WatchSpaceRootRuntime(
 		}); err != nil {
 			return err
 		}
-		if _, statErr := os.Stat(socketPath); statErr == nil {
-			if removeErr := os.Remove(socketPath); removeErr != nil && !os.IsNotExist(removeErr) {
-				return sendSpaceRootRuntimeError(strm, alias.GetAliasId(), statePath, socketPath, errors.Wrap(removeErr, "remove stale daemon socket"))
-			}
-		}
-		if startErr := s.startSpaceRootRuntimeDaemon(ctx, statePath); startErr != nil {
+
+		// The started daemon replaces a stale socket once it holds the lease of
+		// the state root, so a socket is never removed from here.
+		if startErr := daemon.StartProcess(ctx, statePath); startErr != nil {
 			return sendSpaceRootRuntimeError(strm, alias.GetAliasId(), statePath, socketPath, errors.Wrap(startErr, "start daemon"))
 		}
 		client, err = s.connectSpaceRootRuntime(ctx, statePath)
@@ -283,8 +270,11 @@ func connectSpaceRootRuntime(ctx context.Context, statePath string) (*spaceRootR
 	// Connect to the daemon socket and construct its runtime client.
 	socketPath := filepath.Join(statePath, spaceRootRuntimeSocketName)
 	conn, err := dialSpaceRootRuntime(ctx, socketPath)
-	if err != nil {
+	if listener_control.NoListener(err) {
 		return nil, spaceRootRuntimeNotListeningError(socketPath)
+	}
+	if err != nil {
+		return nil, errors.Wrap(err, "connect to the root's daemon")
 	}
 	client, err := buildSpaceRootRuntimeClient(ctx, conn)
 	if err != nil {
@@ -347,140 +337,6 @@ func (c *spaceRootRuntimeClient) Close() {
 	}
 }
 
-func (s *CoreRootServer) startSpaceRootRuntimeDaemon(ctx context.Context, statePath string) error {
-	// Read the configured deadline for daemon startup.
-	startupTimeout, err := getSpaceRootRuntimeStartupTimeout()
-	if err != nil {
-		return err
-	}
-
-	// Bound the daemon startup wait with a cancellable context.
-	startCtx, cancel := context.WithTimeout(ctx, startupTimeout)
-	defer cancel()
-
-	// Open the pipe that receives the daemon startup result.
-	pipeID := "spacewave-daemon-" + randstring.RandomIdentifier(6)
-	pipeListener, err := pipesock.BuildPipeListener(s.le, statePath, pipeID)
-	if err != nil {
-		return errors.Wrap(err, "listen for daemon startup")
-	}
-	defer pipeListener.Close()
-
-	// Resolve the executable used to start the daemon.
-	exePath, err := os.Executable()
-	if err != nil {
-		return errors.Wrap(err, "resolve executable")
-	}
-
-	// Prepare the daemon command for the selected state root.
-	cmd := exec.Command(
-		exePath,
-		"--state-path", statePath,
-		"serve",
-		"--daemon-startup-pipe-id", pipeID,
-	)
-
-	// Redirect the daemon standard streams to the null device.
-	nullFile, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
-	if err != nil {
-		return errors.Wrap(err, "open devnull")
-	}
-	defer nullFile.Close()
-	cmd.Stdin = nullFile
-	cmd.Stdout = nullFile
-	cmd.Stderr = nullFile
-
-	// Start the daemon process for the selected state root.
-	if err := cmd.Start(); err != nil {
-		return errors.Wrap(err, "start daemon process")
-	}
-
-	// Wait for daemon readiness and release the process handle.
-	if err := waitForSpaceRootRuntimeStartup(startCtx, pipeListener); err != nil {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-			_ = cmd.Process.Release()
-		}
-		return err
-	}
-	if cmd.Process != nil {
-		_ = cmd.Process.Release()
-	}
-	return nil
-}
-
-func getSpaceRootRuntimeStartupTimeout() (time.Duration, error) {
-	// Read and parse the configured daemon startup duration.
-	raw := os.Getenv(spaceRootRuntimeStartupTimeoutEnvVar)
-	if raw == "" {
-		return spaceRootRuntimeStartupTimeout, nil
-	}
-	dur, err := time.ParseDuration(raw)
-	if err != nil {
-		return 0, errors.Wrap(err, spaceRootRuntimeStartupTimeoutEnvVar)
-	}
-	return dur, nil
-}
-
-func waitForSpaceRootRuntimeStartup(ctx context.Context, pipeListener net.Listener) error {
-	// Receive the daemon startup message while cancellation closes the pipe.
-	type startupResult struct {
-		msg string
-		err error
-	}
-	resCh := make(chan startupResult, 1)
-	go func() {
-		conn, err := pipeListener.Accept()
-		if err != nil {
-			resCh <- startupResult{err: err}
-			return
-		}
-		msg, err := readSpaceRootRuntimeStartupMessage(conn)
-		resCh <- startupResult{msg: msg, err: err}
-	}()
-	go func() {
-		<-ctx.Done()
-		_ = pipeListener.Close()
-	}()
-
-	// Resolve daemon readiness or return its startup failure.
-	select {
-	case <-ctx.Done():
-		return errors.Wrap(ctx.Err(), "wait for daemon startup")
-	case res := <-resCh:
-		if res.err != nil {
-			if ctx.Err() != nil {
-				return errors.Wrap(ctx.Err(), "wait for daemon startup")
-			}
-			return errors.Wrap(res.err, "wait for daemon startup")
-		}
-		switch {
-		case res.msg == spaceRootRuntimeStartupReadyMessage:
-			return nil
-		case strings.HasPrefix(res.msg, spaceRootRuntimeStartupErrorPrefix):
-			return errors.New(strings.TrimPrefix(res.msg, spaceRootRuntimeStartupErrorPrefix))
-		default:
-			return errors.Errorf("unexpected daemon startup status %q", res.msg)
-		}
-	}
-}
-
-func readSpaceRootRuntimeStartupMessage(conn net.Conn) (string, error) {
-	// Close the startup connection after consuming its message.
-	defer conn.Close()
-
-	// Read and validate the daemon startup message.
-	msg, err := io.ReadAll(conn)
-	if err != nil {
-		return "", errors.Wrap(err, "read startup message")
-	}
-	text := strings.TrimSpace(string(msg))
-	if text == "" {
-		return "", errors.New("empty daemon startup message")
-	}
-	return text, nil
-}
-
 func sendSpaceRootRuntimeError(
 	strm s4wave_root.SRPCRootResourceService_WatchSpaceRootRuntimeStream,
 	aliasID string,
@@ -503,9 +359,10 @@ func sendSpaceRootRuntimeError(
 	})
 }
 
+// errSpaceRootRuntimeAbsent reports that no daemon listens for a root.
+var errSpaceRootRuntimeAbsent = stderrors.New("start Spacewave for this state root or enable autostart")
+
+// spaceRootRuntimeNotListeningError names the socket no daemon listens on.
 func spaceRootRuntimeNotListeningError(socketPath string) error {
-	return errors.Errorf(
-		"no daemon listening at %s: start Spacewave for this state root or enable autostart",
-		socketPath,
-	)
+	return errors.Wrapf(errSpaceRootRuntimeAbsent, "no daemon listening at %s", socketPath)
 }
