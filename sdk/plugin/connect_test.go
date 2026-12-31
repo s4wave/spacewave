@@ -31,6 +31,11 @@ func TestIsTransientPluginResourceClientInitError(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "pre init closed without a completion",
+			err:  errors.New("receive resource client init: stream closed before the remote reported completion"),
+			want: true,
+		},
+		{
 			name: "pre init stream reset",
 			err:  errors.New("receive resource client init: stream reset"),
 			want: true,

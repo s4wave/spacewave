@@ -4,6 +4,7 @@ package spacewave_cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"io"
 	"strings"
@@ -268,7 +269,7 @@ func TestDaemonResourceStreamCancellationStopsPluginWait(t *testing.T) {
 	// Require the load to exit after cancellation.
 	select {
 	case err := <-errCh:
-		if err == nil || !strings.Contains(err.Error(), context.Canceled.Error()) {
+		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("Resource client error = %v, want context canceled", err)
 		}
 		select {

@@ -133,4 +133,5 @@ var pluginDisconnectCauses = []string{
 	"connection reset by peer",
 	"use of closed network connection",
 	srpc.ErrCompleted.Error(),
+	srpc.ErrClosedBeforeCompletion.Error(),
 }
