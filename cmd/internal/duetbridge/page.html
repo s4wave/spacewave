@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Duet mail bridge</title>
+<style>{{.Style}}</style>
+</head>
+<body>
+<main>
+<h1>Duet mail bridge</h1>
+{{- if .Notice}}
+<p class="notice" role="alert">{{.Notice}}</p>
+{{- end}}
+{{- if .SignedIn}}
+<div class="bar">
+<p>Signed in as <strong>{{.Admin}}</strong></p>
+<form method="post" action="{{.Base}}/sign-out">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<button class="quiet">Sign out</button>
+</form>
+</div>
+<p>{{if .Connected}}The bridge is connected to the Matrix room.{{else}}The bridge is not connected to the Matrix room and keeps trying.{{end}} Unread messages for Duet: {{.Unread}}.</p>
+
+<section aria-labelledby="requests">
+<h2 id="requests">Pairing requests</h2>
+{{- if .Requests}}
+<p>Approve a request only if its code and its fingerprint both match the ones Duet showed you.</p>
+{{- range .Requests}}
+<article>
+<p class="code">{{.Code}}</p>
+<dl>
+<dt>Key fingerprint</dt><dd class="key">{{.Fingerprint}}</dd>
+<dt>Expires</dt><dd>{{.Until}}</dd>
+</dl>
+<div class="actions">
+<form method="post" action="{{$.Base}}/approve">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="code" value="{{.Code}}">
+<button aria-label="Approve {{.Code}}">Approve</button>
+</form>
+<form method="post" action="{{$.Base}}/reject">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="code" value="{{.Code}}">
+<button class="quiet" aria-label="Reject {{.Code}}">Reject</button>
+</form>
+</div>
+</article>
+{{- end}}
+{{- else}}
+<p>No requests are waiting. <a href="{{.Base}}/">Reload</a> after Duet shows you a code.</p>
+{{- end}}
+</section>
+
+<section aria-labelledby="keys">
+<h2 id="keys">Paired keys</h2>
+{{- if .Keys}}
+{{- range .Keys}}
+<article>
+<dl>
+<dt>Key fingerprint</dt><dd class="key">{{.Fingerprint}}</dd>
+<dt>Paired</dt><dd>{{.Since}}</dd>
+<dt>Expires</dt><dd>{{.Until}}</dd>
+</dl>
+<div class="actions">
+<form method="post" action="{{$.Base}}/revoke">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="peer" value="{{.Peer}}">
+<button class="danger" aria-label="Revoke {{.Fingerprint}}">Revoke</button>
+</form>
+</div>
+</article>
+{{- end}}
+{{- else}}
+<p>No keys are paired, so nobody can read or send messages through the bridge.</p>
+{{- end}}
+</section>
+{{- else}}
+<p>Sign in with the admin's Matrix account to pair Duet or to revoke its key.</p>
+<form class="sign-in" method="post" action="{{.Base}}/sign-in">
+<label for="user">Matrix user ID</label>
+<input id="user" name="user" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+<label for="password">Password</label>
+<input id="password" name="password" type="password" autocomplete="current-password" required>
+<button>Sign in</button>
+</form>
+<p class="small">The bridge checks your password with the homeserver and does not save it. It logs out of the Matrix session this opens before the next page loads.</p>
+{{- end}}
+</main>
+</body>
+</html>
