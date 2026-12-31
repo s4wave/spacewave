@@ -215,6 +215,12 @@ type LaunchApproval struct {
 	// runs no release root. A Space's writers can publish any release object, so
 	// the signer decides what may run.
 	ImageSignerIds []string `protobuf:"bytes,6,rep,name=image_signer_ids,json=imageSignerIds,proto3" json:"imageSignerIds,omitempty"`
+	// AutoApprovePlugins automatically records ALLOWED plugin approvals for
+	// manifest roots published in this Space on this Device, so trusted Spaces
+	// do not require manual per-revision approval. Defaults to false (strictly
+	// opt-in per Space on this Device). Explicit DECLINED or TURNED_OFF
+	// decisions for individual roots are preserved.
+	AutoApprovePlugins bool `protobuf:"varint,7,opt,name=auto_approve_plugins,json=autoApprovePlugins,proto3" json:"autoApprovePlugins,omitempty"`
 }
 
 func (x *LaunchApproval) Reset() {
@@ -263,6 +269,13 @@ func (x *LaunchApproval) GetImageSignerIds() []string {
 		return x.ImageSignerIds
 	}
 	return nil
+}
+
+func (x *LaunchApproval) GetAutoApprovePlugins() bool {
+	if x != nil {
+		return x.AutoApprovePlugins
+	}
+	return false
 }
 
 // SpaceAddress names a mounted Space on this Device by provider, account, and
@@ -572,6 +585,7 @@ func (m *LaunchApproval) CloneVT() *LaunchApproval {
 	r := new(LaunchApproval)
 	r.SpaceId = m.SpaceId
 	r.HostExecution = m.HostExecution
+	r.AutoApprovePlugins = m.AutoApprovePlugins
 	r.AllowedChildModels = protobuf_go_lite.CloneSlice(m.AllowedChildModels)
 	r.SecretPluginIds = protobuf_go_lite.CloneSlice(m.SecretPluginIds)
 	r.SessionGatewayPluginIds = protobuf_go_lite.CloneSlice(m.SessionGatewayPluginIds)
@@ -834,6 +848,9 @@ func (this *LaunchApproval) EqualVT(that *LaunchApproval) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualSlice(this.ImageSignerIds, that.ImageSignerIds) {
+		return false
+	}
+	if this.AutoApprovePlugins != that.AutoApprovePlugins {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1367,6 +1384,11 @@ func (x *LaunchApproval) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("imageSignerIds")
 		s.WriteStringArray(x.ImageSignerIds)
 	}
+	if x.AutoApprovePlugins || s.HasField("autoApprovePlugins") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("autoApprovePlugins")
+		s.WriteBool(x.AutoApprovePlugins)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1418,6 +1440,9 @@ func (x *LaunchApproval) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				return
 			}
 			x.ImageSignerIds = s.ReadStringArray()
+		case "auto_approve_plugins", "autoApprovePlugins":
+			s.AddField("auto_approve_plugins")
+			x.AutoApprovePlugins = s.ReadBool()
 		}
 	})
 }
@@ -2111,6 +2136,11 @@ func (m *LaunchApproval) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.AutoApprovePlugins {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.AutoApprovePlugins)
+		i--
+		dAtA[i] = 0x38
+	}
 	if len(m.ImageSignerIds) > 0 {
 		for iNdEx := len(m.ImageSignerIds) - 1; iNdEx >= 0; iNdEx-- {
 			i = protobuf_go_lite.EncodeString(dAtA, i, m.ImageSignerIds[iNdEx])
@@ -2589,6 +2619,7 @@ func (m *LaunchApproval) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringSlice(1, m.SecretPluginIds)
 	n += protobuf_go_lite.SizeStringSlice(1, m.SessionGatewayPluginIds)
 	n += protobuf_go_lite.SizeStringSlice(1, m.ImageSignerIds)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.AutoApprovePlugins)
 	n += len(m.unknownFields)
 	return n
 }
@@ -2876,6 +2907,10 @@ func (x *LaunchApproval) MarshalProtoText() string {
 			protobuf_go_lite.TextWriteString(&sb, v)
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.AutoApprovePlugins != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "auto_approve_plugins")
+		protobuf_go_lite.TextWriteBool(&sb, x.AutoApprovePlugins)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -3429,6 +3464,16 @@ func (m *LaunchApproval) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.ImageSignerIds = append(m.ImageSignerIds, v)
+		case 7:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AutoApprovePlugins", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.AutoApprovePlugins = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

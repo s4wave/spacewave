@@ -26,6 +26,8 @@ type devicePolicyLaunchArgs struct {
 	space string
 	// hostExecution permits the ordinary host launcher.
 	hostExecution bool
+	// autoApprovePlugins automatically approves plugin manifest roots in this Space.
+	autoApprovePlugins bool
 	// childModels are the additional child model selectors granted.
 	childModels cli.StringSlice
 	// secretPlugins are the plugins granted the Space's Secrets.
@@ -135,6 +137,11 @@ func (a *devicePolicyLaunchArgs) BuildApproveFlags() []cli.Flag {
 			Usage:       "run this Space's work directly on this Device with no process sandbox",
 			Destination: &a.hostExecution,
 		},
+		&cli.BoolFlag{
+			Name:        "auto-approve-plugins",
+			Usage:       "automatically approve plugin manifest roots published in this Space without manual per-revision approval",
+			Destination: &a.autoApprovePlugins,
+		},
 		&cli.StringSliceFlag{
 			Name:        "allow-child-model",
 			Usage:       "grant agents launched for this Space an additional child model selector",
@@ -194,6 +201,7 @@ func (a *devicePolicyLaunchArgs) RunApprove(c *cli.Context) error {
 			SecretPluginIds:         secretPlugins,
 			SessionGatewayPluginIds: sessionGatewayPlugins,
 			ImageSignerIds:          imageSigners,
+			AutoApprovePlugins:      a.autoApprovePlugins,
 		}
 		policy.LaunchApproval = slices.DeleteFunc(policy.LaunchApproval, func(entry *device_policy.LaunchApproval) bool {
 			return entry.GetSpaceId() == spaceID
@@ -331,7 +339,7 @@ func writeDevicePolicyLaunchApprovals(out io.Writer, entries []*device_policy.La
 
 	// Format the approvals as aligned text columns.
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	if _, err := io.WriteString(tw, "SPACE\tHOST_EXECUTION\tALLOWED_CHILD_MODELS\tALLOWED_SECRET_PLUGINS\t"+
+	if _, err := io.WriteString(tw, "SPACE\tHOST_EXECUTION\tAUTO_APPROVE_PLUGINS\tALLOWED_CHILD_MODELS\tALLOWED_SECRET_PLUGINS\t"+
 		"ALLOWED_SESSION_GATEWAY_PLUGINS\tALLOWED_IMAGE_SIGNERS\n"); err != nil {
 		return err
 	}
@@ -339,6 +347,7 @@ func writeDevicePolicyLaunchApprovals(out io.Writer, entries []*device_policy.La
 		line := strings.Join([]string{
 			entry.GetSpaceId(),
 			strconv.FormatBool(entry.GetHostExecution()),
+			strconv.FormatBool(entry.GetAutoApprovePlugins()),
 			formatLaunchGrants(entry.GetAllowedChildModels()),
 			formatLaunchGrants(entry.GetSecretPluginIds()),
 			formatLaunchGrants(entry.GetSessionGatewayPluginIds()),

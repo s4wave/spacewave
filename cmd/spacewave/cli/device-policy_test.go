@@ -41,7 +41,7 @@ func TestDevicePolicyCommandExposesSubcommandsAndFlags(t *testing.T) {
 	if len(showLaunchCmd.Aliases) == 0 || showLaunchCmd.Aliases[0] != "list" {
 		t.Fatalf("launch show aliases = %v, want [list]", showLaunchCmd.Aliases)
 	}
-	assertCommandFlags(t, findTestSubcommand(t, launchCmd, "approve"), "state-path", "socket-path", "session-index", "space", "host-execution", "allow-child-model", "allow-secret-plugin", "allow-session-gateway-plugin", "allow-image-signer")
+	assertCommandFlags(t, findTestSubcommand(t, launchCmd, "approve"), "state-path", "socket-path", "session-index", "space", "host-execution", "auto-approve-plugins", "allow-child-model", "allow-secret-plugin", "allow-session-gateway-plugin", "allow-image-signer")
 	assertCommandFlags(t, findTestSubcommand(t, launchCmd, "revoke"), "state-path", "socket-path", "session-index", "space")
 
 	// Check the background fill policy subcommand and flags.
@@ -104,6 +104,7 @@ func TestDevicePolicyLaunchShowFormatsTextAndJSON(t *testing.T) {
 				HostExecution:      true,
 				AllowedChildModels: []string{"model-1", "model-2"},
 				SecretPluginIds:    []string{"glados-core"},
+				AutoApprovePlugins: true,
 			},
 			{
 				SpaceId:                 "space-b",
@@ -132,9 +133,9 @@ func TestDevicePolicyLaunchShowFormatsTextAndJSON(t *testing.T) {
 		rows = append(rows, strings.Fields(line))
 	}
 	wantRows := [][]string{
-		{"SPACE", "HOST_EXECUTION", "ALLOWED_CHILD_MODELS", "ALLOWED_SECRET_PLUGINS", "ALLOWED_SESSION_GATEWAY_PLUGINS", "ALLOWED_IMAGE_SIGNERS"},
-		{"space-a", "true", "model-1,model-2", "glados-core", "-", "-"},
-		{"space-b", "false", "-", "-", "glados-matrix", "12D3KooWGVhTGboSk5zPHWcnuw66ysJ29F8r9RYu75qUTxZ83JL8,12D3KooWJMSrvzA2vZejumpT7o5QZ8BMK4Yb5GYfqiQgXh6d7GoK"},
+		{"SPACE", "HOST_EXECUTION", "AUTO_APPROVE_PLUGINS", "ALLOWED_CHILD_MODELS", "ALLOWED_SECRET_PLUGINS", "ALLOWED_SESSION_GATEWAY_PLUGINS", "ALLOWED_IMAGE_SIGNERS"},
+		{"space-a", "true", "true", "model-1,model-2", "glados-core", "-", "-"},
+		{"space-b", "false", "false", "-", "-", "glados-matrix", "12D3KooWGVhTGboSk5zPHWcnuw66ysJ29F8r9RYu75qUTxZ83JL8,12D3KooWJMSrvzA2vZejumpT7o5QZ8BMK4Yb5GYfqiQgXh6d7GoK"},
 	}
 	if !slices.EqualFunc(rows, wantRows, slices.Equal[[]string]) {
 		t.Fatalf("text rows = %q, want %q", rows, wantRows)
@@ -147,8 +148,82 @@ func TestDevicePolicyLaunchShowFormatsTextAndJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	jsonOut := jsonBuf.String()
-	if !strings.Contains(jsonOut, "space-a") || strings.Contains(jsonOut, "space-b") || !strings.Contains(jsonOut, "glados-core") {
+	if !strings.Contains(jsonOut, "space-a") || strings.Contains(jsonOut, "space-b") || !strings.Contains(jsonOut, "glados-core") || !strings.Contains(jsonOut, `"autoApprovePlugins":true`) {
 		t.Fatalf("filtered json output unexpected: %s", jsonOut)
+	}
+}
+
+// TestDevicePolicyLaunchApproveAutoApprovePluginsFlagRoundTrip verifies that
+// --auto-approve-plugins parses into devicePolicyLaunchArgs, persists cleanly,
+// and round-trips through launch show in both text and JSON modes.
+func TestDevicePolicyLaunchApproveAutoApprovePluginsFlagRoundTrip(t *testing.T) {
+	// Parse launch approve flags with --auto-approve-plugins enabled and disabled.
+	parseLaunchApprove := func(extra ...string) *devicePolicyLaunchArgs {
+		t.Helper()
+		var captured *devicePolicyLaunchArgs
+		args := &devicePolicyLaunchArgs{}
+		cmd := &cli.Command{
+			Name:  "approve",
+			Flags: args.BuildApproveFlags(),
+			Action: func(_ *cli.Context) error {
+				captured = args
+				return nil
+			},
+		}
+		app := &cli.App{Commands: []*cli.Command{cmd}}
+		argv := append([]string{"spacewave", "approve", "--space", "space-trusted"}, extra...)
+		if err := app.Run(argv); err != nil {
+			t.Fatal(err)
+		}
+		return captured
+	}
+	if got := parseLaunchApprove(); got.autoApprovePlugins {
+		t.Fatal("--auto-approve-plugins defaulted to true, want false")
+	}
+	enabled := parseLaunchApprove("--host-execution", "--auto-approve-plugins")
+	if !enabled.autoApprovePlugins || !enabled.hostExecution {
+		t.Fatalf("parsed flags = (host=%v, autoApprove=%v), want (true, true)", enabled.hostExecution, enabled.autoApprovePlugins)
+	}
+
+	// Persist the parsed approval, read it back, and check launch show output.
+	stateDir := t.TempDir()
+	policy := &device_policy.DevicePolicy{
+		Revision: 1,
+		LaunchApproval: []*device_policy.LaunchApproval{
+			{
+				SpaceId:            enabled.space,
+				HostExecution:      enabled.hostExecution,
+				AutoApprovePlugins: enabled.autoApprovePlugins,
+			},
+		},
+	}
+	if err := device_policy.WriteFile(stateDir, policy); err != nil {
+		t.Fatal(err)
+	}
+	readBack, err := device_policy.ReadFile(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !readBack.AutoApprovesPlugins("space-trusted") {
+		t.Fatalf("persisted policy did not retain auto_approve_plugins: %+v", readBack.GetLaunchApproval())
+	}
+
+	// Verify launch show prints autoApprovePlugins in JSON and true in text mode.
+	var textBuf bytes.Buffer
+	app := &cli.App{Writer: &textBuf, Commands: []*cli.Command{newDeviceCommand(nil)}}
+	if err := app.Run([]string{"spacewave", "device", "policy", "launch", "show", "--state-path", stateDir, "--space", "space-trusted"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(textBuf.String(), "AUTO_APPROVE_PLUGINS") || !strings.Contains(textBuf.String(), "space-trusted") {
+		t.Fatalf("launch show text missing auto-approve output: %s", textBuf.String())
+	}
+	var jsonBuf bytes.Buffer
+	app.Writer = &jsonBuf
+	if err := app.Run([]string{"spacewave", "device", "policy", "launch", "show", "--state-path", stateDir, "--space", "space-trusted", "--json"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(jsonBuf.String(), `"autoApprovePlugins":true`) {
+		t.Fatalf("launch show json missing autoApprovePlugins: %s", jsonBuf.String())
 	}
 }
 

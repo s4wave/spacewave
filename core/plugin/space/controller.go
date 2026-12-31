@@ -486,8 +486,9 @@ func (c *Controller) runWorldWatchLoop(ctx context.Context, engineID string) err
 	// The loop remembers a Wake call made before its first wait.
 	le := c.GetLogger()
 	loads := &pluginLoads{
-		refs:   make(map[string]pluginReference),
-		pinned: make(map[string]pinnedManifests),
+		refs:               make(map[string]pluginReference),
+		pinned:             make(map[string]pinnedManifests),
+		autoApproveChecked: make(map[sourceRoot]struct{}),
 	}
 	watchLoop := world_control.NewWatchLoop(le, "", world_control.NewWaitForStateHandler(func(
 		ctx context.Context,
@@ -497,18 +498,14 @@ func (c *Controller) runWorldWatchLoop(ctx context.Context, engineID string) err
 		_ uint64,
 	) (bool, error) {
 		c.reconcilePlugins(ctx, ws, loads)
-		c.processResolvers(ctx, ws)
+		c.processResolvers(ctx, ws, loads)
 		c.reconcileProcesses(ctx, ws)
 		return true, nil
 	}))
 
 	// Watch the catalog policy and plugin admissions, which the handler reads
 	// once the loop executes below.
-	catalogBus := c.manifestSource
-	if catalogBus == nil {
-		catalogBus = c.GetBus()
-	}
-	loads.catalog = newCatalogManifestResolver(ctx, catalogBus, le, c.policyStore, watchLoop.Wake)
+	loads.catalog = newCatalogManifestResolver(ctx, c.policyBus(), le, c.policyStore, watchLoop.Wake)
 	loads.gate = newAdmissionGate(c.GetBus(), c.GetConfig().GetSessionPeerId(), watchLoop.Wake)
 
 	// Release the process set and plugin references when the loop ends.
@@ -665,6 +662,7 @@ func (c *Controller) reconcilePlugins(ctx context.Context, ws world.WorldState, 
 		case c.loadTarget != nil:
 			candidates = loads.hosted.byPlugin[pid]
 		}
+		c.autoApproveRoots(ctx, loads, pid, candidates)
 		admitted, open := loads.gate.admitted(ctx, pid, candidates)
 		if refusedRefs, openPlatforms := preferredRefused(candidates, open); len(refusedRefs) != 0 {
 			refused[pid] = UnadmittedInstall{Manifests: refusedRefs, OpenPlatforms: openPlatforms, hasAdmitted: len(admitted) != 0}

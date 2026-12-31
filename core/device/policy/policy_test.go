@@ -90,6 +90,59 @@ func TestNodeTypeAllowList(t *testing.T) {
 	}
 }
 
+// TestLaunchApprovalAutoApprovePlugins verifies that auto_approve_plugins
+// defaults to false, persists per Space, and never grants another Space.
+func TestLaunchApprovalAutoApprovePlugins(t *testing.T) {
+	// Nil and empty policies keep plugin auto-approval disabled.
+	var nilPolicy *DevicePolicy
+	var nilStore *PolicyStore
+	if nilPolicy.AutoApprovesPlugins("space-a") || nilStore.AutoApprovesPlugins("space-a") {
+		t.Fatal("nil policy or store must not auto-approve plugins")
+	}
+
+	// Write a policy opting only space-a into auto-approval and verify round-trip.
+	stateRoot := t.TempDir()
+	want := &DevicePolicy{
+		Revision: 1,
+		LaunchApproval: []*LaunchApproval{
+			{SpaceId: "space-a", AutoApprovePlugins: true},
+			{SpaceId: "space-b", HostExecution: true},
+		},
+	}
+	if err := WriteFile(stateRoot, want); err != nil {
+		t.Fatal(err)
+	}
+	store, err := NewPolicyStore(stateRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := store.Snapshot()
+	if !got.EqualVT(want) {
+		t.Fatalf("persisted policy = %+v, want %+v", got, want)
+	}
+	if !store.AutoApprovesPlugins("space-a") || !got.AutoApprovesPlugins("space-a") {
+		t.Fatal("expected space-a to auto-approve plugins")
+	}
+	if store.AutoApprovesPlugins("space-b") || store.AutoApprovesPlugins("space-c") || store.AutoApprovesPlugins("") {
+		t.Fatal("unexpected auto-approve granted to non-opted-in or empty space")
+	}
+
+	// Reloading with auto_approve_plugins cleared disables auto-approval.
+	disabled := &DevicePolicy{
+		Revision:       2,
+		LaunchApproval: []*LaunchApproval{{SpaceId: "space-a"}},
+	}
+	if err := WriteFile(stateRoot, disabled); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	if store.AutoApprovesPlugins("space-a") {
+		t.Fatal("expected space-a auto-approve to be disabled after reload")
+	}
+}
+
 // TestServedSpaceSessionNaming pins how a served Space names its session: a
 // legacy entry with only a session index and an entry with a full identity
 // both round-trip through the file, and an entry with neither, or with half an

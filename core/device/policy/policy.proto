@@ -92,6 +92,12 @@ message LaunchApproval {
   // runs no release root. A Space's writers can publish any release object, so
   // the signer decides what may run.
   repeated string image_signer_ids = 6;
+  // AutoApprovePlugins automatically records ALLOWED plugin approvals for
+  // manifest roots published in this Space on this Device, so trusted Spaces
+  // do not require manual per-revision approval. Defaults to false (strictly
+  // opt-in per Space on this Device). Explicit DECLINED or TURNED_OFF
+  // decisions for individual roots are preserved.
+  bool auto_approve_plugins = 7;
 }
 
 // SpaceAddress names a mounted Space on this Device by provider, account, and

@@ -53,7 +53,7 @@ func (i *resolverInputs) equal(other *resolverInputs) bool {
 // SpaceSettings plugin list, or a change to the manifests reachable from the
 // manifest stores. It reads the inputs from the same World state it resolves
 // from, so a change after the read starts another pass.
-func (c *Controller) processResolvers(ctx context.Context, ws world.WorldState) {
+func (c *Controller) processResolvers(ctx context.Context, ws world.WorldState, loads *pluginLoads) {
 	// Trace the resolver processing task.
 	ctx, task := trace.NewTask(ctx, "core/plugin-space/fetch-manifest/process-resolvers")
 	defer task.End()
@@ -118,6 +118,9 @@ func (c *Controller) processResolvers(ctx context.Context, ws world.WorldState) 
 			inputs.manifests = manifestRoots
 		}
 		if entry.seen != nil && entry.seen.equal(inputs) {
+			if inputs.listed {
+				c.autoApproveRoots(ctx, loads, mid, entry.emitted.GetManifestRefs())
+			}
 			continue
 		}
 
@@ -174,6 +177,10 @@ func (c *Controller) processResolvers(ctx context.Context, ws world.WorldState) 
 				ManifestRef: m.ManifestRef,
 			}
 		}
+
+		// Auto-approve World manifests when DevicePolicy opts this Space in,
+		// before publishing them to the scheduler.
+		c.autoApproveRoots(ctx, loads, mid, refs)
 
 		// Diff against the previous value. An empty result adds no value,
 		// so it never masks manifests the parent source supplies.

@@ -22,6 +22,9 @@ type pluginLoads struct {
 	catalog *catalogManifestResolver
 	// gate checks which builds from the Space World may run on this device.
 	gate *admissionGate
+	// autoApproveChecked tracks roots already checked or auto-approved so
+	// steady-state World reconciles perform no bus or store lookups.
+	autoApproveChecked map[sourceRoot]struct{}
 }
 
 // pinnedManifests is one plugin's resolved installation pin.

@@ -102,6 +102,19 @@ func (s *PolicyStore) PermitsSessionGatewayPlugin(spaceID, pluginID string) bool
 	return permits
 }
 
+// AutoApprovesPlugins reports whether the current policy automatically
+// approves plugin manifest roots published in spaceID on this Device.
+func (s *PolicyStore) AutoApprovesPlugins(spaceID string) bool {
+	if s == nil {
+		return false
+	}
+	var allows bool
+	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		allows = s.policy.AutoApprovesPlugins(spaceID)
+	})
+	return allows
+}
+
 // Reload rereads the policy file Load selected and broadcasts the new current
 // value.
 func (s *PolicyStore) Reload() error {

@@ -62,6 +62,20 @@ func (p *DevicePolicy) PermitsSessionGatewayPlugin(spaceID, pluginID string) boo
 	return false
 }
 
+// AutoApprovesPlugins reports whether the policy automatically approves plugin
+// manifest roots published in spaceID on this Device.
+func (p *DevicePolicy) AutoApprovesPlugins(spaceID string) bool {
+	if spaceID == "" {
+		return false
+	}
+	for _, approval := range p.GetLaunchApproval() {
+		if approval.GetSpaceId() == spaceID {
+			return approval.GetAutoApprovePlugins()
+		}
+	}
+	return false
+}
+
 // HasSessionIdentity reports whether the entry names its session by account and
 // session ID. A legacy entry names it only by session index.
 func (s *ServedSpace) HasSessionIdentity() bool {

@@ -182,6 +182,14 @@ export interface LaunchApproval {
    * the signer decides what may run.
    */
   imageSignerIds?: string[]
+  /**
+   * AutoApprovePlugins automatically records ALLOWED plugin approvals for
+   * manifest roots published in this Space on this Device, so trusted Spaces
+   * do not require manual per-revision approval. Defaults to false (strictly
+   * opt-in per Space on this Device). Explicit DECLINED or TURNED_OFF
+   * decisions for individual roots are preserved.
+   */
+  autoApprovePlugins?: boolean
 }
 
 export const LaunchApproval: MessageType<LaunchApproval> =
@@ -194,6 +202,7 @@ export const LaunchApproval: MessageType<LaunchApproval> =
       [4, 'secret_plugin_ids', 9, 1],
       [5, 'session_gateway_plugin_ids', 9, 1],
       [6, 'image_signer_ids', 9, 1],
+      [7, 'auto_approve_plugins', 8],
     ],
   )
 

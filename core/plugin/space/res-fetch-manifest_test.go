@@ -104,7 +104,7 @@ func TestProcessResolversOnlyOnChange(t *testing.T) {
 
 	// The first pass resolves the manifest.
 	first := addResolver()
-	space.processResolvers(ctx, tb.WorldState)
+	space.processResolvers(ctx, tb.WorldState, nil)
 	if got := searches(); got != 1 {
 		t.Fatalf("searches after the first pass = %d, want 1", got)
 	}
@@ -118,14 +118,14 @@ func TestProcessResolversOnlyOnChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	world.ReleaseObjectState(unrelated)
-	space.processResolvers(ctx, tb.WorldState)
+	space.processResolvers(ctx, tb.WorldState, nil)
 	if got := searches(); got != 1 {
 		t.Fatalf("searches after an unrelated change = %d, want 1", got)
 	}
 
 	// A new resolver searches once, and the first resolver still does not.
 	second := addResolver()
-	space.processResolvers(ctx, tb.WorldState)
+	space.processResolvers(ctx, tb.WorldState, nil)
 	if got := searches(); got != 2 {
 		t.Fatalf("searches after a new resolver = %d, want 2", got)
 	}
@@ -135,14 +135,14 @@ func TestProcessResolversOnlyOnChange(t *testing.T) {
 
 	// Storing a manifest triggers searches for both resolvers.
 	storeManifest("test/manifests/second")
-	space.processResolvers(ctx, tb.WorldState)
+	space.processResolvers(ctx, tb.WorldState, nil)
 	if got := searches(); got != 4 {
 		t.Fatalf("searches after storing a manifest = %d, want 4", got)
 	}
 
 	// Unlisting the plugin clears both resolvers without searching.
 	setSourcePluginIDs(space, nil)
-	space.processResolvers(ctx, tb.WorldState)
+	space.processResolvers(ctx, tb.WorldState, nil)
 	if got := searches(); got != 4 {
 		t.Fatalf("searches after unlisting the plugin = %d, want 4", got)
 	}
@@ -152,7 +152,7 @@ func TestProcessResolversOnlyOnChange(t *testing.T) {
 
 	// Listing the plugin again searches for both resolvers.
 	setSourcePluginIDs(space, []string{pluginReadinessPluginID})
-	space.processResolvers(ctx, tb.WorldState)
+	space.processResolvers(ctx, tb.WorldState, nil)
 	if got := searches(); got != 6 {
 		t.Fatalf("searches after listing the plugin = %d, want 6", got)
 	}
