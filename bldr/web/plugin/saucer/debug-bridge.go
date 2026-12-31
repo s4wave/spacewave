@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/binary"
 	"io"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -187,18 +186,12 @@ func runDebugSocket(ctx context.Context, le *logrus.Entry, mc *singleton_muxed_c
 	sockDir := filepath.Join(workdir, ".bldr")
 	sockPath := filepath.Join(sockDir, debugSocketName)
 
-	// Remove the stale socket.
-	_ = os.Remove(sockPath)
-
-	// Open the protected debug listener and remove its socket on exit.
-	lis, err := bldr_pipesock.ListenProtectedUnix(sockPath)
+	// Open the protected debug listener. Closing it removes its socket.
+	lis, err := bldr_pipesock.ListenExclusiveUnix(sockPath)
 	if err != nil {
-		return errors.Wrap(err, "listen protected unix")
+		return errors.Wrap(err, "listen exclusive unix")
 	}
-	defer func() {
-		lis.Close()
-		_ = os.Remove(sockPath)
-	}()
+	defer lis.Close()
 	le.Infof("debug bridge listening on %s", sockPath)
 
 	// Close the listener when the context is canceled.

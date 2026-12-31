@@ -3,7 +3,6 @@ package debug_bridge
 import (
 	"context"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -124,18 +123,14 @@ func (c *Controller) Execute(ctx context.Context) error {
 		return nil
 	}
 
-	// Remove the stale socket.
-	_ = os.Remove(absPath)
-
-	// Listen on a protected Unix socket that cleans up after itself.
-	lis, err := bldr_pipesock.ListenProtectedUnix(absPath)
+	// Listen on a protected Unix socket that cleans up after itself. While
+	// another process owns the socket this fails, and the retry of a failed
+	// controller takes the socket over once that process is gone.
+	lis, err := bldr_pipesock.ListenExclusiveUnix(absPath)
 	if err != nil {
 		return err
 	}
-	defer func() {
-		lis.Close()
-		_ = os.Remove(absPath)
-	}()
+	defer lis.Close()
 
 	// Log the listening socket path for operators.
 	le.Infof("debug bridge listening on %s", absPath)
