@@ -42,7 +42,7 @@ func ExMountSharedObject(
 		return nil, nil, err
 	}
 	if av == nil {
-		avRef.Release()
+		// The directive went idle without a value and is already released.
 		return nil, nil, nil
 	}
 	return av.GetValue(), avRef, nil
