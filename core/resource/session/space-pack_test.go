@@ -199,9 +199,10 @@ func TestExportPackHoldsPendingWorldPages(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Require the case under test: the store does not hold the root yet.
-	if stored, err := store.GetStoredBlock(ctx, root); err != nil || stored != nil {
-		t.Fatalf("block store returned %v, %v for the World root, want it pending in the engine", stored, err)
+	// Require the case under test: the store does not hold the root yet. An
+	// existence check never asks peers, so P2P sync still starting cannot fail it.
+	if found, err := store.GetBlockExists(ctx, root); err != nil || found {
+		t.Fatalf("block store holds the World root = %v, %v, want it pending in the engine", found, err)
 	}
 
 	// Export before anything flushes the pages.
@@ -217,8 +218,8 @@ func TestExportPackHoldsPendingWorldPages(t *testing.T) {
 	}
 
 	// The export writes nothing, so the root is still pending.
-	if stored, err := store.GetStoredBlock(ctx, root); err != nil || stored != nil {
-		t.Fatalf("export stored the pending World root: %v, %v", stored, err)
+	if found, err := store.GetBlockExists(ctx, root); err != nil || found {
+		t.Fatalf("export stored the pending World root: %v, %v", found, err)
 	}
 }
 
