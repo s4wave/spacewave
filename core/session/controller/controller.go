@@ -361,8 +361,8 @@ func (c *Controller) RegisterSession(ctx context.Context, ref *session.SessionRe
 		c.GetLogger().WithError(invalidEntryErr).Warn("ignoring invalid session list entry")
 	}
 
-	// Wake session list watchers.
-	if created {
+	// Wake session list and metadata watchers.
+	if created || metadataData != nil {
 		c.notifySessionsChanged()
 	}
 	return result, nil

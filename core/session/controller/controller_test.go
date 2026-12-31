@@ -126,3 +126,49 @@ func TestRegisterSessionSetsCreatedAt(t *testing.T) {
 		t.Fatalf("expected explicit created_at %d, got %d", explicitTS, stored2.GetCreatedAt())
 	}
 }
+
+// TestRegisterSessionWakesMetadataWatchers registers a listed Session again
+// with new metadata, as a repeated device link does. A watcher must wake and
+// read the new metadata.
+func TestRegisterSessionWakesMetadataWatchers(t *testing.T) {
+	// Load the Session controller.
+	ctx := t.Context()
+	tb, err := testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tb.StaticResolver.AddFactory(session_controller.NewFactory(tb.Bus))
+	_, ctrlRef, err := tb.Bus.AddDirective(ctx, resolver.NewLoadControllerWithConfig(&session_controller.Config{VolumeId: tb.EngineVolumeID}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ctrlRef.Release()
+	ctrl, lookupRef, err := session.ExLookupSessionController(ctx, tb.Bus, "", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lookupRef.Release()
+
+	// Register the Session and wait for its next change.
+	ref := &session.SessionRef{ProviderResourceRef: &provider.ProviderResourceRef{Id: "session", ProviderId: "local", ProviderAccountId: "account"}}
+	first, err := ctrl.RegisterSession(ctx, ref, &session.SessionMetadata{DisplayName: "old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var changed <-chan struct{}
+	ctrl.GetSessionBroadcast().HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) { changed = getWaitCh() })
+
+	// Register it again under another name.
+	again, err := ctrl.RegisterSession(ctx, ref, &session.SessionMetadata{DisplayName: "new"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.GetSessionIndex() != first.GetSessionIndex() {
+		t.Fatalf("index = %d, want %d", again.GetSessionIndex(), first.GetSessionIndex())
+	}
+	select {
+	case <-changed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the metadata changed without waking its watchers")
+	}
+}
