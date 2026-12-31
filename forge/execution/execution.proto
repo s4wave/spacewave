@@ -48,7 +48,8 @@ message Execution {
 
 // Claim fences side effects and write-back for one execution owner.
 message Claim {
-  // ClaimId is the opaque identifier of the controller instance.
+  // ClaimId is the opaque identifier of the grant. Each grant has its own, so an
+  // Execution created again under the same key refuses the writes of the first.
   string claim_id = 1;
   // Epoch is the monotonic fencing token for this claim.
   uint64 epoch = 2;

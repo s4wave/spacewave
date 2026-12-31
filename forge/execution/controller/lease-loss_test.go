@@ -168,8 +168,8 @@ func TestEndedRunReclaimsOnSinglePeer(t *testing.T) {
 				}
 
 				// Require the expected claim, target starts and result.
-				if claim := state.GetClaim(); claim.GetClaimId() != f.conf.GetClaimId() || claim.GetEpoch() != tc.epoch {
-					t.Fatalf("settled claim = %v, want id %q at epoch %d", claim, f.conf.GetClaimId(), tc.epoch)
+				if claim := state.GetClaim(); !ownsClaim(f.conf.GetClaimId(), claim) || claim.GetEpoch() != tc.epoch {
+					t.Fatalf("settled claim = %v, want owner %q at epoch %d", claim, f.conf.GetClaimId(), tc.epoch)
 				}
 				if got := handler.runs.Load(); got != tc.runs {
 					t.Fatalf("target runs = %d, want %d", got, tc.runs)

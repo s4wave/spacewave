@@ -126,8 +126,8 @@ func TestReconstructedConfigResumesClaimBeforeTargetConstruction(t *testing.T) {
 	if got := running.GetExecutionState(); got != forge_execution.State_ExecutionState_RUNNING {
 		t.Fatalf("execution state after first claim = %s, want RUNNING", got)
 	}
-	if got := running.GetClaim().GetClaimId(); got != firstConfig.GetClaimId() {
-		t.Fatalf("durable claim ID = %q, want %q", got, firstConfig.GetClaimId())
+	if got := running.GetClaim(); !ownsClaim(firstConfig.GetClaimId(), got) {
+		t.Fatalf("durable claim = %v, want owner %q", got, firstConfig.GetClaimId())
 	}
 
 	// Recover the runnable Execution using the reconstructed claim identity.

@@ -408,7 +408,7 @@ func (c *Controller) processExec(
 		c.ws,
 		stage,
 		exState.GetTimestamp(),
-		exState.GetClaim().GetEpoch(),
+		exState.GetClaim(),
 	)
 	if execCtrl, execCtrlOk := ctrl.(forge_target.ExecController); execCtrlOk {
 		err = execCtrl.InitForgeExecController(

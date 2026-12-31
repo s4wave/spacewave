@@ -2,6 +2,7 @@ package execution_controller
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/pkg/errors"
@@ -10,6 +11,7 @@ import (
 	execution_transaction "github.com/s4wave/spacewave/forge/execution/tx"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	"github.com/s4wave/spacewave/net/peer"
+	uuid "github.com/satori/go.uuid"
 )
 
 // reclaimableClaim is a claim this controller cannot run under, observed on
@@ -81,7 +83,7 @@ func (c *Controller) reclaimExpiredClaim(ctx context.Context, rc *reclaimableCla
 	txd := execution_transaction.NewTxReclaim(
 		c.conf.GetObjectKey(),
 		rc.peerID,
-		c.claimID,
+		newGrantID(c.claimID),
 		rc.claim.GetEpoch(),
 		now,
 		now.Add(c.claimLease),
@@ -98,6 +100,20 @@ func (c *Controller) reclaimExpiredClaim(ctx context.Context, rc *reclaimableCla
 		return nil
 	}
 	return err
+}
+
+// newGrantID returns a new claim id for one grant to the controller with
+// claimID. An Execution created again under the key of a removed one counts its
+// epochs from one again, so only the id tells a write of the earlier attempt
+// from a write of the later one.
+func newGrantID(claimID string) string {
+	return claimID + "/" + uuid.NewV4().String()
+}
+
+// ownsClaim reports whether claim was granted to a controller with claimID. An
+// earlier release stored claimID itself as the id.
+func ownsClaim(claimID string, claim *forge_execution.Claim) bool {
+	return claim.GetClaimId() == claimID || strings.HasPrefix(claim.GetClaimId(), claimID+"/")
 }
 
 // acquireClaimWorker references the claimWorker this controller shares with the

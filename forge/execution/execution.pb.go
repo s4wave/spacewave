@@ -184,7 +184,8 @@ func (x *Execution) GetPlacement() *worker.Placement {
 // Claim fences side effects and write-back for one execution owner.
 type Claim struct {
 	unknownFields []byte
-	// ClaimId is the opaque identifier of the controller instance.
+	// ClaimId is the opaque identifier of the grant. Each grant has its own, so an
+	// Execution created again under the same key refuses the writes of the first.
 	ClaimId string `protobuf:"bytes,1,opt,name=claim_id,json=claimId,proto3" json:"claimId,omitempty"`
 	// Epoch is the monotonic fencing token for this claim.
 	Epoch uint64 `protobuf:"varint,2,opt,name=epoch,proto3" json:"epoch,omitempty"`

@@ -18,7 +18,7 @@ import (
 type execControllerHandle struct {
 	// ctx is the execution lifecycle that revokes this handle on cancellation.
 	ctx context.Context
-	// c provides the Execution identity, peer, and claim ID.
+	// c provides the Execution identity and peer.
 	c *Controller
 	// ws is the World state used for claim-fenced Execution writes.
 	ws world.WorldState
@@ -27,28 +27,28 @@ type execControllerHandle struct {
 	storage world.WorldStorage
 	// ts is the immutable timestamp of the Execution snapshot.
 	ts *timestamp.Timestamp
-	// claimEpoch is the granted snapshot's epoch, never a later claim's epoch.
-	claimEpoch uint64
+	// claim is the granted snapshot's claim, never a later claim.
+	claim *forge_execution.Claim
 }
 
 // newExecControllerHandle constructs an ExecControllerHandle.
 // storage is a stage over ws held for the handle's lifetime. ts cannot be nil.
-// claimEpoch comes from the granted Execution snapshot.
+// claim comes from the granted Execution snapshot.
 func newExecControllerHandle(
 	ctx context.Context,
 	c *Controller,
 	ws world.WorldState,
 	storage world.WorldStorage,
 	ts *timestamp.Timestamp,
-	claimEpoch uint64,
+	claim *forge_execution.Claim,
 ) *execControllerHandle {
 	return &execControllerHandle{
-		ctx:        ctx,
-		c:          c,
-		ws:         ws,
-		storage:    storage,
-		ts:         ts,
-		claimEpoch: claimEpoch,
+		ctx:     ctx,
+		c:       c,
+		ws:      ws,
+		storage: storage,
+		ts:      ts,
+		claim:   claim,
 	}
 }
 
@@ -64,7 +64,7 @@ func (h *execControllerHandle) GetExecutionObjectKey() string {
 
 // GetExecutionClaimEpoch returns the epoch granted to this handle.
 func (h *execControllerHandle) GetExecutionClaimEpoch() uint64 {
-	return h.claimEpoch
+	return h.claim.GetEpoch()
 }
 
 // GetPeerId returns the peer id that this exec controller is operating as.
@@ -126,14 +126,11 @@ func (h *execControllerHandle) SetOutputs(
 		return err
 	}
 
-	// Build the output write with this handle's granted claim epoch.
+	// Build the output write with this handle's granted claim.
 	tx, err := execution_transaction.NewTxSetOutputs(
 		outps,
 		clearOld,
-		&forge_execution.Claim{
-			ClaimId: h.c.claimID,
-			Epoch:   h.claimEpoch,
-		},
+		h.claim,
 	)
 	if err != nil {
 		return err
@@ -169,13 +166,10 @@ func (h *execControllerHandle) WriteLog(ctx context.Context, level, message stri
 		return err
 	}
 
-	// Build the log write with this handle's granted claim epoch.
+	// Build the log write with this handle's granted claim.
 	tx, err := execution_transaction.NewTxAppendLog(
 		[]*forge_execution.LogEntry{entry},
-		&forge_execution.Claim{
-			ClaimId: h.c.claimID,
-			Epoch:   h.claimEpoch,
-		},
+		h.claim,
 	)
 	if err != nil {
 		return err
@@ -204,11 +198,8 @@ func (h *execControllerHandle) SetWaiting(ctx context.Context, waiting *forge_ta
 		return err
 	}
 
-	// Write the wait status using this handle's granted claim epoch.
-	tx := execution_transaction.NewTxSetWaiting(waiting, &forge_execution.Claim{
-		ClaimId: h.c.claimID,
-		Epoch:   h.claimEpoch,
-	})
+	// Write the wait status using this handle's granted claim.
+	tx := execution_transaction.NewTxSetWaiting(waiting, h.claim)
 	_, _, err = obj.ApplyObjectOp(ctx, tx, h.c.peerID)
 	return err
 }

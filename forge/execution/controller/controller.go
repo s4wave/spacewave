@@ -46,7 +46,9 @@ type Controller struct {
 	conf *Config
 	// uniqueID is the derived unique ID.
 	uniqueID string
-	// claimID identifies this controller instance across Execute retries.
+	// claimID begins the id of every claim this controller asks for. A restarted
+	// controller derives the same claimID and so recognizes the claims of its
+	// previous run.
 	claimID string
 	// claimWorkers shares claim renewals and reclaim slots with the other
 	// Execution controllers of the Worker.
@@ -283,7 +285,7 @@ func (c *Controller) processExecutionState(
 
 		// Start the claim before the watch permits target execution.
 		le.Debugf("claiming execution with peer id: %s", peerID.String())
-		txd := execution_transaction.NewTxStart(peerID, time.Now().Add(c.claimLease), c.claimID)
+		txd := execution_transaction.NewTxStart(peerID, time.Now().Add(c.claimLease), newGrantID(c.claimID))
 		_, _, err = obj.ApplyObjectOp(ctx, txd, peerID)
 		if err != nil {
 			var heldErr *execution_transaction.ClaimHeldError
@@ -297,15 +299,15 @@ func (c *Controller) processExecutionState(
 	}
 
 	// Run only a claim granted to this controller whose lease stays live past the
-	// fence of its Lease. A restarted controller derives the id of its previous
-	// run's claim, so a matching id alone does not show a live holder. Observe any
+	// fence of its Lease. A restarted controller recognizes the claim of its
+	// previous run, so owning the id alone does not show a live holder. Observe any
 	// other claim without starting its target, and reclaim the Execution once its
 	// lease expires. That includes a claim whose run already ended without settling
 	// the Execution: its routine does not restart, so only a new epoch can.
 	claim := exState.GetClaim()
 	ended := c.endedClaim.Load()
 	runEnded := ended != nil && ended.GetClaimId() == claim.GetClaimId() && ended.GetEpoch() == claim.GetEpoch()
-	if claim.GetClaimId() != c.claimID || runEnded || claim.LeaseExpired(time.Now().Add(forge_execution.ClaimClockSkew)) {
+	if !ownsClaim(c.claimID, claim) || runEnded || claim.LeaseExpired(time.Now().Add(forge_execution.ClaimClockSkew)) {
 		le.Debug("observing execution claim this controller cannot run under")
 		reclaimable = &reclaimableClaim{peerID: peerID, claim: claim}
 		return nil, reclaimable, true, nil

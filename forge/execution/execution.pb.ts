@@ -139,7 +139,8 @@ export const Execution: MessageType<Execution> =
  */
 export interface Claim {
   /**
-   * ClaimId is the opaque identifier of the controller instance.
+   * ClaimId is the opaque identifier of the grant. Each grant has its own, so an
+   * Execution created again under the same key refuses the writes of the first.
    */
   claimId?: string
   /**

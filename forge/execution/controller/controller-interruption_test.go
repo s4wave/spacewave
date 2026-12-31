@@ -119,7 +119,7 @@ func TestExecutionRetriesPluginInterruption(t *testing.T) {
 				if state.GetExecutionState() != forge_execution.State_ExecutionState_RUNNING || state.GetResult().SizeVT() != 0 {
 					t.Fatalf("interrupted execution = %s, result %v", state.GetExecutionState(), state.GetResult())
 				}
-				if epoch != 1 || state.GetClaim().GetEpoch() != epoch || state.GetClaim().GetClaimId() != conf.GetClaimId() {
+				if epoch != 1 || state.GetClaim().GetEpoch() != epoch || !ownsClaim(conf.GetClaimId(), state.GetClaim()) {
 					t.Fatalf("retry epoch = %d, claim = %v", epoch, state.GetClaim())
 				}
 				close(finish)

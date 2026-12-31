@@ -1,0 +1,141 @@
+package execution_controller
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	configset_proto "github.com/aperturerobotics/controllerbus/controller/configset/proto"
+	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
+	"github.com/s4wave/spacewave/db/world"
+	forge_execution "github.com/s4wave/spacewave/forge/execution"
+	execution_tx "github.com/s4wave/spacewave/forge/execution/tx"
+	forge_target "github.com/s4wave/spacewave/forge/target"
+	forge_value "github.com/s4wave/spacewave/forge/value"
+)
+
+// reassign removes the fixture's Execution and creates it again under the same
+// key in one transaction, so a World watch may report only the new Execution.
+func (f *leaseLossFixture) reassign(t *testing.T) {
+	// Create the second Execution for the target of the first.
+	t.Helper()
+	ctx, key, peerID := t.Context(), f.conf.GetObjectKey(), f.tb.Volume.GetPeerID()
+	err := world.ExecTransaction(ctx, f.tb.Engine, true, func(ctx context.Context, ws world.WorldState) error {
+		if _, err := ws.DeleteObject(ctx, key); err != nil {
+			return err
+		}
+		_, err := forge_execution.CreateExecutionWithTarget(ctx, ws, peerID, key, peerID, forge_target.NewValueSet(), &forge_target.Target{
+			Exec: &forge_target.Exec{Controller: &configset_proto.ControllerConfig{Id: "test/lease-loss-target", Rev: 1}},
+		}, nil, timestamp.Now())
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// lookup returns the fixture's Execution.
+func (f *leaseLossFixture) lookup(t *testing.T) *forge_execution.Execution {
+	// Read the Execution's current state.
+	t.Helper()
+	state, obj, err := forge_execution.LookupExecution(t.Context(), f.tb.WorldState, f.conf.GetObjectKey())
+	world.ReleaseObjectState(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return state
+}
+
+// TestReplacedExecutionRefusesLateWrites delivers each write of a removed
+// Execution to the Execution created again under its key.
+//
+// The order of events is: the controller claims the first Execution; the
+// Execution is removed and created again; the controller claims the second one
+// before it stops the first one's run; the first run's write arrives.
+func TestReplacedExecutionRefusesLateWrites(t *testing.T) {
+	for _, tc := range []struct {
+		// name identifies the late write.
+		name string
+		// write is the late write of the attempt that execConf describes.
+		write func(ctx context.Context, c *Controller, execConf *ExecConfig, handle *execControllerHandle) error
+	}{
+		{name: "completion", write: func(ctx context.Context, c *Controller, execConf *ExecConfig, _ *execControllerHandle) error {
+			return c.completeExecution(ctx, execConf, nil)
+		}},
+		{name: "outputs", write: func(ctx context.Context, _ *Controller, execConf *ExecConfig, handle *execControllerHandle) error {
+			late := forge_value.NewValueWithBlockRef("late", execConf.GetExecution().GetTargetRef())
+			return handle.SetOutputs(ctx, forge_value.ValueSlice{late}, true)
+		}},
+		{name: "log", write: func(ctx context.Context, _ *Controller, _ *ExecConfig, handle *execControllerHandle) error {
+			return handle.WriteLog(ctx, "info", "late")
+		}},
+		{name: "wait", write: func(ctx context.Context, _ *Controller, _ *ExecConfig, handle *execControllerHandle) error {
+			return handle.SetWaiting(ctx, forge_target.NewPluginWaiting("late"))
+		}},
+		{name: "renewal", write: func(ctx context.Context, c *Controller, execConf *ExecConfig, _ *execControllerHandle) error {
+			worker, release := c.acquireClaimWorker()
+			defer release()
+			return worker.renew(ctx, c.conf.GetObjectKey(), execConf.GetExecution().GetClaim(), time.Now().Add(time.Hour), c.peerID)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Reconcile the controller by hand, to hold it between two steps.
+			ctx := t.Context()
+			f := newLeaseLossFixture(t, nil)
+			ctrl := NewController(f.tb.Logger, f.tb.Bus, f.conf)
+			ctrl.busEngine.SetContext(ctx)
+			process := func() *ExecConfig {
+				// Read the current Execution revision.
+				t.Helper()
+				obj, err := world.MustGetObject(ctx, f.tb.WorldState, f.conf.GetObjectKey())
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer world.ReleaseObjectState(obj)
+				ref, rev, err := obj.GetRootRef(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				// Reconcile it without applying the result to the running routine.
+				execConf, _, _, err := ctrl.processExecutionState(ctx, f.tb.Logger, f.tb.WorldState, obj, ref, rev)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return execConf
+			}
+
+			// Claim the first Execution and grant its run a handle.
+			process()
+			first := process()
+			if first == nil {
+				t.Fatal("controller did not run its claim")
+			}
+			handle := newExecControllerHandle(ctx, ctrl, ctrl.ws, ctrl.ws, first.GetExecution().GetTimestamp(), first.GetExecution().GetClaim())
+
+			// Replace the Execution and claim the second one.
+			f.reassign(t)
+			process()
+			before := f.lookup(t)
+			if before.GetExecutionState() != forge_execution.State_ExecutionState_RUNNING || before.GetClaim().GetEpoch() != 1 {
+				t.Fatalf("second Execution was not claimed: %v", before)
+			}
+
+			// Deliver the first run's write late, and require it to change nothing.
+			if err := tc.write(ctx, ctrl, first, handle); !execution_tx.IsClaimFenced(err) {
+				t.Errorf("late %s = %v, want a claim refusal", tc.name, err)
+			}
+			if after := f.lookup(t); !after.EqualVT(before) {
+				t.Fatalf("late %s changed the second Execution from %v to %v", tc.name, before, after)
+			}
+
+			// The second Execution settles under its own claim.
+			if err := ctrl.completeExecution(ctx, process(), nil); err != nil {
+				t.Fatal(err)
+			}
+			if state := f.lookup(t); !state.GetResult().IsSuccessful() {
+				t.Fatalf("second Execution settled as %v", state)
+			}
+		})
+	}
+}

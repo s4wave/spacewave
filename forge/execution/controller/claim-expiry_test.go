@@ -103,9 +103,9 @@ func TestRestartedControllerReclaimsLapsedClaim(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// Require the replacement claim to carry the same id under a new epoch.
-			if claim := state.GetClaim(); claim.GetClaimId() != conf.GetClaimId() || claim.GetEpoch() != 2 {
-				t.Fatalf("settled claim = %v, want id %q at epoch 2", claim, conf.GetClaimId())
+			// Require the replacement claim to have the same owner under a new epoch.
+			if claim := state.GetClaim(); !ownsClaim(conf.GetClaimId(), claim) || claim.GetEpoch() != 2 {
+				t.Fatalf("settled claim = %v, want owner %q at epoch 2", claim, conf.GetClaimId())
 			}
 
 			// Require a canceled Execution to finish canceled and a running one to succeed.

@@ -39,7 +39,7 @@ func TestExecutionHandleRetainsGrantedEpoch(t *testing.T) {
 	}
 	c := NewController(tb.Logger, tb.Bus, conf)
 	c.busEngine.SetContext(ctx)
-	handle := newExecControllerHandle(ctx, c, tb.WorldState, tb.WorldState, ts, 1)
+	handle := newExecControllerHandle(ctx, c, tb.WorldState, tb.WorldState, ts, &forge_execution.Claim{ClaimId: conf.GetClaimId(), Epoch: 1})
 
 	// Replace the authoritative claim without replacing the caller's handle.
 	if _, _, err := tb.WorldState.ApplyWorldOp(ctx, execution_tx.NewTxReclaim(conf.GetObjectKey(), peerID, "next-owner", 1, time.Now(), time.Now().Add(time.Hour), nil), peerID); err != nil {
