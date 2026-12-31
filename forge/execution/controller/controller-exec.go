@@ -30,6 +30,17 @@ func (c *Controller) executeWithConfig(rctx context.Context, execConf *ExecConfi
 	// Renew the granted claim together with the Worker's other claims.
 	worker, releaseWorker := c.acquireClaimWorker()
 	defer releaseWorker()
+
+	// Let an earlier run of this Execution drain, also one of a controller that
+	// was released since. The lease is not renewed meanwhile, so a run that never
+	// drains does not keep the Execution from other peers.
+	releaseRun, err := worker.admitRun(rctx, c.conf.GetObjectKey())
+	if err != nil {
+		return err
+	}
+	defer releaseRun()
+
+	// Keep the claim alive on the Worker's cadence.
 	claim := execConf.GetExecution().GetClaim()
 	renew := func(ctx context.Context, expiry time.Time) error {
 		return worker.renew(ctx, c.conf.GetObjectKey(), claim, expiry, c.peerID)
@@ -38,7 +49,7 @@ func (c *Controller) executeWithConfig(rctx context.Context, execConf *ExecConfi
 	lease := newCadenceLease(c.le, claim.GetLeaseExpiresAt().AsTime(), c.claimLease, renew, nextRenewal)
 
 	// Run the target until it settles or its lease ends.
-	err := lease.Execute(rctx, func(ctx context.Context) error {
+	err = lease.Execute(rctx, func(ctx context.Context) error {
 		return c.executeClaimed(ctx, execConf)
 	})
 

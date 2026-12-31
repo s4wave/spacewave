@@ -220,3 +220,55 @@ func TestRemovedExecutionRunsAgain(t *testing.T) {
 		})
 	}
 }
+
+// TestReassignedExecutionWaitsForDrain releases the controller of a running
+// Execution, as a Worker does when an assignment ends, and starts another one
+// while the first run still drains. It requires the second run to start only
+// after the first one ended.
+func TestReassignedExecutionWaitsForDrain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Start an Execution whose target takes a while to drain.
+		const drain = 3 * time.Second
+		f := newLeaseLossFixture(t, func(ctx context.Context) error {
+			<-ctx.Done()
+			time.Sleep(drain)
+			return ctx.Err()
+		})
+		ctx := t.Context()
+		_, first, err := StartControllerWithConfig(ctx, f.tb.Bus, f.conf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-f.handler.started
+
+		// Release the controller and wait until the bus canceled it.
+		first.Release()
+		time.Sleep(time.Second)
+
+		// Start another controller, which resumes the same claim.
+		_, second, err := StartControllerWithConfig(ctx, f.tb.Bus, f.conf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(second.Release)
+		synctest.Wait()
+		if got := f.handler.runs.Load(); got != 1 {
+			t.Errorf("target runs while the first one drains = %d, want 1", got)
+		}
+
+		// Require the second run to settle the Execution under the resumed claim.
+		<-f.handler.drained
+		waitCtx, stop := context.WithTimeout(ctx, time.Minute)
+		defer stop()
+		state, err := forge_execution.WaitExecutionComplete(waitCtx, f.tb.Logger, f.tb.WorldState, f.conf.GetObjectKey())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !state.GetResult().IsSuccessful() || state.GetClaim().GetEpoch() != 1 {
+			t.Fatalf("Execution settled as %v", state)
+		}
+		if got := f.handler.runs.Load(); got != 2 {
+			t.Fatalf("target runs = %d, want 2", got)
+		}
+	})
+}
