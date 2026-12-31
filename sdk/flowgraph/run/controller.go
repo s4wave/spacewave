@@ -4,6 +4,7 @@ package flowgraph_run
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
@@ -11,6 +12,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/controller/resolver"
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/util/backoff"
+	cbackoff "github.com/aperturerobotics/util/backoff/cbackoff"
 	"github.com/aperturerobotics/util/keyed"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/bucket"
@@ -39,6 +41,11 @@ type Controller struct {
 	engine *world.BusEngine
 	// loop watches the run object.
 	loop *world_control.WatchLoop
+	// retry paces the passes after a failed one. Only the loop uses it.
+	retry cbackoff.BackOff
+	// retryTimer wakes the loop for the next of them, or is nil. Only the loop
+	// uses it.
+	retryTimer *time.Timer
 	// tasks watches the Task of each running activation.
 	tasks *keyed.Keyed[string, *taskWatcher]
 	// gates watches each FlowgraphGate referenced by the run's Steps.
@@ -59,6 +66,7 @@ func NewController(le *logrus.Entry, b bus.Bus, conf *Config) *Controller {
 		bus:     b,
 		conf:    conf,
 		engine:  world.NewBusEngine(nil, b, conf.GetEngineId()),
+		retry:   (&backoff.Backoff{}).Construct(),
 		pruneCh: make(chan struct{}, 1),
 	}
 	c.loop = world_control.NewWatchLoop(
@@ -125,6 +133,7 @@ func (c *Controller) Execute(ctx context.Context) error {
 	defer historyWg.Wait()
 
 	// Watch the run object until the context ends.
+	defer c.stopRetry()
 	err := c.loop.Execute(ctx, world.NewEngineWorldState(c.engine, true))
 	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
 		return context.Canceled
@@ -132,7 +141,9 @@ func (c *Controller) Execute(ctx context.Context) error {
 	return err
 }
 
-// processState advances the run and watches the Tasks it is waiting on.
+// processState advances the run and watches what it is waiting on. After an
+// error it schedules another pass, since the cause may pass without a change to
+// the World, as when a block that a completion needs arrives late.
 func (c *Controller) processState(
 	ctx context.Context,
 	le *logrus.Entry,
@@ -142,6 +153,7 @@ func (c *Controller) processState(
 	rev uint64,
 ) (bool, error) {
 	// Wait for the run object to exist.
+	c.stopRetry()
 	if obj == nil {
 		le.Debug("run object does not exist, waiting")
 		c.tasks.SyncKeys(nil, true)
@@ -150,6 +162,29 @@ func (c *Controller) processState(
 		return true, nil
 	}
 
+	// Advance the run, and try again later when that fails.
+	if err := c.advanceRun(ctx, ws); err != nil {
+		if delay := c.retry.NextBackOff(); delay != backoff.Stop {
+			//gostyle:timer backoff
+			c.retryTimer = time.AfterFunc(delay, c.loop.Wake)
+		}
+		return true, err
+	}
+	c.retry.Reset()
+	return true, nil
+}
+
+// stopRetry stops a scheduled pass, which the current one replaces.
+func (c *Controller) stopRetry() {
+	if c.retryTimer != nil {
+		c.retryTimer.Stop()
+		c.retryTimer = nil
+	}
+}
+
+// advanceRun advances the run in one transaction, then watches the Tasks, gates
+// and event sources it is waiting on.
+func (c *Controller) advanceRun(ctx context.Context, ws world.WorldState) error {
 	// Advance the run atomically.
 	var (
 		running      []string
@@ -175,7 +210,7 @@ func (c *Controller) processState(
 		return nil
 	})
 	if err != nil {
-		return true, err
+		return err
 	}
 	if standing {
 		c.maybeTriggerStandingPrune(nextSeqAfter)
@@ -186,7 +221,7 @@ func (c *Controller) processState(
 	// as when its owner resumes it.
 	gateKeys, err := watchedGateKeys(ctx, ws, c.conf.GetObjectKey())
 	if err != nil {
-		return true, err
+		return err
 	}
 
 	// Watch exactly the Tasks of the running activations and referenced gates.
@@ -196,10 +231,10 @@ func (c *Controller) processState(
 	// Read the events of each event-source node of a standing run.
 	sources, err := eventSourceKeys(ctx, ws, c.conf.GetObjectKey())
 	if err != nil {
-		return true, err
+		return err
 	}
 	c.sources.SyncKeys(sources, true)
-	return true, nil
+	return nil
 }
 
 // _ is a type assertion
