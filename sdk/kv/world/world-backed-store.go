@@ -19,6 +19,11 @@ import (
 )
 
 // WorldBackedStore wraps a KVTX block store and commits root updates through world ops.
+//
+// Invariant: a reader sees only roots the World held. A write transaction's root
+// reaches the inner store through refreshInnerRoot, once the World accepted the
+// operation that references it, so a write whose operation is in flight or was
+// refused stays private to its transaction.
 type WorldBackedStore struct {
 	// inner is the KVTX block store at the object root.
 	inner *kvtx_block.Store
@@ -41,6 +46,10 @@ type WorldBackedStore struct {
 	// tx is the open write transaction, if any.
 	tx *worldBackedTx
 }
+
+// errRootCaptured is what captureCommittedRoot returns to end the inner commit
+// without publishing its root to readers.
+var errRootCaptured = errors.New("kv/store: root captured for the world operation")
 
 // NewWorldBackedStore opens a KVTX store against a world object's current
 // root. The store stages its writes until it publishes the root that
@@ -352,6 +361,9 @@ func (s *WorldBackedStore) NewTransaction(ctx context.Context, write bool) (kvtx
 	return wtx, nil
 }
 
+// captureCommittedRoot keeps the root of the active transaction's inner commit
+// and returns errRootCaptured, so the inner store does not publish the root to
+// readers before the World holds it.
 func (s *WorldBackedStore) captureCommittedRoot(root *bucket.ObjectRef) error {
 	// Require a populated block root before attaching it to a transaction.
 	if root == nil || root.GetEmpty() {
@@ -365,7 +377,7 @@ func (s *WorldBackedStore) captureCommittedRoot(root *bucket.ObjectRef) error {
 		return errors.New("kv/store: committed root captured without active transaction")
 	}
 	s.tx.committedRoot = root.Clone()
-	return nil
+	return errRootCaptured
 }
 
 func (s *WorldBackedStore) clearActiveTx(tx *worldBackedTx) {
@@ -407,32 +419,32 @@ type worldBackedTx struct {
 	writeRelease func()
 }
 
-// Commit commits KVTX data, then advances the world object root outside KVTX locks.
+// Commit stores KVTX data, advances the world object root outside KVTX locks, then
+// publishes the root the World holds to the store's readers.
 func (t *worldBackedTx) Commit(ctx context.Context) error {
-	// Commit the block transaction while retaining its writer lock.
+	// Store the transaction's blocks and capture their root, which the inner
+	// store does not publish, while retaining the writer lock.
 	defer t.releaseWrite()
-	t.committedRoot = nil
-	if err := t.inner.Commit(ctx); err != nil {
+	err := t.inner.Commit(ctx)
+	if err == nil {
+		err = errors.New("kv/store: committed root was not captured")
+	}
+	if !errors.Is(err, errRootCaptured) {
 		return err
 	}
-
-	// Require the block commit to have captured its persisted root.
 	root := t.committedRoot
-	if root == nil {
-		return &CommitPersistedError{Err: errors.New("kv/store: committed root was not captured")}
-	}
 
 	// Advance the World root with the transaction mutations, then drop the
 	// stage's ownership of the root: the World now references it, or the
 	// operation failed and nothing will. A lost release only keeps the root
 	// until Close.
-	_, _, err := t.store.ws.ApplyWorldOp(ctx, NewKvSetRootOp(t.store.key, t.baseRoot, root, t.mutations), peer.ID(""))
+	_, _, err = t.store.ws.ApplyWorldOp(ctx, NewKvSetRootOp(t.store.key, t.baseRoot, root, t.mutations), peer.ID(""))
 	_ = t.store.stage.ReleaseRoots(ctx, []*block.BlockRef{root.GetRootRef()})
 	if err != nil {
 		return &CommitPersistedError{Err: err}
 	}
 
-	// Refresh the block store from the root accepted by the World operation.
+	// Publish the root the World operation set to the store's readers.
 	if _, err := t.store.refreshInnerRoot(ctx); err != nil {
 		return &CommitPersistedError{Err: err}
 	}
