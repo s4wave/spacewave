@@ -20,8 +20,8 @@ func (c *Controller) addFetchManifestBuildRef(conf *ManifestBuilderConfig) (*Man
 
 // addManifestBuilderRefs registers a complete set before dependency resolution
 // can observe the set. Fetches reuse active configurations. Explicit builds
-// keep their declared inputs. Returned references retain the normal keyed
-// lifetime.
+// keep their declared inputs, and share a build whose inputs are the same.
+// Returned references retain the normal keyed lifetime.
 func (c *Controller) addManifestBuilderRefs(confs []*ManifestBuilderConfig, reuseActive bool) ([]*ManifestBuilderRef, error) {
 	// Validate before acquiring the controller's lifecycle and registry locks.
 	for _, conf := range confs {
@@ -57,6 +57,12 @@ func (c *Controller) addManifestBuilderRefsLocked(confs []*ManifestBuilderConfig
 
 	// Resolve every input first so a failed request leaves no partial build set.
 	projectConfig := c.conf.Load().GetProjectConfig()
+	builds := make(map[string]*ManifestBuilderConfig)
+	if !reuseActive {
+		for _, builder := range c.getRunningManifestBuilders() {
+			builds[builder.conf.inputsKey()] = builder.conf
+		}
+	}
 	selected := make([]*ManifestBuilderConfig, len(confs))
 	for i, conf := range confs {
 		if _, ok := projectConfig.GetManifests()[conf.GetManifestId()]; !ok {
@@ -81,7 +87,16 @@ func (c *Controller) addManifestBuilderRefsLocked(confs []*ManifestBuilderConfig
 			if active != nil {
 				selected[i] = active
 			}
+			continue
 		}
+
+		// Targets with different platform sets share the build of each platform
+		// and its working directory.
+		key := conf.inputsKey()
+		if same := builds[key]; same != nil {
+			selected[i] = same
+		}
+		builds[key] = selected[i]
 	}
 
 	// The keyed registry remains the sole owner of build execution and release.
@@ -91,6 +106,16 @@ func (c *Controller) addManifestBuilderRefsLocked(confs []*ManifestBuilderConfig
 		refs = append(refs, newManifestBuilderRef(ref, tracker))
 	}
 	return refs, nil
+}
+
+// inputsKey identifies the inputs of the build. It leaves out TargetPlatformIds,
+// which only informs.
+func (m *ManifestBuilderConfig) inputsKey() string {
+	if len(m.GetTargetPlatformIds()) != 0 {
+		m = m.CloneVT()
+		m.TargetPlatformIds = nil
+	}
+	return m.MarshalB58()
 }
 
 // findActiveManifestBuildConfig selects an unambiguous active dependency build.

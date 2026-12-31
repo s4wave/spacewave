@@ -84,11 +84,8 @@ type BuilderConfig struct {
 	// filenames.
 	ProjectId string `protobuf:"bytes,9,opt,name=project_id,json=projectId,proto3" json:"projectId,omitempty"`
 	// TargetPlatformIds contains all platform IDs from the build target.
-	// The dist compiler uses TargetPlatformIds to collect manifests from all
-	// compatible platforms.
-	// For example, a browser target may include ["web/js/wasm", "js"].
-	// If TargetPlatformIds is empty, the dist compiler falls back to using only
-	// the platform_id from ManifestMeta.
+	// For example, a browser target may include ["web/js/wasm", "js"]. The field
+	// is informational only, so targets with different platforms share a build.
 	TargetPlatformIds []string `protobuf:"bytes,10,rep,name=target_platform_ids,json=targetPlatformIds,proto3" json:"targetPlatformIds,omitempty"`
 	// BuildPolicy is the effective build-scoped policy for this Manifest build.
 	BuildPolicy *build.BuildPolicy `protobuf:"bytes,11,opt,name=build_policy,json=buildPolicy,proto3" json:"buildPolicy,omitempty"`

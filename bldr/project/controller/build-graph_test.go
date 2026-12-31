@@ -435,3 +435,52 @@ func TestWaitingBuildsEnd(t *testing.T) {
 		})
 	}
 }
+
+// TestOverlappingTargetsBuildOnce builds two targets that share a manifest and a
+// platform, beside a platform only one of them has.
+func TestOverlappingTargetsBuildOnce(t *testing.T) {
+	// Build both targets.
+	const other = "web/js/wasm"
+	g := newGraphProject(t, map[string]string{"app": "app1"})
+	g.conf.Build = map[string]*bldr_project.BuildConfig{
+		"desktop": {Manifests: []string{"app"}, PlatformIds: []string{graphPlatform}},
+		"all":     {Manifests: []string{"app"}, PlatformIds: []string{graphPlatform, other}},
+	}
+	sink := &buildTargetSink{targets: make(map[string][]string)}
+	g.start(false)
+	g.ctrl.SetManifestBuilderStatusSink(sink)
+	var held []*ManifestBuilderConfig
+	if err := g.ctrl.BuildTargets(t.Context(), graphRemote, []string{"desktop", "all"}, bldr_manifest.BuildType_DEV, nil, nil, 0, func(_ context.Context, built []*ManifestBuilderConfig) error {
+		held = built
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Expect one build for each platform, credited to its targets.
+	if n := counts(g.takeLog())["start app"]; n != 2 || len(held) != 3 {
+		t.Fatalf("%d builds and %d held, want 2 and 3", n, len(held))
+	}
+	sink.mtx.Lock()
+	if got := sink.targets[graphPlatform]; !slices.Equal(got, []string{"desktop", "all"}) {
+		t.Errorf("%s serves %v", graphPlatform, got)
+	}
+	if got := sink.targets[other]; !slices.Equal(got, []string{"all"}) {
+		t.Errorf("%s serves %v", other, got)
+	}
+	sink.mtx.Unlock()
+	g.waitReleased()
+}
+
+// buildTargetSink records the targets that the build of each platform serves.
+type buildTargetSink struct {
+	mtx     sync.Mutex
+	targets map[string][]string
+}
+
+// SetManifestBuilderStatus records the targets.
+func (s *buildTargetSink) SetManifestBuilderStatus(status ManifestBuilderStatus) {
+	s.mtx.Lock()
+	s.targets[status.PlatformID] = status.BuildTargetIDs
+	s.mtx.Unlock()
+}

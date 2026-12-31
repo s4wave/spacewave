@@ -59,11 +59,8 @@ export interface BuilderConfig {
   projectId?: string
   /**
    * TargetPlatformIds contains all platform IDs from the build target.
-   * The dist compiler uses TargetPlatformIds to collect manifests from all
-   * compatible platforms.
-   * For example, a browser target may include ["web/js/wasm", "js"].
-   * If TargetPlatformIds is empty, the dist compiler falls back to using only
-   * the platform_id from ManifestMeta.
+   * For example, a browser target may include ["web/js/wasm", "js"]. The field
+   * is informational only, so targets with different platforms share a build.
    */
   targetPlatformIds?: string[]
   /**
