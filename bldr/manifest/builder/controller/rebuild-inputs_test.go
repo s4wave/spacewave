@@ -139,31 +139,13 @@ func (h *incrementalHarness) write(name, text string) {
 // start follows a watching builder that starts from cached, and returns a
 // function that stops it.
 func (h *incrementalHarness) start(cached *bldr_manifest_builder.BuilderResult) func() {
-	// Register the builder on a new testbed.
+	// Start a new testbed.
 	h.t.Helper()
 	ctx, cancel := context.WithCancel(h.t.Context())
-	log := logrus.New()
-	log.SetLevel(logrus.ErrorLevel)
-	tb, err := testbed.BuildTestbed(ctx, logrus.NewEntry(log))
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	tb.AddFactory(NewFactory(tb.GetBus()))
-	tb.AddFactory(bus.NewBusControllerFactory(
-		tb.GetBus(), testStartupCacheBuilderConfigID, testStartupCacheBuilderConfigID,
-		controller.MustParseVersion("0.0.1"), "test incremental builder",
-		func() *testStartupCacheBuilderConfig { return &testStartupCacheBuilderConfig{} },
-		func(base *bus.BusController[*testStartupCacheBuilderConfig]) (*incrementalBuilder, error) {
-			return &incrementalBuilder{BusController: base, h: h}, nil
-		},
-	))
+	tb := h.testbed(ctx)
 
 	// Follow it.
-	conf := NewConfig(&bldr_manifest_builder.BuilderConfig{
-		ManifestMeta: bldr_manifest.NewManifestMeta("demo", bldr_manifest.BuildType_DEV, "desktop/linux/amd64", 1),
-		SourcePath:   h.source,
-		WorkingPath:  h.t.TempDir(),
-	}, newTestBuilderControllerProto(h.t), nil, true, cached)
+	conf := h.config("demo", cached)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -180,6 +162,36 @@ func (h *incrementalHarness) start(cached *bldr_manifest_builder.BuilderResult) 
 		})
 	}()
 	return func() { cancel(); <-done; tb.Release() }
+}
+
+// config configures a watching builder of the parent, or of the child alone.
+func (h *incrementalHarness) config(manifestID string, cached *bldr_manifest_builder.BuilderResult) *Config {
+	return NewConfig(&bldr_manifest_builder.BuilderConfig{
+		ManifestMeta: bldr_manifest.NewManifestMeta(manifestID, bldr_manifest.BuildType_DEV, "desktop/linux/amd64", 1),
+		SourcePath:   h.source,
+		WorkingPath:  h.t.TempDir(),
+	}, newTestBuilderControllerProto(h.t), nil, true, cached)
+}
+
+// testbed starts a testbed that has the builder.
+func (h *incrementalHarness) testbed(ctx context.Context) *testbed.Testbed {
+	h.t.Helper()
+	log := logrus.New()
+	log.SetLevel(logrus.ErrorLevel)
+	tb, err := testbed.BuildTestbed(ctx, logrus.NewEntry(log))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	tb.AddFactory(NewFactory(tb.GetBus()))
+	tb.AddFactory(bus.NewBusControllerFactory(
+		tb.GetBus(), testStartupCacheBuilderConfigID, testStartupCacheBuilderConfigID,
+		controller.MustParseVersion("0.0.1"), "test incremental builder",
+		func() *testStartupCacheBuilderConfig { return &testStartupCacheBuilderConfig{} },
+		func(base *bus.BusController[*testStartupCacheBuilderConfig]) (*incrementalBuilder, error) {
+			return &incrementalBuilder{BusController: base, h: h}, nil
+		},
+	))
+	return tb
 }
 
 // expect waits for a build that says want, and fails on one that says refuse.
@@ -232,6 +244,77 @@ func TestRebuildKeepsChangedFiles(t *testing.T) {
 	h.write("main.txt", "a4")
 	h.write("child.txt", "c5")
 	h.expect("a4+c5", "a3+c5")
+}
+
+// TestRebuildAfterFirstFailure corrects an input that failed the first build, of
+// the parent or of the child.
+func TestRebuildAfterFirstFailure(t *testing.T) {
+	for _, name := range []string{"main.txt", "child.txt"} {
+		t.Run(name, func(t *testing.T) {
+			h := newIncrementalHarness(t, "a1", "c1")
+			good, err := h.read(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.write(name, "broken")
+			defer h.start(nil)()
+			h.expect(name+" is broken", "")
+			h.write(name, good)
+			h.expect("a1+c1", "")
+		})
+	}
+}
+
+// TestFollowRetryingBuilder joins a builder while the loader waits to run it
+// again after a failure. Both followers must get the correction.
+func TestFollowRetryingBuilder(t *testing.T) {
+	// Follow a builder whose only input is broken.
+	h := newIncrementalHarness(t, "", "broken")
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	tb := h.testbed(ctx)
+	defer tb.Release()
+	conf := h.config("demo-child", nil)
+	follow := func() (next func() string) {
+		builds, done := make(chan string, 64), make(chan error, 1)
+		go func() {
+			done <- FollowBuilder(ctx, tb.GetBus(), conf, nil, func(result *bldr_manifest_builder.BuilderResult, err error) error {
+				if err != nil {
+					builds <- err.Error()
+				} else {
+					builds <- result.GetManifestRef().GetManifestRef().GetBucketId()
+				}
+				return nil
+			})
+		}()
+		return func() string {
+			t.Helper()
+			select {
+			case got := <-builds:
+				return got
+			case err := <-done:
+				t.Fatalf("a follower ended: %v", err)
+				return ""
+			}
+		}
+	}
+	first := follow()
+	for range 4 {
+		if got := first(); got != "child.txt is broken" {
+			t.Fatalf("got %q from a broken input", got)
+		}
+	}
+
+	// Join it before it runs again, then correct the input.
+	second := follow()
+	if got := second(); !strings.Contains(got, "child.txt is broken") {
+		t.Fatalf("got %q from a broken input", got)
+	}
+	h.write("child.txt", "c1")
+	for _, next := range []func() string{first, second} {
+		for next() != "c1" {
+		}
+	}
 }
 
 // TestRebuildAfterCacheHit changes the child of a parent that started from its

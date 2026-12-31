@@ -222,7 +222,9 @@ func (c *Controller) Execute(ctx context.Context) error {
 		}
 	}
 
-	// Rebuild the manifest on every restart until the context ends.
+	// Rebuild the manifest on every restart until the context ends. retryBackoff
+	// spaces the builds that fail before one names an input to watch.
+	retryBackoff := execBackoff()
 	for {
 		// Stop when the controller context is canceled.
 		if ctx.Err() != nil {
@@ -330,6 +332,7 @@ func (c *Controller) Execute(ctx context.Context) error {
 		// Delete sub-manifests that were not observed this run and persist the
 		// observed child provenance with a newly built parent result.
 		var subManifestCount int
+		var subManifestFailed bool
 		for _, prevSubManifestTracker := range c.subManifestBuilderTrackers.GetKeysWithData() {
 			tkr := prevSubManifestTracker.Data
 			subManifestResult, subManifestErr, observed := tkr.build.observedResult()
@@ -338,6 +341,7 @@ func (c *Controller) Execute(ctx context.Context) error {
 				continue
 			}
 			subManifestCount++
+			subManifestFailed = subManifestFailed || subManifestErr != nil
 			if err == nil && subManifestErr != nil {
 				err = errors.Wrapf(subManifestErr, "persist sub-manifest %q", prevSubManifestTracker.Key)
 			}
@@ -440,15 +444,25 @@ func (c *Controller) Execute(ctx context.Context) error {
 				return nil
 			}
 
+			// A build that failed by itself with no input to watch builds
+			// again after a delay.
+			var retry <-chan time.Time
+			if buildOwner.prevErr != nil && !subManifestFailed {
+				//gostyle:timer backoff
+				retry = time.After(retryBackoff.NextBackOff())
+			}
+
 			// wait for sub-manifests to change or ctx to cancel
 			select {
 			case <-attempt.done():
-				attempt.release()
-				continue
+			case <-retry:
+				buildOwner.setRebuildReason("previous build failed")
 			case <-ctx.Done():
 				attempt.release()
 				return context.Canceled
 			}
+			attempt.release()
+			continue
 		}
 
 		// Watch the directories of the watched source paths.
