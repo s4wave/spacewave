@@ -45,6 +45,52 @@ func (s *Store) newStoreTx(writeTx kvtx.BlockTx, btx *block.Transaction) *storeT
 	}
 }
 
+// Set sets a key in the write transaction.
+func (s *storeTx) Set(ctx context.Context, key, value []byte) error {
+	if err := s.writable(); err != nil {
+		return err
+	}
+	return s.writeTx.Set(ctx, key, value)
+}
+
+// Delete deletes a key in the write transaction.
+func (s *storeTx) Delete(ctx context.Context, key []byte) error {
+	if err := s.writable(); err != nil {
+		return err
+	}
+	return s.writeTx.Delete(ctx, key)
+}
+
+// SetCursorAtKey sets a key to the object at bcs in the write transaction.
+func (s *storeTx) SetCursorAtKey(ctx context.Context, key []byte, bcs *block.Cursor, isBlob bool) error {
+	if err := s.writable(); err != nil {
+		return err
+	}
+	return s.writeTx.SetCursorAtKey(ctx, key, bcs, isBlob)
+}
+
+// DeleteCursorAtKey deletes a key in the write transaction and returns the
+// cursor to its value, or nil if the key was not found.
+func (s *storeTx) DeleteCursorAtKey(ctx context.Context, key []byte) (*block.Cursor, error) {
+	if err := s.writable(); err != nil {
+		return nil, err
+	}
+	return s.writeTx.DeleteCursorAtKey(ctx, key)
+}
+
+// writable returns an error unless the transaction accepts writes. Readers
+// share one snapshot tree, and some trees apply a write without asking whether
+// they were opened for one, so a write through a reader would reach the others.
+func (s *storeTx) writable() error {
+	if s.writeTx == nil {
+		return tx.ErrNotWrite
+	}
+	if s.rel.Load() != 0 {
+		return tx.ErrDiscarded
+	}
+	return nil
+}
+
 // Commit commits the transaction to storage.
 // Can return an error to indicate tx failure.
 func (s *storeTx) Commit(ctx context.Context) error {
