@@ -171,6 +171,16 @@ func (w *SourceWatcher) Wait(
 	}
 }
 
+// Take returns the input files changed so far without waiting, and clears the
+// pending changes, for a build about to read them.
+func (w *SourceWatcher) Take() []*bldr_manifest_builder.InputManifest_File {
+	var files []*bldr_manifest_builder.InputManifest_File
+	w.bcast.HoldLock(func(func(), func() <-chan struct{}) {
+		files, _ = w.takeChanges()
+	})
+	return files
+}
+
 // takeChanges returns the changed input files and clears the pending changes.
 // Changed paths that are not watched input files are dropped.
 // Caller holds the bcast lock.

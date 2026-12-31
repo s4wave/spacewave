@@ -281,7 +281,15 @@ func (c *Controller) Execute(ctx context.Context) error {
 				DependencyRebuildReason: buildOwner.rebuildReasonSnapshot(),
 				Summary:                 rebuildSummary(fullRebuild, hotRebuild),
 			})
+
+			// Tell the build of a change that has not settled yet, too. It
+			// may read the change, and must not pass off its previous output
+			// as built from it.
+			if sourceWatcher != nil {
+				buildOwner.addChangedFiles(sourceWatcher.Take())
+			}
 			args := buildOwner.buildArgs()
+
 			// The restart callback binds every nested manifest tracker to this attempt.
 			builderHost := newBuildManifestHost(c.subManifestBuilderTrackers, attempt.restart)
 			for _, prevSubManifestTracker := range c.subManifestBuilderTrackers.GetKeysWithData() {

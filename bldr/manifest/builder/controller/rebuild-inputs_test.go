@@ -1,0 +1,235 @@
+//go:build !js
+
+package bldr_manifest_builder_controller
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/aperturerobotics/controllerbus/bus"
+	"github.com/aperturerobotics/controllerbus/controller"
+	"github.com/pkg/errors"
+	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
+	bldr_manifest_builder "github.com/s4wave/spacewave/bldr/manifest/builder"
+	bldr_project "github.com/s4wave/spacewave/bldr/project"
+	"github.com/s4wave/spacewave/bldr/testbed"
+	"github.com/s4wave/spacewave/db/bucket"
+	"github.com/sirupsen/logrus"
+)
+
+// incrementalBuilder builds a parent from main.txt and a child from child.txt.
+// Like the plugin compiler, the parent reuses its previous output of main.txt
+// when it rebuilds without a changed file. An input saying "broken" fails.
+type incrementalBuilder struct {
+	*bus.BusController[*testStartupCacheBuilderConfig]
+	h *incrementalHarness
+}
+
+// Execute does nothing.
+func (b *incrementalBuilder) Execute(context.Context) error { return nil }
+
+// SupportsStartupManifestCache allows reusing results.
+func (b *incrementalBuilder) SupportsStartupManifestCache() bool { return true }
+
+// GetSupportedPlatforms supports every platform.
+func (b *incrementalBuilder) GetSupportedPlatforms() []string { return nil }
+
+// BuildManifest builds the parent or the child, naming the inputs in the ref.
+func (b *incrementalBuilder) BuildManifest(
+	ctx context.Context,
+	args *bldr_manifest_builder.BuildManifestArgs,
+	host bldr_manifest_builder.BuildManifestHost,
+) (*bldr_manifest_builder.BuilderResult, error) {
+	// Build the child from its own input.
+	conf := args.GetBuilderConfig()
+	meta := conf.GetManifestMeta().CloneVT()
+	input, output := "child.txt", ""
+	if strings.HasSuffix(meta.GetManifestId(), "-child") {
+		b.h.childBuilds.Add(1)
+		text, err := b.h.read(input)
+		if err != nil {
+			return nil, err
+		}
+		output = text
+	} else {
+		// Build the child first, then read or reuse the parent's input.
+		b.h.parentBuilds.Add(1)
+		input = "main.txt"
+		child, err := host.BuildSubManifest(ctx, "child", &bldr_project.ManifestConfig{Builder: newTestBuilderControllerProto(b.h.t)})
+		if err != nil {
+			return nil, err
+		}
+		childResult, err := child.Await(ctx)
+		if err != nil {
+			return nil, err
+		}
+		prev := args.GetPrevBuilderResult().GetManifestRef().GetManifestRef().GetBucketId()
+		text, _, _ := strings.Cut(prev, "+")
+		if prev == "" || len(args.GetChangedFiles()) != 0 {
+			if text, err = b.h.read(input); err != nil {
+				return nil, err
+			}
+		}
+		if hold := b.h.hold.Swap(nil); hold != nil {
+			close(*hold)
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		output = text + "+" + childResult.GetManifestRef().GetManifestRef().GetBucketId()
+	}
+	return bldr_manifest_builder.NewBuilderResult(
+		bldr_manifest.NewManifest(meta, "dist/demo"),
+		&bucket.ObjectRef{BucketId: output},
+		bldr_manifest_builder.NewInputManifest([]string{input}, nil),
+	), nil
+}
+
+// incrementalHarness follows one watching incrementalBuilder.
+type incrementalHarness struct {
+	t      *testing.T
+	source string
+	// hold makes the next parent build close it and wait to be canceled.
+	hold                      atomic.Pointer[chan struct{}]
+	parentBuilds, childBuilds atomic.Int32
+	// builds holds each delivered build, the error's text for a failed one.
+	builds chan string
+	// sink records the builder's status.
+	sink *recordingLifecycleSink
+	// mtx guards result.
+	mtx sync.Mutex
+	// result is the last successful build.
+	result *bldr_manifest_builder.BuilderResult
+}
+
+// newIncrementalHarness writes both inputs.
+func newIncrementalHarness(t *testing.T, main, child string) *incrementalHarness {
+	h := &incrementalHarness{t: t, source: t.TempDir(), builds: make(chan string, 64), sink: newRecordingLifecycleSink()}
+	writeSettledFile(t, filepath.Join(h.source, "main.txt"), main)
+	writeSettledFile(t, filepath.Join(h.source, "child.txt"), child)
+	return h
+}
+
+// read returns an input, or an error for a broken one.
+func (h *incrementalHarness) read(name string) (string, error) {
+	data, err := os.ReadFile(filepath.Join(h.source, name))
+	if err == nil && string(data) == "broken" {
+		err = errors.Errorf("%s is broken", name)
+	}
+	return string(data), err
+}
+
+// write replaces an input in one step.
+func (h *incrementalHarness) write(name, text string) {
+	h.t.Helper()
+	tmp := filepath.Join(h.t.TempDir(), name)
+	if err := os.WriteFile(tmp, []byte(text), 0o644); err != nil {
+		h.t.Fatal(err)
+	}
+	if err := os.Rename(tmp, filepath.Join(h.source, name)); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// start follows a watching builder that starts from cached, and returns a
+// function that stops it.
+func (h *incrementalHarness) start(cached *bldr_manifest_builder.BuilderResult) func() {
+	// Register the builder on a new testbed.
+	h.t.Helper()
+	ctx, cancel := context.WithCancel(h.t.Context())
+	log := logrus.New()
+	log.SetLevel(logrus.ErrorLevel)
+	tb, err := testbed.BuildTestbed(ctx, logrus.NewEntry(log))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	tb.AddFactory(NewFactory(tb.GetBus()))
+	tb.AddFactory(bus.NewBusControllerFactory(
+		tb.GetBus(), testStartupCacheBuilderConfigID, testStartupCacheBuilderConfigID,
+		controller.MustParseVersion("0.0.1"), "test incremental builder",
+		func() *testStartupCacheBuilderConfig { return &testStartupCacheBuilderConfig{} },
+		func(base *bus.BusController[*testStartupCacheBuilderConfig]) (*incrementalBuilder, error) {
+			return &incrementalBuilder{BusController: base, h: h}, nil
+		},
+	))
+
+	// Follow it.
+	conf := NewConfig(&bldr_manifest_builder.BuilderConfig{
+		ManifestMeta: bldr_manifest.NewManifestMeta("demo", bldr_manifest.BuildType_DEV, "desktop/linux/amd64", 1),
+		SourcePath:   h.source,
+		WorkingPath:  h.t.TempDir(),
+	}, newTestBuilderControllerProto(h.t), nil, true, cached)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = FollowBuilder(ctx, tb.GetBus(), conf, func(ctrl *Controller) { ctrl.SetManifestBuilderLifecycleSink(h.sink) }, func(result *bldr_manifest_builder.BuilderResult, err error) error {
+			if err != nil {
+				h.builds <- err.Error()
+				return nil
+			}
+			h.mtx.Lock()
+			h.result = result.CloneVT()
+			h.mtx.Unlock()
+			h.builds <- result.GetManifestRef().GetManifestRef().GetBucketId()
+			return nil
+		})
+	}()
+	return func() { cancel(); <-done; tb.Release() }
+}
+
+// expect waits for a build that says want, and fails on one that says refuse.
+func (h *incrementalHarness) expect(want, refuse string) {
+	h.t.Helper()
+	timeout := time.After(10 * time.Second)
+	for {
+		select {
+		case got := <-h.builds:
+			if strings.Contains(got, want) {
+				return
+			}
+			if refuse != "" && strings.Contains(got, refuse) {
+				h.t.Fatalf("build %q used an old input, want %q", got, want)
+			}
+		case <-timeout:
+			h.t.Fatalf("no build of %q", want)
+		}
+	}
+}
+
+// TestRebuildKeepsChangedFiles changes the parent's input, then the child's,
+// while no build has used the parent's change yet. Each later build must learn
+// of both, and none may pass off the old parent input as the new one.
+func TestRebuildKeepsChangedFiles(t *testing.T) {
+	// Fail a build of the parent, then change the child.
+	h := newIncrementalHarness(t, "a1", "c1")
+	defer h.start(nil)()
+	h.expect("a1+c1", "")
+	h.write("main.txt", "broken")
+	h.expect("main.txt is broken", "")
+	h.write("child.txt", "c2")
+	h.expect("main.txt is broken", "a1+c2")
+	h.write("main.txt", "a2")
+	h.expect("a2+c2", "a1+c2")
+
+	// Change the child while a build of the parent runs.
+	held := make(chan struct{})
+	h.hold.Store(&held)
+	h.write("main.txt", "a3")
+	<-held
+	h.write("child.txt", "c3")
+	h.expect("a3+c3", "a2+c3")
+
+	// Change both while a build that only the child's change started runs.
+	held = make(chan struct{})
+	h.hold.Store(&held)
+	h.write("child.txt", "c4")
+	<-held
+	h.write("main.txt", "a4")
+	h.write("child.txt", "c5")
+	h.expect("a4+c5", "a3+c5")
+}

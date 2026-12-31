@@ -4,6 +4,7 @@ package bldr_manifest_builder_controller
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"github.com/aperturerobotics/util/promise"
@@ -31,8 +32,11 @@ type manifestBuildOwner struct {
 	builderConfig *bldr_manifest_builder.BuilderConfig
 	resultPromise *promise.PromiseContainer[*bldr_manifest_builder.BuilderResult]
 
-	prevResult   *bldr_manifest_builder.BuilderResult
-	prevErr      error
+	prevResult *bldr_manifest_builder.BuilderResult
+	prevErr    error
+	// changedFiles are the inputs of prevResult that changed since it was
+	// built. They stay through failed and restarted builds, which used no
+	// change, until a build succeeds.
 	changedFiles []*bldr_manifest_builder.InputManifest_File
 
 	mtx           sync.Mutex
@@ -89,7 +93,7 @@ func (o *manifestBuildOwner) nextResultPromise() *promise.Promise[*bldr_manifest
 }
 
 // buildArgs builds the manifest build arguments from the previous result
-// and any changed files, clearing the changed-file set.
+// and the files that changed since it was built.
 func (o *manifestBuildOwner) buildArgs() *bldr_manifest_builder.BuildManifestArgs {
 	// Each watch result is a newer selectable revision. The shared
 	// configuration stays unchanged for concurrent child builders and
@@ -99,14 +103,12 @@ func (o *manifestBuildOwner) buildArgs() *bldr_manifest_builder.BuildManifestArg
 		config.ManifestMeta.Rev = previous.GetRev() + 1
 	}
 
-	// Assemble the build arguments and clear the changed-file set.
-	args := &bldr_manifest_builder.BuildManifestArgs{
+	// Assemble the build arguments.
+	return &bldr_manifest_builder.BuildManifestArgs{
 		BuilderConfig:     config,
 		PrevBuilderResult: o.prevResult,
-		ChangedFiles:      o.changedFiles,
+		ChangedFiles:      slices.Clone(o.changedFiles),
 	}
-	o.changedFiles = nil
-	return args
 }
 
 // rebuildFlags reports the full-rebuild and hot-rebuild flags for a nil
@@ -118,10 +120,20 @@ func (o *manifestBuildOwner) rebuildFlags(result *bldr_manifest_builder.BuilderR
 	return o.prevResult == nil, o.prevResult != nil
 }
 
-// setChangedFiles records the changed input files as the rebuild reason.
+// setChangedFiles adds the changed input files and records them as the rebuild
+// reason.
 func (o *manifestBuildOwner) setChangedFiles(changedFiles []*bldr_manifest_builder.InputManifest_File) {
-	o.changedFiles = changedFiles
+	o.addChangedFiles(changedFiles)
 	o.setRebuildReason(changedFilesSummary(len(changedFiles)))
+}
+
+// addChangedFiles adds input files that changed since the previous result.
+func (o *manifestBuildOwner) addChangedFiles(changedFiles []*bldr_manifest_builder.InputManifest_File) {
+	for _, file := range changedFiles {
+		if !slices.Contains(o.changedFiles, file) {
+			o.changedFiles = append(o.changedFiles, file)
+		}
+	}
 }
 
 // rebuildReasonSnapshot returns the current rebuild reason.
@@ -141,10 +153,11 @@ func (o *manifestBuildOwner) setRebuildReason(reason string) {
 }
 
 // recordResult records a finished build as the previous result. A failed
-// build keeps the previous result, so its inputs stay watched.
+// build keeps the previous result and the changes since it, so its inputs stay
+// watched and the next build learns of every change.
 func (o *manifestBuildOwner) recordResult(result *bldr_manifest_builder.BuilderResult, err error) {
 	if err == nil {
-		o.prevResult = result
+		o.prevResult, o.changedFiles = result, nil
 	}
 	o.prevErr = err
 }
