@@ -178,6 +178,7 @@ func (c *Controller) Execute(ctx context.Context) error {
 		ebo.InitialInterval = time.Second
 		ebo.Multiplier = 2
 		ebo.MaxInterval = time.Second * 10
+		ebo.MaxElapsedTime = 0
 		return ebo
 	}
 
@@ -383,6 +384,7 @@ func (c *Controller) Execute(ctx context.Context) error {
 		// recordResult keeps the previous result after a failed build.
 		inputFiles := buildOwner.inputFiles()
 		if err == nil {
+			retryBackoff.Reset()
 			le.Debugf("input manifest returned with %d files", len(inputFiles))
 		}
 		if err != nil {
@@ -454,19 +456,30 @@ func (c *Controller) Execute(ctx context.Context) error {
 			// A build that failed by itself with no input to watch builds
 			// again after a delay.
 			var retry <-chan time.Time
+			var retryTimer *time.Timer
 			if buildOwner.prevErr != nil && !subManifestFailed {
-				//gostyle:timer backoff
-				retry = time.After(retryBackoff.NextBackOff())
+				if d := retryBackoff.NextBackOff(); d >= 0 {
+					//gostyle:timer backoff
+					retryTimer = time.NewTimer(d)
+					retry = retryTimer.C
+				}
 			}
 
 			// wait for sub-manifests to change or ctx to cancel
 			select {
 			case <-attempt.done():
+				retryBackoff.Reset()
 			case <-retry:
 				buildOwner.setRebuildReason("previous build failed")
 			case <-ctx.Done():
+				if retryTimer != nil {
+					retryTimer.Stop()
+				}
 				attempt.release()
 				return context.Canceled
+			}
+			if retryTimer != nil {
+				retryTimer.Stop()
 			}
 			attempt.release()
 			continue
