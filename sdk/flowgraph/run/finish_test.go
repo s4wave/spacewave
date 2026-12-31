@@ -636,3 +636,69 @@ func TestSinkChoiceIgnoresUnrelatedConnections(t *testing.T) {
 		t.Errorf("one more choice allocates %v times with 100 connections and %v times with 1,000", cost[100], cost[1000])
 	}
 }
+
+// TestChildResultIsNewest pauses a child run after its last Step ended, and
+// resumes it with a new capture, so the child computes its result again. The
+// composite Step delivers the second result: from the same Step, or from another
+// when the new capture takes another branch and leaves the first result stale.
+func TestChildResultIsNewest(t *testing.T) {
+	for _, branch := range []bool{false, true} {
+		t.Run("branch="+strconv.FormatBool(branch), func(t *testing.T) {
+			// Run a child of a capture that feeds one of two Steps.
+			e := newFinishEnv(t)
+			capture := e.step(nil, []string{"left", "right"})
+			capture.GetStep().Capture = &s4wave_flowgraph.FlowgraphCapture{Source: "camera"}
+			e.graph("flowgraph/leaf", finishNodes{
+				"capture": capture,
+				"left":    e.step([]string{"in"}, []string{"result"}),
+				"right":   e.step([]string{"in"}, []string{"result"}),
+			}, finishConnections{
+				"left":  finishConnect("capture", "left", "left", "in"),
+				"right": finishConnect("capture", "right", "right", "in"),
+			})
+			e.start(finishNodes{
+				"work": finishNode(&s4wave_flowgraph.FlowgraphStep{CompositeFlowgraphKey: "flowgraph/leaf"}, nil, []string{"result"}),
+				"next": e.step([]string{"in"}, []string{"done"}),
+			}, finishConnections{"next": finishConnect("work", "result", "next", "in")})
+			child := e.readRun(finishRunKey).GetActivations()[0].GetChildRunKey()
+
+			// Hold the child at its first result, then ask for a new capture.
+			e.complete(e.runningTask(), map[string][]byte{"left": []byte("first")})
+			e.mustAdvance()
+			e.exec(func(ctx context.Context, tx world.WorldState) error {
+				_, err := PauseRun(ctx, tx, child, s4wave_flowgraph.FlowgraphPauseMode_FLOWGRAPH_PAUSE_MODE_FINISH_IN_FLIGHT, "look")
+				return err
+			})
+			e.complete(e.runningTask(), map[string][]byte{"result": []byte("first")})
+			e.mustAdvance()
+			e.exec(func(ctx context.Context, tx world.WorldState) error {
+				return ResumeRunWithOptions(ctx, tx, child, &s4wave_flowgraph.ResumeFlowgraphRunRequest{
+					CaptureDecisions: map[string]s4wave_flowgraph.FlowgraphCaptureDecision{
+						"capture": s4wave_flowgraph.FlowgraphCaptureDecision_FLOWGRAPH_CAPTURE_DECISION_NEW_CAPTURE,
+					},
+				})
+			})
+			e.mustAdvance()
+
+			// Compute the second result.
+			port := "left"
+			if branch {
+				port = "right"
+			}
+			e.complete(e.runningTask(), map[string][]byte{port: []byte("second")})
+			e.mustAdvance()
+			second := e.runningTask()
+			e.complete(second, map[string][]byte{"result": []byte("second")})
+			e.mustAdvance()
+
+			// The next Step reads the second result.
+			run := e.readRun(finishRunKey)
+			if len(run.GetActivations()) != 2 {
+				t.Fatalf("run %s has activations %v, want the composite Step and the next one", run.GetPauseReason(), run.GetActivations())
+			}
+			if got := run.GetActivations()[1].GetInputs()[0].GetTaskOutput().GetTaskKey(); got != second {
+				t.Errorf("next Step reads %q, want %q", got, second)
+			}
+		})
+	}
+}

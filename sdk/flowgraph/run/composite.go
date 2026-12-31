@@ -211,17 +211,27 @@ func mapCompositeInputs(
 }
 
 // compositeOutcome selects the one of the parent's output ports that a completed
-// child FlowgraphRun chose and the child activation that produced its value.
+// child FlowgraphRun chose and the child activation that produced its value. Only
+// the newest output of each child Step counts, and none that a resume of the
+// child replaced.
 func compositeOutcome(
 	parentPorts []string,
 	childGraph *s4wave_flowgraph.Flowgraph,
 	childRun *s4wave_flowgraph.FlowgraphRun,
 ) (parentPort string, terminal *s4wave_flowgraph.FlowgraphActivation, failure string) {
+	// Find the newest output of each child Step.
+	newest := make(map[string]*s4wave_flowgraph.FlowgraphActivation)
+	for _, act := range childRun.GetActivations() {
+		if act.GetDone() && act.GetOutput() != "" {
+			newest[act.GetNodeId()] = act
+		}
+	}
+
 	// Collect terminal child activations whose chosen output has no outgoing Step wire.
 	child := &runner{graph: childGraph}
 	var terminals []*s4wave_flowgraph.FlowgraphActivation
 	for _, act := range childRun.GetActivations() {
-		if !act.GetDone() || act.GetOutput() == "" {
+		if newest[act.GetNodeId()] != act || childRun.GetStaleNodes()[act.GetNodeId()] != "" {
 			continue
 		}
 		if len(child.leaving(act.GetNodeId(), act.GetOutput(), s4wave_flowgraph.StepNodeTypeID)) == 0 {
