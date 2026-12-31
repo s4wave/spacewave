@@ -4,6 +4,7 @@ package bldr_project_controller
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -178,6 +179,7 @@ func (c *Controller) UpdateProjectConfig(nextConf *bldr_project.ProjectConfig) e
 	// Reconcile each running builder with the replacement configuration.
 	nextManifests := nextConf.GetManifests()
 	nextRemotes := nextConf.GetRemotes()
+	nextDeps := resolveWebPkgDeps(c.le, nextManifests)
 	for _, builder := range c.getRunningManifestBuilders() {
 		nextManifest, manifestExists := nextManifests[builder.conf.GetManifestId()]
 		remoteConf := nextRemotes[builder.conf.GetRemoteId()]
@@ -189,13 +191,15 @@ func (c *Controller) UpdateProjectConfig(nextConf *bldr_project.ProjectConfig) e
 			builder.tracker.failWithError(bldr_project.ErrRemoteNotFound)
 			c.manifestBuilders.RemoveKey(builder.key)
 		case manifestBuilderRetained:
-			// Restart a build whose manifest or remote changed or never
-			// resolved, so it reads the replacement inputs.
+			// Restart a build whose manifest, dependencies or remote changed
+			// or never resolved, so it reads the replacement inputs.
 			c.manifestBuilders.RestartRoutine(
 				builder.key,
 				func(_ string, trk *manifestBuilderTracker) bool {
-					currRemoteConf := trk.remoteConf.Load()
-					return !trk.manifestConf.Load().EqualVT(nextManifest) ||
+					currDeps, currRemoteConf := trk.deps.Load(), trk.remoteConf.Load()
+					return currDeps == nil ||
+						!slices.Equal(*currDeps, nextDeps[builder.conf.GetManifestId()]) ||
+						!trk.manifestConf.Load().EqualVT(nextManifest) ||
 						currRemoteConf == nil ||
 						!remoteConf.EqualVT(currRemoteConf)
 				},

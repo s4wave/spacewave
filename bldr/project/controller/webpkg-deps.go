@@ -3,6 +3,7 @@
 package bldr_project_controller
 
 import (
+	"maps"
 	"slices"
 
 	configset_proto "github.com/aperturerobotics/controllerbus/controller/configset/proto"
@@ -27,9 +28,10 @@ func resolveWebPkgDeps(le *logrus.Entry, manifests map[string]*bldr_project.Mani
 	// consumers maps manifest ID -> list of excluded webPkg IDs.
 	consumers := make(map[string][]string)
 
-	// Classify each manifest's web packages as providers or consumers.
-	for manifestID, manifestConf := range manifests {
-		for _, webPkg := range readCompilerWebPkgs(le, manifestID, manifestConf.GetBuilder()) {
+	// Classify each manifest's web packages as providers or consumers, in order,
+	// so two manifests that declare one package always resolve alike.
+	for _, manifestID := range slices.Sorted(maps.Keys(manifests)) {
+		for _, webPkg := range readCompilerWebPkgs(le, manifestID, manifests[manifestID].GetBuilder()) {
 			pkgID := webPkg.GetId()
 			if pkgID == "" {
 				continue
