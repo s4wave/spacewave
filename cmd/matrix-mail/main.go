@@ -441,11 +441,13 @@ func runRead(ctx context.Context, args []string, stdout io.Writer) error {
 	}
 }
 
-// syncOnce executes one Matrix /sync call and prints new text events from cfg.roomID.
+// syncOnce executes one Matrix /sync call, pages back through any limited gap
+// via /messages, and prints new text events from cfg.roomID oldest-first.
 func syncOnce(ctx context.Context, c *client, cfg config, since string, timeoutMs int, ignoreSelf bool, stdout io.Writer) (string, error) {
-	// Build query parameters and call /sync.
+	// Build query parameters with a room/message filter and call /sync.
 	q := url.Values{}
 	q.Set("timeout", fmt.Sprintf("%d", timeoutMs))
+	q.Set("filter", syncFilter(cfg.roomID))
 	if since != "" {
 		q.Set("since", since)
 	}
@@ -454,8 +456,95 @@ func syncOnce(ctx context.Context, c *client, cfg config, since string, timeoutM
 		return "", fmt.Errorf("sync: %w", err)
 	}
 
-	// Print new plain-text messages for the target room.
-	events := v.GetArray("rooms", "join", cfg.roomID, "timeline", "events")
+	// Load the target room timeline and page back when the homeserver capped it.
+	timeline := v.Get("rooms", "join", cfg.roomID, "timeline")
+	var older []*fastjson.Value
+	if since != "" && timeline.GetBool("limited") {
+		prevBatch := string(timeline.GetStringBytes("prev_batch"))
+		if prevBatch != "" {
+			older, err = fetchLimitedGap(ctx, c, cfg.roomID, prevBatch, since)
+			if err != nil {
+				return "", fmt.Errorf("sync backfill: %w", err)
+			}
+		}
+	}
+
+	// Print older backfilled events before the latest sync window without duplicates.
+	seen := make(map[string]struct{})
+	if err := printTextEvents(older, cfg.userID, ignoreSelf, seen, stdout); err != nil {
+		return "", err
+	}
+	events := timeline.GetArray("events")
+	if err := printTextEvents(events, cfg.userID, ignoreSelf, seen, stdout); err != nil {
+		return "", err
+	}
+	return string(v.GetStringBytes("next_batch")), nil
+}
+
+// syncFilter builds a Matrix sync filter scoped to one room's m.room.message timeline.
+func syncFilter(roomID string) string {
+	// Scope the filter to the target room.
+	var arena fastjson.Arena
+	root := arena.NewObject()
+	room := arena.NewObject()
+	rooms := arena.NewArray()
+	rooms.SetArrayItem(0, arena.NewString(roomID))
+	room.Set("rooms", rooms)
+
+	// Limit timeline events to m.room.message with a larger page size.
+	timeline := arena.NewObject()
+	types := arena.NewArray()
+	types.SetArrayItem(0, arena.NewString("m.room.message"))
+	timeline.Set("types", types)
+	timeline.Set("limit", arena.NewNumberInt(100))
+	room.Set("timeline", timeline)
+
+	// Attach the room filter and marshal it to JSON.
+	root.Set("room", room)
+	return string(root.MarshalTo(nil))
+}
+
+// fetchLimitedGap pages backwards via /messages from prevBatch to since and
+// returns events in chronological (oldest-first) order.
+func fetchLimitedGap(ctx context.Context, c *client, roomID, prevBatch, since string) ([]*fastjson.Value, error) {
+	// Walk backwards until reaching since or exhausting the homeserver's history.
+	const pageLimit = 100
+	from := prevBatch
+	var rev []*fastjson.Value
+	for from != "" && from != since {
+		q := url.Values{}
+		q.Set("dir", "b")
+		q.Set("from", from)
+		q.Set("to", since)
+		q.Set("limit", fmt.Sprintf("%d", pageLimit))
+		path := fmt.Sprintf("/_matrix/client/v3/rooms/%s/messages?%s", url.PathEscape(roomID), q.Encode())
+
+		v, err := c.doJSON(ctx, http.MethodGet, path, nil)
+		if err != nil {
+			return nil, err
+		}
+		chunk := v.GetArray("chunk")
+		if len(chunk) == 0 {
+			break
+		}
+		rev = append(rev, chunk...)
+
+		end := string(v.GetStringBytes("end"))
+		if end == "" || end == from {
+			break
+		}
+		from = end
+	}
+
+	// Reverse the backward-paged chunks into oldest-first order.
+	for i, j := 0, len(rev)-1; i < j; i, j = i+1, j-1 {
+		rev[i], rev[j] = rev[j], rev[i]
+	}
+	return rev, nil
+}
+
+// printTextEvents emits m.text room messages not yet seen, skipping self when requested.
+func printTextEvents(events []*fastjson.Value, selfUserID string, ignoreSelf bool, seen map[string]struct{}, stdout io.Writer) error {
 	for _, ev := range events {
 		if string(ev.GetStringBytes("type")) != "m.room.message" {
 			continue
@@ -463,17 +552,23 @@ func syncOnce(ctx context.Context, c *client, cfg config, since string, timeoutM
 		if string(ev.GetStringBytes("content", "msgtype")) != "m.text" {
 			continue
 		}
+		eventID := string(ev.GetStringBytes("event_id"))
+		if eventID != "" {
+			if _, ok := seen[eventID]; ok {
+				continue
+			}
+			seen[eventID] = struct{}{}
+		}
 		sender := string(ev.GetStringBytes("sender"))
-		if ignoreSelf && cfg.userID != "" && sender == cfg.userID {
+		if ignoreSelf && selfUserID != "" && sender == selfUserID {
 			continue
 		}
-		eventID := string(ev.GetStringBytes("event_id"))
 		body := string(ev.GetStringBytes("content", "body"))
 		if _, err := fmt.Fprintf(stdout, "[%s %s]\n%s\n", eventID, sender, body); err != nil {
-			return "", err
+			return err
 		}
 	}
-	return string(v.GetStringBytes("next_batch")), nil
+	return nil
 }
 
 // newClient constructs an HTTPS client that honors HTTPS_PROXY and SSL_CERT_FILE

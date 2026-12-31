@@ -121,3 +121,130 @@ func TestMatrixMailLoginSendAndRead(t *testing.T) {
 		t.Fatalf("expected empty second read, got %q", out.String())
 	}
 }
+
+func TestMatrixMailLimitedSyncBackfillsChronologically(t *testing.T) {
+	const (
+		fakeToken = "tok-test-only"
+		roomID    = "!room:example"
+	)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/_matrix/client/v3/sync":
+			if got := r.URL.Query().Get("since"); got != "s0" {
+				t.Errorf("since = %q, want s0", got)
+			}
+			if got := r.URL.Query().Get("filter"); !strings.Contains(got, roomID) || !strings.Contains(got, "m.room.message") {
+				t.Errorf("sync filter missing room or msg type: %q", got)
+			}
+			_, _ = io.WriteString(w, `{"next_batch":"s1","rooms":{"join":{"!room:example":{"timeline":{"limited":true,"prev_batch":"p2","events":[`+
+				`{"type":"m.room.message","event_id":"$e4","sender":"@glados:example","content":{"msgtype":"m.text","body":"m4"}},`+
+				`{"type":"m.room.message","event_id":"$e5","sender":"@glados:example","content":{"msgtype":"m.text","body":"m5"}}`+
+				`]}}}}}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/_matrix/client/v3/rooms/!room:example/messages":
+			q := r.URL.Query()
+			if q.Get("dir") != "b" || q.Get("to") != "s0" {
+				t.Errorf("unexpected messages query: %s", q.Encode())
+			}
+			switch q.Get("from") {
+			case "p2":
+				_, _ = io.WriteString(w, `{"end":"p1","chunk":[`+
+					`{"type":"m.room.message","event_id":"$e4","sender":"@glados:example","content":{"msgtype":"m.text","body":"m4"}},`+
+					`{"type":"m.room.message","event_id":"$e3","sender":"@glados:example","content":{"msgtype":"m.text","body":"m3"}}`+
+					`]}`)
+			case "p1":
+				_, _ = io.WriteString(w, `{"end":"s0","chunk":[`+
+					`{"type":"m.room.message","event_id":"$e2","sender":"@glados:example","content":{"msgtype":"m.text","body":"m2"}},`+
+					`{"type":"m.room.message","event_id":"$e1","sender":"@glados:example","content":{"msgtype":"m.text","body":"m1"}}`+
+					`]}`)
+			default:
+				t.Errorf("unexpected from=%q", q.Get("from"))
+				http.NotFound(w, r)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	cursorPath := filepath.Join(dir, "cursor")
+	if err := writeFileAtomic(cfgPath, []byte(`{"homeserver":"`+srv.URL+`","user_id":"@duet:example","room_id":"`+roomID+`","access_token":"`+fakeToken+`"}`), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	if err := writeFileAtomic(cursorPath, []byte("s0\n"), 0o600); err != nil {
+		t.Fatalf("write cursor: %v", err)
+	}
+
+	var out, errBuf bytes.Buffer
+	err := run(context.Background(), []string{"read", "--config", cfgPath, "--cursor-file", cursorPath, "--once"}, nil, &out, &errBuf)
+	if err != nil {
+		t.Fatalf("read failed: %v", err)
+	}
+
+	want := strings.Join([]string{
+		"[$e1 @glados:example]", "m1",
+		"[$e2 @glados:example]", "m2",
+		"[$e3 @glados:example]", "m3",
+		"[$e4 @glados:example]", "m4",
+		"[$e5 @glados:example]", "m5",
+	}, "\n") + "\n"
+	if out.String() != want {
+		t.Fatalf("got output:\n%s\nwant:\n%s", out.String(), want)
+	}
+	gotCursor, err := os.ReadFile(cursorPath)
+	if err != nil {
+		t.Fatalf("read cursor: %v", err)
+	}
+	if strings.TrimSpace(string(gotCursor)) != "s1" {
+		t.Fatalf("cursor = %q, want s1", string(gotCursor))
+	}
+}
+
+func TestMatrixMailLimitedSyncKeepsCursorOnBackfillError(t *testing.T) {
+	const (
+		fakeToken = "tok-test-only"
+		roomID    = "!room:example"
+	)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/_matrix/client/v3/sync":
+			_, _ = io.WriteString(w, `{"next_batch":"s1","rooms":{"join":{"!room:example":{"timeline":{"limited":true,"prev_batch":"p2","events":[`+
+				`{"type":"m.room.message","event_id":"$e5","sender":"@glados:example","content":{"msgtype":"m.text","body":"m5"}}`+
+				`]}}}}}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/_matrix/client/v3/rooms/!room:example/messages":
+			http.Error(w, "boom", http.StatusInternalServerError)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	cursorPath := filepath.Join(dir, "cursor")
+	if err := writeFileAtomic(cfgPath, []byte(`{"homeserver":"`+srv.URL+`","user_id":"@duet:example","room_id":"`+roomID+`","access_token":"`+fakeToken+`"}`), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	if err := writeFileAtomic(cursorPath, []byte("s0\n"), 0o600); err != nil {
+		t.Fatalf("write cursor: %v", err)
+	}
+
+	var out, errBuf bytes.Buffer
+	err := run(context.Background(), []string{"read", "--config", cfgPath, "--cursor-file", cursorPath, "--once"}, nil, &out, &errBuf)
+	if err == nil {
+		t.Fatalf("expected error on backfill failure")
+	}
+	if out.String() != "" {
+		t.Fatalf("expected no output on backfill failure, got %q", out.String())
+	}
+	gotCursor, err := os.ReadFile(cursorPath)
+	if err != nil {
+		t.Fatalf("read cursor: %v", err)
+	}
+	if strings.TrimSpace(string(gotCursor)) != "s0" {
+		t.Fatalf("cursor advanced on failure: got %q, want s0", string(gotCursor))
+	}
+}
