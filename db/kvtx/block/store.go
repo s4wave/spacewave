@@ -17,6 +17,8 @@ import (
 // Should be used to write the updated state back to storage.
 // Note: store rmtx is locked while cb is called, do not block or call engine funcs!
 // If an error is returned the change will be rolled back.
+// Once it returns nil the store publishes nref: Commit reads the new root before
+// it calls CommitFn, so nothing after the call can fail.
 // Do not change the nref during this call.
 type CommitFn func(nref *bucket.ObjectRef) error
 
@@ -200,27 +202,34 @@ func (s *Store) NewKvtxBlockTransaction(ctx context.Context, write bool) (kvtx.B
 
 // setRootRefLocked updates the root reference while rmtx is locked.
 func (s *Store) setRootRefLocked(ctx context.Context, ref *bucket.ObjectRef) error {
+	next, err := s.openRootLocked(ctx, ref)
+	if err != nil || next == nil {
+		return err
+	}
+	s.replaceReadLocked(next).drop()
+	return nil
+}
+
+// openRootLocked opens a snapshot at ref without publishing it, or returns nil
+// when the store is at ref already. The caller publishes or drops the snapshot
+// and holds rmtx.
+func (s *Store) openRootLocked(ctx context.Context, ref *bucket.ObjectRef) (*readSnapshot, error) {
 	// if no changes, ignore the call
 	if s.read.root.GetRef().EqualsRef(ref) {
-		return nil
+		return nil, nil
 	}
 
 	// validate the new root
 	if err := ref.Validate(); err != nil {
-		return err
+		return nil, err
 	}
 
 	// Keep the old snapshot readable until its last reader leaves.
 	nextRoot, err := s.baseRoot.FollowRef(ctx, ref)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	next, err := openSnapshot(ctx, nextRoot, s.read.generation)
-	if err != nil {
-		return err
-	}
-	s.replaceReadLocked(next).drop()
-	return nil
+	return openSnapshot(ctx, nextRoot, s.read.generation)
 }
 
 // openSnapshot takes ownership of root even on failure.

@@ -80,25 +80,44 @@ func (s *storeTx) Commit(ctx context.Context) error {
 		if commitErr == nil {
 			commitErr = tx.ErrDiscarded
 		}
-	} else {
-		// call commitFn if set
-		if commitErr == nil {
-			nextRootRef := s.st.read.root.GetRef()
-			nextRootRef.RootRef = nroot
-			// call the commit function if set
-			if s.st.commitFn != nil {
-				commitErr = s.st.commitFn(nextRootRef.Clone())
-			}
-			if commitErr == nil {
-				commitErr = s.st.setRootRefLocked(ctx, nextRootRef)
-			}
-		}
+	} else if commitErr == nil {
+		commitErr = s.st.commitRootLocked(ctx, nroot)
 	}
 	s.st.writeTx = nil // clear write tx
 	s.st.rmtx.Unlock()
 	s.st.wmtx.Release(1)
 
 	return commitErr
+}
+
+// commitRootLocked confirms the written root through commitFn and publishes it.
+// It opens the new root first, so a root that cannot be read is rolled back
+// before the owner records it, and a confirmed root is always published. The
+// caller holds rmtx.
+func (s *Store) commitRootLocked(ctx context.Context, nroot *block.BlockRef) error {
+	// Open the new root before anything outside the store learns of it.
+	nextRootRef := s.read.root.GetRef()
+	nextRootRef.RootRef = nroot
+	next, err := s.openRootLocked(ctx, nextRootRef)
+	if err != nil {
+		return err
+	}
+
+	// Confirm it with the store's owner, or drop it unpublished.
+	if s.commitFn != nil {
+		if err := s.commitFn(nextRootRef.Clone()); err != nil {
+			if next != nil {
+				next.drop()
+			}
+			return err
+		}
+	}
+
+	// Publish it to readers.
+	if next != nil {
+		s.replaceReadLocked(next).drop()
+	}
+	return nil
 }
 
 // Discard cancels the transaction.
