@@ -281,6 +281,18 @@ func (r *runner) taskCompletion(ctx context.Context, activation *s4wave_flowgrap
 	if err != nil {
 		return nil, err
 	}
+
+	// Reused outputs repeat the spend that already counted where they were
+	// produced.
+	if spend != 0 {
+		cached, err := forge_task.IsTaskResultCached(ctx, r.ws, activation.GetTaskKey(), task)
+		if err != nil {
+			return nil, err
+		}
+		if cached {
+			spend = 0
+		}
+	}
 	return &completion{
 		port:       port,
 		task:       task,

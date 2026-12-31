@@ -207,3 +207,17 @@ func LookupTaskCached(ctx context.Context, ws world.WorldState, taskKey string) 
 	}
 	return world.GraphValueToKey(gqs[0].GetObj())
 }
+
+// IsTaskResultCached reports whether a successful Task took the outputs of a
+// previous Task, so that no work of its own produced them.
+func IsTaskResultCached(ctx context.Context, ws world.WorldState, taskKey string, task *Task) (bool, error) {
+	// Only a previous Task's outputs complete a Task that never started a Pass.
+	// This holds after the previous Task and the link to it are deleted.
+	if task.GetPassNonce() == 0 {
+		return true, nil
+	}
+
+	// A Task whose earlier Pass failed can still take them on its retry.
+	cached, err := LookupTaskCached(ctx, ws, taskKey)
+	return cached != "", err
+}

@@ -1285,7 +1285,8 @@ message FlowgraphEvent {
 message FlowgraphVisits {
   // Count is the number of activations started.
   uint32 count = 1;
-  // Spend is the total spend the completed activations reported.
+  // Spend is the total spend the completed activations reported. Outputs reused
+  // from an earlier Task add none, as their spend counted where they were made.
   uint64 spend = 2;
   // ExtraVisits is the cumulative number of additional visits explicitly
   // approved across resumes beyond FlowgraphBound.max_visits. Count is never

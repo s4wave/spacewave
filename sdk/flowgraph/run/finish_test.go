@@ -29,6 +29,7 @@ import (
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	target_json "github.com/s4wave/spacewave/forge/target/json"
 	forge_task "github.com/s4wave/spacewave/forge/task"
+	task_tx "github.com/s4wave/spacewave/forge/task/tx"
 	"github.com/s4wave/spacewave/forge/testbed"
 	forge_value "github.com/s4wave/spacewave/forge/value"
 	forge_world "github.com/s4wave/spacewave/forge/world"
@@ -270,28 +271,36 @@ func (e *finishEnv) complete(taskKey string, outputs map[string][]byte) {
 			values = append(values, forge_value.NewValueWithBlockRef(name, ref))
 		}
 
-		// Mark the Task complete, as its Worker would.
-		obj, err := world.MustGetObject(ctx, tx, taskKey)
-		if err != nil {
-			return err
-		}
-		defer world.ReleaseObjectState(obj)
-		_, _, err = world.AccessObjectState(ctx, obj, true, func(cursor *block.Cursor) error {
-			task, err := block.UnmarshalBlock[forge_task.Task](ctx, cursor)
-			if err != nil {
-				return err
-			}
+		// Mark the Task complete after one Pass, as its Worker would.
+		return changeTask(ctx, tx, taskKey, func(task *forge_task.Task) {
+			task.PassNonce = 1
 			task.TaskState = forge_task.State_TaskState_COMPLETE
 			task.Result = forge_value.NewResultWithSuccess()
 			if task.ValueSet == nil {
 				task.ValueSet = &forge_target.ValueSet{}
 			}
 			task.ValueSet.Outputs = values
-			cursor.SetBlock(task, true)
-			return nil
 		})
-		return err
 	})
+}
+
+// changeTask changes a Task's body.
+func changeTask(ctx context.Context, tx world.WorldState, taskKey string, change func(*forge_task.Task)) error {
+	obj, err := world.MustGetObject(ctx, tx, taskKey)
+	if err != nil {
+		return err
+	}
+	defer world.ReleaseObjectState(obj)
+	_, _, err = world.AccessObjectState(ctx, obj, true, func(cursor *block.Cursor) error {
+		task, err := block.UnmarshalBlock[forge_task.Task](ctx, cursor)
+		if err != nil {
+			return err
+		}
+		change(task)
+		cursor.SetBlock(task, true)
+		return nil
+	})
+	return err
 }
 
 // sink reads an object sink's bytes, or "absent".
@@ -604,6 +613,84 @@ func TestFailedCompletionCountsSpend(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestCachedResultCountsNoSpend completes one Step with a spend of 5 and serves
+// an equal Step the outputs of the first. The second delivers its result and
+// counts no spend, also when the first Task is gone by then and when an earlier
+// Pass of the second had failed.
+func TestCachedResultCountsNoSpend(t *testing.T) {
+	for _, source := range []string{"kept", "deleted", "retried"} {
+		t.Run(source, func(t *testing.T) {
+			// Start two equal Steps that reuse outputs.
+			e := newFinishEnv(t)
+			e.target.GetExec().ReuseOutputs = true
+			e.start(finishNodes{
+				"first":  e.step(nil, []string{"result"}),
+				"second": e.step(nil, []string{"result"}),
+			}, nil)
+			tasks := make(map[string]string)
+			for _, activation := range e.readRun(finishRunKey).GetActivations() {
+				tasks[activation.GetNodeId()] = activation.GetTaskKey()
+			}
+
+			// Run the first and record its outputs for reuse.
+			e.complete(tasks["first"], finishOutputs("task", []byte("value"), map[string][]byte{s4wave_flowgraph.SpendOutputName: []byte("5")}))
+			e.mustAdvance()
+			e.exec(func(ctx context.Context, tx world.WorldState) error {
+				task, err := forge_task.LookupTaskBody(ctx, tx, tasks["first"])
+				if err != nil {
+					return err
+				}
+				target, _, err := forge_task.LookupTaskTarget(ctx, tx, tasks["first"])
+				if err != nil {
+					return err
+				}
+				key, err := forge_task.NewReuseKey(target, task.GetValueSet().GetInputs())
+				if err != nil {
+					return err
+				}
+				return tx.SetGraphQuad(ctx, forge_task.NewTaskToReuseKeyQuad(tasks["first"], key))
+			})
+
+			// Serve them to the second, as its Task controller does.
+			e.exec(func(ctx context.Context, tx world.WorldState) error {
+				if source == "retried" {
+					if err := changeTask(ctx, tx, tasks["second"], func(task *forge_task.Task) { task.PassNonce = 1 }); err != nil {
+						return err
+					}
+				}
+				task, err := forge_task.LookupTaskBody(ctx, tx, tasks["second"])
+				if err != nil {
+					return err
+				}
+				update := task_tx.NewTxUpdateInputs(tasks["second"])
+				update.TxUpdateInputs.UpdateTarget = true
+				update.TxUpdateInputs.ValueSet = &forge_target.ValueSet{Inputs: task.GetValueSet().GetInputs()}
+				if _, _, err := tx.ApplyWorldOp(ctx, update, ""); err != nil {
+					return err
+				}
+				_, _, err = tx.ApplyWorldOp(ctx, task_tx.NewTxCompleteCached(tasks["second"], tasks["first"]), "")
+				if err != nil || source != "deleted" {
+					return err
+				}
+				_, err = tx.DeleteObject(ctx, tasks["first"])
+				return err
+			})
+			e.mustAdvance()
+
+			// Both delivered, and the spend counts once.
+			run := e.readRun(finishRunKey)
+			for _, activation := range run.GetActivations() {
+				if activation.GetOutput() != "result" {
+					t.Errorf("%s delivered %q, want its result", activation.GetNodeId(), activation.GetOutput())
+				}
+			}
+			if first, second := run.GetVisits()["first"].GetSpend(), run.GetVisits()["second"].GetSpend(); first != 5 || second != 0 {
+				t.Errorf("spend = %d and %d, want 5 and 0", first, second)
+			}
+		})
 	}
 }
 

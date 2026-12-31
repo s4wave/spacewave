@@ -4264,7 +4264,8 @@ type FlowgraphVisits struct {
 	unknownFields []byte
 	// Count is the number of activations started.
 	Count uint32 `protobuf:"varint,1,opt,name=count,proto3" json:"count,omitempty"`
-	// Spend is the total spend the completed activations reported.
+	// Spend is the total spend the completed activations reported. Outputs reused
+	// from an earlier Task add none, as their spend counted where they were made.
 	Spend uint64 `protobuf:"varint,2,opt,name=spend,proto3" json:"spend,omitempty"`
 	// ExtraVisits is the cumulative number of additional visits explicitly
 	// approved across resumes beyond FlowgraphBound.max_visits. Count is never
