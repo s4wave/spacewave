@@ -181,6 +181,7 @@ func (c *Controller) PublishTargets(ctx context.Context, remote string, targets 
 
 			// Ensure the destination world store object exists.
 			if _, err := bldr_manifest_world.CreateManifestStoreInEngine(ctx, destRemoteEng, destStoreObjKey); err != nil {
+				destRemoteRef.Release()
 				return err
 			}
 

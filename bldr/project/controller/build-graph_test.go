@@ -23,6 +23,7 @@ import (
 	bldr_project "github.com/s4wave/spacewave/bldr/project"
 	"github.com/s4wave/spacewave/bldr/testbed"
 	bldr_web_bundler "github.com/s4wave/spacewave/bldr/web/bundler"
+	"github.com/s4wave/spacewave/db/world"
 	"github.com/sirupsen/logrus"
 )
 
@@ -386,6 +387,49 @@ func TestDiamondBuildsOnce(t *testing.T) {
 		t.Errorf("canceled observer got %v", got.err)
 	}
 	g.waitReleased()
+}
+
+// TestPublishFailureReleasesRemote publishes to a remote that refuses writes.
+func TestPublishFailureReleasesRemote(t *testing.T) {
+	// Build the manifest to publish.
+	g := newGraphProject(t, map[string]string{"app": "app1"})
+	remote := g.conf.Remotes[graphRemote].CloneVT()
+	remote.EngineId, remote.ObjectKey = "refusing", "store"
+	g.conf.Remotes["refusing"] = remote
+	g.conf.Publish = map[string]*bldr_project.PublishConfig{"release": {Manifests: []string{"app"}, Remotes: []string{"refusing"}}}
+	g.start(false)
+	stop, err := g.tb.AddController(t.Context(), world.NewEngineController("refusing", &refusingEngine{Engine: g.tb.GetWorldEngine()}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	app := g.wait(g.build(t.Context(), "app"))
+	if app.err != nil {
+		t.Fatal(app.err)
+	}
+	app.release()
+
+	// Fail to publish it.
+	if err := g.ctrl.PublishTargets(t.Context(), graphRemote, []string{"release"}, bldr_manifest.BuildType_DEV); !errors.Is(err, errRefused) {
+		t.Fatalf("error = %v, want the refused write", err)
+	}
+	g.waitReleased()
+}
+
+// errRefused is what a refusingEngine returns.
+var errRefused = errors.New("writes are refused")
+
+// refusingEngine refuses to write.
+type refusingEngine struct {
+	world.Engine
+}
+
+// NewTransaction opens transactions for reading only.
+func (e *refusingEngine) NewTransaction(ctx context.Context, write bool) (world.Tx, error) {
+	if write {
+		return nil, errRefused
+	}
+	return e.Engine.NewTransaction(ctx, write)
 }
 
 // TestWaitingBuildsEnd ends builds before they reach their builder. Every
