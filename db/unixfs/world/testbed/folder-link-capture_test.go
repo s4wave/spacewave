@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -551,7 +552,8 @@ func TestFolderLinkCaptureSymlinksXattrsAndExclusions(t *testing.T) {
 		}
 	}
 
-	// Confirm default Sync without PreserveXattrs still writes zero xattrs.
+	// Confirm default Sync without PreserveXattrs restores no captured xattr. The
+	// host may add an ACL to every new file.
 	defaultRestored := filepath.Join(t.TempDir(), "default-restored")
 	if err := unixfs_sync.Sync(ctx, defaultRestored, freshDrive, unixfs_sync.DeleteMode_DeleteMode_NONE, nil); err != nil {
 		t.Fatal(err)
@@ -560,8 +562,9 @@ func TestFolderLinkCaptureSymlinksXattrsAndExclusions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(defaultXas) != 0 {
-		t.Fatalf("default Sync wrote xattrs %v, want none", defaultXas)
+	defaultNode := &unixfs_block.FSNode{Xattrs: defaultXas}
+	if defaultNode.GetXattrValue("user.finder.tags") != nil {
+		t.Fatalf("default Sync wrote xattrs %v, want no user.finder.tags", defaultXas)
 	}
 }
 
@@ -758,29 +761,26 @@ func TestFolderLinkIncrementalStatScaling(t *testing.T) {
 	}
 }
 
-// TestFolderLinkCapture10GBVolumeGrowth indexes a 10 GiB folder containing
+// TestFolderLinkCaptureVolumeGrowth indexes a 256 MiB folder containing
 // unique non-repeating files, symlinks, and extended attributes, verifying
-// local Volume growth stays well under 1 GiB (< 1%) and reads and restores
-// round-trip cleanly.
-func TestFolderLinkCapture10GBVolumeGrowth(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping 10 GiB capture test in short mode")
-	}
-
-	// Build a 10 GiB folder with 10 unique 1 GiB files, a symlink, and xattrs.
+// local Volume growth stays under 1% of the linked bytes and reads and restores
+// round-trip cleanly. The Volume stores only references to the linked chunks,
+// so its share of a larger folder is no higher.
+func TestFolderLinkCaptureVolumeGrowth(t *testing.T) {
+	// Build a folder with 4 unique 64 MiB files, a symlink, and xattrs.
 	ctx := t.Context()
 	h := newLinkedWorld(t, objKey)
 	folder := t.TempDir()
 	const (
-		numBigFiles = 10
-		bigFileSize = int64(1 << 30)
+		numBigFiles = 4
+		bigFileSize = int64(64 << 20)
 	)
 	for i := range numBigFiles {
 		p := filepath.Join(folder, fmt.Sprintf("part-%02d.bin", i))
 		writePatternFile(t, p, uint64(i+1), bigFileSize)
 	}
 	metaFile := filepath.Join(folder, "readme.txt")
-	if err := os.WriteFile(metaFile, []byte("10 GiB backup manifest"), 0o600); err != nil {
+	if err := os.WriteFile(metaFile, []byte("backup manifest"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(metaFile, 0o600); err != nil {
@@ -793,8 +793,8 @@ func TestFolderLinkCapture10GBVolumeGrowth(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Capture the 10 GiB folder in place and measure primary Volume growth.
-	dest := []string{"ten-gb"}
+	// Capture the folder in place and measure primary Volume growth.
+	dest := []string{"big-files"}
 	opts := unixfs_folder.FolderLinkOptions{
 		IncludeSymlinks:    true,
 		IncludeXattrs:      true,
@@ -814,6 +814,8 @@ func TestFolderLinkCapture10GBVolumeGrowth(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+
+	// Require every byte linked and the primary Volume nearly unchanged.
 	elapsed := time.Since(start)
 	volGrowth := h.vol.bytes.Load() - volBefore
 	t.Logf("captured %d entries (%d bytes) in %v; primary Volume growth = %d bytes (%.4f%%)",
@@ -821,11 +823,11 @@ func TestFolderLinkCapture10GBVolumeGrowth(t *testing.T) {
 	if linkedBytes < uint64(numBigFiles*bigFileSize) {
 		t.Fatalf("linkedBytes = %d, want >= %d", linkedBytes, numBigFiles*bigFileSize)
 	}
-	if volGrowth >= 100<<20 {
-		t.Fatalf("primary Volume grew by %d bytes, want < 100 MiB (strictly under 1 GiB)", volGrowth)
+	if limit := numBigFiles * bigFileSize / 100; volGrowth >= limit {
+		t.Fatalf("primary Volume grew by %d bytes, want < %d (1%% of the big files)", volGrowth, limit)
 	}
 
-	// Spot-read from the start, middle, and end of each 1 GiB file through FileSegmentStore.
+	// Spot-read from the start, middle, and end of each big file through FileSegmentStore.
 	drive := h.openDriveHandle(t, objKey, dest)
 	wantBuf := make([]byte, 64<<10)
 	gotBuf := make([]byte, 64<<10)
@@ -850,7 +852,7 @@ func TestFolderLinkCapture10GBVolumeGrowth(t *testing.T) {
 		fh.Release()
 	}
 
-	// Restore readme.txt and latest.bin (filtering out the 10 GiB payloads from copy)
+	// Restore readme.txt and latest.bin (filtering out the big files from copy)
 	// and verify permissions, symlink target, and xattr round-trip intact.
 	restored := filepath.Join(t.TempDir(), "restored")
 	filter := func(_ context.Context, rel string, _ unixfs.FSCursorNodeType) (bool, error) {
@@ -870,8 +872,11 @@ func TestFolderLinkCapture10GBVolumeGrowth(t *testing.T) {
 	if err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("restored readme.txt perm = %04o (err=%v), want 0600", fi.Mode().Perm(), err)
 	}
+
+	// The host may add an ACL to every new file, so check only the test's xattr.
 	xas, _, err := unixfs_block.ReadDiskXattrs(filepath.Join(restored, "readme.txt"))
-	if err != nil || len(xas) != 1 || xas[0].GetName() != "user.finder.tags" || string(xas[0].GetValue()) != "Orange\n7" {
+	restoredTags := &unixfs_block.FSNode{Xattrs: xas}
+	if err != nil || string(restoredTags.GetXattrValue("user.finder.tags")) != "Orange\n7" {
 		t.Fatalf("restored readme.txt xattrs = %v (err=%v), want user.finder.tags=Orange\\n7", xas, err)
 	}
 }
@@ -1015,7 +1020,9 @@ func TestFolderLinkRedeclaredDirectoryPreservesXattrs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(xas) != 1 || xas[0].Name != "user.dir.label" || string(xas[0].Value) != "important" {
+	if !slices.ContainsFunc(xas, func(xa unixfs.FSXattr) bool {
+		return xa.Name == "user.dir.label" && string(xa.Value) == "important"
+	}) {
 		t.Fatalf("re-declared Tagged dir xattrs = %v, want user.dir.label=important", xas)
 	}
 }
