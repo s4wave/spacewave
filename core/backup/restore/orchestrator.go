@@ -512,19 +512,16 @@ func (o *Orchestrator) runKeysAndSecrets(
 		if err != nil {
 			return StageSummary{}, err
 		}
-		if _, statErr := os.Lstat(destPath); statErr == nil {
-			backupPath, err := displaceExistingPath(destPath, cp.DisplacedBackupDir, relDest)
-			if err != nil {
-				return StageSummary{}, errors.Wrapf(err, "backup displaced secret %q", relDest)
-			}
-			st.DisplacedFiles = append(st.DisplacedFiles, DisplacedFile{
-				OriginalRelPath: relDest,
-				BackupPath:      backupPath,
-			})
-		} else if !os.IsNotExist(statErr) {
-			return StageSummary{}, errors.Wrapf(statErr, "stat secret destination %q", relDest)
+
+		// Write the secret aside, then swap it with any existing file. Until then
+		// the existing file, which may be the key in use, stays in place.
+		displaced, err := stageAndInstall(destPath, cp.DisplacedBackupDir, relDest, func(stagePath string) error {
+			return o.writeOneSecret(ctx, item.ObjectKey, stagePath)
+		})
+		if displaced != nil {
+			st.DisplacedFiles = append(st.DisplacedFiles, *displaced)
 		}
-		if err := o.writeOneSecret(ctx, item.ObjectKey, destPath); err != nil {
+		if err != nil {
 			return StageSummary{}, err
 		}
 		cp.MarkItemCompleted(StageKeysAndSecrets, item.ObjectKey)
@@ -632,22 +629,16 @@ func (o *Orchestrator) runDotfiles(
 			return StageSummary{}, err
 		}
 
-		// Back up any pre-existing dotfile before restoring over its path.
-		if _, statErr := os.Lstat(destPath); statErr == nil {
-			backupPath, err := displaceExistingPath(destPath, cp.DisplacedBackupDir, cleanRel)
-			if err != nil {
-				return StageSummary{}, errors.Wrapf(err, "backup displaced dotfile %q", cleanRel)
-			}
-			st.DisplacedFiles = append(st.DisplacedFiles, DisplacedFile{
-				OriginalRelPath: cleanRel,
-				BackupPath:      backupPath,
-			})
-		} else if !os.IsNotExist(statErr) {
-			return StageSummary{}, errors.Wrapf(statErr, "stat dotfile destination %q", cleanRel)
+		// Extract the dotfile or dotfile directory aside from the backup UnixFS
+		// tree, then swap it with any existing one, so a failed or interrupted
+		// extraction leaves the existing one in place.
+		displaced, err := stageAndInstall(destPath, cp.DisplacedBackupDir, cleanRel, func(stagePath string) error {
+			return o.source.RestoreUnixFS(ctx, cf.GetUnixfsObjectKey(), cf.GetUnixfsSubpath(), stagePath)
+		})
+		if displaced != nil {
+			st.DisplacedFiles = append(st.DisplacedFiles, *displaced)
 		}
-
-		// Extract the dotfile or dotfile directory from the backup UnixFS tree.
-		if err := o.source.RestoreUnixFS(ctx, cf.GetUnixfsObjectKey(), cf.GetUnixfsSubpath(), destPath); err != nil {
+		if err != nil {
 			return StageSummary{}, errors.Wrapf(err, "restore dotfile %q", cleanRel)
 		}
 		cp.MarkItemCompleted(StageDotfiles, cleanRel)
@@ -857,9 +848,12 @@ func (o *Orchestrator) runCrossSpaceAndGit(
 			})
 			continue
 		}
-		displaced, err := stageAndInstallDir(destPath, cp.DisplacedBackupDir, cleanRel, func(stageDir string) error {
-			return o.opts.CrossSpace.RestoreCrossSpace(ctx, df.GetRef(), stageDir, df.GetGitBranch())
+		displaced, err := stageAndInstall(destPath, cp.DisplacedBackupDir, cleanRel, func(stagePath string) error {
+			return o.opts.CrossSpace.RestoreCrossSpace(ctx, df.GetRef(), stagePath, df.GetGitBranch())
 		})
+		if displaced != nil {
+			st.DisplacedFiles = append(st.DisplacedFiles, *displaced)
+		}
 		if err != nil {
 			if errors.Is(err, ErrSpaceClosed) {
 				st.WaitingSpaces = append(st.WaitingSpaces, WaitingSpaceFolder{
@@ -871,9 +865,6 @@ func (o *Orchestrator) runCrossSpaceAndGit(
 				continue
 			}
 			return StageSummary{}, errors.Wrapf(err, "restore cross-Space folder %q", cleanRel)
-		}
-		if displaced != nil {
-			st.DisplacedFiles = append(st.DisplacedFiles, *displaced)
 		}
 		cp.MarkItemCompleted(StageCrossSpaceAndGit, itemKey)
 		if err := cp.Save(cpPath, o.now()); err != nil {
@@ -910,16 +901,16 @@ func (o *Orchestrator) runCrossSpaceAndGit(
 		if err != nil {
 			return StageSummary{}, err
 		}
-		displaced, err := stageAndInstallDir(destPath, cp.DisplacedBackupDir, cleanRel, func(stageDir string) error {
-			return o.gitCloner.CloneCheckout(ctx, gc, stageDir)
+		displaced, err := stageAndInstall(destPath, cp.DisplacedBackupDir, cleanRel, func(stagePath string) error {
+			return o.gitCloner.CloneCheckout(ctx, gc, stagePath)
 		})
+		if displaced != nil {
+			st.DisplacedFiles = append(st.DisplacedFiles, *displaced)
+		}
 		if err != nil {
 			failedGit++
 			st.Warnings = append(st.Warnings, "git checkout "+cleanRel+": "+err.Error())
 			continue
-		}
-		if displaced != nil {
-			st.DisplacedFiles = append(st.DisplacedFiles, *displaced)
 		}
 		cp.MarkItemCompleted(StageCrossSpaceAndGit, itemKey)
 		if err := cp.Save(cpPath, o.now()); err != nil {
@@ -1124,17 +1115,19 @@ func formatMacWarning(w backup_macos.Warning) string {
 	return "[" + string(w.Code) + "] " + w.Detail
 }
 
-// stageAndInstallDir runs populate into a sibling staging directory, displaces
-// any pre-existing destDir into backupRoot only after populate succeeds, and
-// atomically moves the staged output into destDir.
-func stageAndInstallDir(
-	destDir string,
+// stageAndInstall runs populate on a path in a sibling staging directory,
+// displaces any pre-existing file or directory at destPath into backupRoot only
+// after populate succeeds, and atomically moves the staged output to destPath.
+// A failed install moves the pre-existing path back. The returned record is set
+// whenever the pre-existing path ends up in backupRoot, also beside an error.
+func stageAndInstall(
+	destPath string,
 	backupRoot string,
 	cleanRel string,
-	populate func(stageDir string) error,
+	populate func(stagePath string) error,
 ) (*DisplacedFile, error) {
 	// Create a sibling staging container and always clean it up on exit.
-	parent := filepath.Dir(destDir)
+	parent := filepath.Dir(destPath)
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return nil, errors.Wrapf(err, "create parent directory for %q", cleanRel)
 	}
@@ -1143,17 +1136,20 @@ func stageAndInstallDir(
 		return nil, errors.Wrapf(err, "create staging directory for %q", cleanRel)
 	}
 	defer func() { _ = os.RemoveAll(stageParent) }()
-	stageDir := filepath.Join(stageParent, "target")
+	stagePath := filepath.Join(stageParent, "target")
 
-	// Populate the staged directory before touching any existing destDir.
-	if err := populate(stageDir); err != nil {
+	// Populate the staged path before touching any existing destPath.
+	if err := populate(stagePath); err != nil {
 		return nil, err
 	}
+	if _, err := os.Lstat(stagePath); err != nil {
+		return nil, errors.Wrapf(err, "stat staged %q", cleanRel)
+	}
 
-	// Back up any pre-existing path at destDir before atomic rename.
+	// Back up any pre-existing path at destPath before atomic rename.
 	var displaced *DisplacedFile
-	if _, statErr := os.Lstat(destDir); statErr == nil {
-		backupPath, err := displaceExistingPath(destDir, backupRoot, cleanRel)
+	if _, statErr := os.Lstat(destPath); statErr == nil {
+		backupPath, err := displaceExistingPath(destPath, backupRoot, cleanRel)
 		if err != nil {
 			return nil, errors.Wrapf(err, "backup displaced path %q", cleanRel)
 		}
@@ -1165,9 +1161,13 @@ func stageAndInstallDir(
 		return nil, errors.Wrapf(statErr, "stat destination %q", cleanRel)
 	}
 
-	// Atomically move the completed staged directory into destDir.
-	if err := os.Rename(stageDir, destDir); err != nil {
-		return nil, errors.Wrapf(err, "install %q", cleanRel)
+	// Atomically move the completed staged path to destPath, or put the
+	// displaced one back.
+	if err := os.Rename(stagePath, destPath); err != nil {
+		if displaced != nil && os.Rename(displaced.BackupPath, destPath) == nil {
+			displaced = nil
+		}
+		return displaced, errors.Wrapf(err, "install %q", cleanRel)
 	}
 	return displaced, nil
 }
