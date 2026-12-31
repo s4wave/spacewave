@@ -4,10 +4,12 @@ package bldr_manifest_builder_controller
 
 import (
 	"context"
+	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller/loader"
 	"github.com/aperturerobotics/controllerbus/controller/resolver"
+	"github.com/aperturerobotics/controllerbus/directive"
 	bldr_manifest_builder "github.com/s4wave/spacewave/bldr/manifest/builder"
 )
 
@@ -16,10 +18,12 @@ import (
 // onResult returns an error, which FollowBuilder returns.
 //
 // A build that a newer change cancels publishes nothing: the builder replaces
-// its result promise and FollowBuilder waits on the new one. When the
-// controller's Execute fails, the loader replaces the instance, and
-// FollowBuilder follows the replacement, calling onStart with each instance
-// before its first result.
+// its result promise and FollowBuilder waits on the new one. When the Execute of
+// a watching controller fails, such as after a first build that named no input
+// to watch, the loader replaces the instance after a delay, and FollowBuilder
+// follows the replacement, calling onStart with each instance before its first
+// result. A controller that does not watch, or that never ran, returns its
+// error.
 func FollowBuilder(
 	ctx context.Context,
 	b bus.Bus,
@@ -27,31 +31,39 @@ func FollowBuilder(
 	onStart func(*Controller),
 	onResult func(*bldr_manifest_builder.BuilderResult, error) error,
 ) error {
+	waitRunning := loader.WaitExecControllerRunningTyped[*Controller]
 	for {
 		// Follow one instance until the loader disposes of it.
-		err := followBuilderInstance(ctx, b, conf, onStart, onResult)
+		err := followBuilderInstance(ctx, b, conf, waitRunning, onStart, onResult)
 		if ctx.Err() != nil {
 			return context.Canceled
 		}
 		if err != nil {
 			return err
 		}
+
+		// Wait out the loader's delay from here on.
+		if conf.GetWatch() {
+			waitRunning = loader.WaitExecControllerRunningRetryTyped[*Controller]
+		}
 	}
 }
 
-// followBuilderInstance follows one running builder controller instance. It
-// returns nil when the loader disposes of the instance while ctx is live.
+// followBuilderInstance follows one builder controller instance, which
+// waitRunning waits for. It returns nil when the loader disposes of the
+// instance while ctx is live.
 func followBuilderInstance(
 	ctx context.Context,
 	b bus.Bus,
 	conf *Config,
+	waitRunning func(context.Context, bus.Bus, directive.Directive, func()) (*Controller, directive.Instance, directive.Reference, error),
 	onStart func(*Controller),
 	onResult func(*bldr_manifest_builder.BuilderResult, error) error,
 ) error {
 	// Wait for a running instance, ending instCtx when it is disposed.
 	instCtx, instCancel := context.WithCancel(ctx)
 	defer instCancel()
-	ctrl, _, ctrlRef, err := loader.WaitExecControllerRunningTyped[*Controller](
+	ctrl, _, ctrlRef, err := waitRunning(
 		instCtx,
 		b,
 		resolver.NewLoadControllerWithConfig(conf),
@@ -75,14 +87,22 @@ func followBuilderInstance(
 		prom, changed := results.GetPromise()
 		if prom != nil {
 			result, err := prom.AwaitWithCancelCh(instCtx, changed)
-			if instCtx.Err() != nil {
-				return nil
-			}
 			select {
 			case <-changed:
 				// Replaced before or as it resolved: the newer build decides.
 				continue
 			default:
+			}
+			if instCtx.Err() != nil {
+				// An instance finishes its build before it ends, so a promise
+				// it kept returns at once.
+				lastCtx, lastCancel := context.WithTimeout(ctx, time.Second)
+				result, err = prom.Await(lastCtx)
+				abandoned := lastCtx.Err() != nil
+				lastCancel()
+				if abandoned {
+					return nil
+				}
 			}
 			if err := onResult(result, err); err != nil {
 				return err
@@ -92,7 +112,12 @@ func followBuilderInstance(
 		// Wait for the next build's promise.
 		select {
 		case <-instCtx.Done():
-			return nil
+			select {
+			case <-changed:
+				continue
+			default:
+				return nil
+			}
 		case <-changed:
 		}
 	}

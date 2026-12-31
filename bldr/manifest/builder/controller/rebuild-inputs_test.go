@@ -234,6 +234,25 @@ func TestRebuildKeepsChangedFiles(t *testing.T) {
 	h.expect("a4+c5", "a3+c5")
 }
 
+// TestRebuildAfterFirstFailure corrects an input that failed the first build, of
+// the parent or of the child.
+func TestRebuildAfterFirstFailure(t *testing.T) {
+	for _, name := range []string{"main.txt", "child.txt"} {
+		t.Run(name, func(t *testing.T) {
+			h := newIncrementalHarness(t, "a1", "c1")
+			good, err := h.read(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.write(name, "broken")
+			defer h.start(nil)()
+			h.expect(name+" is broken", "")
+			h.write(name, good)
+			h.expect("a1+c1", "")
+		})
+	}
+}
+
 // TestRebuildAfterCacheHit changes the child of a parent that started from its
 // cached result, which builds neither.
 func TestRebuildAfterCacheHit(t *testing.T) {
