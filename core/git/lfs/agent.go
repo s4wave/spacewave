@@ -12,6 +12,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"hash"
 	"io"
 	"os"
 	"strconv"
@@ -98,7 +99,9 @@ func Refuse(r io.Reader, w io.Writer, cause error) error {
 }
 
 // upload stores the file at path as oid unless the Store already holds it,
-// then reports completion.
+// then reports completion. A file whose bytes do not hash to oid fails before
+// the Store commits it: an object of the right size would otherwise answer Has
+// for every later upload of the real one.
 func (a *Agent) upload(ctx context.Context, out *events, oid string, size int64, path string) error {
 	err := func() error {
 		// Skip an object the Store already holds.
@@ -119,7 +122,13 @@ func (a *Agent) upload(ctx context.Context, out *events, oid string, size int64,
 			return err
 		}
 		defer f.Close()
-		return a.store.Put(ctx, oid, size, io.TeeReader(f, &progress{out: out, oid: oid}))
+		rdr := &oidReader{rdr: f, hash: sha256.New(), oid: oid, remaining: size}
+		if size == 0 {
+			if err := rdr.verify(); err != nil {
+				return err
+			}
+		}
+		return a.store.Put(ctx, oid, size, io.TeeReader(rdr, &progress{out: out, oid: oid}))
 	}()
 	return out.complete(oid, "", err)
 }
@@ -142,9 +151,9 @@ func (a *Agent) download(ctx context.Context, out *events, oid string, size int6
 		path := f.Name()
 
 		// Write the object while hashing it and reporting progress.
-		hash := sha256.New()
+		sum := sha256.New()
 		prog := &progress{out: out, oid: oid}
-		err = a.store.Get(ctx, oid, size, io.MultiWriter(f, hash, prog))
+		err = a.store.Get(ctx, oid, size, io.MultiWriter(f, sum, prog))
 		if cerr := f.Close(); err == nil {
 			err = cerr
 		}
@@ -153,7 +162,7 @@ func (a *Agent) download(ctx context.Context, out *events, oid string, size int6
 		if err == nil && prog.sofar != size {
 			err = ErrSizeMismatch
 		}
-		if err == nil && hex.EncodeToString(hash.Sum(nil)) != oid {
+		if err == nil && hex.EncodeToString(sum.Sum(nil)) != oid {
 			err = ErrOidMismatch
 		}
 		if err != nil {
@@ -176,6 +185,46 @@ func ValidateOid(oid string) error {
 		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
 			return ErrInvalidOid
 		}
+	}
+	return nil
+}
+
+// oidReader reads an object and withholds its last byte when the bytes do not
+// hash to its oid, so a Store that needs them all fails.
+type oidReader struct {
+	// rdr is the object's file.
+	rdr io.Reader
+	// hash covers the bytes read.
+	hash hash.Hash
+	// oid is the digest the object must have.
+	oid string
+	// remaining counts the bytes left to read.
+	remaining int64
+}
+
+// Read reads up to the object's size, and checks the oid at its end.
+func (r *oidReader) Read(p []byte) (int, error) {
+	// Read and hash the next bytes.
+	if r.remaining == 0 {
+		return 0, io.EOF
+	}
+	n, err := r.rdr.Read(p[:min(int64(len(p)), r.remaining)])
+	_, _ = r.hash.Write(p[:n]) // a Hash never fails a Write
+	r.remaining -= int64(n)
+
+	// Withhold the end of an object that is not the one named.
+	if n != 0 && r.remaining == 0 {
+		if err := r.verify(); err != nil {
+			return n - 1, err
+		}
+	}
+	return n, err
+}
+
+// verify checks the hash of the bytes read against the oid.
+func (r *oidReader) verify() error {
+	if hex.EncodeToString(r.hash.Sum(nil)) != r.oid {
+		return ErrOidMismatch
 	}
 	return nil
 }
