@@ -127,9 +127,11 @@ func (h *ProcessHost) GetPlatformId() string {
 	return h.pluginPlatformID
 }
 
-// Execute runs the background reclaimer of unused dist checkouts until ctx ends.
+// Execute runs the background reclaimer of unused dist checkouts until ctx
+// ends. It returns only once the reclaimer stopped, so that a bus that closed
+// removes no checkout the next host of the same dist directory syncs.
 func (h *ProcessHost) Execute(ctx context.Context) error {
-	h.dists.setContext(ctx)
+	h.dists.execute(ctx)
 	return nil
 }
 

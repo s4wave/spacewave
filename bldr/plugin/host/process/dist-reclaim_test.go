@@ -113,6 +113,53 @@ func TestDistCheckoutsOffKeepsCheckouts(t *testing.T) {
 	assertFileContents(t, filepath.Join(path, "entrypoint"), "old")
 }
 
+// TestExecuteJoinsReclaimer proves that a host that stopped touches no checkout
+// afterwards: the next host of the dist directory may already sync them.
+func TestExecuteJoinsReclaimer(t *testing.T) {
+	// Leave many unused checkouts and queue one pass over them.
+	host := newTestReclaimHost(t, distReclaimBackground)
+	manifestsDir := host.dists.manifestsDir("colors")
+	const checkouts = 300
+	for i := range checkouts {
+		acquireTestCheckout(t, host, "colors", "v"+strconv.Itoa(i))
+		host.dists.release(testArtifactID(t, "colors", "v"+strconv.Itoa(i)))
+	}
+
+	// Stop the host in the middle of the pass.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	stopped := make(chan error, 1)
+	go func() { stopped <- host.Execute(ctx) }()
+	names := func() string {
+		dirents, err := os.ReadDir(manifestsDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, ent := range dirents {
+			names = append(names, ent.Name())
+		}
+		return strings.Join(names, " ")
+	}
+	for !strings.Contains(names(), distTrashPrefix) {
+		runtime.Gosched()
+	}
+	cancel()
+	if err := <-stopped; err != nil {
+		t.Fatal(err)
+	}
+
+	// Nothing may change once Execute returned.
+	before := names()
+	if !strings.Contains(before, distTrashPrefix) {
+		t.Fatal("the pass ended before the host was stopped")
+	}
+	time.Sleep(100 * time.Millisecond)
+	if names() != before {
+		t.Fatal("the reclaimer went on after the host stopped")
+	}
+}
+
 // TestDistCheckoutsNeverReclaimsInUse races launches against the background
 // reclaimer and fails if any running execution loses its checkout's files.
 func TestDistCheckoutsNeverReclaimsInUse(t *testing.T) {
@@ -120,7 +167,8 @@ func TestDistCheckoutsNeverReclaimsInUse(t *testing.T) {
 	host := newTestReclaimHost(t, distReclaimBackground)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	host.dists.setContext(ctx)
+	var reclaimer sync.WaitGroup
+	reclaimer.Go(func() { host.dists.execute(ctx) })
 
 	// Each worker launches its own roots, so every launch queues a pass that
 	// can reach every other worker's checkouts.
@@ -145,9 +193,8 @@ func TestDistCheckoutsNeverReclaimsInUse(t *testing.T) {
 	}
 
 	// After the reclaimer stops, one pass must leave no checkout or trash.
-	if exited, _ := host.dists.rc.SetRoutine(nil); exited != nil {
-		<-exited
-	}
+	cancel()
+	reclaimer.Wait()
 	host.dists.reclaim(t.Context(), "colors")
 	dirents, err := os.ReadDir(host.dists.manifestsDir("colors"))
 	if err != nil {

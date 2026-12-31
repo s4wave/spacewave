@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/aperturerobotics/util/broadcast"
-	"github.com/aperturerobotics/util/routine"
 	"github.com/pkg/errors"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/net/util/randstring"
@@ -91,8 +90,6 @@ type distCheckouts struct {
 	distDir string
 	// mode selects where checkouts are reclaimed.
 	mode distReclaimMode
-	// rc runs the background reclaimer under the host's Execute context.
-	rc *routine.RoutineContainer
 
 	// bcast guards the fields below.
 	bcast broadcast.Broadcast
@@ -109,24 +106,14 @@ type distCheckouts struct {
 
 // newDistCheckouts constructs the checkout tracker for a dist directory.
 func newDistCheckouts(le *logrus.Entry, distDir string, mode distReclaimMode) *distCheckouts {
-	c := &distCheckouts{
+	return &distCheckouts{
 		le:      le,
 		distDir: distDir,
 		mode:    mode,
-		rc:      routine.NewRoutineContainer(routine.WithExitLogger(le)),
 		refs:    make(map[string]int),
 		claimed: make(map[string]struct{}),
 		pending: make(map[string]struct{}),
 	}
-	if mode == distReclaimBackground {
-		c.rc.SetRoutine(c.execute)
-	}
-	return c
-}
-
-// setContext runs the background reclaimer until ctx ends.
-func (c *distCheckouts) setContext(ctx context.Context) {
-	_ = c.rc.SetContext(ctx, false)
 }
 
 // acquire counts a reference on an artifact's checkout and marks its sync in
@@ -175,10 +162,15 @@ func (c *distCheckouts) release(artifactID string) {
 	})
 }
 
-// execute runs reclaim passes for pending plugins until ctx ends.
-// A pass starts only while no sync is in flight.
-func (c *distCheckouts) execute(ctx context.Context) error {
+// execute runs reclaim passes for pending plugins until ctx ends, and returns
+// once it touches no checkout anymore. A pass starts only while no sync is in
+// flight. It returns at once when mode reclaims elsewhere or nowhere.
+func (c *distCheckouts) execute(ctx context.Context) {
+	if c.mode != distReclaimBackground {
+		return
+	}
 	for {
+		// Take the next pending plugin.
 		var pluginID string
 		err := c.bcast.Wait(ctx, func(_ func(), _ func() <-chan struct{}) (bool, error) {
 			if c.syncing != 0 {
@@ -192,7 +184,7 @@ func (c *distCheckouts) execute(ctx context.Context) error {
 			return false, nil
 		})
 		if err != nil {
-			return nil
+			return
 		}
 		c.reclaim(ctx, pluginID)
 	}
@@ -220,13 +212,17 @@ func (c *distCheckouts) reclaim(ctx context.Context, pluginID string) {
 	c.reclaimListed(ctx, pluginID, names)
 }
 
-// reclaimListed reclaims the listed checkout directories of a plugin.
-// A listed checkout acquired since the listing is kept.
+// reclaimListed reclaims the listed checkout directories of a plugin until ctx
+// ends. A listed checkout acquired since the listing is kept. A later pass
+// removes the trash an ended one leaves.
 func (c *distCheckouts) reclaimListed(ctx context.Context, pluginID string, names []string) {
 	// Retire each unused checkout, collecting the trash to remove.
 	manifestsDir := c.manifestsDir(pluginID)
 	var trash []string
 	for _, name := range names {
+		if ctx.Err() != nil {
+			return
+		}
 		dir := filepath.Join(manifestsDir, name)
 		if strings.HasPrefix(name, distTrashPrefix) {
 			trash = append(trash, dir)
@@ -243,7 +239,7 @@ func (c *distCheckouts) reclaimListed(ctx context.Context, pluginID string, name
 
 	// Remove the trash without holding bcast, yielding to syncs in background mode.
 	for _, dir := range trash {
-		if c.mode == distReclaimBackground && c.waitNoSync(ctx) != nil {
+		if ctx.Err() != nil || (c.mode == distReclaimBackground && c.waitNoSync(ctx) != nil) {
 			return
 		}
 		if err := os.RemoveAll(dir); err != nil {
