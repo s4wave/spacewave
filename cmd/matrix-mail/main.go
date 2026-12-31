@@ -4,7 +4,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -12,20 +11,19 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/aperturerobotics/fastjson"
+	"github.com/s4wave/spacewave/cmd/internal/matrixroom"
 )
 
 const (
 	// userAgent identifies requests so reverse proxies that require a User-Agent accept them.
 	userAgent = "spacewave-matrix-mail/1.0"
-	// maxBodyBytes bounds response payloads read from the homeserver.
+	// maxBodyBytes bounds a message read from stdin.
 	maxBodyBytes = 4 << 20
 	// defaultHomeserver is the default Matrix homeserver URL.
 	defaultHomeserver = "https://matrix.cjs.zip"
@@ -38,13 +36,6 @@ type config struct {
 	accessToken string
 	deviceID    string
 	roomID      string
-}
-
-// client wraps plain HTTPS Matrix client-server API calls.
-type client struct {
-	baseURL string
-	token   string
-	http    *http.Client
 }
 
 func main() {
@@ -288,40 +279,27 @@ func runLogin(ctx context.Context, args []string, stdin io.Reader, stdout io.Wri
 // populateWhoami fills cfg.userID and cfg.deviceID using cfg.accessToken.
 func populateWhoami(ctx context.Context, cfg *config) error {
 	// Fetch the authenticated identity from the homeserver.
-	v, err := newClient(cfg.homeserver, cfg.accessToken).doJSON(ctx, http.MethodGet, "/_matrix/client/v3/account/whoami", nil)
+	sess, err := newClient(*cfg).Whoami(ctx)
 	if err != nil {
 		return fmt.Errorf("verify token: %w", err)
 	}
 
 	// Record user and device IDs without touching the token.
-	cfg.userID = string(v.GetStringBytes("user_id"))
-	cfg.deviceID = string(v.GetStringBytes("device_id"))
+	cfg.userID = sess.UserID
+	cfg.deviceID = sess.DeviceID
 	return nil
 }
 
 // loginWithPassword exchanges user and password for an access token.
 func loginWithPassword(ctx context.Context, cfg *config, user, password, deviceName string) error {
-	// Encode the m.id.user identifier object.
-	var arena fastjson.Arena
-	idObj := arena.NewObject()
-	idObj.Set("type", arena.NewString("m.id.user"))
-	idObj.Set("user", arena.NewString(user))
-
-	// Encode the m.login.password request payload.
-	reqObj := arena.NewObject()
-	reqObj.Set("type", arena.NewString("m.login.password"))
-	reqObj.Set("identifier", idObj)
-	reqObj.Set("password", arena.NewString(password))
-	reqObj.Set("initial_device_display_name", arena.NewString(deviceName))
-
-	// Post the login request and save the returned session fields.
-	v, err := newClient(cfg.homeserver, "").doJSON(ctx, http.MethodPost, "/_matrix/client/v3/login", reqObj.MarshalTo(nil))
+	// Log in and save the returned session fields.
+	sess, err := newClient(*cfg).LoginPassword(ctx, user, password, deviceName)
 	if err != nil {
 		return fmt.Errorf("login: %w", err)
 	}
-	cfg.userID = string(v.GetStringBytes("user_id"))
-	cfg.accessToken = string(v.GetStringBytes("access_token"))
-	cfg.deviceID = string(v.GetStringBytes("device_id"))
+	cfg.userID = sess.UserID
+	cfg.accessToken = sess.AccessToken
+	cfg.deviceID = sess.DeviceID
 	return nil
 }
 
@@ -354,24 +332,16 @@ func runSend(ctx context.Context, args []string, stdin io.Reader, stdout io.Writ
 		return errors.New("message text is empty")
 	}
 
-	// Allocate a random transaction ID and endpoint path.
+	// Send the event under a random transaction ID and print its event ID.
 	txnID, err := randomTxnID()
 	if err != nil {
 		return err
 	}
-	path := fmt.Sprintf("/_matrix/client/v3/rooms/%s/send/m.room.message/%s",
-		url.PathEscape(cfg.roomID), url.PathEscape(txnID))
-
-	// Send the event and print the returned event ID.
-	var arena fastjson.Arena
-	body := arena.NewObject()
-	body.Set("msgtype", arena.NewString("m.text"))
-	body.Set("body", arena.NewString(msg))
-	v, err := newClient(cfg.homeserver, cfg.accessToken).doJSON(ctx, http.MethodPut, path, body.MarshalTo(nil))
+	eventID, err := newClient(cfg).SendText(ctx, cfg.roomID, txnID, msg)
 	if err != nil {
 		return fmt.Errorf("send message: %w", err)
 	}
-	_, err = fmt.Fprintln(stdout, string(v.GetStringBytes("event_id")))
+	_, err = fmt.Fprintln(stdout, eventID)
 	return err
 }
 
@@ -423,7 +393,7 @@ func runRead(ctx context.Context, args []string, stdout io.Writer) error {
 	}
 
 	// Poll /sync, emit matching room messages, and advance the cursor atomically.
-	c := newClient(cfg.homeserver, cfg.accessToken)
+	c := newClient(cfg)
 	for {
 		next, err := syncOnce(ctx, c, cfg, since, *timeoutMs, *ignoreSelf, stdout)
 		if err != nil {
@@ -441,193 +411,30 @@ func runRead(ctx context.Context, args []string, stdout io.Writer) error {
 	}
 }
 
-// syncOnce executes one Matrix /sync call, pages back through any limited gap
-// via /messages, and prints new text events from cfg.roomID oldest-first.
-func syncOnce(ctx context.Context, c *client, cfg config, since string, timeoutMs int, ignoreSelf bool, stdout io.Writer) (string, error) {
-	// Build query parameters with a room/message filter and call /sync.
-	q := url.Values{}
-	q.Set("timeout", fmt.Sprintf("%d", timeoutMs))
-	q.Set("filter", syncFilter(cfg.roomID))
-	if since != "" {
-		q.Set("since", since)
-	}
-	v, err := c.doJSON(ctx, http.MethodGet, "/_matrix/client/v3/sync?"+q.Encode(), nil)
+// syncOnce waits for one Matrix sync and prints the new text messages from
+// cfg.roomID oldest first. It returns the position to save.
+func syncOnce(ctx context.Context, c *matrixroom.Client, cfg config, since string, timeoutMs int, ignoreSelf bool, stdout io.Writer) (string, error) {
+	// Read the new messages, including any gap before a capped timeline.
+	events, next, err := c.Sync(ctx, cfg.roomID, since, time.Duration(timeoutMs)*time.Millisecond)
 	if err != nil {
-		return "", fmt.Errorf("sync: %w", err)
-	}
-
-	// Load the target room timeline and page back when the homeserver capped it.
-	timeline := v.Get("rooms", "join", cfg.roomID, "timeline")
-	var older []*fastjson.Value
-	if since != "" && timeline.GetBool("limited") {
-		prevBatch := string(timeline.GetStringBytes("prev_batch"))
-		if prevBatch != "" {
-			older, err = fetchLimitedGap(ctx, c, cfg.roomID, prevBatch, since)
-			if err != nil {
-				return "", fmt.Errorf("sync backfill: %w", err)
-			}
-		}
-	}
-
-	// Print older backfilled events before the latest sync window without duplicates.
-	seen := make(map[string]struct{})
-	if err := printTextEvents(older, cfg.userID, ignoreSelf, seen, stdout); err != nil {
 		return "", err
 	}
-	events := timeline.GetArray("events")
-	if err := printTextEvents(events, cfg.userID, ignoreSelf, seen, stdout); err != nil {
-		return "", err
-	}
-	return string(v.GetStringBytes("next_batch")), nil
-}
 
-// syncFilter builds a Matrix sync filter scoped to one room's m.room.message timeline.
-func syncFilter(roomID string) string {
-	// Scope the filter to the target room.
-	var arena fastjson.Arena
-	root := arena.NewObject()
-	room := arena.NewObject()
-	rooms := arena.NewArray()
-	rooms.SetArrayItem(0, arena.NewString(roomID))
-	room.Set("rooms", rooms)
-
-	// Limit timeline events to m.room.message with a larger page size.
-	timeline := arena.NewObject()
-	types := arena.NewArray()
-	types.SetArrayItem(0, arena.NewString("m.room.message"))
-	timeline.Set("types", types)
-	timeline.Set("limit", arena.NewNumberInt(100))
-	room.Set("timeline", timeline)
-
-	// Attach the room filter and marshal it to JSON.
-	root.Set("room", room)
-	return string(root.MarshalTo(nil))
-}
-
-// fetchLimitedGap pages backwards via /messages from prevBatch to since and
-// returns events in chronological (oldest-first) order.
-func fetchLimitedGap(ctx context.Context, c *client, roomID, prevBatch, since string) ([]*fastjson.Value, error) {
-	// Walk backwards until reaching since or exhausting the homeserver's history.
-	const pageLimit = 100
-	from := prevBatch
-	var rev []*fastjson.Value
-	for from != "" && from != since {
-		q := url.Values{}
-		q.Set("dir", "b")
-		q.Set("from", from)
-		q.Set("to", since)
-		q.Set("limit", fmt.Sprintf("%d", pageLimit))
-		path := fmt.Sprintf("/_matrix/client/v3/rooms/%s/messages?%s", url.PathEscape(roomID), q.Encode())
-
-		v, err := c.doJSON(ctx, http.MethodGet, path, nil)
-		if err != nil {
-			return nil, err
-		}
-		chunk := v.GetArray("chunk")
-		if len(chunk) == 0 {
-			break
-		}
-		rev = append(rev, chunk...)
-
-		end := string(v.GetStringBytes("end"))
-		if end == "" || end == from {
-			break
-		}
-		from = end
-	}
-
-	// Reverse the backward-paged chunks into oldest-first order.
-	for i, j := 0, len(rev)-1; i < j; i, j = i+1, j-1 {
-		rev[i], rev[j] = rev[j], rev[i]
-	}
-	return rev, nil
-}
-
-// printTextEvents emits m.text room messages not yet seen, skipping self when requested.
-func printTextEvents(events []*fastjson.Value, selfUserID string, ignoreSelf bool, seen map[string]struct{}, stdout io.Writer) error {
+	// Print the text messages, skipping this account's own when asked.
 	for _, ev := range events {
-		if string(ev.GetStringBytes("type")) != "m.room.message" {
+		if ev.MsgType != "m.text" || (ignoreSelf && cfg.userID != "" && ev.Sender == cfg.userID) {
 			continue
 		}
-		if string(ev.GetStringBytes("content", "msgtype")) != "m.text" {
-			continue
-		}
-		eventID := string(ev.GetStringBytes("event_id"))
-		if eventID != "" {
-			if _, ok := seen[eventID]; ok {
-				continue
-			}
-			seen[eventID] = struct{}{}
-		}
-		sender := string(ev.GetStringBytes("sender"))
-		if ignoreSelf && selfUserID != "" && sender == selfUserID {
-			continue
-		}
-		body := string(ev.GetStringBytes("content", "body"))
-		if _, err := fmt.Fprintf(stdout, "[%s %s]\n%s\n", eventID, sender, body); err != nil {
-			return err
+		if _, err := fmt.Fprintf(stdout, "[%s %s]\n%s\n", ev.ID, ev.Sender, ev.Body); err != nil {
+			return "", err
 		}
 	}
-	return nil
+	return next, nil
 }
 
-// newClient constructs an HTTPS client that honors HTTPS_PROXY and SSL_CERT_FILE
-// via http.DefaultTransport.
-func newClient(baseURL, token string) *client {
-	return &client{
-		baseURL: strings.TrimRight(baseURL, "/"),
-		token:   token,
-		http: &http.Client{
-			Transport: http.DefaultTransport,
-			Timeout:   90 * time.Second,
-		},
-	}
-}
-
-// doJSON performs one JSON Matrix API request without logging Authorization headers.
-func (c *client) doJSON(ctx context.Context, method, path string, reqBody []byte) (*fastjson.Value, error) {
-	// Build the HTTP request with User-Agent and optional Bearer token.
-	var bodyReader io.Reader
-	if len(reqBody) > 0 {
-		bodyReader = bytes.NewReader(reqBody)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, bodyReader)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", userAgent)
-	req.Header.Set("Accept", "application/json")
-	if len(reqBody) > 0 {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if c.token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.token)
-	}
-
-	// Execute the request and read the bounded response body.
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
-	if err != nil {
-		return nil, err
-	}
-
-	// Check HTTP status and parse the JSON response.
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("%s %s: HTTP %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(data)))
-	}
-	if len(data) == 0 {
-		return nil, nil
-	}
-	var p fastjson.Parser
-	v, err := p.ParseBytes(data)
-	if err != nil {
-		return nil, fmt.Errorf("decode %s %s: %w", method, path, err)
-	}
-	return v, nil
+// newClient returns a client for the homeserver and access token of cfg.
+func newClient(cfg config) *matrixroom.Client {
+	return matrixroom.NewClient(cfg.homeserver, cfg.accessToken, userAgent)
 }
 
 // randomTxnID returns a 16-byte random hex transaction ID for idempotent sends.
