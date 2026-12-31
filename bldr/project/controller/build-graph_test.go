@@ -1,0 +1,437 @@
+//go:build !js
+
+package bldr_project_controller
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/aperturerobotics/controllerbus/bus"
+	"github.com/aperturerobotics/controllerbus/controller"
+	"github.com/pkg/errors"
+	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
+	bldr_manifest_builder "github.com/s4wave/spacewave/bldr/manifest/builder"
+	manifest_builder_controller "github.com/s4wave/spacewave/bldr/manifest/builder/controller"
+	bldr_manifest_pack "github.com/s4wave/spacewave/bldr/manifest/pack"
+	js_compiler "github.com/s4wave/spacewave/bldr/plugin/compiler/js"
+	bldr_project "github.com/s4wave/spacewave/bldr/project"
+	"github.com/s4wave/spacewave/bldr/testbed"
+	bldr_web_bundler "github.com/s4wave/spacewave/bldr/web/bundler"
+	"github.com/sirupsen/logrus"
+)
+
+const (
+	graphPlatform = "desktop/linux/amd64"
+	graphRemote   = "devtool"
+)
+
+// graphProject is a project whose manifests build from one text file each. The
+// first word of <manifest>.txt is its content, and each further word names a
+// manifest that the build resolves first. The content "broken" fails.
+type graphProject struct {
+	t      *testing.T
+	source string
+	conf   *bldr_project.ProjectConfig
+	tb     *testbed.Testbed
+	ctrl   *Controller
+	stop   func()
+
+	// mtx guards the fields below.
+	mtx sync.Mutex
+	// log lists the builds started and ended, in order.
+	log []string
+	// hold makes the next build of a manifest close it, then wait for its end.
+	hold map[string]chan struct{}
+}
+
+// newGraphProject writes the files and declares their manifests.
+func newGraphProject(t *testing.T, files map[string]string) *graphProject {
+	// Give every manifest the same builder.
+	t.Helper()
+	g := &graphProject{t: t, source: t.TempDir(), hold: make(map[string]chan struct{})}
+	g.conf = &bldr_project.ProjectConfig{Id: "graph", Manifests: make(map[string]*bldr_project.ManifestConfig)}
+	for name, text := range files {
+		g.conf.Manifests[name] = makeJSManifestConfig(t, nil)
+		g.write(name, text)
+	}
+
+	// Open the World that keeps the results.
+	log := logrus.New()
+	log.SetLevel(logrus.PanicLevel)
+	var err error
+	g.tb, err = testbed.BuildTestbed(t.Context(), logrus.NewEntry(log))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(g.tb.Release)
+	g.conf.Remotes = map[string]*bldr_project.RemoteConfig{graphRemote: {
+		EngineId: g.tb.GetWorldEngineID(), ObjectKey: g.tb.GetPluginHostObjKey(), PeerId: g.tb.GetVolume().GetPeerID().String(),
+	}}
+	g.tb.AddFactory(manifest_builder_controller.NewFactory(g.tb.GetBus()))
+	g.tb.AddFactory(bus.NewBusControllerFactory(
+		g.tb.GetBus(), js_compiler.ConfigID, js_compiler.ConfigID,
+		controller.MustParseVersion("0.0.1"), "test graph builder",
+		func() *js_compiler.Config { return &js_compiler.Config{} },
+		func(base *bus.BusController[*js_compiler.Config]) (*graphBuilder, error) {
+			return &graphBuilder{BusController: base, g: g}, nil
+		},
+	))
+	return g
+}
+
+// start runs a new project controller on the World.
+func (g *graphProject) start(watch bool) {
+	g.t.Helper()
+	conf := NewConfig(g.source, g.source, g.conf, watch, false)
+	conf.FetchManifestRemote = graphRemote
+	g.ctrl = NewController(g.tb.GetLogger(), g.tb.GetBus(), conf)
+	stop, err := g.tb.AddController(g.t.Context(), g.ctrl, nil)
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	g.stop = sync.OnceFunc(stop)
+	g.t.Cleanup(g.stop)
+}
+
+// write replaces the file of a manifest in one step.
+func (g *graphProject) write(name, text string) {
+	g.t.Helper()
+	tmp := filepath.Join(g.t.TempDir(), name)
+	if err := os.WriteFile(tmp, []byte(text), 0o644); err != nil {
+		g.t.Fatal(err)
+	}
+	settled := time.Now().Add(-time.Minute)
+	if err := os.Chtimes(tmp, settled, settled); err != nil {
+		g.t.Fatal(err)
+	}
+	if err := os.Rename(tmp, filepath.Join(g.source, name+".txt")); err != nil {
+		g.t.Fatal(err)
+	}
+}
+
+// read returns the words of a manifest's file, and the files it and all of its
+// dependencies are built from.
+func (g *graphProject) read(name string) (words, files []string, err error) {
+	data, err := os.ReadFile(filepath.Join(g.source, name+".txt"))
+	if err != nil {
+		return nil, nil, err
+	}
+	words, files = strings.Fields(string(data)), []string{name + ".txt"}
+	for _, dep := range words[1:] {
+		_, depFiles, err := g.read(dep)
+		if err != nil {
+			return nil, nil, err
+		}
+		files = append(files, depFiles...)
+	}
+	slices.Sort(files)
+	return words, slices.Compact(files), nil
+}
+
+// record appends to the log.
+func (g *graphProject) record(event string) {
+	g.mtx.Lock()
+	g.log = append(g.log, event)
+	g.mtx.Unlock()
+}
+
+// takeLog returns the log and clears it.
+func (g *graphProject) takeLog() []string {
+	g.mtx.Lock()
+	defer g.mtx.Unlock()
+	log := g.log
+	g.log = nil
+	return log
+}
+
+// holdNext makes the next build of name wait until it is canceled, and returns
+// a channel that closes once it waits.
+func (g *graphProject) holdNext(name string) <-chan struct{} {
+	held := make(chan struct{})
+	g.mtx.Lock()
+	g.hold[name] = held
+	g.mtx.Unlock()
+	return held
+}
+
+// builderConf names a build of one manifest.
+func (g *graphProject) builderConf(name string) *ManifestBuilderConfig {
+	return NewManifestBuilderConfig(name, string(bldr_manifest.BuildType_DEV), graphPlatform, graphRemote)
+}
+
+// waitReleased waits until no build and no remote is retained.
+func (g *graphProject) waitReleased() {
+	g.t.Helper()
+	for range 500 {
+		if len(g.ctrl.manifestBuilders.GetKeys()) == 0 && len(g.ctrl.remotes.GetKeys()) == 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	g.t.Fatalf("still retained: %d builds, remotes %v", len(g.ctrl.manifestBuilders.GetKeys()), g.ctrl.remotes.GetKeys())
+}
+
+// graphBuilder builds the manifests of a graphProject.
+type graphBuilder struct {
+	*bus.BusController[*js_compiler.Config]
+	g *graphProject
+}
+
+// Execute does nothing.
+func (b *graphBuilder) Execute(context.Context) error { return nil }
+
+// SupportsStartupManifestCache allows reusing results.
+func (b *graphBuilder) SupportsStartupManifestCache() bool { return true }
+
+// GetSupportedPlatforms supports every platform.
+func (b *graphBuilder) GetSupportedPlatforms() []string { return nil }
+
+// BuildManifest resolves the dependencies, then commits a manifest that says
+// what it was built from.
+func (b *graphBuilder) BuildManifest(
+	ctx context.Context,
+	args *bldr_manifest_builder.BuildManifestArgs,
+	_ bldr_manifest_builder.BuildManifestHost,
+) (_ *bldr_manifest_builder.BuilderResult, err error) {
+	// Record the start and the end.
+	conf := args.GetBuilderConfig()
+	meta := conf.GetManifestMeta().CloneVT()
+	name := meta.GetManifestId()
+	b.g.record("start " + name)
+	defer func() {
+		switch {
+		case ctx.Err() != nil:
+			b.g.record("canceled " + name)
+		case err != nil:
+			b.g.record("failed " + name)
+		default:
+			b.g.record("built " + name)
+		}
+	}()
+
+	// Wait if the test holds this build.
+	b.g.mtx.Lock()
+	held := b.g.hold[name]
+	delete(b.g.hold, name)
+	b.g.mtx.Unlock()
+	if held != nil {
+		close(held)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+
+	// Read the content and resolve the dependencies in parallel.
+	words, inputs, err := b.g.read(name)
+	if err != nil {
+		return nil, err
+	}
+	deps := make([]error, len(words))
+	var wg sync.WaitGroup
+	for i, dep := range words[1:] {
+		wg.Go(func() {
+			_, deps[i] = bldr_manifest_pack.ResolveManifestTuple(ctx, b.g.tb.GetBus(), &bldr_manifest_pack.ManifestTuple{
+				ManifestId: dep, PlatformId: meta.GetPlatformId(), ObjectKey: dep, LinkObjectKeys: []string{name},
+			}, meta.GetBuildType())
+		})
+	}
+	wg.Wait()
+	for _, err := range deps {
+		if err != nil {
+			return nil, err
+		}
+	}
+	if words[0] == "broken" {
+		return nil, errors.Errorf("%s is broken", name)
+	}
+
+	// Commit the manifest with an entrypoint named after the content.
+	distDir := filepath.Join(conf.GetWorkingPath(), "dist")
+	if err := os.MkdirAll(distDir, 0o755); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(distDir, words[0]), nil, 0o755); err != nil {
+		return nil, err
+	}
+	manifest, ref, err := conf.CommitManifestWithPaths(ctx, b.GetLogger(), b.g.tb.GetWorldState(), meta, words[0], distDir, "")
+	if err != nil {
+		return nil, err
+	}
+
+	// Only this manifest's own file wakes a watching build. The files of what it
+	// was built from count when its result is reused.
+	files := bldr_manifest_builder.NewInputManifest(inputs, nil)
+	for _, file := range files.GetFiles() {
+		file.StartupOnly = file.GetPath() != name+".txt"
+	}
+	return bldr_manifest_builder.NewBuilderResult(manifest, ref, files), nil
+}
+
+// diamond is an app over two libraries that share a base.
+func diamond() map[string]string {
+	return map[string]string{"app": "app1 left right", "left": "left1 base", "right": "right1 base", "base": "base1"}
+}
+
+// counts counts each event of the log.
+func counts(log []string) map[string]int {
+	out := make(map[string]int)
+	for _, event := range log {
+		out[event]++
+	}
+	return out
+}
+
+// built is what one observer of a build got.
+type built struct {
+	refs    []*bldr_manifest.ManifestRef
+	release func()
+	err     error
+}
+
+// build builds and retains the named manifests for one observer.
+func (g *graphProject) build(ctx context.Context, names ...string) <-chan built {
+	out := make(chan built, 1)
+	confs := make([]*ManifestBuilderConfig, len(names))
+	for i, name := range names {
+		confs[i] = g.builderConf(name)
+	}
+	go func() {
+		refs, _, release, err := g.ctrl.BuildAndRetainManifestBuilderConfigs(ctx, confs)
+		out <- built{refs, release, err}
+	}()
+	return out
+}
+
+// wait returns what the observer got, and fails if it still waits.
+func (g *graphProject) wait(out <-chan built) built {
+	g.t.Helper()
+	select {
+	case got := <-out:
+		return got
+	case <-time.After(10 * time.Second):
+		g.t.Fatalf("the observer still waits: %v", g.takeLog())
+		return built{}
+	}
+}
+
+// TestDiamondBuildsOnce builds a target with a diamond dependency for two
+// observers. The shared base builds once and before what needs it, and the last
+// observer to leave releases every build, also after an error, a cancel, or the
+// end of the controller.
+func TestDiamondBuildsOnce(t *testing.T) {
+	g := newGraphProject(t, diamond())
+	g.start(false)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	// Build for both observers.
+	one, two := g.wait(g.build(ctx, "app")), g.wait(g.build(ctx, "base", "app"))
+	if one.err != nil || two.err != nil {
+		t.Fatalf("%+v", one.err)
+	}
+	if !one.refs[0].EqualVT(two.refs[1]) || two.refs[0].GetMeta().GetManifestId() != "base" {
+		t.Fatalf("observers got %v and %v", one.refs, two.refs)
+	}
+
+	// Check the order.
+	log := g.takeLog()
+	for name := range diamond() {
+		if n := counts(log)["start "+name]; n != 1 {
+			t.Errorf("%s built %d times: %v", name, n, log)
+		}
+	}
+	for _, order := range [][2]string{{"base", "left"}, {"base", "right"}, {"left", "app"}, {"right", "app"}} {
+		if slices.Index(log, "built "+order[0]) > slices.Index(log, "built "+order[1]) {
+			t.Errorf("%s ended after %s: %v", order[0], order[1], log)
+		}
+	}
+	one.release()
+	if n := len(g.ctrl.manifestBuilders.GetKeys()); n == 0 {
+		t.Error("the first observer released the builds of the second")
+	}
+	two.release()
+	g.waitReleased()
+
+	// Fail the base for both observers.
+	g.write("base", "broken")
+	oneCh, twoCh := g.build(ctx, "app"), g.build(ctx, "app")
+	for _, got := range []built{g.wait(oneCh), g.wait(twoCh)} {
+		if got.err == nil || !strings.Contains(got.err.Error(), "base is broken") {
+			t.Errorf("error = %v, want the broken base", got.err)
+		}
+	}
+	g.waitReleased()
+
+	// Cancel one observer while the base builds, then the other.
+	g.write("base", "base2")
+	held := g.holdNext("base")
+	oneCtx, oneCancel := context.WithCancel(ctx)
+	twoCtx, twoCancel := context.WithCancel(ctx)
+	oneCh, twoCh = g.build(oneCtx, "app"), g.build(twoCtx, "app")
+	<-held
+	oneCancel()
+	if got := g.wait(oneCh); got.err != context.Canceled {
+		t.Errorf("canceled observer got %v", got.err)
+	}
+	if n := len(g.ctrl.manifestBuilders.GetKeys()); n == 0 {
+		t.Error("the canceled observer released the builds of the other")
+	}
+	twoCancel()
+	if got := g.wait(twoCh); got.err != context.Canceled {
+		t.Errorf("canceled observer got %v", got.err)
+	}
+	g.waitReleased()
+}
+
+// TestWaitingBuildsEnd ends builds before they reach their builder. Every
+// observer must get the error instead of waiting on.
+func TestWaitingBuildsEnd(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		end        func(g *graphProject) *ManifestBuilderConfig
+	}{
+		{"cycle", "cycle", func(g *graphProject) *ManifestBuilderConfig {
+			g.conf.Manifests["left"] = makeJSManifestConfig(t, []*bldr_web_bundler.WebPkgRefConfig{{Id: "@pkg/left"}, {Id: "@pkg/right", Exclude: true}})
+			g.conf.Manifests["right"] = makeJSManifestConfig(t, []*bldr_web_bundler.WebPkgRefConfig{{Id: "@pkg/right"}, {Id: "@pkg/left", Exclude: true}})
+			return g.builderConf("left")
+		}},
+		{"platform", "does not support platform", func(g *graphProject) *ManifestBuilderConfig {
+			g.conf.Manifests["left"].PlatformIds = []string{"web/js/wasm"}
+			return g.builderConf("left")
+		}},
+		{"closed", errControllerClosed.Error(), func(g *graphProject) *ManifestBuilderConfig {
+			held := g.holdNext("base")
+			go func() { <-held; g.stop() }()
+			return g.builderConf("left")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newGraphProject(t, diamond())
+			conf := tc.end(g)
+			g.start(false)
+			var refs []*ManifestBuilderRef
+			for range 2 {
+				ref, err := g.ctrl.AddManifestBuilderRef(conf)
+				if err != nil {
+					t.Fatal(err)
+				}
+				refs = append(refs, ref)
+			}
+			for _, ref := range refs {
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				_, err := ref.GetResultPromiseContainer().Await(ctx)
+				if ctx.Err() != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Errorf("observer got %v, want %q", err, tc.want)
+				}
+				cancel()
+				ref.Release()
+			}
+			g.waitReleased()
+		})
+	}
+}

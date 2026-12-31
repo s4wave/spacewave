@@ -229,8 +229,17 @@ func (t *manifestBuilderTracker) SetManifestBuilderLifecycleStatus(
 	t.storeManifestBuilderStatus(next)
 }
 
-// execute executes the tracker.
-func (t *manifestBuilderTracker) execute(ctx context.Context) error {
+// execute executes the tracker. A failure before or beside the builder's own
+// results resolves the result promise too, so no observer waits on.
+func (t *manifestBuilderTracker) execute(ctx context.Context) (rerr error) {
+	// Publish an error the builder did not deliver.
+	var buildErr error
+	defer func() {
+		if rerr != nil && rerr != buildErr && ctx.Err() == nil {
+			t.resultPromiseCtr.SetResult(nil, rerr)
+		}
+	}()
+
 	// Reset the result promise and mark the tracker as resolving the remote.
 	t.resultPromiseCtr.SetPromise(nil)
 	t.setManifestBuilderStatus(ManifestBuilderStatusStateRunning, "resolving remote", nil)
@@ -444,7 +453,6 @@ func (t *manifestBuilderTracker) execute(ctx context.Context) error {
 	// failure.
 	t.setManifestBuilderStatus(ManifestBuilderStatusStateRunning, "starting builder controller", nil)
 	watch := ctrlConf.GetWatch()
-	var buildErr error
 	err = manifest_builder_controller.FollowBuilder(
 		ctx,
 		t.bus,
@@ -474,7 +482,6 @@ func (t *manifestBuilderTracker) execute(ctx context.Context) error {
 	}
 	if err != nil && err != buildErr {
 		t.setManifestBuilderStatus(ManifestBuilderStatusStateError, "start builder controller", err)
-		t.resultPromiseCtr.SetResult(nil, err)
 	}
 	return err
 }

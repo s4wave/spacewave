@@ -13,6 +13,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/directive"
 	directive_controller "github.com/aperturerobotics/controllerbus/directive/controller"
 	"github.com/aperturerobotics/util/keyed"
+	"github.com/aperturerobotics/util/promise"
 	plugin_host_scheduler "github.com/s4wave/spacewave/bldr/plugin/host/scheduler"
 	bldr_project "github.com/s4wave/spacewave/bldr/project"
 	"github.com/sirupsen/logrus"
@@ -37,7 +38,7 @@ func TestCloseJoinsPostExecuteTrackerWork(t *testing.T) {
 			<-release
 			close(stopped)
 			return nil
-		}), &manifestBuilderTracker{}
+		}), &manifestBuilderTracker{resultPromiseCtr: promise.NewPromiseContainer[*ManifestBuilderResult]()}
 	})
 	ctrl.manifestBuilders.SetContext(context.Background(), true)
 	ctrl.manifestBuilders.AddKeyRef("post-execute")
@@ -132,7 +133,7 @@ func TestStartupRejectsAfterCloseBegins(t *testing.T) {
 			<-release
 			close(stopped)
 			return nil
-		}), &manifestBuilderTracker{}
+		}), &manifestBuilderTracker{resultPromiseCtr: promise.NewPromiseContainer[*ManifestBuilderResult]()}
 	})
 	ctrl.manifestBuilders.SetContext(context.Background(), true)
 	ctrl.manifestBuilders.AddKeyRef("startup-close-barrier")
