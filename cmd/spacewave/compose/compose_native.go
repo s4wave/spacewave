@@ -16,6 +16,7 @@ import (
 	"github.com/s4wave/spacewave/core/checkoutroot"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
 	oshost_controller "github.com/s4wave/spacewave/core/oshost/controller"
+	core_paper "github.com/s4wave/spacewave/core/paper"
 	core_poserecorder "github.com/s4wave/spacewave/core/poserecorder"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
@@ -96,6 +97,7 @@ func composeNative(composition *compose.Composition) {
 			return display.NewFactoryWithVirtualSessions(b, virtualDisplaySessions)
 		},
 		func(b bus.Bus) controller.Factory { return terminal_remoteshell.NewFactory(b) },
+		func(b bus.Bus) controller.Factory { return core_paper.NewFactory(b) },
 		func(b bus.Bus) controller.Factory { return terminal_sshdelegate.NewFactory(b) },
 		func(b bus.Bus) controller.Factory { return space_world_replica_controller.NewFactory(b) },
 		func(b bus.Bus) controller.Factory { return core_tagdetector.NewFactory(b) },

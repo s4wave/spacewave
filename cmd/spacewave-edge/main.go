@@ -32,6 +32,7 @@ import (
 	device_flowgraph "github.com/s4wave/spacewave/core/device/flowgraph"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
 	device_reclaim "github.com/s4wave/spacewave/core/device/reclaim"
+	core_paper "github.com/s4wave/spacewave/core/paper"
 	"github.com/s4wave/spacewave/core/provider"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	"github.com/s4wave/spacewave/core/session"
@@ -172,6 +173,7 @@ func runEdge(ctx context.Context, le *logrus.Entry, cfg edgeConfig) error {
 			return camera.NewFactory(sb, camera.WithKeyMounter(track_spacekeys.MountSpace))
 		},
 		func(sb bus.Bus) controller.Factory { return terminal_remoteshell.NewFactory(sb) },
+		func(sb bus.Bus) controller.Factory { return core_paper.NewFactory(sb) },
 		func(_ bus.Bus) controller.Factory { return os_system_controller.NewFactory(b) },
 	)}
 	sr.AddFactory(provider_local.NewFactory(b, sessionOpts...))
