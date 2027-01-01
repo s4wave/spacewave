@@ -9,6 +9,7 @@ import (
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block/quad"
+	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/world"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 )
@@ -49,6 +50,10 @@ type WorldRuntimeAdmission struct {
 	mtx sync.Mutex
 	// workerLocks serialize capacity mutations per Worker object key.
 	workerLocks map[string]*sync.Mutex
+	// renewSkips holds, per Worker and reservation object key, the root of the
+	// last record that RenewWorkerReservations read and had no lease to renew
+	// in. A root names immutable content, so the same root has none again.
+	renewSkips map[string]map[string]*bucket.ObjectRef
 }
 
 // NewWorldRuntimeAdmission constructs a world-backed RuntimeAdmission.
@@ -68,6 +73,7 @@ func NewWorldRuntimeAdmission(eng world.Engine, stopper RuntimeStopper, lease, o
 		ownerLease:  ownerLease,
 		now:         time.Now,
 		workerLocks: make(map[string]*sync.Mutex),
+		renewSkips:  make(map[string]map[string]*bucket.ObjectRef),
 	}
 }
 
@@ -926,31 +932,102 @@ func (a *WorldRuntimeAdmission) RenewLease(ctx context.Context, ref WorkerClaimR
 // RenewWorkerReservations extends live runtime leases held by the Worker.
 // Standing grants follow their placement edge and require no lease renewal.
 // The durable reservation records supply the renewal set after controller
-// exits, policy transitions, and Worker restarts.
+// exits, policy transitions, and Worker restarts. Each call lists the root of
+// every reservation in the World, and reads the body only of this Worker's live
+// runtimes and of records that changed since the last call. Released and other
+// Workers' records stay in the World and may be held only by a peer, so reading
+// each body on every call would fetch it from that peer every time.
 func (a *WorldRuntimeAdmission) RenewWorkerReservations(ctx context.Context, workerObjectKey string, ref WorkerClaimRef) error {
 	// Discover leased runtimes after controller exits and Worker restarts.
-	keys, err := a.listReservationKeys(ctx)
+	roots, err := a.listReservationRoots(ctx)
 	if err != nil {
 		return err
 	}
 
 	// Renew this Worker's runtime leases, whatever state other Workers' records
 	// are in. Standing grants follow their placement edge instead.
-	for _, key := range keys {
-		res, owned, err := a.lookupReservationForWorker(ctx, key, workerObjectKey)
+	for _, listed := range roots {
+		if a.skipsRenewal(workerObjectKey, listed) {
+			continue
+		}
+		res, owned, root, err := a.lookupReservationAtRoot(ctx, listed.ObjectKey, workerObjectKey)
 		if err != nil {
 			return err
 		}
 		if !owned || !res.State.Live() || res.GetPlacement().SizeVT() != 0 {
+			a.skipRenewal(workerObjectKey, root)
 			continue
 		}
-		if _, err := a.RenewLease(ctx, ref, key); err != nil && !errors.Is(err, ErrReservationTerminal) {
+		if _, err := a.RenewLease(ctx, ref, listed.ObjectKey); err != nil && !errors.Is(err, ErrReservationTerminal) {
 			return err
 		}
 	}
 	return nil
 }
 
+// skipsRenewal reports whether the last renewal scan for the Worker found no
+// lease to renew in the record at root.
+func (a *WorldRuntimeAdmission) skipsRenewal(workerObjectKey string, root *world.ObjectRootRef) bool {
+	a.mtx.Lock()
+	defer a.mtx.Unlock()
+	seen, ok := a.renewSkips[workerObjectKey][root.ObjectKey]
+	return ok && root.Exists && seen.EqualsRef(root.RootRef)
+}
+
+// skipRenewal records that the record at root has no lease of the Worker to
+// renew, in place of the reservation's earlier root. It records nothing for a
+// reservation that no longer exists.
+func (a *WorldRuntimeAdmission) skipRenewal(workerObjectKey string, root *world.ObjectRootRef) {
+	// Leave out a deleted reservation.
+	if !root.Exists {
+		return
+	}
+
+	// Record the root under the Worker.
+	a.mtx.Lock()
+	defer a.mtx.Unlock()
+	skips := a.renewSkips[workerObjectKey]
+	if skips == nil {
+		skips = make(map[string]*bucket.ObjectRef)
+		a.renewSkips[workerObjectKey] = skips
+	}
+	skips[root.ObjectKey] = root.RootRef.Clone()
+}
+
+// listReservationRoots lists the root of every persisted reservation, without
+// reading a reservation body.
+func (a *WorldRuntimeAdmission) listReservationRoots(ctx context.Context) ([]*world.ObjectRootRef, error) {
+	var roots []*world.ObjectRootRef
+	err := a.withTx(ctx, false, func(ctx context.Context, ws world.WorldState) error {
+		keys, err := listReservationKeys(ctx, ws)
+		if err != nil {
+			return err
+		}
+		roots, err = world.GetObjectRootRefsBatch(ctx, ws, keys)
+		return err
+	})
+	return roots, err
+}
+
+// lookupReservationAtRoot is lookupReservationForWorker that also returns the
+// root the record was read at, both from one transaction.
+func (a *WorldRuntimeAdmission) lookupReservationAtRoot(
+	ctx context.Context,
+	reservationObjectKey, workerObjectKey string,
+) (res *Reservation, owned bool, root *world.ObjectRootRef, err error) {
+	err = a.withTx(ctx, false, func(ctx context.Context, ws world.WorldState) error {
+		var err error
+		if root, err = world.GetObjectRoot(ctx, ws, reservationObjectKey); err != nil {
+			return err
+		}
+		res, owned, err = lookupReservationForWorker(ctx, ws, reservationObjectKey, workerObjectKey)
+		return err
+	})
+	return res, owned, root, err
+}
+
+// lookupReservationForWorker runs the package's lookupReservationForWorker in
+// its own read transaction.
 func (a *WorldRuntimeAdmission) lookupReservationForWorker(
 	ctx context.Context,
 	reservationObjectKey, workerObjectKey string,

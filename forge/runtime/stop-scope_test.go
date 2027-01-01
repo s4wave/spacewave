@@ -3,6 +3,7 @@ package forge_runtime
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -225,5 +226,97 @@ func TestRenewWorkerReservationsIgnoresOtherWorkersCorruptRecords(t *testing.T) 
 	plantReservationBody(t, ctx, eng, "exec/a2", `{"workerObjectKey":"worker/a","leaseExpiresAt":"never"}`)
 	if err := admission.RenewWorkerReservations(ctx, "worker/a", selfRef); err == nil {
 		t.Fatal("renewal ignored this Worker's own corrupt reservation")
+	}
+}
+
+// bodyReadEngine counts the object bodies read through its transactions.
+type bodyReadEngine struct {
+	world.Engine
+	// reads counts the reads of World storage, one per object body.
+	reads atomic.Int64
+}
+
+// NewTransaction opens a transaction whose body reads count.
+func (e *bodyReadEngine) NewTransaction(ctx context.Context, write bool) (world.Tx, error) {
+	tx, err := e.Engine.NewTransaction(ctx, write)
+	if err != nil {
+		return nil, err
+	}
+	return &bodyReadTx{Tx: tx, reads: &e.reads}, nil
+}
+
+// bodyReadTx counts the object bodies read through one transaction.
+type bodyReadTx struct {
+	world.Tx
+	// reads is the engine's counter.
+	reads *atomic.Int64
+}
+
+// AccessWorldState counts the read and passes it on.
+func (t *bodyReadTx) AccessWorldState(ctx context.Context, ref *bucket.ObjectRef, cb func(*bucket_lookup.Cursor) error) error {
+	t.reads.Add(1)
+	return t.Tx.AccessWorldState(ctx, ref, cb)
+}
+
+// TestRenewWorkerReservationsReadsUnchangedRecordsOnce checks that renewal
+// reads the body of a record with no lease to renew only once, and reads it
+// again once the record changes to hold one.
+func TestRenewWorkerReservationsReadsUnchangedRecordsOnce(t *testing.T) {
+	// Claim a Worker through an engine that counts body reads.
+	ctx, base, _ := newTestbed(t)
+	eng := &bodyReadEngine{Engine: base}
+	admission := NewWorldRuntimeAdmission(eng, newTestStopper(), time.Minute, time.Hour)
+	claimed, err := admission.ClaimWorkerCapacity(ctx, "worker/a", selfRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admission.ObserveWorker(ctx, "worker/a", selfRef, claimed.OwnerEpoch, 4_000, 4<<30, []string{"docker"}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Leave one released record of this Worker, one record of another Worker
+	// and one that does not decode.
+	released, err := admission.Reserve(ctx, "worker/a", "exec/a1", testRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admission.StopAndRelease(ctx, selfRef, claimed.OwnerEpoch, released.ObjectKey(), released.Generation); err != nil {
+		t.Fatal(err)
+	}
+	plantReservationBody(t, ctx, base, "exec/b1", `{"workerObjectKey":"worker/b","state":2}`)
+	plantReservationBody(t, ctx, base, "exec/corrupt", "not a reservation")
+
+	// The first renewal reads each body, and the next reads none.
+	for pass, want := range []int64{3, 0} {
+		eng.reads.Store(0)
+		if err := admission.RenewWorkerReservations(ctx, "worker/a", selfRef); err != nil {
+			t.Fatal(err)
+		}
+		if got := eng.reads.Load(); got != want {
+			t.Fatalf("renewal %d read %d bodies, want %d", pass, got, want)
+		}
+	}
+
+	// Reserve again under the released record's key. Renewal extends the lease
+	// of the new generation.
+	before, err := admission.Reserve(ctx, "worker/a", "exec/a1", testRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.ObjectKey() != released.ObjectKey() {
+		t.Fatalf("reserved %s, want the released record %s", before.ObjectKey(), released.ObjectKey())
+	}
+	for range 2 {
+		if err := admission.RenewWorkerReservations(ctx, "worker/a", selfRef); err != nil {
+			t.Fatal(err)
+		}
+		after, err := admission.LookupReservation(ctx, before.ObjectKey())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !after.LeaseExpiresAt.AsTime().After(before.LeaseExpiresAt.AsTime()) {
+			t.Fatalf("lease expires at %v after renewal, want later than %v", after.LeaseExpiresAt.AsTime(), before.LeaseExpiresAt.AsTime())
+		}
+		before = after
 	}
 }
