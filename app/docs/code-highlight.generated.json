@@ -228,5 +228,10 @@
     "lang": "sh",
     "code": "git -c lfs.standalonetransferagent= lfs fetch --all origin\ngit lfs push --all origin",
     "html": "<pre class=\"cv-code\" style=\"background-color:#222222;color:#f7f1ff\" tabindex=\"0\"><code><span class=\"cv-code-line\">git -c lfs.standalonetransferagent= lfs fetch --all origin</span>\n<span class=\"cv-code-line\">git lfs push --all origin</span></code></pre>"
+  },
+  {
+    "lang": "sh",
+    "code": "spacewave printer find --device \"Studio Mac\"\nspacewave printer add --device \"Studio Mac\" \"Office printer\"\nspacewave printer print --pages 1-2,5 --duplex report.pdf\nspacewave scanner scan -o signed.pdf",
+    "html": "<pre class=\"cv-code\" style=\"background-color:#222222;color:#f7f1ff\" tabindex=\"0\"><code><span class=\"cv-code-line\">spacewave printer find --device <span style=\"color:#fce566\">\"Studio Mac\"</span></span>\n<span class=\"cv-code-line\">spacewave printer add --device <span style=\"color:#fce566\">\"Studio Mac\"</span> <span style=\"color:#fce566\">\"Office printer\"</span></span>\n<span class=\"cv-code-line\">spacewave printer print --pages <span style=\"color:#948ae3;font-weight:700\">1</span>-<span style=\"color:#948ae3;font-weight:700\">2</span>,<span style=\"color:#948ae3;font-weight:700\">5</span> --duplex report.pdf</span>\n<span class=\"cv-code-line\">spacewave scanner scan -o signed.pdf</span></code></pre>"
   }
 ]
