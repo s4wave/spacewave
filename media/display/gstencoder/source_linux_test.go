@@ -39,13 +39,14 @@ func TestSourceGPU(t *testing.T) {
 	checkIDR(t, format, frame)
 	first := time.Now()
 
-	// Request mid-GOP IDRs and require the very next picture to carry each one.
+	// Request mid-GOP IDRs. Deltas already on their way may come before each one.
 	var maxLatency time.Duration
+	var requested time.Time
+	answered := 0
 	for i := range 299 {
 		// Ask for an IDR often enough to avoid the encoder's own GOP boundary.
-		request := i%60 == 10
-		requested := time.Now()
-		if request {
+		if i%60 == 10 {
+			requested = time.Now()
 			source.RequestKeyframe()
 		}
 
@@ -54,16 +55,21 @@ func TestSourceGPU(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if request {
-			maxLatency = max(maxLatency, time.Since(requested))
-			checkIDR(t, format, frame)
+		if !frame.GetKeyframe() {
 			continue
 		}
-		if frame.GetKeyframe() {
+		if requested.IsZero() {
 			t.Fatalf("unexpected keyframe at picture %d", i+1)
 		}
+		checkIDR(t, format, frame)
+		maxLatency = max(maxLatency, time.Since(requested))
+		requested = time.Time{}
+		answered++
 	}
-	t.Logf("1920x1080: %.2f frames/s, 5 requests, maximum next-picture IDR latency %s",
+	if answered != 5 {
+		t.Fatalf("the encoder answered %d of 5 keyframe requests", answered)
+	}
+	t.Logf("1920x1080: %.2f frames/s, 5 requests, maximum IDR latency %s",
 		299/time.Since(first).Seconds(), maxLatency)
 
 	// Cancel the frame read and require the process to exit normally.
@@ -159,7 +165,8 @@ func checkPictureWire(t *testing.T) {
 	}
 }
 
-// checkSourceQueuedDelta checks that the next delivered picture is an IDR.
+// checkSourceQueuedDelta checks that one viewer's request for a keyframe costs
+// the others no picture.
 func checkSourceQueuedDelta(t *testing.T) {
 	// Buffer a delta that the helper wrote before it could receive the request.
 	t.Helper()
@@ -179,14 +186,21 @@ func checkSourceQueuedDelta(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Exercise the actual source reader, including the request issued after the delta.
+	// Exercise the actual source reader, with a request issued after the delta.
 	ctx, stop := context.WithCancelCause(t.Context())
 	defer stop(nil)
 	source := &Source{ctx: ctx, stop: stop, keyframe: make(chan struct{}, 1), pictures: input}
 	source.RequestKeyframe()
-	_, frame, err := source.ReadFrame(t.Context())
-	if err != nil || !frame.GetKeyframe() || !bytes.Equal(frame.GetData(), []byte{2}) {
-		t.Fatalf("requested IDR returned frame %v and error %v", frame, err)
+	for _, want := range []byte{1, 2} {
+		_, frame, err := source.ReadFrame(t.Context())
+		if err != nil || !bytes.Equal(frame.GetData(), []byte{want}) {
+			t.Fatalf("picture %d returned frame %v and error %v", want, frame, err)
+		}
+	}
+
+	// The IDR answers the request, so that the next one reaches the encoder.
+	if source.keyRequested {
+		t.Fatal("the delivered IDR left its request open")
 	}
 }
 

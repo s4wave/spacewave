@@ -42,8 +42,8 @@ type Source struct {
 
 	// mtx orders keyframe requests against the reader's delivery of pictures.
 	mtx sync.Mutex
-	// waitingIDR drops older deltas until an independently decodable picture arrives.
-	waitingIDR bool
+	// keyRequested records that the encoder owes a keyframe.
+	keyRequested bool
 }
 
 // OpenSource starts a test-pattern encoder and binds it to ctx.
@@ -123,35 +123,29 @@ func (s *Source) ReadFrame(ctx context.Context) (*frametrack.PictureFormat, *tra
 		s.bindReader(ctx, done)
 	}
 
-	// Skip queued deltas when a viewer is waiting to start a new group.
-	for {
-		// Report deliberate shutdown or the encoder's terminal failure.
-		format, frame, err := readPicture(s.pictures, &s.prefix)
-		if ctx.Err() != nil {
-			cause := context.Cause(ctx)
-			s.stop(cause)
-			return nil, nil, cause
-		}
-		if cause := context.Cause(s.ctx); cause != nil && cause != ErrEncoderFailed {
-			return nil, nil, cause
-		}
-		if err != nil {
-			s.stop(ErrEncoderFailed)
-			_, exitErr := s.exited.Await(context.Background())
-			return nil, nil, errors.Join(ErrEncoderFailed, err, exitErr)
-		}
-
-		// Do not let buffered deltas enter the track after a keyframe request.
-		s.mtx.Lock()
-		if frame.GetKeyframe() {
-			s.waitingIDR = false
-		}
-		deliver := !s.waitingIDR
-		s.mtx.Unlock()
-		if deliver {
-			return format, frame, nil
-		}
+	// Report deliberate shutdown or the encoder's terminal failure.
+	format, frame, err := readPicture(s.pictures, &s.prefix)
+	if ctx.Err() != nil {
+		cause := context.Cause(ctx)
+		s.stop(cause)
+		return nil, nil, cause
 	}
+	if cause := context.Cause(s.ctx); cause != nil && cause != ErrEncoderFailed {
+		return nil, nil, cause
+	}
+	if err != nil {
+		s.stop(ErrEncoderFailed)
+		_, exitErr := s.exited.Await(context.Background())
+		return nil, nil, errors.Join(ErrEncoderFailed, err, exitErr)
+	}
+
+	// Any keyframe answers an open request.
+	if frame.GetKeyframe() {
+		s.mtx.Lock()
+		s.keyRequested = false
+		s.mtx.Unlock()
+	}
+	return format, frame, nil
 }
 
 // bindReader replaces the cancellation registration when the reader changes context.
@@ -169,15 +163,16 @@ func (s *Source) bindReader(ctx context.Context, done <-chan struct{}) {
 	}
 }
 
-// RequestKeyframe schedules an IDR without waiting for the encoder.
+// RequestKeyframe schedules an IDR without waiting for the encoder. Deltas go on
+// until it arrives, for the viewers that can still decode them.
 func (s *Source) RequestKeyframe() {
-	// Coalesce requests until the track can start its next group.
+	// Coalesce requests until the encoder answers with a keyframe.
 	s.mtx.Lock()
 	defer s.mtx.Unlock()
-	if s.waitingIDR {
+	if s.keyRequested {
 		return
 	}
-	s.waitingIDR = true
+	s.keyRequested = true
 	select {
 	case s.keyframe <- struct{}{}:
 	default:

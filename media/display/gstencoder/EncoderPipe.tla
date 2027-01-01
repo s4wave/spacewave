@@ -35,17 +35,11 @@ Encode ==
   /\ picture' = IF request = "armed" THEN "IDR" ELSE "delta"
   /\ UNCHANGED <<state, request, stalled>>
 
+\* A delta goes to the viewers also while a keyframe is on request. The track
+\* holds it back from those that cannot decode it.
 ReadDelta ==
   /\ state = "running"
   /\ picture = "delta"
-  /\ request = "none"
-  /\ picture' = "none"
-  /\ UNCHANGED <<state, request, stalled>>
-
-SkipDelta ==
-  /\ state = "running"
-  /\ picture = "delta"
-  /\ request # "none"
   /\ picture' = "none"
   /\ UNCHANGED <<state, request, stalled>>
 
@@ -99,7 +93,7 @@ Done ==
   /\ state = "reaped"
   /\ UNCHANGED vars
 
-Next == Configure \/ Request \/ Deliver \/ Encode \/ ReadDelta \/ SkipDelta \/ ReadIDR
+Next == Configure \/ Request \/ Deliver \/ Encode \/ ReadDelta \/ ReadIDR
         \/ Cancel \/ Stall \/ FinishStop \/ Crash \/ Reap \/ Done
 Spec == Init /\ [][Next]_vars /\ WF_vars(FinishStop) /\ WF_vars(Reap)
 
