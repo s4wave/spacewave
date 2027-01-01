@@ -23,6 +23,11 @@ type Track struct {
 	senders []*Sender
 	// stopped records that Run has ended and no new viewers can join.
 	stopped bool
+
+	// demandMtx orders the calls that tell the source about its demand.
+	demandMtx sync.Mutex
+	// active is the demand last given to the source.
+	active bool
 }
 
 // NewTrack takes ownership of a source. Run serves and closes it.
@@ -58,32 +63,42 @@ func (t *Track) Subscribe(
 		_ = sender.Close()
 		return nil, io.EOF
 	}
-	wasEmpty := len(t.senders) == 0
 	t.senders = append(slices.Clone(t.senders), sender)
 	t.mtx.Unlock()
-	if wasEmpty {
-		if demand, ok := t.source.(DemandAwareSource); ok {
-			demand.SetActive(true)
-		}
-	}
+	t.updateDemand()
 
 	// Remove the sender on either explicit release or subscription shutdown.
 	context.AfterFunc(sender.ctx, func() {
-		// Detach the sender and notify demand-aware sources when viewers drop to zero.
 		t.mtx.Lock()
-		nowEmpty := false
 		if i := slices.Index(t.senders, sender); i >= 0 {
 			t.senders = slices.Delete(slices.Clone(t.senders), i, i+1)
-			nowEmpty = len(t.senders) == 0 && !t.stopped
 		}
 		t.mtx.Unlock()
-		if nowEmpty {
-			if demand, ok := t.source.(DemandAwareSource); ok {
-				demand.SetActive(false)
-			}
-		}
+		t.updateDemand()
 	})
 	return sender.cancel, nil
+}
+
+// updateDemand tells a demand aware source whether anyone watches. Each call
+// looks again in its turn, so a viewer that leaves never stops the source under
+// one that joins.
+func (t *Track) updateDemand() {
+	// Leave a source alone that runs regardless of its viewers.
+	demand, ok := t.source.(DemandAwareSource)
+	if !ok {
+		return
+	}
+
+	// Pass on a change of the demand, unless the source is closing.
+	t.demandMtx.Lock()
+	defer t.demandMtx.Unlock()
+	t.mtx.Lock()
+	active, stopped := len(t.senders) != 0, t.stopped
+	t.mtx.Unlock()
+	if !stopped && active != t.active {
+		t.active = active
+		demand.SetActive(active)
+	}
 }
 
 // Run reads the source until it ends or ctx is canceled.
