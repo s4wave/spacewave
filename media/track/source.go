@@ -13,7 +13,8 @@ type Source interface {
 	// The source leaves the returned message and its bytes immutable.
 	// Cancellation interrupts a pending read.
 	ReadFrame(ctx context.Context) (header *GroupHeader, frame *Frame, err error)
-	// RequestKeyframe asks the source to make its next frame a keyframe.
+	// RequestKeyframe asks the source for a keyframe as soon as it can make one.
+	// Deltas go on until it arrives, for the viewers that can still decode them.
 	// Calls return without waiting for the encoder and can race with reads
 	// and shutdown. Multiple requests may share the same keyframe.
 	RequestKeyframe()

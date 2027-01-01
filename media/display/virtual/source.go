@@ -48,7 +48,7 @@ func NormalizeDisplayResize(width, height, scaleMilli uint32) (uint32, uint32, u
 }
 
 // VirtualDisplaySource feeds encoded or raw headless Wayland frames from a
-// sandbox directly into Spacewave's media/frametrack pipeline with drop-oldest
+// sandbox directly into Spacewave's media/frametrack pipeline with single-slot
 // backpressure, closed-loop FrameAck pacing, dynamic HiDPI DisplayResize, and
 // zero World commits.
 type VirtualDisplaySource struct {
@@ -62,17 +62,19 @@ type VirtualDisplaySource struct {
 	// the source closes.
 	ready chan struct{}
 
-	// mtx guards latest, waitingIDR, closed, dropped, onResize, width, height, scaleMilli.
+	// mtx guards onKeyframeRequest and the fields below.
 	mtx sync.Mutex
-	// latest holds the most recent frame (drop-oldest single-slot backpressure).
+	// latest holds the frame that the reader has yet to take.
 	latest *queuedFrame
-	// waitingIDR drops delta frames until an independently decodable keyframe arrives.
-	waitingIDR bool
+	// broken drops delta frames after a lost one, until a keyframe arrives.
+	broken bool
+	// keyRequested records that the encoder owes a keyframe.
+	keyRequested bool
 	// lastDropIDR rate-limits recovery IDR requests triggered by dropped FrameAcks.
 	lastDropIDR time.Time
 	// closed marks the source permanently stopped.
 	closed bool
-	// dropped counts frames superseded before the reader consumed them.
+	// dropped counts the frames that never reached the reader.
 	dropped uint64
 	// onResize optionally notifies the headless Wayland compositor to resize its output.
 	onResize func(width, height, scaleMilli uint32)
@@ -176,8 +178,8 @@ func (s *VirtualDisplaySource) Encoder() EncoderSelection {
 	return s.encoder
 }
 
-// DroppedFrames returns the number of frames dropped due to drop-oldest
-// backpressure while viewers were slower than capture.
+// DroppedFrames returns the number of frames that never reached the reader,
+// because it or the acknowledging viewers were slower than capture.
 func (s *VirtualDisplaySource) DroppedFrames() uint64 {
 	s.mtx.Lock()
 	defer s.mtx.Unlock()
@@ -191,8 +193,8 @@ func (s *VirtualDisplaySource) CanRequestKeyframe() bool {
 }
 
 // PushEncodedFrame publishes one encoded H.264 or JPEG frame into the source,
-// cloning data so the caller can reuse its buffer and dropping any unconsumed
-// older frame under backpressure.
+// cloning data so the caller can reuse its buffer. It reports whether the frame
+// was queued.
 func (s *VirtualDisplaySource) PushEncodedFrame(
 	format *frametrack.PictureFormat,
 	data []byte,
@@ -220,6 +222,9 @@ func (s *VirtualDisplaySource) PushEncodedFrameTimed(
 
 // PushOwnedEncodedFrameTimed publishes one encoded frame whose byte slice is
 // already exclusively owned and immutable, avoiding a per-frame copy.
+// A keyframe replaces a frame that the reader has yet to take. A delta never
+// does, as it may decode from that frame: it is dropped instead, like all
+// further deltas until the next keyframe.
 func (s *VirtualDisplaySource) PushOwnedEncodedFrameTimed(
 	format *frametrack.PictureFormat,
 	data []byte,
@@ -245,35 +250,25 @@ func (s *VirtualDisplaySource) PushOwnedEncodedFrameTimed(
 		},
 	}
 
-	// Drop deltas early when closed-loop FramePacer credit gating sees a backed-up
-	// viewer, requesting a recovery IDR outside the source lock.
-	var idrCb func()
+	// Drop a delta that the reader or an acknowledging viewer has no room for,
+	// and request a recovery IDR outside the source lock.
 	s.mtx.Lock()
 	if s.closed {
 		s.mtx.Unlock()
 		return false
 	}
-	if !keyframe && !s.waitingIDR && s.CanRequestKeyframe() && s.pacer.ShouldPaceBack() {
-		s.waitingIDR = true
+	if !keyframe && (s.broken || s.latest != nil || (s.CanRequestKeyframe() && s.pacer.ShouldPaceBack())) {
+		s.broken = true
 		s.dropped++
-		idrCb = s.onKeyframeRequest
+		requestKeyframe := s.takeKeyframeRequest()
 		s.mtx.Unlock()
-		if idrCb != nil {
-			idrCb()
-		}
+		requestKeyframe()
 		return false
 	}
 
-	// Gate deltas while waiting for an IDR and publish the newest frame slot.
-	if s.waitingIDR {
-		if !keyframe {
-			s.dropped++
-			s.mtx.Unlock()
-			return false
-		}
-		s.waitingIDR = false
-	}
+	// Publish the newest frame slot. A keyframe ends any gap before it.
 	if keyframe {
+		s.broken, s.keyRequested = false, false
 		s.pacer.ResetInFlight()
 	}
 	if s.latest != nil {
@@ -348,19 +343,23 @@ func (s *VirtualDisplaySource) ReadFrame(ctx context.Context) (*frametrack.Pictu
 }
 
 // RequestKeyframe asks the encoder for an IDR frame without blocking viewers.
+// Deltas go on until it arrives, for the viewers that can still decode them.
 func (s *VirtualDisplaySource) RequestKeyframe() {
-	// Mark waitingIDR for H.264 streams and notify the optional encoder hook.
-	if !s.CanRequestKeyframe() {
-		return
-	}
 	s.mtx.Lock()
-	alreadyWaiting := s.waitingIDR
-	s.waitingIDR = true
-	cb := s.onKeyframeRequest
+	requestKeyframe := s.takeKeyframeRequest()
 	s.mtx.Unlock()
-	if !alreadyWaiting && cb != nil {
-		cb()
+	requestKeyframe()
+}
+
+// takeKeyframeRequest returns the call that asks the encoder for a keyframe. It
+// does nothing when the encoder owes one already or takes no requests. The
+// caller holds s.mtx, and calls the result after letting go of it.
+func (s *VirtualDisplaySource) takeKeyframeRequest() func() {
+	if s.keyRequested || s.onKeyframeRequest == nil || !s.CanRequestKeyframe() {
+		return func() {}
 	}
+	s.keyRequested = true
+	return s.onKeyframeRequest
 }
 
 // Close stops the virtual display source and wakes any blocked ReadFrame call.
