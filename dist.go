@@ -83,6 +83,11 @@ import "embed"
 //go:embed net/peer/peer.pb.ts
 //go:embed net/rpc/errcode/errcode.pb.ts
 //go:embed packages/ui/src/index.ts
+//go:embed paper/paper.pb.ts
+//go:embed paper/printer/printer.pb.ts
+//go:embed paper/printer/printer_srpc.pb.ts
+//go:embed paper/scanner/scanner.pb.ts
+//go:embed paper/scanner/scanner_srpc.pb.ts
 //go:embed resource/resource.pb.ts
 //go:embed resource/resource_srpc.pb.ts
 //go:embed resource/state/state.pb.ts

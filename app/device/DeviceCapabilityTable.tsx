@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react'
-import { LuBlocks, LuFolderOpen } from 'react-icons/lu'
+import { LuBlocks, LuFolderOpen, LuPrinter } from 'react-icons/lu'
 
 import {
   type DeviceCapability,
@@ -10,6 +10,7 @@ import { type ListItem, useListState } from '@s4wave/web/ui/list/index.js'
 import { Table, type TableColumn } from '@s4wave/web/ui/table/Table.js'
 
 import { isBrowsableCheckoutRoot } from './checkout-root.js'
+import { isBrowsablePaper } from './paper-capability.js'
 
 // capabilityColumns are the capability table's columns: the capability, its
 // state, which shows from 16rem, and its detail, which sheds first.
@@ -107,7 +108,10 @@ export function DeviceCapabilityTable({
   )
 }
 
-/** browseColumns adds the Browse press to a readable checkout root's name. */
+/**
+ * browseColumns adds the Browse press to the name of a readable checkout root
+ * and of the printers and scanners.
+ */
 function browseColumns(
   onBrowse?: (capability: DeviceCapability) => void,
 ): TableColumn<DeviceCapability>[] {
@@ -123,7 +127,7 @@ function browseColumns(
           >
             {first.text(capability)}
           </span>
-          {onBrowse && isBrowsableCheckoutRoot(capability) && (
+          {onBrowse && isBrowsable(capability) && (
             <button
               type="button"
               className="focus-ring h-viewer-press w-viewer-press hover:bg-foreground/5 @pane-md:w-auto flex shrink-0 items-center justify-center gap-1 rounded px-1 text-xs pointer-coarse:min-h-11 pointer-coarse:min-w-11"
@@ -134,7 +138,11 @@ function browseColumns(
                 onBrowse(capability)
               }}
             >
-              <LuFolderOpen aria-hidden className="size-3.5" />
+              {isBrowsablePaper(capability) ? (
+                <LuPrinter aria-hidden className="size-3.5" />
+              ) : (
+                <LuFolderOpen aria-hidden className="size-3.5" />
+              )}
               <span aria-hidden className="@pane-md:inline hidden">
                 Browse
               </span>
@@ -145,6 +153,11 @@ function browseColumns(
     },
     ...rest,
   ]
+}
+
+/** isBrowsable reports whether Browse opens the capability. */
+function isBrowsable(capability: DeviceCapability): boolean {
+  return isBrowsableCheckoutRoot(capability) || isBrowsablePaper(capability)
 }
 
 // formatCapabilityState names a capability state in the owner's words: an

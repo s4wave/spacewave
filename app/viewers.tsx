@@ -428,6 +428,30 @@ const productObjectViewers: ObjectViewerComponent[] = [
     ),
   },
   {
+    componentID: 'spacewave.printer.viewer',
+    typeID: 'spacewave/printer',
+    name: 'Printer',
+    category: 'Devices',
+    provenance: BUILTIN_VIEWER,
+    component: lazy(() =>
+      import('@s4wave/app/paper/printer/PrinterViewer.js').then((module) => ({
+        default: module.PrinterViewer,
+      })),
+    ),
+  },
+  {
+    componentID: 'spacewave.scanner.viewer',
+    typeID: 'spacewave/scanner',
+    name: 'Scanner',
+    category: 'Devices',
+    provenance: BUILTIN_VIEWER,
+    component: lazy(() =>
+      import('@s4wave/app/paper/scanner/ScannerViewer.js').then((module) => ({
+        default: module.ScannerViewer,
+      })),
+    ),
+  },
+  {
     componentID: 'spacewave.camera.viewer',
     typeID: 'spacewave/camera',
     name: 'Camera',

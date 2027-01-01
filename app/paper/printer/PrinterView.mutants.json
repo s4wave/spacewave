@@ -1,0 +1,35 @@
+[
+  {
+    "name": "Print shows while no Device reaches the printer",
+    "replace": [
+      [
+        "(IF watch = \"open\" /\\ up # {} THEN {\"print\"} ELSE {})",
+        "(IF watch = \"open\" THEN {\"print\"} ELSE {})"
+      ]
+    ],
+    "expect": "EveryShownActionWorks",
+    "config": "PrinterView.cfg"
+  },
+  {
+    "name": "A second Device takes a document that one already took",
+    "replace": [
+      [
+        "Take(d) ==\n  /\\ job = \"offered\"",
+        "Take(d) ==\n  /\\ job \\in {\"offered\", \"taken\"}"
+      ]
+    ],
+    "expect": "OneTaker",
+    "config": "PrinterView.cfg"
+  },
+  {
+    "name": "The viewer says nothing while no Device reaches the printer",
+    "replace": [
+      [
+        "    [] watch = \"open\" /\\ up = {} -> \"Each Device says why it does not reach the printer\"\n",
+        ""
+      ]
+    ],
+    "expect": "NobodyIsStuck",
+    "config": "PrinterView.cfg"
+  }
+]

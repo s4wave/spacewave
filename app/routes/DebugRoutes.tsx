@@ -136,6 +136,10 @@ const ObjectInspectorDebug = debugPage(
   () => import('@s4wave/web/debug/ObjectInspectorDebug.js'),
   'ObjectInspectorDebug',
 )
+const PaperDebug = debugPage(
+  () => import('@s4wave/app/debug/paper/PaperDebug.js'),
+  'PaperDebug',
+)
 const ViewerStatusDebug = debugPage(
   () => import('@s4wave/web/debug/ViewerStatusDebug.js'),
   'ViewerStatusDebug',
@@ -416,6 +420,13 @@ const debugRouteEntries = [
     element: <ObjectInspectorDebug />,
   },
   {
+    path: '/debug/ui/paper',
+    title: 'Printers and scanners',
+    description:
+      'Printer, scanner and found machines; add /printing, /scanned...',
+    element: <PaperDebug />,
+  },
+  {
     path: '/debug/ui/viewer-status',
     title: 'Viewer status',
     description: 'Open a viewer waiting, failed or empty; add /failed, /empty.',
@@ -470,6 +481,9 @@ export const DebugRoutes = (
         {entry.element}
       </Route>
     ))}
+    <Route path="/debug/ui/paper/:state">
+      <PaperDebug />
+    </Route>
     <Route path="/debug/ui/sandbox/:state">
       <SandboxViewerDebug />
     </Route>

@@ -1,5 +1,9 @@
 import type { ClientResourceRef } from '@aptre/bldr-sdk/resource/client.js'
 import { Resource } from '@aptre/bldr-sdk/resource/resource.js'
+import type { WatchPrintersResponse } from '../../paper/printer/printer.pb.js'
+import { PrinterServiceClient } from '../../paper/printer/printer_srpc.pb.js'
+import type { WatchScannersResponse } from '../../paper/scanner/scanner.pb.js'
+import { ScannerServiceClient } from '../../paper/scanner/scanner_srpc.pb.js'
 import { DeviceResourceServiceClient } from './device_srpc.pb.js'
 import {
   DeviceCapabilityState,
@@ -257,6 +261,47 @@ export function hasSelectableDeviceOSHost(
   return !!findSelectableDeviceOSHost(device, spaceId)
 }
 
+/**
+ * findSelectableDevicePaper returns the capability by which a Device serves its
+ * printers and scanners.
+ */
+export function findSelectableDevicePaper(
+  device: Device | null | undefined,
+): DeviceCapability | undefined {
+  if (!isDeviceSelectable(device) || device?.revokedAt) return undefined
+  return device?.capabilities?.find(
+    (capability) =>
+      capability.kind === DeviceCapabilityKindPaper &&
+      isDeviceCapabilitySelectable(capability),
+  )
+}
+
+/** DevicePaperHandle finds the printers and scanners one Device reaches. */
+export class DevicePaperHandle extends Resource {
+  private printers: PrinterServiceClient
+  private scanners: ScannerServiceClient
+
+  constructor(resourceRef: ClientResourceRef) {
+    super(resourceRef)
+    this.printers = new PrinterServiceClient(resourceRef.client)
+    this.scanners = new ScannerServiceClient(resourceRef.client)
+  }
+
+  /** watchPrinters streams the Device's printers, whole on each change. */
+  public watchPrinters(
+    abortSignal?: AbortSignal,
+  ): AsyncIterable<WatchPrintersResponse> {
+    return this.printers.WatchPrinters({}, abortSignal)
+  }
+
+  /** watchScanners streams the Device's scanners, whole on each change. */
+  public watchScanners(
+    abortSignal?: AbortSignal,
+  ): AsyncIterable<WatchScannersResponse> {
+    return this.scanners.WatchScanners({}, abortSignal)
+  }
+}
+
 /** AccessOSServicesOptions configures Space-scoped remote OS service attachment. */
 export interface AccessOSServicesOptions {
   expectedSpaceId?: string
@@ -312,6 +357,9 @@ export interface IDeviceHandle {
     handle: DeviceOSServicesHandle
     response: AccessOSServicesResponse
   }>
+
+  /** accessPaper opens the printers and scanners the Device reaches. */
+  accessPaper(abortSignal?: AbortSignal): Promise<DevicePaperHandle>
 
   // release releases the resource.
   release(): void
@@ -371,6 +419,15 @@ export class DeviceHandle extends Resource implements IDeviceHandle {
       ),
       response,
     }
+  }
+
+  /** accessPaper opens the printers and scanners the Device reaches. */
+  public async accessPaper(
+    abortSignal?: AbortSignal,
+  ): Promise<DevicePaperHandle> {
+    const { resourceId } = await this.service.AccessPaper({}, abortSignal)
+    if (!resourceId) throw new Error('Device returned no resource')
+    return new DevicePaperHandle(this.resourceRef.createRef(resourceId))
   }
 
   // accessOSServices opens a Space-scoped proxy resource for the three OS services on this Device.

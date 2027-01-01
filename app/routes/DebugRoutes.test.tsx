@@ -82,6 +82,9 @@ vi.mock('@s4wave/web/debug/FileListDebug.js', () => ({
   FileListDebug: () => <div data-testid="file-list-debug" />,
 }))
 
+vi.mock('@s4wave/app/debug/paper/PaperDebug.js', () => ({
+  PaperDebug: () => <div data-testid="paper-debug" />,
+}))
 vi.mock('@s4wave/web/debug/ViewerStatusDebug.js', () => ({
   ViewerStatusDebug: () => <div data-testid="viewer-status-debug" />,
 }))
@@ -127,6 +130,7 @@ const debugChildRoutes = [
   { path: '/debug/ui/terminal', testId: 'terminal-viewer-debug' },
   { path: '/debug/ui/device-capabilities', testId: 'device-capability-debug' },
   { path: '/debug/ui/object-inspector', testId: 'object-inspector-debug' },
+  { path: '/debug/ui/paper', testId: 'paper-debug' },
   { path: '/debug/ui/viewer-status', testId: 'viewer-status-debug' },
   { path: '/debug/ui/viewer-float', testId: 'viewer-float-debug' },
   { path: '/debug/ui/wizard', testId: 'wizard-shell-debug' },

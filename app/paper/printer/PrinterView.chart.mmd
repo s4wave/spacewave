@@ -1,0 +1,30 @@
+---
+title: "Printer: paths and one document"
+---
+stateDiagram-v2
+  s0: Loading
+  s1: Print shown
+  s2: Could not read, Retry shown
+  s3: No path
+  s4: Print shown, connecting
+  s5: No path, connecting
+  s6: Print shown, printing
+  s7: Print shown, needs attention
+  s8: No path, printing
+  s9: No path, needs attention
+  [*] --> s0
+  s0 --> s1: arrives
+  s0 --> s2: watch fails
+  s0 --> s3: arrives
+  s1 --> s2: watch fails
+  s1 --> s4: picks a file
+  s1 --> s3: last Device leaves
+  s2 --> s0: presses Retry
+  s3 --> s1: a Device returns
+  s3 --> s2: watch fails
+  s4 --> s1: no path takes it
+  s4 --> s6: a Device is ready
+  s5 --> s3: no path takes it
+  s6 --> s1: job ends
+  s6 --> s7: printer stops
+  s7 --> s1: job ends
