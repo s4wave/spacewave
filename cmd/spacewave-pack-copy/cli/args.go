@@ -663,11 +663,17 @@ func (a *Args) openRoots(ctx context.Context) ([]*block.BlockRef, []*bucket.Obje
 // a block a source serves without its refs is decoded rather than left a hole.
 // It returns nil when there is no World.
 func (a *Args) openTyper(ctx context.Context, r *run, opened *openedSources, heads []*bucket.ObjectRef) (*packcopy.HiddenRefs, func(), error) {
-	// Type each object the walk reaches from its World root. A listing saved
-	// for the same heads saves the lookups of a first copy.
+	// Index the source before the first read, so no lookup searches the filters
+	// of packs without block rows.
 	if a.World == nil {
 		return nil, nil, nil
 	}
+	if err := a.indexSource(ctx, r); err != nil {
+		return nil, nil, err
+	}
+
+	// Type each object the walk reaches from its World root. A listing saved
+	// for the same heads saves the lookups of a first copy.
 	listing := cmp.Or(a.TypeListing, a.Scratch+".types")
 	typer, err := packcopy_world.NewWithOptions(ctx, r.le, packcopy.NewSourceStore(opened.sources), heads, a.World.RootTypes, &packcopy_world.Options{
 		Stats:       opened.stats,
@@ -695,6 +701,25 @@ func (a *Args) openTyper(ctx context.Context, r *run, opened *openedSources, hea
 	}
 	opened.hidden = packcopy.NewHiddenRefs(typer, stores...)
 	return opened.hidden, typer.Close, nil
+}
+
+// indexSource indexes the source packs that its index lists without block rows,
+// such as those added to an older copy of the index. Each costs one read of its
+// index tail, which counts toward the byte budget.
+func (a *Args) indexSource(ctx context.Context, r *run) error {
+	// Write the block rows of every listed pack that lacks them.
+	start := time.Now()
+	progress, err := r.source.IndexPending(ctx, a.Width)
+	if err != nil {
+		return errors.Wrap(err, "index source")
+	}
+	r.le.WithFields(logrus.Fields{
+		"packs": progress.Packs,
+		"keys":  progress.Keys,
+		"bytes": progress.Bytes,
+		"took":  time.Since(start).String(),
+	}).Info("source index current")
+	return nil
 }
 
 // requireIndexed refuses a source whose index has packs without block rows,

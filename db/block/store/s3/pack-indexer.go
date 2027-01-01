@@ -169,6 +169,23 @@ func (s *PackStore) BuildIndex(ctx context.Context, width int, report func(Index
 	return nil
 }
 
+// IndexPending indexes the packs the local index lists without block rows,
+// width packs at a time without pausing, and returns its work. It reads one
+// index tail from the bucket for each of them and never lists the bucket, unlike
+// BuildIndex. The store must have been opened with an Index it may write.
+func (s *PackStore) IndexPending(ctx context.Context, width int) (IndexProgress, error) {
+	// Load the pack table, which queues the packs to index.
+	if s.index == nil {
+		return IndexProgress{}, errors.New("pack store has no index")
+	}
+	if err := s.loadEntries(ctx); err != nil {
+		return IndexProgress{}, err
+	}
+	var progress IndexProgress
+	err := s.indexPending(ctx, width, 0, 0, &progress)
+	return progress.load(), err
+}
+
 // LocateBlocks reports, for each ref, whether the local index places it in a
 // pack, without reading any pack. Only the keys of indexed packs are placed, so
 // after BuildIndex a false result indicates a block no listed pack held, or one

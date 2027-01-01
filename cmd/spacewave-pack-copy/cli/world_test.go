@@ -32,6 +32,7 @@ import (
 	transform_blockenc "github.com/s4wave/spacewave/db/block/transform/blockenc"
 	"github.com/s4wave/spacewave/db/bucket"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
+	"github.com/s4wave/spacewave/db/kvtx"
 	kvtx_prefixer "github.com/s4wave/spacewave/db/kvtx/prefixer"
 	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
 	store_kvtx_sqlite "github.com/s4wave/spacewave/db/store/kvtx/sqlite"
@@ -439,6 +440,10 @@ func TestCommandWriteThroughCacheAndBatchReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	srcPackStore.Close()
+
+	// Leave the source index as one that got its packs from a newer copy: each
+	// has its entry and its number, and no block row.
+	stripBlockRows(t, kvtx_prefixer.NewPrefixer(sourceIndexStore, block_store_s3.PackIndexPrefix("hyperline-world")))
 	if err := sourceIndexStore.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -680,6 +685,43 @@ func TestCommandWriteThroughCacheAndBatchReads(t *testing.T) {
 		t.Fatalf("fill-packs left %v of %v rows as misses with a filled measure cache", fields["miss-rows"], fields["index-rows"])
 	}
 	t.Logf("fill-packs: %v", fields)
+}
+
+// stripBlockRows deletes the block rows and the cached tails of a pack index and
+// marks its packs as not indexed.
+func stripBlockRows(t *testing.T, index kvtx.Store) {
+	t.Helper()
+	tx, err := index.NewTransaction(t.Context(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	for _, prefix := range []string{"h", "t/", "p/"} {
+		rows := make(map[string][]byte)
+		if err := tx.ScanPrefix(t.Context(), []byte(prefix), func(key, value []byte) error {
+			rows[string(key)] = bytes.Clone(value)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if prefix != "t/" && len(rows) == 0 {
+			t.Fatalf("the index has no %s rows to strip", prefix)
+		}
+		for key, value := range rows {
+			if prefix != "p/" {
+				err = tx.Delete(t.Context(), []byte(key))
+			} else {
+				value[len(value)-1] = 0
+				err = tx.Set(t.Context(), []byte(key), value)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // newAccountSource writes a Volume file that holds a private key.
