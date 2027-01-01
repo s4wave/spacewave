@@ -624,6 +624,9 @@ func runServeCommand(
 		_ = lis.Close()
 	})
 
+	// Stop the two above before the clients and the desktop control they use.
+	defer stopBackground()
+
 	// Drain the claimed idle runtime before bus cleanup releases its state lease.
 	err = serveDaemonListener(serveCtx, serveCancel, lis, srv, controlHandler, idleTracker, listenerStatus)
 	if err != nil {
