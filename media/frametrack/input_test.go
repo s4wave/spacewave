@@ -2,6 +2,7 @@ package frametrack
 
 import (
 	"context"
+	"errors"
 	"math"
 	"net"
 	"testing"
@@ -122,4 +123,56 @@ func TestServeInputWithEventsMultiplex(t *testing.T) {
 	cancel()
 	_ = clientConn.Close()
 	<-done
+}
+
+// failingSink refuses every input and records that it was closed.
+type failingSink struct {
+	// closed is closed with the sink.
+	closed chan struct{}
+}
+
+// Send refuses the input.
+func (s *failingSink) Send(context.Context, *Input) error {
+	return errors.New("lease revoked")
+}
+
+// Close records that the viewer's held input was released.
+func (s *failingSink) Close() error {
+	close(s.closed)
+	return nil
+}
+
+// TestServeInputReleasesStalledViewer ends the input of a viewer that reads no
+// events. Its held input must be released although an event is still on its way.
+func TestServeInputReleasesStalledViewer(t *testing.T) {
+	// Have a cursor wait for a viewer that never reads it.
+	serverConn, clientConn := net.Pipe()
+	defer clientConn.Close()
+	cursors := make(chan *CursorImage)
+	sink := &failingSink{closed: make(chan struct{})}
+	handler := ServeInputWithCursor(
+		logrus.NewEntry(logrus.New()),
+		func() InputSink { return sink },
+		func() (<-chan *CursorImage, func()) { return cursors, func() {} },
+	)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		handler(t.Context(), serverConn)
+	}()
+	cursors <- &CursorImage{Width: 1, Height: 1, Rgba: []byte{255, 0, 0, 255}}
+
+	// Send one input, which the sink refuses.
+	if err := WriteInput(clientConn, &Input{
+		Event: &Input_Scroll{Scroll: &ScrollInput{DeltaX: 4, DeltaY: -32}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, ended := range []chan struct{}{sink.closed, done} {
+		select {
+		case <-ended:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the viewer's input is held while it reads no events")
+		}
+	}
 }

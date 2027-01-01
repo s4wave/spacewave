@@ -24,7 +24,7 @@ func ObserveInput(observe func(*Input)) func() InputSink {
 
 // ServeInput returns a track control handler that applies each admitted
 // viewer's input events to its own sink until the control stream ends. The
-// handler only reads the control stream.
+// handler writes nothing to the control stream, and closes it when it returns.
 func ServeInput(le *logrus.Entry, sinks func() InputSink) func(context.Context, io.ReadWriteCloser) {
 	return ServeInputWithCursor(le, sinks, nil)
 }
@@ -42,7 +42,8 @@ func ServeInputWithCursor(
 
 // ServeInputWithEvents behaves like ServeInput and multiplexes optional
 // server-to-client CursorImage and AudioFrame FrameEvents back over the same
-// bidirectional control stream with zero extra QUIC streams.
+// bidirectional control stream with zero extra QUIC streams. It closes the
+// control stream when it returns.
 func ServeInputWithEvents(
 	le *logrus.Entry,
 	sinks func() InputSink,
@@ -115,7 +116,9 @@ func ServeInputWithEvents(
 			}()
 		}
 		defer func() {
+			// End a write to a viewer that reads no events, and join the writer.
 			stopEvents()
+			_ = control.Close()
 			if eventDone != nil {
 				<-eventDone
 			}
