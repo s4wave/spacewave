@@ -146,16 +146,19 @@ func (c *Controller) Execute(ctx context.Context) error {
 }
 
 // watchDrive signals remote, without blocking, each time the Drive's object
-// changes, so a two-way link applies others' changes as they commit. Each
+// changes or is created again, so a two-way link applies others' changes as they commit. Each
 // signal costs the follow loop one remote pass after its quiet period.
 func (c *Controller) watchDrive(ctx context.Context, eng world.Engine, remote chan<- struct{}) {
-	// Wait for each revision after the current one.
+	// Wait for each root that differs from the last one seen. A deleted Drive
+	// has no changes to apply.
 	ws := world.NewEngineWorldState(eng, false)
-	key := c.conf.GetObjectKey()
-	rev, _, err := world.GetObjectRev(ctx, ws, key)
+	seen, err := world.GetObjectRoot(ctx, ws, c.conf.GetObjectKey())
 	for err == nil {
-		rev, err = world.WaitObjectRev(ctx, ws, key, rev+1, true)
-		if err == nil {
+		if err = world.WaitObjectChange(ctx, ws, seen); err != nil {
+			break
+		}
+		seen, err = world.GetObjectRoot(ctx, ws, c.conf.GetObjectKey())
+		if err == nil && seen.Exists {
 			select {
 			case remote <- struct{}{}:
 			default:
