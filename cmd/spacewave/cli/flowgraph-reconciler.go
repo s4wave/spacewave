@@ -46,29 +46,20 @@ func startFlowgraphReconciler(
 		return
 	}
 
-	// Run in the background so serving starts without waiting for a Space.
+	// Keep the daemon alive while a node runs, since nodes serve with no client
+	// attached.
+	hold := func() func() { return idleTracker.serviceAttached("Flowgraph nodes") }
+
+	// Run in the background so serving starts without waiting for a Space. Each
+	// run mounts the served Spaces through its client, loading their plugins on
+	// demand.
 	background.Go(func() {
-		// Connect the SDK client the reconcilers read the Spaces through.
-		client, err := buildSDKClientFromInvoker(ctx, invoker)
-		if err != nil {
-			if ctx.Err() == nil {
-				le.WithError(err).Warn("flowgraph reconciler unavailable")
+		runWithCoreClient(ctx, le, "flowgraph reconciler", invoker, func(ctx context.Context, client *sdkClient) error {
+			mount := func(ctx context.Context, target flowgraphTarget) (*servedWorld, error) {
+				return mountServedWorld(ctx, le, b, client, target)
 			}
-			return
-		}
-		defer client.close()
-
-		// Mount each served Space, loading its plugins on demand.
-		mount := func(ctx context.Context, target flowgraphTarget) (*servedWorld, error) {
-			return mountServedWorld(ctx, le, b, client, target)
-		}
-
-		// Keep the daemon alive while a node runs, since nodes serve with no
-		// client attached.
-		hold := func() func() { return idleTracker.serviceAttached("Flowgraph nodes") }
-		if err := runFlowgraphReconciler(ctx, le, statePath, b, client.followSessions, mount, store, forgeWorker, hold); err != nil && ctx.Err() == nil {
-			le.WithError(err).Warn("flowgraph reconciler stopped")
-		}
+			return runFlowgraphReconciler(ctx, le, statePath, b, client.followSessions, mount, store, forgeWorker, hold)
+		})
 	})
 }
 
