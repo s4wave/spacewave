@@ -71,6 +71,9 @@ type Reconciler struct {
 	// onPlacementSweep, when set, runs after each placement index sweep that
 	// succeeds. Tests use it to observe the backfill.
 	onPlacementSweep func()
+	// capacities lists the Worker leases each pass checks, reading again only
+	// the records that changed. Only the pass uses it.
+	capacities forge_runtime.WorkerCapacities
 	// nextExpiry is the earliest lease deadline read by the current pass.
 	nextExpiry time.Time
 	// statusWaits holds the change channel of each node status the current

@@ -112,7 +112,7 @@ func (r *Reconciler) readClaimCandidates(ctx context.Context, ws world.WorldStat
 	}
 
 	// Find the Workers whose lease lapsed, and wake when the next one does.
-	capacities, err := forge_runtime.ListWorkerCapacities(ctx, ws)
+	capacities, err := r.capacities.List(ctx, ws)
 	if err != nil {
 		return nil, err
 	}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/world"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 )
@@ -282,6 +283,71 @@ func ListWorkerCapacities(ctx context.Context, ws world.WorldState) ([]*WorkerCa
 			return nil, err
 		}
 		capacities = append(capacities, capacity)
+	}
+	return capacities, nil
+}
+
+// WorkerCapacities lists the capacity record of every Worker in the World, as
+// ListWorkerCapacities does, for a caller that lists them repeatedly. It reads
+// a record's body only when the record's root changed since the last List, since
+// a body held only by a peer is fetched from that peer on each read.
+//
+// The zero value is ready to use. Calls to List must not overlap.
+type WorkerCapacities struct {
+	// records holds the last record read under each capacity object key. Each
+	// List drops the keys the World no longer holds.
+	records map[string]rootedCapacity
+}
+
+// rootedCapacity is a capacity record with the root its body was read at. The
+// root names immutable content, so the record holds while the root stays.
+type rootedCapacity struct {
+	// root is the object root of the record.
+	root *bucket.ObjectRef
+	// capacity is the decoded record.
+	capacity *WorkerCapacity
+}
+
+// List returns the record of every Worker that ws holds.
+// ws must read one World revision, so each body belongs to the root beside it.
+// A World view that calls List reruns when a record is added, changed or removed.
+// The caller must not change the records, which later calls return again.
+func (c *WorkerCapacities) List(ctx context.Context, ws world.WorldState) ([]*WorkerCapacity, error) {
+	// Read the current root of every record.
+	keys, err := listWorkerCapacityKeys(ctx, ws)
+	if err != nil {
+		return nil, err
+	}
+	roots, err := world.GetObjectRootRefsBatch(ctx, ws, keys)
+	if err != nil {
+		return nil, err
+	}
+
+	// Keep only the records whose root is unchanged.
+	kept := make(map[string]rootedCapacity, len(roots))
+	for _, root := range roots {
+		if held, ok := c.records[root.ObjectKey]; ok && root.Exists && held.root.EqualsRef(root.RootRef) {
+			kept[root.ObjectKey] = held
+		}
+	}
+	c.records = kept
+
+	// Read the body of each new or changed record.
+	capacities := make([]*WorkerCapacity, 0, len(roots))
+	for _, root := range roots {
+		if !root.Exists {
+			continue
+		}
+		held, ok := kept[root.ObjectKey]
+		if !ok {
+			capacity, err := lookupWorkerCapacityBody(ctx, ws, root.ObjectKey)
+			if err != nil {
+				return nil, err
+			}
+			held = rootedCapacity{root: root.RootRef.Clone(), capacity: capacity}
+			kept[root.ObjectKey] = held
+		}
+		capacities = append(capacities, held.capacity)
 	}
 	return capacities, nil
 }
