@@ -170,7 +170,7 @@ func (r *FSHandleResource) publishBatchLocked(ctx context.Context, b *unixfs_wor
 	// whether the commit published it, refused onto another writer's, or
 	// failed, so a read after any answer sees what storage holds.
 	recordUploadMetric(ctx, UploadMetric{Stage: "reload-start"})
-	if err := r.awaitStorageLocked(ctx); err != nil {
+	if err := r.awaitStorage(ctx); err != nil {
 		return err
 	}
 	recordUploadMetric(ctx, UploadMetric{Stage: "reload-complete"})

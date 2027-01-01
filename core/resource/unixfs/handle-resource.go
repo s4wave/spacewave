@@ -284,11 +284,12 @@ func (r *FSHandleResource) borrowHandle(
 	}, nil
 }
 
-// awaitStorageLocked waits until the resource tree's cursor shows the root
-// storage holds now, so every handle in the tree, this one and each child a
-// lookup registered, reads it. The caller holds writeMtx and handleMtx, so no
-// writer through this tree moves the root and no read sees the old one.
-func (r *FSHandleResource) awaitStorageLocked(ctx context.Context) error {
+// awaitStorage waits until the resource tree's cursor shows the root storage
+// holds now, so every handle in the tree, this one and each child a lookup
+// registered, reads at least that root. A writer holds writeMtx and handleMtx
+// across it, so no writer through this tree moves the root meanwhile and no
+// read sees the old one. A watch holds neither.
+func (r *FSHandleResource) awaitStorage(ctx context.Context) error {
 	// Skip detached handles, and read-only trees, which publish nothing and
 	// may read through a cursor that does not watch.
 	if r.cursor == nil || r.ws == nil || r.objKey == "" || r.ws.GetReadOnly() {
@@ -306,12 +307,17 @@ func (r *FSHandleResource) awaitStorageLocked(ctx context.Context) error {
 		return err
 	}
 
-	// Wait for the cursor's watch to apply it. A released cursor reports
-	// itself released to every handle on it.
-	if err := r.cursor.WaitObjectRev(ctx, rev); err != nil && !errors.Is(err, unixfs_errors.ErrReleased) {
-		return err
+	// Open the cursor's filesystem, which starts its watch, when nothing has
+	// read through the tree yet. Then wait for the watch to apply the revision.
+	// A released cursor reports itself released to every handle on it.
+	_, err = r.cursor.GetProxyCursor(ctx)
+	if err == nil {
+		err = r.cursor.WaitObjectRev(ctx, rev)
 	}
-	return nil
+	if errors.Is(err, unixfs_errors.ErrReleased) {
+		return nil
+	}
+	return err
 }
 
 // newObjectFSHandle opens a handle at the resource path on a new World cursor.
@@ -1481,6 +1487,13 @@ func (r *FSHandleResource) watchChanges(
 			continue
 		}
 		if err != nil {
+			return err
+		}
+
+		// Publish once the resource tree shows what the watch read. The tree
+		// follows the World on its own cursor, and a client that learns of a
+		// change reads it through the tree at once.
+		if err := r.awaitStorage(ctx); err != nil {
 			return err
 		}
 		if err := publish(); err != nil {

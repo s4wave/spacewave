@@ -507,6 +507,120 @@ func recvWatchReaddir(
 	return ch
 }
 
+// laggingWorldState is a World state whose object reads wait while mtx is
+// locked, so a cursor that follows it falls behind the World.
+type laggingWorldState struct {
+	world.WorldState
+	mtx sync.RWMutex
+}
+
+// GetObject waits for mtx, then reads the object.
+func (l *laggingWorldState) GetObject(ctx context.Context, key string) (world.ObjectState, bool, error) {
+	l.mtx.RLock()
+	defer l.mtx.RUnlock()
+	return l.WorldState.GetObject(ctx, key)
+}
+
+// TestFSHandleResourceReadAfterWatchReaddir requires a read through the
+// resource tree to see each change that a watch of the tree reported. The tree
+// and the watch follow the World on separate cursors, and an editor reads a
+// file again only when the watch reports it.
+func TestFSHandleResourceReadAfterWatchReaddir(t *testing.T) {
+	// Save a document through one resource tree.
+	ctx, resClient, _, rootRes, cleanup := setupFSHandleResourceClient(t)
+	defer cleanup()
+	rootSvc, releaseRoot := openRootFileService(t, resClient)
+	defer releaseRoot()
+	uploadTreeFileViaResource(t, ctx, rootSvc, "doc.txt", []byte("base"))
+
+	// Open another tree whose own cursor can be held back.
+	le := logrus.NewEntry(logrus.New())
+	lagging := &laggingWorldState{WorldState: rootRes.ws}
+	treeCursor, err := unixfs_world.FollowUnixfsRef(
+		ctx,
+		le,
+		lagging,
+		&unixfs_world.UnixfsRef{ObjectKey: "test-fs"},
+		"",
+		true,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer treeCursor.Release()
+	treeHandle, err := unixfs_sdk.NewFSHandle(treeCursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer treeHandle.Release()
+	tree := NewFSHandleObjectResource(le, treeHandle, treeCursor, nil, rootRes.ws, "test-fs", rootRes.fsType, nil)
+
+	// Watch that tree, and read the document through it at each report.
+	type report struct{ listed, read uint64 }
+	reports := make(chan report, 8)
+	watchCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	watchErr := make(chan error, 1)
+	go func() {
+		// Run the watch until the test ends it.
+		var w readdirWatch
+		watchErr <- tree.watchChanges(
+			watchCtx,
+			func(handle *unixfs_sdk.FSHandle) error {
+				_, err := w.read(watchCtx, handle)
+				return err
+			},
+			func() error {
+				// Take the document's size from a listing that changed it.
+				resp, ok := w.diff()
+				if !ok {
+					return nil
+				}
+				for _, ent := range resp.GetEntries() {
+					// Pass over the other entries.
+					if ent.GetName() != "doc.txt" {
+						continue
+					}
+
+					// Read the document's size through the tree.
+					doc, err := treeHandle.Lookup(watchCtx, "doc.txt")
+					if err != nil {
+						return err
+					}
+					size, err := doc.GetSize(watchCtx)
+					doc.Release()
+					if err != nil {
+						return err
+					}
+					reports <- report{listed: ent.GetSize(), read: size}
+				}
+				return nil
+			},
+		)
+	}()
+
+	// awaitReport requires the next report to list want bytes and read them.
+	awaitReport := func(want uint64) {
+		t.Helper()
+		select {
+		case got := <-reports:
+			if got.listed != want || got.read != want {
+				t.Fatalf("watch listed %d bytes and the tree read %d, want %d", got.listed, got.read, want)
+			}
+		case err := <-watchErr:
+			t.Fatalf("watch ended: %v", err)
+		}
+	}
+	awaitReport(4)
+
+	// Hold the tree's cursor back while another client appends a line. The
+	// watch sees the change long before the tree may.
+	lagging.mtx.Lock()
+	time.AfterFunc(300*time.Millisecond, lagging.mtx.Unlock)
+	uploadTreeFileViaResource(t, ctx, rootSvc, "doc.txt", []byte("base and more"))
+	awaitReport(13)
+}
+
 // TestFSHandleResourceWatchFiles streams the matching files below a directory,
 // then the paths each change adds and removes.
 func TestFSHandleResourceWatchFiles(t *testing.T) {
