@@ -186,6 +186,58 @@ func (e *SDKEngine) WaitObjectRev(ctx context.Context, key string, rev uint64, i
 	return resp.GetRev(), nil
 }
 
+// errObjectRootChanged ends the change stream of WaitObjectRoot.
+var errObjectRootChanged = errors.New("object root changed")
+
+// WaitObjectRoot waits until the object at seen.ObjectKey differs from seen.
+// It compares the whole root at each commit that changes the object, so it
+// also ends when the object was created again at the same or a lower revision,
+// which WaitObjectRev waits past.
+func (e *SDKEngine) WaitObjectRoot(ctx context.Context, seen *world.ObjectRootRef) error {
+	// Compare the object once, and note the World revision it was read at.
+	seqno, same, err := e.compareObjectRoot(ctx, seen)
+	if err != nil || !same {
+		return err
+	}
+
+	// Compare it again at each later commit that changes it.
+	interest, err := world.NewNamedInterest([]string{seen.ObjectKey}, nil)
+	if err != nil {
+		return err
+	}
+	err = e.WatchIndexedChanges(ctx, seqno, interest, func(uint64, *world.ChangeSet) error {
+		_, same, err := e.compareObjectRoot(ctx, seen)
+		if err == nil && !same {
+			return errObjectRootChanged
+		}
+		return err
+	})
+	if err == errObjectRootChanged {
+		return nil
+	}
+	return err
+}
+
+// compareObjectRoot reports whether the object at seen.ObjectKey still matches
+// seen, and the World revision both were compared at.
+func (e *SDKEngine) compareObjectRoot(ctx context.Context, seen *world.ObjectRootRef) (seqno uint64, same bool, err error) {
+	// Read the World revision and the object from one snapshot.
+	tx, err := e.NewTransaction(ctx, false)
+	if err != nil {
+		return 0, false, err
+	}
+	defer tx.Discard()
+	seqno, err = tx.GetSeqno(ctx)
+	if err != nil {
+		return 0, false, err
+	}
+	root, err := world.GetObjectRoot(ctx, tx, seen.ObjectKey)
+	if err != nil {
+		return 0, false, err
+	}
+	return seqno, world.SameObjectRoot(root, seen), nil
+}
+
 // WatchChanges follows the remote engine's change stream, calling cb with each
 // later seqno touches accepts and the changes since the previous one. The
 // remote engine streams every change, so the filter runs here.
@@ -301,5 +353,6 @@ func (e *SDKEngine) AccessWorldState(ctx context.Context, ref *bucket.ObjectRef,
 
 // _ are type assertions.
 var (
-	_ world.Engine = (*SDKEngine)(nil)
+	_ world.Engine           = (*SDKEngine)(nil)
+	_ world.ObjectRootWaiter = (*SDKEngine)(nil)
 )
