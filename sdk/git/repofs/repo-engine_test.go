@@ -153,6 +153,51 @@ func TestEngineChangeCb(t *testing.T) {
 	}
 }
 
+// TestEngineChangeCbOnReplacedRepo deletes the repository and creates it again
+// after a snapshot opened, so it returns at the snapshot's revision or lower.
+// The callback must fire for that change and for the later deletion.
+func TestEngineChangeCbOnReplacedRepo(t *testing.T) {
+	// Open a snapshot of a repository.
+	ctx := t.Context()
+	const key = "repo/change-cb-replaced"
+	ws, objState, _ := newEngineTestState(t, ctx, key)
+	defer world.ReleaseObjectState(objState)
+	eng := NewEngine(ctx, ws, objState)
+	defer eng.Close()
+	tx, err := eng.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+
+	// Replace the repository, then register a callback.
+	if _, err := ws.DeleteObject(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	replaced, err := ws.CreateObject(ctx, key, &bucket.ObjectRef{})
+	world.ReleaseObjectState(replaced)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changes := make(chan struct{}, 8)
+	defer eng.AddDotGitChangeCb(func() { changes <- struct{}{} })()
+	expectChange := func(what string) {
+		t.Helper()
+		select {
+		case <-changes:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("no callback for the %s", what)
+		}
+	}
+	expectChange("replaced repository")
+
+	// Delete the repository.
+	if _, err := ws.DeleteObject(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	expectChange("deleted repository")
+}
+
 // TestEngineChangeCbAfterClose checks that a closed engine registers nothing, so
 // it never reads an object that its owner has released.
 func TestEngineChangeCbAfterClose(t *testing.T) {
