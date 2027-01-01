@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import {
+  act,
   render,
   screen,
   cleanup,
@@ -9,26 +10,13 @@ import {
 
 const mockEditorRender = vi.hoisted(() => vi.fn())
 
-vi.mock('@s4wave/web/hooks/useUnixFSHandle.js', () => ({
-  useUnixFSRootHandle: vi.fn(() => ({
-    value: null,
-    loading: false,
-    error: null,
-    retry: vi.fn(),
-  })),
-  useUnixFSHandle: vi.fn(() => ({
-    value: null,
-    loading: false,
-    error: null,
-    retry: vi.fn(),
-  })),
-  useUnixFSHandleTextContent: vi.fn(() => ({
-    value: null,
-    loading: false,
-    error: null,
-    retry: vi.fn(),
-  })),
+// access is the typed handle resource the view opens the note's source with.
+const access = vi.hoisted(() => ({ current: null as unknown }))
+vi.mock('@s4wave/web/hooks/useAccessTypedHandle.js', () => ({
+  useAccessTypedHandle: () => access.current,
 }))
+
+vi.mock('@s4wave/web/ui/toast.js', () => ({ toast: { error: vi.fn() } }))
 
 vi.mock('@s4wave/sdk/space/object-uri.js', () => ({
   parseObjectUri: vi.fn((ref: string) => {
@@ -97,10 +85,7 @@ vi.mock('./FrontmatterDisplay.js', () => ({
 
 import NoteContentView from './NoteContentView.js'
 import * as frontmatter from './frontmatter.js'
-import {
-  useUnixFSHandle,
-  useUnixFSHandleTextContent,
-} from '@s4wave/web/hooks/useUnixFSHandle.js'
+import { NoteStore } from './note-store-fixture.js'
 
 const mockWorldState = {
   value: null,
@@ -109,15 +94,69 @@ const mockWorldState = {
   retry: vi.fn(),
 }
 
-function mockWritableHandle() {
-  vi.mocked(useUnixFSHandle).mockReturnValue({
-    value: {
-      writeAt: vi.fn(() => Promise.resolve(0n)),
-      truncate: vi.fn(() => Promise.resolve()),
-    } as never,
+type ViewProps = Partial<Parameters<typeof NoteContentView>[0]>
+
+// openStore gives the view a source that holds files.
+function openStore(files: Record<string, string>) {
+  const store = new NoteStore(files)
+  access.current = {
+    value: store.root,
     loading: false,
     error: null,
     retry: vi.fn(),
+  }
+  return store
+}
+
+// noteView is the view of one note of the store.
+function noteView(props: ViewProps = {}) {
+  return (
+    <NoteContentView
+      worldState={mockWorldState as never}
+      sourceRef="obj-key/-/docs"
+      noteName="note.md"
+      editing={false}
+      onToggleEdit={vi.fn()}
+      {...props}
+    />
+  )
+}
+
+// openFormatted renders a note and waits for its formatted editor.
+async function openFormatted(props: ViewProps = {}) {
+  const view = render(noteView(props))
+  return { ...view, editor: await screen.findByTestId('lexical-editor') }
+}
+
+// openSource renders a note and waits for its source editor.
+async function openSource(props: ViewProps = {}) {
+  const view = render(noteView({ editing: true, ...props }))
+  const input = await screen.findByLabelText<HTMLTextAreaElement>('Note source')
+  return { ...view, input }
+}
+
+// holdUploads keeps each upload waiting until its release is called.
+function holdUploads(store: NoteStore) {
+  const releases: Array<() => void> = []
+  store.beforeCommit = () =>
+    new Promise<void>((resolve) => {
+      releases.push(resolve)
+    })
+  return releases
+}
+
+// failOnce fails the store's next upload.
+function failOnce(store: NoteStore, message: string) {
+  store.beforeCommit = async () => {
+    store.beforeCommit = async () => {}
+    throw new Error(message)
+  }
+}
+
+// settle lets every pending completion render.
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20))
   })
 }
 
@@ -136,7 +175,7 @@ describe('NoteContentView', () => {
     ['editor', 'source', 'second/-/docs', 'note.md'],
   ])(
     'contains a %s parse failure and recovers after changing %s',
-    (failurePoint, _selection, nextSource, nextNote) => {
+    async (failurePoint, _selection, nextSource, nextNote) => {
       // Fail either metadata parsing or editor initialization for the selected file.
       const parserError = new Error('synthetic parser failure')
       const consoleError = vi
@@ -152,13 +191,7 @@ describe('NoteContentView', () => {
           throw parserError
         })
       }
-      mockWritableHandle()
-      vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-        value: '# Note',
-        loading: false,
-        error: null,
-        retry: vi.fn(),
-      })
+      openStore({ 'docs/note.md': '# Note', 'docs/other.md': '# Other' })
 
       // The failed note retains its title and leaves notebook controls mounted.
       const view = (sourceRef: string, noteName = 'note.md') => (
@@ -176,7 +209,7 @@ describe('NoteContentView', () => {
         </>
       )
       const { rerender } = render(view('first/-/docs'))
-      expect(screen.getByRole('alert').textContent).toBe(
+      expect((await screen.findByRole('alert')).textContent).toBe(
         'Could not open this note. Select another note.',
       )
       expect(screen.getByRole('navigation', { name: 'Notebook' })).toBeDefined()
@@ -189,90 +222,43 @@ describe('NoteContentView', () => {
       splitMetadata.mockRestore()
       mockEditorRender.mockReset()
       rerender(view(nextSource, nextNote))
+      await screen.findByTestId('lexical-editor')
       expect(screen.queryByRole('alert')).toBeNull()
-      expect(screen.getByTestId('lexical-editor')).toBeDefined()
     },
   )
 
   it('shows "Select a note to view" when noteName is empty', () => {
-    render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName=""
-        editing={false}
-        onToggleEdit={vi.fn()}
-      />,
-    )
+    openStore({})
+    render(noteView({ noteName: '' }))
     expect(screen.getByText('Select a note to view')).toBeDefined()
   })
 
-  it('shows loading state when text content is loading', () => {
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: null,
-      loading: true,
-      error: null,
-      retry: vi.fn(),
-    })
-
-    render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="test.md"
-        editing={false}
-        onToggleEdit={vi.fn()}
-      />,
-    )
+  it('shows loading state while the source opens', () => {
+    access.current = { value: null, loading: true, error: null, retry: vi.fn() }
+    render(noteView())
     expect(screen.getByText('Loading the note')).toBeDefined()
   })
 
-  it('shows error state when text content fails to load', () => {
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: null,
-      loading: false,
-      error: new Error('Permission denied'),
-      last: null,
-      retry: vi.fn(),
-    })
+  it('retries a failed note read', async () => {
+    // Open a note that the store does not hold yet.
+    const store = openStore({ 'docs/other.md': 'other' })
+    render(noteView())
+    expect(await screen.findByText('Failed to load note')).toBeDefined()
+    expect(screen.getByText('note.md was not found')).toBeDefined()
 
-    render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="test.md"
-        editing={false}
-        onToggleEdit={vi.fn()}
-      />,
-    )
-    expect(screen.getByText('Failed to load note')).toBeDefined()
-    expect(screen.getByText('Permission denied')).toBeDefined()
+    // Read it again once it exists.
+    store.write('docs/note.md', 'arrived')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    const editor = await screen.findByTestId('lexical-editor')
+    expect(editor.getAttribute('data-content')).toBe('arrived')
   })
 
-  it('renders LexicalEditor in WYSIWYG mode (default)', () => {
-    // Load a Markdown note without metadata.
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: '# Hello World\n\nSome content here.',
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-
-    // Open the formatted note and check its editor content.
-    render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="hello.md"
-        editing={false}
-        onToggleEdit={vi.fn()}
-      />,
-    )
-    const editor = screen.getByTestId('lexical-editor')
-    expect(editor).toBeDefined()
-    expect(editor.getAttribute('data-content')).toBe(
-      '# Hello World\n\nSome content here.',
-    )
+  it('renders LexicalEditor in WYSIWYG mode (default)', async () => {
+    // Open a Markdown note without metadata and check its editor content.
+    const content = '# Hello World\n\nSome content here.'
+    openStore({ 'docs/hello.md': content })
+    const { editor } = await openFormatted({ noteName: 'hello.md' })
+    expect(editor.getAttribute('data-content')).toBe(content)
     expect(editor.getAttribute('data-format')).toBe('markdown')
 
     // The title should omit the .md extension.
@@ -282,859 +268,289 @@ describe('NoteContentView', () => {
     expect(screen.getByText('Source')).toBeDefined()
   })
 
-  it('renders frontmatter display for notes with frontmatter', () => {
-    // Load frontmatter alongside the note body.
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: '---\ntags: [alpha, beta]\n---\n\n# Note\n\nBody text.',
-      loading: false,
-      error: null,
-      retry: vi.fn(),
+  it('renders frontmatter display for notes with frontmatter', async () => {
+    openStore({
+      'docs/note.md': '---\ntags: [alpha, beta]\n---\n\n# Note\n\nBody text.',
     })
-
-    // Keep the parsed frontmatter visible above the editor.
-    render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="note.md"
-        editing={false}
-        onToggleEdit={vi.fn()}
-      />,
-    )
+    await openFormatted()
     const fm = screen.getByTestId('frontmatter-display')
-    expect(fm).toBeDefined()
     expect(fm.textContent).toContain('alpha,beta')
   })
 
-  it('renders textarea in source mode', () => {
-    // Load a plain note for source editing.
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: 'Editable text',
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-
-    // Open source mode and check its content and mode action.
-    const { container } = render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="note.md"
-        editing={true}
-        onToggleEdit={vi.fn()}
-      />,
-    )
-    const textarea = container.querySelector('textarea')
-    expect(textarea?.value).toBe('Editable text')
+  it('renders textarea in source mode', async () => {
+    openStore({ 'docs/note.md': 'Editable text' })
+    const { input } = await openSource()
+    expect(input.value).toBe('Editable text')
 
     // Show the WYSIWYG button in source mode.
     expect(screen.getByText('WYSIWYG')).toBeDefined()
   })
 
-  it('calls onToggleEdit when Source button is clicked', () => {
-    // Provide a writable note for the mode switch.
-    mockWritableHandle()
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: 'content',
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-
-    // Switch from formatted mode to source mode.
+  it.each([
+    ['Source', false],
+    ['WYSIWYG', true],
+  ])('calls onToggleEdit when %s is clicked', async (label, editing) => {
+    openStore({ 'docs/note.md': 'content' })
     const onToggleEdit = vi.fn()
-    render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="note.md"
-        editing={false}
-        onToggleEdit={onToggleEdit}
-      />,
-    )
-    fireEvent.click(screen.getByText('Source'))
-    expect(onToggleEdit).toHaveBeenCalledOnce()
-  })
-
-  it('calls onToggleEdit when WYSIWYG button is clicked in source mode', () => {
-    // Provide a writable source note.
-    mockWritableHandle()
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: 'content',
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-
-    // Switch back to formatted mode.
-    const onToggleEdit = vi.fn()
-    render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="note.md"
-        editing={true}
-        onToggleEdit={onToggleEdit}
-      />,
-    )
-    fireEvent.click(screen.getByText('WYSIWYG'))
-    expect(onToggleEdit).toHaveBeenCalledOnce()
-  })
-
-  it('waits for source content to save before leaving source mode', async () => {
-    // Load the original source content.
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: 'original',
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-
-    // Hold the write until its completion is explicitly released.
-    let resolveWriteAt: (() => void) | undefined
-    const writeAt = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          resolveWriteAt = resolve
-        }),
-    )
-    const truncate = vi.fn(() => Promise.resolve())
-    vi.mocked(useUnixFSHandle).mockReturnValue({
-      value: { writeAt, truncate } as never,
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-
-    // Open source mode with a tracked mode-switch callback.
-    const onToggleEdit = vi.fn()
-    const { container } = render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="note.md"
-        editing={true}
-        onToggleEdit={onToggleEdit}
-      />,
-    )
-
-    // Change the source and request formatted mode.
-    const textarea = container.querySelector('textarea')!
-    fireEvent.change(textarea, { target: { value: 'updated' } })
-    fireEvent.click(screen.getByText('WYSIWYG'))
-
-    // Keep the editor in source mode while the write remains pending.
-    await waitFor(() =>
-      expect(writeAt).toHaveBeenCalledWith(
-        0n,
-        new TextEncoder().encode('updated'),
-      ),
-    )
-    expect(onToggleEdit).not.toHaveBeenCalled()
-    expect(truncate).not.toHaveBeenCalled()
-
-    // Complete the write and allow the mode switch.
-    resolveWriteAt?.()
-
-    // Require truncation before reporting the completed switch.
-    await waitFor(() => expect(truncate).toHaveBeenCalledOnce())
+    render(noteView({ editing, onToggleEdit }))
+    fireEvent.click(await screen.findByText(label))
     await waitFor(() => expect(onToggleEdit).toHaveBeenCalledOnce())
   })
 
+  it('waits for source content to save before leaving source mode', async () => {
+    // Open source mode over a store that holds the write.
+    const store = openStore({ 'docs/note.md': 'original' })
+    const releases = holdUploads(store)
+    const onToggleEdit = vi.fn()
+    const { input } = await openSource({ onToggleEdit })
+
+    // Change the source and request formatted mode.
+    fireEvent.change(input, { target: { value: 'updated' } })
+    fireEvent.click(screen.getByText('WYSIWYG'))
+
+    // Keep the editor in source mode while the write remains pending.
+    await waitFor(() => expect(releases).toHaveLength(1))
+    expect(store.uploads[0].text).toBe('updated')
+    expect(onToggleEdit).not.toHaveBeenCalled()
+
+    // Complete the write and allow the mode switch.
+    releases[0]()
+    await waitFor(() => expect(onToggleEdit).toHaveBeenCalledOnce())
+    expect(store.read('docs/note.md')).toBe('updated')
+  })
+
   it('does not duplicate source saves when the WYSIWYG button blurs the editor', async () => {
-    // Load the original source content.
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: 'original',
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-
-    // Provide a writable handle for the blur and click sequence.
-    const writeAt = vi.fn(() => Promise.resolve())
-    const truncate = vi.fn(() => Promise.resolve())
-    vi.mocked(useUnixFSHandle).mockReturnValue({
-      value: { writeAt, truncate } as never,
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-
-    // Open source mode.
-    const { container } = render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="note.md"
-        editing={true}
-        onToggleEdit={vi.fn()}
-      />,
-    )
+    const store = openStore({ 'docs/note.md': 'original' })
+    const { input } = await openSource()
 
     // Reproduce the pointer, blur and click sequence for the mode switch.
-    const textarea = container.querySelector('textarea')!
     const toggle = screen.getByText('WYSIWYG')
-    fireEvent.change(textarea, { target: { value: 'updated' } })
+    fireEvent.change(input, { target: { value: 'updated' } })
     fireEvent.pointerDown(toggle)
-    fireEvent.blur(textarea)
+    fireEvent.blur(input)
     fireEvent.click(toggle)
 
-    // Require one write and one truncation for that switch.
-    await waitFor(() => expect(writeAt).toHaveBeenCalledOnce())
-    expect(truncate).toHaveBeenCalledOnce()
+    // Require one write for that switch.
+    await screen.findByText('Saved')
+    expect(store.uploads).toHaveLength(1)
   })
 
-  it('updates textarea content on change in source mode', () => {
-    // Load a source note.
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: 'original',
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-
-    // Change the source textarea and check its current value.
-    const { container } = render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="note.md"
-        editing={true}
-        onToggleEdit={vi.fn()}
-      />,
-    )
-    const textarea = container.querySelector('textarea')!
-    fireEvent.change(textarea, { target: { value: 'modified' } })
-    expect(textarea.value).toBe('modified')
+  it('updates textarea content on change in source mode', async () => {
+    openStore({ 'docs/note.md': 'original' })
+    const { input } = await openSource()
+    fireEvent.change(input, { target: { value: 'modified' } })
+    expect(input.value).toBe('modified')
   })
 
-  it('retries a failed note read through the resource', () => {
-    // Expose a failed read with the resource retry action.
-    const retry = vi.fn()
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: null,
-      loading: false,
-      error: new Error('Permission denied'),
-      last: null,
-      retry,
-    })
-
-    // Render the read failure.
-    render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="test.md"
-        editing={false}
-        onToggleEdit={vi.fn()}
-      />,
-    )
-
-    // Retry through the action shown beside the read error.
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    expect(retry).toHaveBeenCalledOnce()
+  it('carries a formatted draft into source mode', async () => {
+    // Draft in the formatted editor, then switch before the draft is saved.
+    openStore({ 'docs/note.md': 'original' })
+    const view = await openFormatted()
+    fireEvent.click(screen.getByText('mock-draft-new'))
+    view.rerender(noteView({ editing: true }))
+    const input = screen.getByLabelText<HTMLTextAreaElement>('Note source')
+    expect(input.value).toBe('unsent Y')
   })
 
   it('reports durable WYSIWYG completion and retries the retained draft', async () => {
-    // Reject the first write and allow the retry.
-    const writeAt = vi
-      .fn<() => Promise<bigint>>()
-      .mockRejectedValueOnce(new Error('disk full'))
-      .mockResolvedValueOnce(0n)
-    const truncate = vi.fn(() => Promise.resolve())
-    vi.mocked(useUnixFSHandle).mockReturnValue({
-      value: { writeAt, truncate } as never,
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: 'original',
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-
-    // Open the formatted note.
-    render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="note.md"
-        editing={false}
-        onToggleEdit={vi.fn()}
-      />,
-    )
-
-    // Save the edit and keep truncation withheld after the failed write.
+    // Save the edit over a store that fails its first write.
+    const store = openStore({ 'docs/note.md': 'original' })
+    failOnce(store, 'disk full')
+    await openFormatted()
     fireEvent.click(screen.getByText('mock-save'))
     await waitFor(() =>
       expect(screen.getByRole('alert').textContent).toContain(
         'Failed to save note: disk full',
       ),
     )
-    expect(truncate).not.toHaveBeenCalled()
+    expect(store.read('docs/note.md')).toBe('original')
 
     // Retry the retained edit and show its pending state.
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(screen.getByRole('status').textContent).toBe('Saving…')
 
     // Require a complete retry before showing Saved.
-    await waitFor(() =>
-      expect(screen.getByRole('status').textContent).toBe('Saved'),
-    )
-    expect(writeAt).toHaveBeenCalledTimes(2)
-    expect(truncate).toHaveBeenCalledOnce()
-    expect(writeAt).toHaveBeenLastCalledWith(
-      0n,
-      new TextEncoder().encode('saved-content'),
-    )
+    await screen.findByText('Saved')
+    expect(store.uploads).toHaveLength(2)
+    expect(store.read('docs/note.md')).toBe('saved-content')
   })
 
   it('serializes a newer WYSIWYG edit behind a pending write', async () => {
-    // Hold the first write while allowing the next write to complete.
-    let resolveFirst: (() => void) | undefined
-    const writeAt = vi
-      .fn<() => Promise<void>>()
-      .mockImplementationOnce(
-        () =>
-          new Promise<void>((resolve) => {
-            resolveFirst = resolve
-          }),
-      )
-      .mockResolvedValueOnce()
-    const truncate = vi.fn(() => Promise.resolve())
-    vi.mocked(useUnixFSHandle).mockReturnValue({
-      value: { writeAt, truncate } as never,
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: 'original',
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-
-    // Open the formatted note.
-    render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="note.md"
-        editing={false}
-        onToggleEdit={vi.fn()}
-      />,
-    )
-
     // Submit two edits while the first write is pending.
+    const store = openStore({ 'docs/note.md': 'original' })
+    const releases = holdUploads(store)
+    const { editor } = await openFormatted()
+    const initialKey = editor.getAttribute('data-composer-key')
     fireEvent.click(screen.getByText('mock-save'))
     fireEvent.click(screen.getByText('mock-save-new'))
-    await waitFor(() => expect(writeAt).toHaveBeenCalledOnce())
+    await waitFor(() => expect(releases).toHaveLength(1))
 
     // Complete the first write and require the newer bytes to save next.
-    resolveFirst?.()
-    await waitFor(() => expect(writeAt).toHaveBeenCalledTimes(2))
-    await waitFor(() =>
-      expect(screen.getByRole('status').textContent).toBe('Saved'),
-    )
-    expect(writeAt).toHaveBeenNthCalledWith(
-      2,
-      0n,
-      new TextEncoder().encode('newer-content'),
-    )
-  })
-
-  it('does not publish pending completion after unmount', async () => {
-    // Hold the write and track completion notifications.
-    let resolveWrite: (() => void) | undefined
-    const writeAt = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          resolveWrite = resolve
-        }),
-    )
-    const onContentSaved = vi.fn()
-    vi.mocked(useUnixFSHandle).mockReturnValue({
-      value: { writeAt, truncate: vi.fn(() => Promise.resolve()) } as never,
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: 'original',
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-    const view = render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="note.md"
-        editing={false}
-        onToggleEdit={vi.fn()}
-        onContentSaved={onContentSaved}
-      />,
-    )
-
-    // Unmount the view before resolving its pending write.
-    fireEvent.click(screen.getByText('mock-save'))
-    view.unmount()
-    resolveWrite?.()
-    await Promise.resolve()
-    await Promise.resolve()
-    expect(onContentSaved).not.toHaveBeenCalled()
-  })
-
-  it('isolates source and equal-content editor state by note path', async () => {
-    // Load two note paths with identical saved content.
-    mockWritableHandle()
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: 'equal content',
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-    const view = render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="a.md"
-        editing={true}
-        onToggleEdit={vi.fn()}
-      />,
-    )
-    fireEvent.change(screen.getByLabelText('Note source'), {
-      target: { value: 'A draft' },
-    })
-
-    // Switch paths and require the new note to discard the old source draft.
-    view.rerender(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="b.md"
-        editing={true}
-        onToggleEdit={vi.fn()}
-      />,
-    )
-    await waitFor(() =>
-      expect(
-        (screen.getByLabelText('Note source') as HTMLTextAreaElement).value,
-      ).toBe('equal content'),
-    )
-  })
-
-  it('retains the draft and withholds completion when truncate rejects', async () => {
-    // Allow the write but reject its final truncation.
-    const truncate = vi.fn(() => Promise.reject(new Error('truncate failed')))
-    const onContentSaved = vi.fn()
-    vi.mocked(useUnixFSHandle).mockReturnValue({
-      value: { writeAt: vi.fn(() => Promise.resolve()), truncate } as never,
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: 'original',
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-    render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="note.md"
-        editing={false}
-        onToggleEdit={vi.fn()}
-        onContentSaved={onContentSaved}
-      />,
-    )
-
-    // Keep the failed edit retryable and withhold completion.
-    fireEvent.click(screen.getByText('mock-save'))
-    await waitFor(() =>
-      expect(screen.getByRole('alert').textContent).toContain(
-        'truncate failed',
-      ),
-    )
-    expect(onContentSaved).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined()
-  })
-
-  it('retries the newest source draft after a failed write', async () => {
-    // Reject the first source write and allow the retry.
-    const writeAt = vi
-      .fn<() => Promise<void>>()
-      .mockRejectedValueOnce(new Error('disk full'))
-      .mockResolvedValueOnce()
-    vi.mocked(useUnixFSHandle).mockReturnValue({
-      value: {
-        writeAt,
-        truncate: vi.fn(() => Promise.resolve()),
-      } as never,
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: 'original',
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-    render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="note.md"
-        editing={true}
-        onToggleEdit={vi.fn()}
-      />,
-    )
-
-    // Submit the first source draft and wait for its failure.
-    const editor = screen.getByLabelText('Note source')
-    fireEvent.change(editor, { target: { value: 'failed draft' } })
-    fireEvent.blur(editor)
-    await waitFor(() => expect(screen.getByRole('alert')).toBeDefined())
-
-    // Change the failed draft before retrying and require the newest bytes.
-    fireEvent.change(editor, { target: { value: 'newest draft' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    await waitFor(() => expect(writeAt).toHaveBeenCalledTimes(2))
-    expect(writeAt).toHaveBeenLastCalledWith(
-      0n,
-      new TextEncoder().encode('newest draft'),
-    )
-  })
-
-  it('keeps the WYSIWYG editor mounted when a newer edit saves after X', async () => {
-    // Retain each pending write for explicit completion.
-    const resolvers: Array<() => void> = []
-    const writeAt = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          resolvers.push(resolve)
-        }),
-    )
-    vi.mocked(useUnixFSHandle).mockReturnValue({
-      value: {
-        writeAt,
-        truncate: vi.fn(() => Promise.resolve()),
-      } as never,
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: 'original',
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-
-    // Mount the formatted editor before submitting edits.
-    render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="note.md"
-        editing={false}
-        onToggleEdit={vi.fn()}
-      />,
-    )
-    const editor = screen.getByTestId('lexical-editor')
-    const initialKey = editor.getAttribute('data-composer-key')
-
-    // Queue two edits and finish their writes in order.
-    fireEvent.click(screen.getByText('mock-save'))
-    fireEvent.click(screen.getByText('mock-save-new'))
-    await waitFor(() => expect(writeAt).toHaveBeenCalledOnce())
-    resolvers[0]?.()
-    await waitFor(() => expect(writeAt).toHaveBeenCalledTimes(2))
-    resolvers[1]?.()
+    releases[0]()
+    await waitFor(() => expect(releases).toHaveLength(2))
+    releases[1]()
+    await screen.findByText('Saved')
+    expect(store.uploads.map((u) => u.text)).toEqual([
+      'saved-content',
+      'newer-content',
+    ])
 
     // Require the existing editor instance to survive both completions.
-    await waitFor(() =>
-      expect(screen.getByRole('status').textContent).toBe('Saved'),
-    )
     expect(
       screen.getByTestId('lexical-editor').getAttribute('data-composer-key'),
     ).toBe(initialKey)
   })
 
-  it('keeps unsent source Y when Retry X resolves', async () => {
-    // Reject the first write and hold its retry.
-    let resolveRetry: (() => void) | undefined
-    const writeAt = vi
-      .fn<() => Promise<void>>()
-      .mockRejectedValueOnce(new Error('disk full'))
-      .mockImplementationOnce(
-        () =>
-          new Promise<void>((resolve) => {
-            resolveRetry = resolve
-          }),
-      )
-    vi.mocked(useUnixFSHandle).mockReturnValue({
-      value: { writeAt, truncate: vi.fn(() => Promise.resolve()) } as never,
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: 'original',
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
+  it('does not publish pending completion after unmount', async () => {
+    // Close the view while its write is pending.
+    const store = openStore({ 'docs/note.md': 'original' })
+    const releases = holdUploads(store)
+    const onContentSaved = vi.fn()
+    const view = await openFormatted({ onContentSaved })
+    fireEvent.click(screen.getByText('mock-save'))
+    await waitFor(() => expect(releases).toHaveLength(1))
+    view.unmount()
 
-    // Mount the source editor before submitting the failed draft.
-    render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="note.md"
-        editing={true}
-        onToggleEdit={vi.fn()}
-      />,
+    // The write still lands, and the closed view stays quiet.
+    releases[0]()
+    await waitFor(() =>
+      expect(store.read('docs/note.md')).toBe('saved-content'),
     )
+    await settle()
+    expect(onContentSaved).not.toHaveBeenCalled()
+  })
 
-    // Submit X, retry it and type Y before the retry completes.
-    const editor = screen.getByLabelText('Note source')
-    fireEvent.change(editor, { target: { value: 'X' } })
-    fireEvent.blur(editor)
-    await waitFor(() => expect(screen.getByRole('alert')).toBeDefined())
+  it('isolates source and equal-content editor state by note path', async () => {
+    // Draft in one of two notes with identical saved content.
+    openStore({ 'docs/a.md': 'equal content', 'docs/b.md': 'equal content' })
+    const { input, rerender } = await openSource({ noteName: 'a.md' })
+    fireEvent.change(input, { target: { value: 'A draft' } })
+
+    // Switch paths and require the new note to discard the old source draft.
+    rerender(noteView({ noteName: 'b.md', editing: true }))
+    const next =
+      await screen.findByLabelText<HTMLTextAreaElement>('Note source')
+    expect(next.value).toBe('equal content')
+  })
+
+  it('retries the newest source draft after a failed write', async () => {
+    // Submit the first source draft and wait for its failure.
+    const store = openStore({ 'docs/note.md': 'original' })
+    failOnce(store, 'disk full')
+    const onContentSaved = vi.fn()
+    const { input } = await openSource({ onContentSaved })
+    fireEvent.change(input, { target: { value: 'failed draft' } })
+    fireEvent.blur(input)
+    await screen.findByRole('alert')
+    expect(onContentSaved).not.toHaveBeenCalled()
+
+    // Change the failed draft before retrying and require the newest bytes.
+    fireEvent.change(input, { target: { value: 'newest draft' } })
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    await waitFor(() => expect(writeAt).toHaveBeenCalledTimes(2))
-    fireEvent.change(editor, { target: { value: 'Y' } })
-    resolveRetry?.()
+    await screen.findByText('Saved')
+    expect(store.read('docs/note.md')).toBe('newest draft')
+    expect(onContentSaved).toHaveBeenCalledOnce()
+  })
+
+  it('keeps unsent source Y when Retry X resolves', async () => {
+    // Submit X, retry it and type Y before the retry completes.
+    const store = openStore({ 'docs/note.md': 'original' })
+    failOnce(store, 'disk full')
+    const { input } = await openSource()
+    fireEvent.change(input, { target: { value: 'X' } })
+    fireEvent.blur(input)
+    await screen.findByRole('alert')
+    const releases = holdUploads(store)
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(releases).toHaveLength(1))
+    fireEvent.change(input, { target: { value: 'Y' } })
+    releases[0]()
 
     // Require the newer unsent draft to survive the older retry.
-    await waitFor(() => expect(screen.queryByText('Saving…')).toBeNull())
+    await waitFor(() => expect(store.read('docs/note.md')).toBe('X'))
+    await settle()
+    expect(screen.queryByText('Saving…')).toBeNull()
     expect(screen.queryByText('Saved')).toBeNull()
-    expect(
-      (screen.getByLabelText('Note source') as HTMLTextAreaElement).value,
-    ).toBe('Y')
+    expect(input.value).toBe('Y')
   })
 
   it('keeps source Y and stays in source mode when toggle save X resolves', async () => {
-    // Hold the source write during a requested mode switch.
-    let resolveWrite: (() => void) | undefined
-    vi.mocked(useUnixFSHandle).mockReturnValue({
-      value: {
-        writeAt: vi.fn(
-          () =>
-            new Promise<void>((resolve) => {
-              resolveWrite = resolve
-            }),
-        ),
-        truncate: vi.fn(() => Promise.resolve()),
-      } as never,
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: 'original',
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-
-    // Mount source mode with a tracked mode-switch callback.
-    const onToggleEdit = vi.fn()
-    render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="note.md"
-        editing={true}
-        onToggleEdit={onToggleEdit}
-      />,
-    )
-
     // Request a switch for X, then type Y while X is still saving.
-    const editor = screen.getByLabelText('Note source')
-    fireEvent.change(editor, { target: { value: 'X' } })
+    const store = openStore({ 'docs/note.md': 'original' })
+    const releases = holdUploads(store)
+    const onToggleEdit = vi.fn()
+    const { input } = await openSource({ onToggleEdit })
+    fireEvent.change(input, { target: { value: 'X' } })
     fireEvent.click(screen.getByText('WYSIWYG'))
-    await waitFor(() => expect(resolveWrite).toBeDefined())
-    fireEvent.change(editor, { target: { value: 'Y' } })
-    resolveWrite?.()
+    await waitFor(() => expect(releases).toHaveLength(1))
+    fireEvent.change(input, { target: { value: 'Y' } })
+    releases[0]()
 
     // Keep the newer source draft and withhold the stale mode switch.
-    await waitFor(() => expect(screen.queryByText('Saving…')).toBeNull())
+    await waitFor(() => expect(store.read('docs/note.md')).toBe('X'))
+    await settle()
+    expect(screen.queryByText('Saving…')).toBeNull()
     expect(screen.queryByText('Saved')).toBeNull()
     expect(onToggleEdit).not.toHaveBeenCalled()
-    expect(
-      (screen.getByLabelText('Note source') as HTMLTextAreaElement).value,
-    ).toBe('Y')
+    expect(input.value).toBe('Y')
   })
 
   it('keeps Saved across an editor update that exports identical text', async () => {
-    // Provide a writable formatted note.
-    const writeAt = vi.fn(() => Promise.resolve(0n))
-    const truncate = vi.fn(() => Promise.resolve())
-    vi.mocked(useUnixFSHandle).mockReturnValue({
-      value: { writeAt, truncate } as never,
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: 'original',
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-    render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="note.md"
-        editing={false}
-        onToggleEdit={vi.fn()}
-      />,
-    )
-
     // Save one edit and wait for durable completion.
+    const store = openStore({ 'docs/note.md': 'original' })
+    await openFormatted()
     fireEvent.click(screen.getByText('mock-save'))
-    await waitFor(() =>
-      expect(screen.getByRole('status').textContent).toBe('Saved'),
-    )
+    await screen.findByText('Saved')
 
     // An editor update that re-exports the saved text (mount, mode toggle)
     // is not an edit and must leave the completed save visible.
     fireEvent.click(screen.getByText('mock-save-current'))
+    await settle()
     expect(screen.getByRole('status').textContent).toBe('Saved')
-    expect(screen.queryByText('Saving…')).toBeNull()
-    await waitFor(() => expect(truncate).toHaveBeenCalledOnce())
-    expect(screen.getByRole('status').textContent).toBe('Saved')
+    expect(store.uploads).toHaveLength(1)
   })
 
   it('does not announce Saved for X after unsent WYSIWYG Y drafts', async () => {
-    // Hold the formatted edit while a newer unsent draft arrives.
-    let resolveWrite: (() => void) | undefined
-    vi.mocked(useUnixFSHandle).mockReturnValue({
-      value: {
-        writeAt: vi.fn(
-          () =>
-            new Promise<void>((resolve) => {
-              resolveWrite = resolve
-            }),
-        ),
-        truncate: vi.fn(() => Promise.resolve()),
-      } as never,
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: 'original',
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-
-    // Mount the formatted note.
-    render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="note.md"
-        editing={false}
-        onToggleEdit={vi.fn()}
-      />,
-    )
-
     // Save X, then retain unsent Y before X completes.
+    const store = openStore({ 'docs/note.md': 'original' })
+    const releases = holdUploads(store)
+    await openFormatted()
     fireEvent.click(screen.getByText('mock-save'))
-    await waitFor(() => expect(resolveWrite).toBeDefined())
+    await waitFor(() => expect(releases).toHaveLength(1))
     fireEvent.click(screen.getByText('mock-draft-new'))
-    resolveWrite?.()
-    await waitFor(() => expect(screen.queryByText('Saving…')).toBeNull())
+    releases[0]()
+    await waitFor(() =>
+      expect(store.read('docs/note.md')).toBe('saved-content'),
+    )
+    await settle()
+    expect(screen.queryByText('Saving…')).toBeNull()
     expect(screen.queryByText('Saved')).toBeNull()
   })
 
   it('keeps note B clean when note A completes writing after the switch', async () => {
-    // Hold one note write and track completion notifications.
-    let resolveWrite: (() => void) | undefined
-    const writeAt = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          resolveWrite = resolve
-        }),
-    )
-    const truncate = vi.fn(() => Promise.resolve())
-    const onContentSaved = vi.fn()
-    vi.mocked(useUnixFSHandle).mockReturnValue({
-      value: { writeAt, truncate } as never,
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: 'original',
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-
-    // Open note A with a tracked completion callback.
-    const view = render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="a.md"
-        editing={false}
-        onToggleEdit={vi.fn()}
-        onContentSaved={onContentSaved}
-      />,
-    )
-
-    // Submit A and wait for its write to start.
-    fireEvent.click(screen.getByText('mock-save'))
-    await waitFor(() => expect(writeAt).toHaveBeenCalledOnce())
-
     // Switch notes while A's write is still in flight.
-    view.rerender(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="b.md"
-        editing={false}
-        onToggleEdit={vi.fn()}
-        onContentSaved={onContentSaved}
-      />,
-    )
+    const store = openStore({ 'docs/a.md': 'original', 'docs/b.md': 'other' })
+    const releases = holdUploads(store)
+    const onContentSaved = vi.fn()
+    const view = await openFormatted({ noteName: 'a.md', onContentSaved })
+    fireEvent.click(screen.getByText('mock-save'))
+    await waitFor(() => expect(releases).toHaveLength(1))
+    view.rerender(noteView({ noteName: 'b.md', onContentSaved }))
+    const editor = await screen.findByTestId('lexical-editor')
 
     // Complete A after B has mounted.
-    resolveWrite?.()
-    await waitFor(() => expect(truncate).toHaveBeenCalledOnce())
-
-    // Drain microtasks plus scheduler macrotasks so any leaked completion
-    // would have rendered before the absence checks below.
-    for (let i = 0; i < 20; i++) {
-      await Promise.resolve()
-      if (i % 4 === 3) {
-        await new Promise((resolve) => setTimeout(resolve, 0))
-      }
-    }
+    releases[0]()
+    await waitFor(() => expect(store.read('docs/a.md')).toBe('saved-content'))
+    await settle()
 
     // A's completion must not publish through B's view.
     expect(screen.queryByRole('status')).toBeNull()
-    expect(screen.queryByText('Saving…')).toBeNull()
-    expect(screen.queryByText('Saved')).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
     expect(onContentSaved).not.toHaveBeenCalled()
 
     // B's own content and editor stay intact.
-    const editor = screen.getByTestId('lexical-editor')
-    expect(editor.getAttribute('data-content')).toBe('original')
+    expect(editor.getAttribute('data-content')).toBe('other')
     expect(editor.getAttribute('data-composer-key')).toBe('docs/b.md:markdown')
+    expect(store.read('docs/b.md')).toBe('other')
   })
 })

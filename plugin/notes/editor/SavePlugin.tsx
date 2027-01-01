@@ -1,11 +1,15 @@
 import { useEffect, useEffectEvent, useRef } from 'react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 
+import { NOTE_LOAD_TAG } from './note-load-tag.js'
+
 interface SavePluginProps {
   savedContent: string
   exportString: () => string
   onSave: (content: string) => void | Promise<void>
-  onDraftChange?: (content: string) => void
+  // onDraftChange takes the unsaved text, or null when the editor matches the
+  // file again.
+  onDraftChange?: (content: string | null) => void
   onDirty?: () => void
   debounceMs?: number
 }
@@ -28,6 +32,9 @@ function SavePlugin({
   const lastExported = useRef(savedContent)
   const failedExport = useRef<string | null>(null)
   const pendingExports = useRef(new Set<string>())
+  // loads counts the stored texts loaded into the editor, so a save that
+  // started before a load does not reset the baseline of the loaded text.
+  const loads = useRef(0)
 
   const doExport = useEffectEvent(async () => {
     let content = ''
@@ -44,11 +51,14 @@ function SavePlugin({
 
     onDraftChange?.(content)
     pendingExports.current.add(content)
+    const load = loads.current
     try {
       await onSave(content)
+      if (load !== loads.current) return
       lastExported.current = content
       failedExport.current = null
     } catch {
+      if (load !== loads.current) return
       editor.getEditorState().read(() => {
         const current = exportString()
         failedExport.current = content
@@ -63,6 +73,15 @@ function SavePlugin({
     onDirty?.()
     editor.getEditorState().read(() => {
       const current = exportString()
+      // An edit that was undone leaves nothing to save.
+      if (
+        current === lastExported.current &&
+        pendingExports.current.size === 0
+      ) {
+        failedExport.current = null
+        onDraftChange?.(null)
+        return
+      }
       // Publish the draft at edit time, not only at debounce fire, so the
       // save pipeline can supersede an in-flight write before it settles a
       // stale status over newer unsaved text.
@@ -74,6 +93,18 @@ function SavePlugin({
   const markLoaded = useEffectEvent(() => {
     // editor.read first commits the initial state if it is still pending.
     lastExported.current = editor.read(exportString)
+  })
+
+  // A stored text replaced the editor's. Take it as the baseline, and drop the
+  // save that an edit before it had scheduled.
+  const markReplaced = useEffectEvent(() => {
+    loads.current += 1
+    lastExported.current = editor.getEditorState().read(exportString)
+    failedExport.current = null
+    if (timer.current) {
+      clearTimeout(timer.current)
+      timer.current = null
+    }
   })
 
   useEffect(() => {
@@ -89,7 +120,12 @@ function SavePlugin({
 
   useEffect(() => {
     return editor.registerUpdateListener(
-      ({ editorState, prevEditorState, dirtyElements, dirtyLeaves }) => {
+      ({ editorState, prevEditorState, dirtyElements, dirtyLeaves, tags }) => {
+        if (tags.has(NOTE_LOAD_TAG)) {
+          markReplaced()
+          return
+        }
+
         // A focus or caret move changes the editor state but not the note.
         if (
           editorState === prevEditorState ||

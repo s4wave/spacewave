@@ -16,27 +16,24 @@ import { LinkNode, AutoLinkNode } from '@lexical/link'
 import { ListNode, ListItemNode } from '@lexical/list'
 import { HorizontalRuleNode } from '@lexical/react/LexicalHorizontalRuleNode'
 import { TableNode, TableCellNode, TableRowNode } from '@lexical/table'
-import {
-  $convertFromMarkdownString,
-  $convertToMarkdownString,
-  TRANSFORMERS,
-} from '@lexical/markdown'
-import type { Transformer } from '@lexical/markdown'
 import { CommandFocusContext } from '@s4wave/sdk/command/command.pb.js'
 
 import { FocusContextProvider } from '@s4wave/web/command/FocusContext.js'
 import { safeHref } from '@s4wave/web/ui/safe-href.js'
 
 import editorTheme from './editor/theme.js'
-import {
-  SpacewaveEmbedNode,
-  SPACEWAVE_EMBED_TRANSFORMER,
-} from './editor/SpacewaveEmbedNode.js'
+import { SpacewaveEmbedNode } from './editor/SpacewaveEmbedNode.js'
 import ToolbarPlugin from './editor/ToolbarPlugin.js'
 import FloatingToolbarPlugin from './editor/FloatingToolbarPlugin.js'
 import SlashCommandPlugin from './editor/SlashCommandPlugin.js'
 import TabIndentPlugin from './editor/TabIndentPlugin.js'
 import CodeHighlightPlugin from './editor/CodeHighlightPlugin.js'
+import LoadPlugin from './editor/LoadPlugin.js'
+import {
+  $exportNote,
+  $importNote,
+  NOTE_TRANSFORMERS,
+} from './editor/note-markdown.js'
 import SavePlugin from './editor/SavePlugin.js'
 import EditorCommandsPlugin from './editor/EditorCommandsPlugin.js'
 import type { NoteFileFormat } from './note-files.js'
@@ -45,11 +42,6 @@ import type { NoteFileFormat } from './note-files.js'
 function validateLinkUrl(url: string): boolean {
   return safeHref(url) !== '#'
 }
-
-const ALL_TRANSFORMERS: Transformer[] = [
-  ...TRANSFORMERS,
-  SPACEWAVE_EMBED_TRANSFORMER,
-]
 
 const EDITOR_NODES = [
   HeadingNode,
@@ -71,13 +63,18 @@ interface LexicalEditorProps {
   content: string
   format: NoteFileFormat
   onSave: (content: string) => void | Promise<void>
-  onDraftChange?: (content: string) => void
+  // onDraftChange takes the unsaved text, or null when the editor matches the
+  // file again.
+  onDraftChange?: (content: string | null) => void
   onDirty?: () => void
   composerKey?: string
+  // load changes when the open editor must show content in place of its text.
+  load?: number
 }
 
 // LexicalEditor is the WYSIWYG note editor using Lexical.
-// The source file text is imported on mount and exported on save.
+// The source file text is imported on mount and on a new load, and exported on
+// save.
 function LexicalEditor({
   content,
   format,
@@ -85,6 +82,7 @@ function LexicalEditor({
   onDraftChange,
   onDirty,
   composerKey,
+  load = 0,
 }: LexicalEditorProps) {
   // Remount the composer when the source changes externally.
   // The key ensures a fresh Lexical instance.
@@ -92,20 +90,13 @@ function LexicalEditor({
 
   const handleSave = useCallback((body: string) => onSave(body), [onSave])
 
-  const exportContent = useCallback(
-    () => $convertToMarkdownString(ALL_TRANSFORMERS, undefined, true),
-    [],
-  )
-
   const initialConfig = useMemo(
     () => ({
       namespace: 'SpacewaveNotes',
       nodes: EDITOR_NODES,
       theme: editorTheme,
       onError: (error: Error) => console.error('[LexicalEditor]', error),
-      editorState: () => {
-        $convertFromMarkdownString(content, ALL_TRANSFORMERS, undefined, true)
-      },
+      editorState: () => $importNote(content),
     }),
     [content],
   )
@@ -133,7 +124,7 @@ function LexicalEditor({
         <TablePlugin />
         <HorizontalRulePlugin />
         {format === 'markdown' && (
-          <MarkdownShortcutPlugin transformers={ALL_TRANSFORMERS} />
+          <MarkdownShortcutPlugin transformers={NOTE_TRANSFORMERS} />
         )}
         <TabIndentPlugin />
         <CodeHighlightPlugin />
@@ -142,11 +133,12 @@ function LexicalEditor({
         <EditorCommandsPlugin />
         <SavePlugin
           savedContent={content}
-          exportString={exportContent}
+          exportString={$exportNote}
           onSave={handleSave}
           onDraftChange={onDraftChange}
           onDirty={onDirty}
         />
+        <LoadPlugin load={load} content={content} />
       </FocusContextProvider>
     </LexicalComposer>
   )

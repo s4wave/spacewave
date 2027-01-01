@@ -1,4 +1,11 @@
-import { Component, useMemo, type ErrorInfo, type ReactNode } from 'react'
+import {
+  Component,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type ErrorInfo,
+  type ReactNode,
+} from 'react'
 import { LuCode, LuPenLine } from 'react-icons/lu'
 
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
@@ -6,15 +13,17 @@ import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import { parseObjectUri } from '@s4wave/sdk/space/object-uri.js'
 import {
   useUnixFSRootHandle,
-  useUnixFSHandle,
-  useUnixFSHandleTextContent,
+  useUnixFSTextFile,
 } from '@s4wave/web/hooks/useUnixFSHandle.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
 import FrontmatterDisplay from './FrontmatterDisplay.js'
 import LexicalEditor from './LexicalEditor.js'
+import { moveIndex } from './line-merge.js'
+import NoteConflict from './NoteConflict.js'
 import { getNoteFileFormat, stripNoteFileExtension } from './note-files.js'
+import type { NoteSaveState } from './note-session.js'
 import { useNoteWrite } from './useNoteWrite.js'
 import type { parseNote } from './frontmatter.js'
 
@@ -30,14 +39,15 @@ interface NoteContentViewProps {
 }
 
 interface SaveStatusProps {
-  state: 'idle' | 'saving' | 'saved' | 'failed'
-  error: Error | null
+  state: NoteSaveState
+  error: string
   onRetry: () => void
 }
 
 // SaveStatus presents note write progress and the explicit failure action.
+// NoteConflict presents a conflict.
 function SaveStatus({ state, error, onRetry }: SaveStatusProps) {
-  if (state === 'idle') return null
+  if (state === 'idle' || state === 'conflict') return null
   if (state === 'failed') {
     return (
       <div
@@ -45,7 +55,7 @@ function SaveStatus({ state, error, onRetry }: SaveStatusProps) {
         role="alert"
       >
         <span className="min-w-0 flex-1 break-words">
-          Failed to save note: {error?.message}
+          Failed to save note: {error}
         </span>
         <button
           type="button"
@@ -106,13 +116,44 @@ interface SourceEditorProps {
 
 // SourceEditor presents the raw note body with an explicit accessible name.
 function SourceEditor({ value, onChange, onBlur }: SourceEditorProps) {
+  // Track the text and cursor as the person last left them.
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const typed = useRef({ value, start: 0, end: 0 })
+  const track = (input: HTMLTextAreaElement) => {
+    typed.current = {
+      value: input.value,
+      start: input.selectionStart,
+      end: input.selectionEnd,
+    }
+  }
+
+  // A text the person did not type sends the cursor to the end, so put it back
+  // beside the same text.
+  useLayoutEffect(() => {
+    const input = inputRef.current
+    const before = typed.current
+    if (!input || before.value === value) return
+    if (document.activeElement === input) {
+      input.setSelectionRange(
+        moveIndex(before.value, value, before.start),
+        moveIndex(before.value, value, before.end),
+      )
+    }
+    track(input)
+  }, [value])
+
   return (
     <div className="flex-1 overflow-auto">
       <textarea
+        ref={inputRef}
         aria-label="Note source"
         className="bg-background-primary text-editor-foreground focus-visible:ring-brand h-full w-full resize-none border-none p-4 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset"
         value={value}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) => {
+          track(event.target)
+          onChange(event.target.value)
+        }}
+        onSelect={(event) => track(event.currentTarget)}
         onBlur={onBlur}
       />
     </div>
@@ -178,8 +219,9 @@ interface NoteBodyProps {
   parsedNote: ReturnType<typeof parseNote> | null
   editorContent: string
   composerKey: string
+  load: number
   onSave: (content: string) => Promise<void>
-  onDraftChange: (content: string) => void
+  onDraftChange: (content: string | null) => void
   onFilterTag?: (tag: string | undefined) => void
   onFilterStatus?: (status: string | undefined) => void
 }
@@ -194,6 +236,7 @@ function NoteBody({
   parsedNote,
   editorContent,
   composerKey,
+  load,
   onSave,
   onDraftChange,
   onFilterTag,
@@ -224,6 +267,7 @@ function NoteBody({
           onSave={onSave}
           onDraftChange={onDraftChange}
           composerKey={composerKey}
+          load={load}
         />
       </div>
     </>
@@ -298,13 +342,13 @@ function NoteFileView({
   // Resolve the format for the selected file.
   const noteFormat = getNoteFileFormat(noteName) ?? 'markdown'
 
-  // Read the selected file and attach its write state.
+  // Follow the selected file and attach its editing session.
   const rootHandle = useUnixFSRootHandle(worldState, objectKey)
-  const fileHandle = useUnixFSHandle(rootHandle, filePath)
-  const textResource = useUnixFSHandleTextContent(fileHandle)
+  const file = useUnixFSTextFile(rootHandle, noteName ? filePath : '')
   const noteWrite = useNoteWrite({
-    fileHandle,
-    loadedContent: textResource.value ?? '',
+    rootHandle,
+    filePath,
+    file: file.value,
     editing,
     noteFormat,
     onToggleEdit,
@@ -320,16 +364,13 @@ function NoteFileView({
     )
   }
 
-  // Show the selected file's pending read.
-  if (textResource.loading) {
+  // Show the first read, retryable through its resource when it fails. A later
+  // read that waits or fails leaves the open editor and its draft in place.
+  if (!noteWrite.loaded) {
+    if (file.error) {
+      return <NoteReadError error={file.error} onRetry={file.retry} />
+    }
     return <ViewerStatus state="waiting" what="the note" rows={0} />
-  }
-
-  // Keep a failed read retryable through its resource.
-  if (textResource.error) {
-    return (
-      <NoteReadError error={textResource.error} onRetry={textResource.retry} />
-    )
   }
 
   return (
@@ -337,24 +378,35 @@ function NoteFileView({
       <NoteHeader
         noteName={noteName}
         editing={editing}
-        disabled={noteWrite.sourceSaving || !fileHandle.value}
+        disabled={noteWrite.sourceSaving || !rootHandle.value}
         onToggle={noteWrite.handleToggle}
         onTogglePointerDown={noteWrite.handleTogglePointerDown}
       />
       <SaveStatus
         state={noteWrite.saveState}
-        error={noteWrite.writeError}
+        error={noteWrite.error}
         onRetry={noteWrite.handleRetrySave}
       />
+      {noteWrite.saveState === 'conflict' && noteWrite.theirs && (
+        <NoteConflict
+          mine={noteWrite.text}
+          theirs={noteWrite.theirs}
+          error={noteWrite.error}
+          onKeepBoth={noteWrite.handleKeepBoth}
+          onUseTheirs={noteWrite.handleUseTheirs}
+          onKeepMine={noteWrite.handleKeepMine}
+        />
+      )}
       <NoteBody
         editing={editing}
-        sourceContent={noteWrite.sourceContent ?? noteWrite.content}
+        sourceContent={noteWrite.text}
         onSourceChange={noteWrite.handleSourceChange}
         onSourceBlur={noteWrite.handleSourceBlur}
         noteFormat={noteFormat}
         parsedNote={noteWrite.parsedNote}
         editorContent={noteWrite.editorContent}
         composerKey={`${filePath}:${noteFormat}`}
+        load={noteWrite.load}
         onSave={noteWrite.handleWysiwygSave}
         onDraftChange={noteWrite.handleWysiwygDraftChange}
         onFilterTag={onFilterTag}

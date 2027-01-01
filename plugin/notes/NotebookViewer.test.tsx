@@ -39,14 +39,16 @@ const unixfs = vi.hoisted(() => {
     error: null,
     retry: () => {},
   })
-  return { handle: empty(null), entries: empty([]), text: empty(null) }
+  const file = { text: '', version: new Uint8Array([1]) }
+  return { handle: empty(null), entries: empty([]), file: empty(file) }
 })
 
 vi.mock('@s4wave/web/hooks/useUnixFSHandle.js', () => ({
   useUnixFSRootHandle: vi.fn(() => unixfs.handle),
   useUnixFSHandle: vi.fn(() => unixfs.handle),
   useUnixFSHandleEntries: vi.fn(() => unixfs.entries),
-  useUnixFSHandleTextContent: vi.fn(() => unixfs.text),
+  useUnixFSTextFile: vi.fn(() => unixfs.file),
+  sameUnixFSVersion: () => true,
 }))
 
 vi.mock('@s4wave/sdk/space/object-uri.js', () => ({

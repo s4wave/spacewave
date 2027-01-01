@@ -12,7 +12,11 @@ import {
   getUnixFSFileInfoKind,
   type UnixFSFileKind,
 } from '@s4wave/sdk/unixfs/file-kind.js'
-import { normalizeUnixFSLookupPath } from '@s4wave/sdk/unixfs/path.js'
+import {
+  getUnixFSBaseName,
+  getUnixFSParentPath,
+  normalizeUnixFSLookupPath,
+} from '@s4wave/sdk/unixfs/path.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import type { FileEntry } from '@s4wave/web/editors/file-browser/types.js'
 import type { RegisterCleanup } from '@aptre/bldr-sdk/hooks/useResource.js'
@@ -234,6 +238,113 @@ export function useUnixFSHandleTextContent(
   )
   return useMappedResource(readResource, (r) =>
     new TextDecoder().decode(r.data),
+  )
+}
+
+/** UnixFSTextFile is what a path held at one read of its text. */
+export interface UnixFSTextFile {
+  /** text is the file's text, empty while the path holds no file. */
+  text: string
+  /**
+   * version is the file version the text was read at, which a save expects so
+   * that the store refuses to replace a newer one. It is null while the path
+   * holds no file.
+   */
+  version: Uint8Array | null
+}
+
+/** sameUnixFSVersion reports whether two reads saw the same file version. */
+export function sameUnixFSVersion(
+  a: Uint8Array | null,
+  b: Uint8Array | null,
+): boolean {
+  if (!a || !b) return a === b
+  return a.length === b.length && a.every((byte, i) => byte === b[i])
+}
+
+/**
+ * readUnixFSTextFile reads the text file at path under root. It looks the path
+ * up again, so the read sees a file that replaced the one read before. A file
+ * over the editable size is refused, since saving part of it would cut it.
+ */
+export async function readUnixFSTextFile(
+  root: FSHandle,
+  path: string,
+  signal?: AbortSignal,
+): Promise<UnixFSTextFile> {
+  const max = unixFSHandleTextContentMaxBytes
+  const { handle } = await root.lookupPath(
+    normalizeUnixFSLookupPath(path),
+    signal,
+  )
+  try {
+    const { data, version } = await handle.readAt(0n, BigInt(max + 1), signal)
+    if (data.byteLength > max) {
+      throw new Error('the file is too large to edit')
+    }
+    return { text: new TextDecoder().decode(data), version }
+  } finally {
+    handle.release()
+  }
+}
+
+// watchTextFile reads the text file at path, then again after each change to
+// its directory entry. It holds the directory handle while the watch lasts.
+async function* watchTextFile(
+  root: FSHandle,
+  path: string,
+  signal: AbortSignal,
+): AsyncIterable<UnixFSTextFile> {
+  // Open the directory that holds the file.
+  const name = getUnixFSBaseName(path)
+  const { handle: directory } = await root.lookupPath(
+    normalizeUnixFSLookupPath(getUnixFSParentPath(path)),
+    signal,
+  )
+
+  try {
+    // Read the file when its entry changes. The listing keeps the object of an
+    // entry that a change left alone.
+    let listed: DirEntry | undefined
+    let first = true
+    for await (const entries of directory.watchReaddir(signal)) {
+      const entry = entries.find((e) => e.name === name)
+      if (!first && entry === listed) continue
+      if (first && !entry) throw new Error(`${name} was not found`)
+      first = false
+      listed = entry
+      yield entry
+        ? await readUnixFSTextFile(root, path, signal)
+        : { text: '', version: null }
+    }
+  } finally {
+    directory.release()
+  }
+}
+
+/**
+ * useUnixFSTextFile follows the text file at path under a root handle: it
+ * yields the file as it is now, then each version another writer or this client
+ * saves, and a null version once the file is removed. Unmounting, or a new
+ * path, ends the watch. An empty path reads nothing.
+ */
+export function useUnixFSTextFile(
+  rootHandle: Resource<FSHandle>,
+  path: string,
+): Resource<UnixFSTextFile> {
+  return useStreamingResource(
+    rootHandle,
+    (root, signal) =>
+      path
+        ? watchTextFile(root, path, signal)
+        : emptyAsyncIterable<UnixFSTextFile>(),
+    [path],
+    {
+      reconnect: true,
+      equals: (prev, next) =>
+        prev.text === next.text &&
+        sameUnixFSVersion(prev.version, next.version),
+    },
   )
 }
 

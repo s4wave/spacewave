@@ -7,6 +7,7 @@ interface EditorUpdate {
   prevEditorState: object
   dirtyElements: Map<string, boolean>
   dirtyLeaves: Set<string>
+  tags: Set<string>
 }
 let updateListeners: Array<(update: EditorUpdate) => void> = []
 const registerUpdateListener = vi.fn(
@@ -29,6 +30,7 @@ function fireEditorUpdate({ selectionOnly = false } = {}) {
     prevEditorState: {},
     dirtyElements: new Map(selectionOnly ? [] : [['1', true]]),
     dirtyLeaves: new Set(selectionOnly ? [] : ['2']),
+    tags: new Set<string>(),
   }
   for (const listener of updateListeners) {
     listener(update)

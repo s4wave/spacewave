@@ -23,6 +23,23 @@ can open the Space can read those files.
 For example, you could collect research notes in a Notebook, turn them into a
 guide in Documentation and announce updates on a Blog.
 
+## When a page changes while you have it open
+
+Someone else, or another of your devices, can change a page that you have open.
+If you have nothing unsaved, the page updates in place and your cursor stays
+where it was.
+
+If you have unsaved edits, the page shows the lines that differ and keeps your
+edits in the editor. They save once you choose:
+
+- **Keep both** adds your changes to the other version. If you both changed the
+  same line, the page keeps both lines, yours first.
+- **Use theirs** opens the other version and drops your unsaved edits.
+- **Save over theirs** replaces the other version with yours.
+
+Choose before you close the page. If you close it first, a message offers
+**Copy my text** so you can paste your edits back.
+
 ## Still experimental
 
 The Notebook, Documentation, and Blog Quickstarts are experimental, so your

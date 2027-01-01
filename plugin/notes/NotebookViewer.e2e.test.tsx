@@ -13,8 +13,6 @@ const fixture = vi.hoisted(() => {
   const file = {
     getSize: vi.fn(async () => BigInt(bytes.length)),
     readAt: vi.fn(async () => ({ data: bytes, eof: true })),
-    writeAt: vi.fn(async () => {}),
-    truncate: vi.fn(async () => {}),
     release: vi.fn(),
   }
   return {
@@ -72,13 +70,18 @@ vi.mock('@s4wave/web/hooks/useUnixFSHandle.js', () => {
   const directory = ready(fixture.directory)
   const file = ready(fixture.file)
   const entries = ready([{ name: 'welcome.md', isDir: false }])
-  const content = ready(fixture.content)
+  const content = ready({
+    text: fixture.content,
+    version: new Uint8Array([1]),
+  })
   return {
     useUnixFSRootHandle: () => directory,
     useUnixFSHandle: (_root: unknown, path: string) =>
       path.endsWith('.md') ? file : directory,
     useUnixFSHandleEntries: () => entries,
-    useUnixFSHandleTextContent: () => content,
+    useUnixFSTextFile: () => content,
+    sameUnixFSVersion: () => true,
+    readUnixFSTextFile: async () => content.value,
   }
 })
 
