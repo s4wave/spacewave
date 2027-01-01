@@ -23,8 +23,10 @@ type projectionTx struct {
 	// expectedRootRef is the snapshot this Git transaction opened, never a
 	// root sampled later when Commit publishes its prepared replacement.
 	expectedRootRef *bucket.ObjectRef
-	// rev is the object revision of the snapshot, or an earlier one.
-	rev uint64
+	// root and rev are the object root and revision of the snapshot, or earlier
+	// ones.
+	root *bucket.ObjectRef
+	rev  uint64
 	// stage owns a write transaction's blocks until Discard, after Commit
 	// publishes the root that references them. Nil for a read transaction.
 	stage world.WorldStage
@@ -47,7 +49,7 @@ func newProjectionTx(ctx context.Context, ws world.WorldState, obj world.ObjectS
 	}
 
 	// Stage a write transaction's blocks until Commit publishes its root.
-	tx := &projectionTx{obj: obj, expectedRootRef: world.ObjectRootExpectation(objRef).Clone(), rev: rev}
+	tx := &projectionTx{obj: obj, expectedRootRef: world.ObjectRootExpectation(objRef).Clone(), root: objRef, rev: rev}
 	storage := world.WorldStorage(ws)
 	if write {
 		tx.stage, err = ws.StageWorldState(ctx)

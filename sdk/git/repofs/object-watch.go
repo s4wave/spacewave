@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/aperturerobotics/util/routine"
+	"github.com/s4wave/spacewave/db/bucket"
 	git_unixfs "github.com/s4wave/spacewave/db/git/unixfs"
 	"github.com/s4wave/spacewave/db/world"
 )
@@ -17,9 +18,11 @@ type objectWatch struct {
 	ctx context.Context
 	// cancel stops the watch.
 	cancel context.CancelFunc
+	// ws is the World state holding obj.
+	ws world.WorldState
 	// obj is the watched object.
 	obj world.ObjectState
-	// routine waits for object revisions while a callback is registered.
+	// routine waits for object changes while a callback is registered.
 	routine *routine.RoutineContainer
 
 	// mtx guards the fields below.
@@ -28,23 +31,23 @@ type objectWatch struct {
 	cbs map[uint64]func()
 	// nextID is the key of the next callback.
 	nextID uint64
-	// baseRev is the revision the next first callback starts watching from,
-	// or zero for the revision at its registration.
-	baseRev uint64
+	// base is the root the next first callback starts watching from, or nil
+	// for the root at its registration.
+	base *world.ObjectRootRef
 	// closed means the watch has stopped and obj may be released.
 	closed bool
 }
 
-// newObjectWatch builds an idle watch of obj. The caller keeps ownership of
+// newObjectWatch builds an idle watch of obj in ws. The caller keeps ownership of
 // obj and releases it after close.
-func newObjectWatch(ctx context.Context, obj world.ObjectState) *objectWatch {
+func newObjectWatch(ctx context.Context, ws world.WorldState, obj world.ObjectState) *objectWatch {
 	// Keep the watch within its explicit close lifecycle.
 	watchCtx, cancel := context.WithCancel(ctx)
 	watchRoutine := routine.NewRoutineContainer()
 	watchRoutine.SetContext(watchCtx, false)
 
 	// The first callback starts the watch.
-	return &objectWatch{ctx: watchCtx, cancel: cancel, obj: obj, routine: watchRoutine}
+	return &objectWatch{ctx: watchCtx, cancel: cancel, ws: ws, obj: obj, routine: watchRoutine}
 }
 
 // close stops the watch. Later registrations do nothing.
@@ -59,13 +62,13 @@ func (w *objectWatch) close() {
 	w.cancel()
 }
 
-// setBaseRev makes the first callback registered later report every change
-// after rev, which is the revision of a snapshot the caller has read.
-func (w *objectWatch) setBaseRev(rev uint64) {
+// setBase makes the first callback registered later report every change after
+// the object had root at rev, as in a snapshot the caller has read.
+func (w *objectWatch) setBase(root *bucket.ObjectRef, rev uint64) {
 	w.mtx.Lock()
 	defer w.mtx.Unlock()
 	if len(w.cbs) == 0 {
-		w.baseRev = rev
+		w.base = &world.ObjectRootRef{ObjectKey: w.obj.GetKey(), RootRef: root, Rev: rev, Exists: true}
 	}
 }
 
@@ -92,15 +95,15 @@ func (w *objectWatch) AddDotGitChangeCb(cb func()) func() {
 		w.cbs = make(map[uint64]func())
 	}
 	w.cbs[id] = cb
-	startWatch, rev := len(w.cbs) == 1, w.baseRev
-	w.baseRev = 0
+	startWatch, seen := len(w.cbs) == 1, w.base
+	w.base = nil
 	w.mtx.Unlock()
 
-	// The first subscriber starts revision tracking.
+	// The first subscriber starts change tracking.
 	if startWatch {
-		if rev == 0 {
+		if seen == nil {
 			var err error
-			_, rev, err = w.obj.GetRootRef(w.ctx)
+			seen, err = world.GetObjectRoot(w.ctx, w.ws, w.obj.GetKey())
 			if err != nil {
 				w.mtx.Lock()
 				delete(w.cbs, id)
@@ -109,10 +112,10 @@ func (w *objectWatch) AddDotGitChangeCb(cb func()) func() {
 				return func() {}
 			}
 		}
-		w.routine.SetRoutine(func(ctx context.Context) error { return w.watchChanges(ctx, rev) })
+		w.routine.SetRoutine(func(ctx context.Context) error { return w.watchChanges(ctx, seen) })
 	}
 
-	// The final unsubscribe stops revision tracking.
+	// The final unsubscribe stops change tracking.
 	return func() {
 		// Remove this subscriber and detect when it was the final one.
 		w.mtx.Lock()
@@ -125,11 +128,17 @@ func (w *objectWatch) AddDotGitChangeCb(cb func()) func() {
 	}
 }
 
-// watchChanges calls the callbacks each time the object advances past rev.
-func (w *objectWatch) watchChanges(ctx context.Context, rev uint64) error {
+// watchChanges calls the callbacks each time the object differs from the root
+// last seen, also when it is deleted or created again.
+func (w *objectWatch) watchChanges(ctx context.Context, seen *world.ObjectRootRef) error {
 	for {
+		// Wait for a change, and read the root the next wait starts from.
+		err := world.WaitObjectChange(ctx, w.ws, seen)
+		if err == nil {
+			seen, err = world.GetObjectRoot(ctx, w.ws, seen.ObjectKey)
+		}
+
 		// A failed watch invalidates its snapshots unless close canceled it.
-		nextRev, err := w.obj.WaitRev(ctx, rev+1, false)
 		if err != nil {
 			if ctx.Err() == nil {
 				w.callChangeCbs()
@@ -137,8 +146,7 @@ func (w *objectWatch) watchChanges(ctx context.Context, rev uint64) error {
 			return nil
 		}
 
-		// Publish invalidation before waiting for a later revision.
-		rev = nextRev
+		// Publish invalidation before waiting for a later change.
 		w.callChangeCbs()
 	}
 }

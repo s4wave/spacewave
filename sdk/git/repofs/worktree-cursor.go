@@ -42,18 +42,18 @@ func OpenWorktreeFSCursor(ctx context.Context, ws world.WorldState, objectKey st
 		}
 	}()
 
-	// Watch the worktree from the revision its HEAD and index are read at.
+	// Watch the worktree from the root its HEAD and index are read at.
 	worktreeObj, err := world.MustGetObject(ctx, ws, objectKey)
 	if err != nil {
 		return nil, errors.Wrap(err, "worktree")
 	}
 	rels = append(rels, func() { world.ReleaseObjectState(worktreeObj) })
-	_, rev, err := worktreeObj.GetRootRef(ctx)
+	root, rev, err := worktreeObj.GetRootRef(ctx)
 	if err != nil {
 		return nil, errors.Wrap(err, "worktree")
 	}
-	worktreeWatch := newObjectWatch(ctx, worktreeObj)
-	worktreeWatch.setBaseRev(rev)
+	worktreeWatch := newObjectWatch(ctx, ws, worktreeObj)
+	worktreeWatch.setBase(root, rev)
 	rels = append(rels, worktreeWatch.close)
 
 	// Read the worktree before the repository. A commit publishes its objects

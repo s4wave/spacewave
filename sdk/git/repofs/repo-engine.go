@@ -18,7 +18,7 @@ type Engine struct {
 // NewEngine constructs a repo filesystem engine. The caller keeps ownership of
 // obj and releases it after Close.
 func NewEngine(ctx context.Context, ws world.WorldState, obj world.ObjectState) *Engine {
-	return &Engine{objectWatch: newObjectWatch(ctx, obj), ws: ws}
+	return &Engine{objectWatch: newObjectWatch(ctx, ws, obj), ws: ws}
 }
 
 // NewTransaction opens a repo transaction. A change callback registered after
@@ -29,7 +29,7 @@ func (e *Engine) NewTransaction(ctx context.Context, write bool) (hydra_git.Tx, 
 	if err != nil {
 		return nil, err
 	}
-	e.setBaseRev(tx.rev)
+	e.setBase(tx.root, tx.rev)
 	return tx, nil
 }
 
