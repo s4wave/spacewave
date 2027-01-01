@@ -47,15 +47,6 @@ func startDeviceUpdateProjection(
 		return
 	}
 	background.Go(func() {
-		// Open the SDK client the projection writes the Device through.
-		client, err := buildSDKClientFromInvoker(ctx, invoker)
-		if err != nil {
-			if ctx.Err() == nil {
-				le.WithError(err).Warn("device update projection unavailable")
-			}
-			return
-		}
-		defer client.close()
 		updates := make(chan deviceUpdate)
 		background.Go(func() {
 			if err := watchLauncherUpdates(ctx, b, updates); err != nil && ctx.Err() == nil {
@@ -63,7 +54,7 @@ func startDeviceUpdateProjection(
 			}
 		})
 		background.Go(func() { watchRevisionUpdates(ctx, le, b, updates) })
-		runDeviceUpdateProjection(ctx, le, statePath, client, updates)
+		runDeviceUpdateProjection(ctx, le, statePath, invoker, updates)
 	})
 }
 
@@ -74,7 +65,7 @@ func runDeviceUpdateProjection(
 	ctx context.Context,
 	le *logrus.Entry,
 	statePath string,
-	client *sdkClient,
+	invoker srpc.Invoker,
 	updates <-chan deviceUpdate,
 ) {
 	var pending deviceUpdate
@@ -91,7 +82,7 @@ func runDeviceUpdateProjection(
 		}
 
 		// Write the pending update, or retry after a backoff.
-		err := projectDeviceUpdate(ctx, statePath, client, pending, time.Now())
+		err := projectDeviceUpdate(ctx, statePath, invoker, pending, time.Now())
 		if err == nil {
 			pending, retry = nil, nil
 			continue
@@ -208,10 +199,12 @@ func isDeviceUpdateTargetMissing(err error) bool {
 var errDeviceNotReady = stderrors.New("device setup not ready")
 
 // projectDeviceUpdate writes the update onto the Device object setup selects.
+// It opens a client for the write, since updates are rare and core may restart
+// between two, which ends a held client for good.
 func projectDeviceUpdate(
 	ctx context.Context,
 	statePath string,
-	client *sdkClient,
+	invoker srpc.Invoker,
 	update deviceUpdate,
 	now time.Time,
 ) error {
@@ -229,6 +222,11 @@ func projectDeviceUpdate(
 	}
 
 	// Mount the Device session wherever the session list holds it.
+	client, err := buildSDKClientFromInvoker(ctx, invoker)
+	if err != nil {
+		return err
+	}
+	defer client.close()
 	id, _ := record.openedSession()
 	sess, err := client.mountSessionByIdentity(ctx, id)
 	if err != nil {

@@ -62,77 +62,69 @@ func startLocalSessionKeeper(
 		return
 	}
 	background.Go(func() {
-		// Build the SDK client from the invoker.
-		client, err := buildSDKClientFromInvoker(ctx, invoker)
-		if err != nil {
-			if ctx.Err() == nil {
-				le.WithError(err).Warn("local session keeper unavailable")
-			}
-			return
-		}
-		defer client.close()
-
-		// Watch the daemon's session list.
-		watch, releaseWatch, err := client.watchSessions(ctx)
-		if err != nil {
-			if ctx.Err() == nil {
-				le.WithError(err).Warn("local session keeper could not watch sessions")
-			}
-			return
-		}
-		defer releaseWatch()
-
-		// Release every mounted session and the enrollment cleanup on exit.
-		mounted := make(map[uint32]localSessionMount)
-		var enrollmentCleanup func()
-		defer func() {
-			if enrollmentCleanup != nil {
-				enrollmentCleanup()
-			}
-			for _, sess := range mounted {
-				sess.Release()
-			}
-		}()
-		mount := func(index uint32) (localSessionMount, error) {
-			// Mount a session with its own cancelable context.
-			session, err := client.mountSession(ctx, index)
-			if err != nil {
-				return nil, err
-			}
-			sessionCtx, cancel := context.WithCancel(ctx)
-			done := make(chan struct{})
-			go func() {
-				defer close(done)
-				watchLocalSessionBindings(sessionCtx, le, client, session)
-			}()
-			return &keeperSessionMount{session: session, cancel: cancel, done: done}, nil
-		}
-
-		// Mount the Device session wherever the session list holds it.
-		mountDevice := func(id sessionIdentity) (localSessionMount, error) {
-			entry, err := client.findSession(ctx, id)
-			if err != nil {
-				return nil, err
-			}
-			return mount(entry.GetSessionIndex())
-		}
-		for {
-			resp, err := watch.Recv()
-			if err != nil {
-				if ctx.Err() == nil {
-					le.WithError(err).Warn("local session keeper stopped")
-				}
-				return
-			}
-			reconcileLocalSessionMounts(
-				le,
-				resp.GetSessions(),
-				mounted,
-				mount,
-			)
-			reconcileDeviceEnrollment(ctx, le, statePath, grantPath, client, mountDevice, &enrollmentCleanup)
-		}
+		runWithCoreClient(ctx, le, "local session keeper", invoker, func(ctx context.Context, client *sdkClient) error {
+			return keepLocalSessions(ctx, le, statePath, grantPath, client)
+		})
 	})
+}
+
+// keepLocalSessions keeps the sessions mounted through client until its
+// session watch ends.
+func keepLocalSessions(ctx context.Context, le *logrus.Entry, statePath, grantPath string, client *sdkClient) error {
+	// Watch the daemon's session list.
+	watch, releaseWatch, err := client.watchSessions(ctx)
+	if err != nil {
+		return err
+	}
+	defer releaseWatch()
+
+	// Release every mounted session and the enrollment cleanup on exit.
+	mounted := make(map[uint32]localSessionMount)
+	var enrollmentCleanup func()
+	defer func() {
+		if enrollmentCleanup != nil {
+			enrollmentCleanup()
+		}
+		for _, sess := range mounted {
+			sess.Release()
+		}
+	}()
+	mount := func(index uint32) (localSessionMount, error) {
+		// Mount a session with its own cancelable context.
+		session, err := client.mountSession(ctx, index)
+		if err != nil {
+			return nil, err
+		}
+		sessionCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			watchLocalSessionBindings(sessionCtx, le, client, session)
+		}()
+		return &keeperSessionMount{session: session, cancel: cancel, done: done}, nil
+	}
+
+	// Mount the Device session wherever the session list holds it.
+	mountDevice := func(id sessionIdentity) (localSessionMount, error) {
+		entry, err := client.findSession(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		return mount(entry.GetSessionIndex())
+	}
+	for {
+		resp, err := watch.Recv()
+		if err != nil {
+			return err
+		}
+		reconcileLocalSessionMounts(
+			le,
+			resp.GetSessions(),
+			mounted,
+			mount,
+		)
+		reconcileDeviceEnrollment(ctx, le, statePath, grantPath, client, mountDevice, &enrollmentCleanup)
+	}
 }
 
 // reconcileDeviceEnrollment restores a persisted local Device enrollment once
