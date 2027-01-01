@@ -3,6 +3,7 @@ package s4wave_kv_world_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -405,4 +406,53 @@ func TestWatchPrefixSkipsChangesOutsidePrefix(t *testing.T) {
 
 	// Expect the next snapshot to be the watched change.
 	expectWatchEntries(t, next(), []kvtx.WatchEntry{{Key: []byte("watched/a"), Value: []byte("two")}})
+}
+
+// TestWatchPrefixFollowsReplacedStore deletes a watched store and creates it
+// again in one commit, so it returns at the revision the watch already read.
+// The watch must deliver the new store's entries, then end once the store is
+// deleted.
+func TestWatchPrefixFollowsReplacedStore(t *testing.T) {
+	// Bound the watch, which waits forever when it misses a change.
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	tb, err := testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Release()
+
+	// Create two stores, each written once, so both roots have one revision.
+	const key = "kv/replaced-store"
+	create := func(objectKey, value string) *s4wave_kv_world.WorldBackedStore {
+		createKvStoreObject(t, ctx, tb.WorldState, objectKey, true)
+		store, closeStore := openBoundedWorldBackedStore(t, ctx, tb.WorldState, objectKey)
+		t.Cleanup(closeStore)
+		commitKvSet(t, ctx, store, "a", value)
+		return store
+	}
+	store := create(key, "first")
+	create("kv/next-store", "replaced")
+
+	// Replace the store under the first snapshot, and delete it under the next.
+	var got []string
+	err = store.WatchPrefix(ctx, nil, func(entries []kvtx.WatchEntry) error {
+		got = append(got, string(entries[0].Value))
+		return world.ExecTransaction(ctx, tb.Engine, true, func(ctx context.Context, ws world.WorldState) error {
+			if _, err := ws.DeleteObject(ctx, key); err != nil || len(got) > 1 {
+				return err
+			}
+			obj, err := ws.RenameObject(ctx, "kv/next-store", key, false)
+			world.ReleaseObjectState(obj)
+			return err
+		})
+	})
+
+	// The watch ends with the deletion, after both snapshots.
+	if !errors.Is(err, world.ErrObjectNotFound) {
+		t.Errorf("watch ended with %v, want %v", err, world.ErrObjectNotFound)
+	}
+	if want := []string{"first", "replaced"}; !slices.Equal(got, want) {
+		t.Errorf("watch read %q, want %q", got, want)
+	}
 }

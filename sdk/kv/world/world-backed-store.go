@@ -204,30 +204,28 @@ func (s *WorldBackedStore) WatchPrefixBounded(ctx context.Context, prefix []byte
 		prevRoot *bucket.ObjectRef
 		havePrev bool
 	)
-	obj, err := world.MustGetObject(ctx, s.ws, s.key)
-	defer world.ReleaseObjectState(obj)
-	if err != nil {
-		return err
-	}
 
-	// Deliver changed snapshots as the World object advances its revision.
+	// Deliver changed snapshots as the World object changes.
 	for {
 		// Stop the World watch when its context is canceled.
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 
-		// Read the World revision before scanning its current KV snapshot.
-		root, rev, err := obj.GetRootRef(ctx)
+		// Read the object root before scanning its current KV snapshot.
+		seen, err := world.GetObjectRoot(ctx, s.ws, s.key)
 		if err != nil {
 			return err
+		}
+		if !seen.Exists {
+			return world.ErrObjectNotFound
 		}
 
 		// Skip the scan when no key under the prefix changed since the
 		// scanned root.
 		changed := !havePrev
 		if havePrev {
-			changed, err = s.prefixChanged(ctx, prevRoot, root, prefix)
+			changed, err = s.prefixChanged(ctx, prevRoot, seen.RootRef, prefix)
 			if err != nil {
 				return err
 			}
@@ -250,8 +248,8 @@ func (s *WorldBackedStore) WatchPrefixBounded(ctx context.Context, prefix []byte
 			prevRoot = scanned
 		}
 
-		// Wait for the World object to publish its next revision.
-		if _, err := obj.WaitRev(ctx, rev+1, false); err != nil {
+		// Wait for the World object to change, or to be deleted or replaced.
+		if err := world.WaitObjectChange(ctx, s.ws, seen); err != nil {
 			return err
 		}
 	}
