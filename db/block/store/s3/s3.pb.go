@@ -218,8 +218,14 @@ type Credentials struct {
 	// Usually empty.
 	Token string `protobuf:"bytes,3,opt,name=token,proto3" json:"token,omitempty"`
 	// GdriveRefreshToken is the OAuth refresh token of a Google Drive storage
-	// backend, which sets no other field. It never appears in logs or output.
+	// backend. It never appears in logs or output.
 	GdriveRefreshToken string `protobuf:"bytes,4,opt,name=gdrive_refresh_token,json=gdriveRefreshToken,proto3" json:"gdriveRefreshToken,omitempty"`
+	// GdriveClientId is the user's Google Cloud OAuth client ID ("TVs and
+	// Limited Input devices" type) paired with gdrive_refresh_token.
+	GdriveClientId string `protobuf:"bytes,5,opt,name=gdrive_client_id,json=gdriveClientId,proto3" json:"gdriveClientId,omitempty"`
+	// GdriveClientSecret is the user's Google Cloud OAuth client secret paired
+	// with gdrive_client_id. It never appears in logs or output.
+	GdriveClientSecret string `protobuf:"bytes,6,opt,name=gdrive_client_secret,json=gdriveClientSecret,proto3" json:"gdriveClientSecret,omitempty"`
 }
 
 func (x *Credentials) Reset() {
@@ -252,6 +258,20 @@ func (x *Credentials) GetToken() string {
 func (x *Credentials) GetGdriveRefreshToken() string {
 	if x != nil {
 		return x.GdriveRefreshToken
+	}
+	return ""
+}
+
+func (x *Credentials) GetGdriveClientId() string {
+	if x != nil {
+		return x.GdriveClientId
+	}
+	return ""
+}
+
+func (x *Credentials) GetGdriveClientSecret() string {
+	if x != nil {
+		return x.GdriveClientSecret
 	}
 	return ""
 }
@@ -493,6 +513,8 @@ func (m *Credentials) CloneVT() *Credentials {
 	r.SecretAccessKey = m.SecretAccessKey
 	r.Token = m.Token
 	r.GdriveRefreshToken = m.GdriveRefreshToken
+	r.GdriveClientId = m.GdriveClientId
+	r.GdriveClientSecret = m.GdriveClientSecret
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -661,6 +683,12 @@ func (this *Credentials) EqualVT(that *Credentials) bool {
 		return false
 	}
 	if this.GdriveRefreshToken != that.GdriveRefreshToken {
+		return false
+	}
+	if this.GdriveClientId != that.GdriveClientId {
+		return false
+	}
+	if this.GdriveClientSecret != that.GdriveClientSecret {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1023,6 +1051,16 @@ func (x *Credentials) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("gdriveRefreshToken")
 		s.WriteString(x.GdriveRefreshToken)
 	}
+	if x.GdriveClientId != "" || s.HasField("gdriveClientId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("gdriveClientId")
+		s.WriteString(x.GdriveClientId)
+	}
+	if x.GdriveClientSecret != "" || s.HasField("gdriveClientSecret") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("gdriveClientSecret")
+		s.WriteString(x.GdriveClientSecret)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1052,6 +1090,12 @@ func (x *Credentials) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "gdrive_refresh_token", "gdriveRefreshToken":
 			s.AddField("gdrive_refresh_token")
 			x.GdriveRefreshToken = s.ReadString()
+		case "gdrive_client_id", "gdriveClientId":
+			s.AddField("gdrive_client_id")
+			x.GdriveClientId = s.ReadString()
+		case "gdrive_client_secret", "gdriveClientSecret":
+			s.AddField("gdrive_client_secret")
+			x.GdriveClientSecret = s.ReadString()
 		}
 	})
 }
@@ -1485,6 +1529,16 @@ func (m *Credentials) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.GdriveClientSecret) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.GdriveClientSecret)
+		i--
+		dAtA[i] = 0x32
+	}
+	if len(m.GdriveClientId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.GdriveClientId)
+		i--
+		dAtA[i] = 0x2a
+	}
 	if len(m.GdriveRefreshToken) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.GdriveRefreshToken)
 		i--
@@ -1768,6 +1822,8 @@ func (m *Credentials) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SecretAccessKey)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Token)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.GdriveRefreshToken)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.GdriveClientId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.GdriveClientSecret)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1932,6 +1988,14 @@ func (x *Credentials) MarshalProtoText() string {
 	if x.GdriveRefreshToken != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "gdrive_refresh_token")
 		protobuf_go_lite.TextWriteString(&sb, x.GdriveRefreshToken)
+	}
+	if x.GdriveClientId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "gdrive_client_id")
+		protobuf_go_lite.TextWriteString(&sb, x.GdriveClientId)
+	}
+	if x.GdriveClientSecret != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "gdrive_client_secret")
+		protobuf_go_lite.TextWriteString(&sb, x.GdriveClientSecret)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -2318,6 +2382,26 @@ func (m *Credentials) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.GdriveRefreshToken = v
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field GdriveClientId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.GdriveClientId = v
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field GdriveClientSecret", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.GdriveClientSecret = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

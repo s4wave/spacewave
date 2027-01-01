@@ -181,9 +181,19 @@ export interface Credentials {
   token?: string
   /**
    * GdriveRefreshToken is the OAuth refresh token of a Google Drive storage
-   * backend, which sets no other field. It never appears in logs or output.
+   * backend. It never appears in logs or output.
    */
   gdriveRefreshToken?: string
+  /**
+   * GdriveClientId is the user's Google Cloud OAuth client ID ("TVs and
+   * Limited Input devices" type) paired with gdrive_refresh_token.
+   */
+  gdriveClientId?: string
+  /**
+   * GdriveClientSecret is the user's Google Cloud OAuth client secret paired
+   * with gdrive_client_id. It never appears in logs or output.
+   */
+  gdriveClientSecret?: string
 }
 
 export const Credentials: MessageType<Credentials> =
@@ -194,6 +204,8 @@ export const Credentials: MessageType<Credentials> =
       [2, 'secret_access_key', 9],
       [3, 'token', 9],
       [4, 'gdrive_refresh_token', 9],
+      [5, 'gdrive_client_id', 9],
+      [6, 'gdrive_client_secret', 9],
     ],
   )
 

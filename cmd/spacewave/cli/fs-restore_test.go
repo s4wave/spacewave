@@ -183,16 +183,14 @@ func newRestoreBackup(t *testing.T) *restoreBackup {
 // useRestoreDrive points Drive clients and sign-ins at drive and a fake OAuth
 // server until the test ends.
 func useRestoreDrive(t *testing.T, drive *gdrivetest.Server) *gdrivetest.OAuthServer {
-	// Configure a test OAuth client.
-	prevID, prevSecret := block_store_gdrive.OAuthClientID, block_store_gdrive.OAuthClientSecret
-	block_store_gdrive.OAuthClientID = "restore-test.apps.googleusercontent.com"
-	block_store_gdrive.OAuthClientSecret = "restore-test-secret"
-	t.Cleanup(func() {
-		block_store_gdrive.OAuthClientID, block_store_gdrive.OAuthClientSecret = prevID, prevSecret
-	})
+	// Configure a test OAuth client through the CLI environment variables.
+	const clientID = "restore-test.apps.googleusercontent.com"
+	const clientSecret = "restore-test-secret"
+	t.Setenv(gdriveClientIDEnv, clientID)
+	t.Setenv(gdriveClientSecretEnv, clientSecret)
 
 	// Serve the OAuth endpoints and route the API to drive.
-	oauth := gdrivetest.NewOAuth(t, block_store_gdrive.OAuthClientID, block_store_gdrive.OAuthClientSecret)
+	oauth := gdrivetest.NewOAuth(t, clientID, clientSecret)
 	t.Cleanup(block_store_gdrive.SetEndpoints(block_store_gdrive.Endpoints{
 		DeviceAuthURL: oauth.DeviceAuthURL(),
 		TokenURL:      oauth.TokenURL(),

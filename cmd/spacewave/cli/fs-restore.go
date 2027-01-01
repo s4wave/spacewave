@@ -46,6 +46,10 @@ const (
 type FsRestoreArgs struct {
 	// gdriveFolderID is the Google Drive folder holding the backups.
 	gdriveFolderID string
+	// gdriveClientID is the user's Google Cloud OAuth client ID.
+	gdriveClientID string
+	// gdriveClientSecret is the user's Google Cloud OAuth client secret.
+	gdriveClientSecret string
 	// s3Endpoint is the S3 hostname.
 	s3Endpoint string
 	// s3Region is the S3 signing region.
@@ -98,6 +102,20 @@ func (a *FsRestoreArgs) BuildFlags() []cli.Flag {
 			Category:    "Google Drive",
 			Usage:       "id of the Drive folder holding the backups; the sign-in comes from " + restoreGdriveTokenEnv + " or a device sign-in",
 			Destination: &a.gdriveFolderID,
+		},
+		&cli.StringFlag{
+			Name:        "gdrive-client-id",
+			Category:    "Google Drive",
+			Usage:       "Google Cloud OAuth client ID for Google Drive restore",
+			EnvVars:     []string{gdriveClientIDEnv},
+			Destination: &a.gdriveClientID,
+		},
+		&cli.StringFlag{
+			Name:        "gdrive-client-secret",
+			Category:    "Google Drive",
+			Usage:       "Google Cloud OAuth client secret for Google Drive restore",
+			EnvVars:     []string{gdriveClientSecretEnv},
+			Destination: &a.gdriveClientSecret,
 		},
 
 		&cli.StringFlag{
@@ -307,27 +325,41 @@ func (a *FsRestoreArgs) openLocation(ctx context.Context) (block_store_s3.Object
 
 // openGdrive signs in to Google Drive and opens the backup folder.
 func (a *FsRestoreArgs) openGdrive(ctx context.Context) (block_store_s3.ObjectStore, string, func(), error) {
+	// Resolve the user's Google Cloud OAuth client from flags, env, or prompt.
+	oauthClient, err := promptGdriveOAuthClient(
+		os.Stdin,
+		os.Stderr,
+		int(os.Stdin.Fd()),
+		block_store_gdrive.OAuthClient{
+			ClientID:     a.gdriveClientID,
+			ClientSecret: a.gdriveClientSecret,
+		},
+		false,
+	)
+	if err != nil {
+		return nil, "", nil, err
+	}
+
 	// Take the refresh token from the environment or a device sign-in.
 	token := os.Getenv(restoreGdriveTokenEnv)
 	if token == "" {
 		signIn := a.signIn
 		if signIn == nil {
 			signIn = func(ctx context.Context) (string, error) {
-				flow, err := block_store_gdrive.NewDeviceFlow()
+				flow, err := block_store_gdrive.NewDeviceFlow(oauthClient)
 				if err != nil {
 					return "", err
 				}
 				return runGdriveSignIn(ctx, os.Stderr, flow)
 			}
 		}
-		var err error
 		if token, err = signIn(ctx); err != nil {
 			return nil, "", nil, err
 		}
 	}
 
 	// Open a client of the folder.
-	client, err := block_store_gdrive.NewSignedInClient(a.gdriveFolderID, token)
+	client, err := block_store_gdrive.NewSignedInClient(a.gdriveFolderID, oauthClient, token)
 	if err != nil {
 		return nil, "", nil, err
 	}

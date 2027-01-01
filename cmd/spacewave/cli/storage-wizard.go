@@ -4,6 +4,7 @@ package spacewave_cli
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net/url"
@@ -16,7 +17,9 @@ import (
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
+	block_store_gdrive "github.com/s4wave/spacewave/db/block/store/gdrive"
 	block_store_s3 "github.com/s4wave/spacewave/db/block/store/s3"
+	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 	"golang.org/x/term"
 )
 
@@ -36,6 +39,7 @@ var wizardPresets = []wizardPreset{
 	{id: "b2", label: "Backblaze B2", hint: "B2 region (e.g. us-west-004)"},
 	{id: "minio", label: "MinIO", hint: "Local or self-hosted S3 (HTTP)"},
 	{id: "custom", label: "Custom S3", hint: "Any S3-compatible endpoint"},
+	{id: "gdrive", label: "Google Drive", hint: "Encrypted Space backups (bring your own OAuth app)"},
 }
 
 // wizardStep identifies the active screen in the interactive storage wizard.
@@ -51,37 +55,55 @@ const (
 	stepDefault
 	stepAccessKey
 	stepSecretKey
+	stepGdriveGuide
+	stepGdriveClientID
+	stepGdriveClientSecret
+	stepGdriveFolder
+	stepGdriveAccountLabel
 	stepConfirm
 )
 
 // storageWizardResult holds the validated answers from the interactive wizard.
 type storageWizardResult struct {
-	name       string
-	location   *account_settings.S3Location
-	creds      *block_store_s3.Credentials
-	setDefault bool
+	isGdrive     bool
+	name         string
+	location     *account_settings.S3Location
+	creds        *block_store_s3.Credentials
+	gdriveArgs   *gdriveAddArgs
+	gdriveClient block_store_gdrive.OAuthClient
+	setDefault   bool
 }
 
 // storageWizardState holds the mutable form state across back/forward navigation.
 type storageWizardState struct {
-	step       wizardStep
-	presetIdx  int
-	endpointIn string
-	bucket     string
-	name       string
-	prefix     string
-	publicURL  string
-	setDefault bool
-	accessKey  string
-	secretKey  string
-	envCreds   *block_store_s3.Credentials
-	errMsg     string
+	step               wizardStep
+	presetIdx          int
+	endpointIn         string
+	bucket             string
+	name               string
+	prefix             string
+	publicURL          string
+	setDefault         bool
+	accessKey          string
+	secretKey          string
+	envCreds           *block_store_s3.Credentials
+	gdriveClientID     string
+	gdriveClientSecret string
+	gdriveFolderName   string
+	gdriveAccountLabel string
+	errMsg             string
 }
 
-// newStorageWizardState initializes a wizard state, detecting AWS env creds.
+// newStorageWizardState initializes a wizard state, detecting AWS and Google
+// Drive environment credentials.
 func newStorageWizardState() *storageWizardState {
-	// Reuse standard AWS environment credentials when both are set.
-	st := &storageWizardState{step: stepPreset}
+	// Reuse standard AWS and Google Drive environment credentials when set.
+	st := &storageWizardState{
+		step:               stepPreset,
+		gdriveClientID:     strings.TrimSpace(os.Getenv(gdriveClientIDEnv)),
+		gdriveClientSecret: strings.TrimSpace(os.Getenv(gdriveClientSecretEnv)),
+		gdriveFolderName:   defaultGdriveFolder,
+	}
 	if ak, sk := os.Getenv("AWS_ACCESS_KEY_ID"), os.Getenv("AWS_SECRET_ACCESS_KEY"); ak != "" && sk != "" {
 		st.envCreds = &block_store_s3.Credentials{
 			AccessKeyId:     ak,
@@ -99,7 +121,21 @@ func (s *storageWizardState) preset() wizardPreset {
 
 // activeSteps returns the ordered list of steps for the current configuration.
 func (s *storageWizardState) activeSteps() []wizardStep {
-	// Skip credential prompts when AWS env credentials are present.
+	// Follow the Google Drive OAuth setup walkthrough when Google Drive is selected.
+	if s.preset().id == "gdrive" {
+		return []wizardStep{
+			stepPreset,
+			stepGdriveGuide,
+			stepGdriveClientID,
+			stepGdriveClientSecret,
+			stepGdriveFolder,
+			stepName,
+			stepGdriveAccountLabel,
+			stepConfirm,
+		}
+	}
+
+	// Skip S3 credential prompts when AWS env credentials are present.
 	steps := []wizardStep{
 		stepPreset,
 		stepEndpoint,
@@ -124,6 +160,12 @@ func (s *storageWizardState) stepPosition() (int, int) {
 		}
 	}
 	return 1, len(steps)
+}
+
+// returnToConfirm returns the wizard to the review screen with an error banner.
+func (s *storageWizardState) returnToConfirm(msg string) {
+	s.step = stepConfirm
+	s.errMsg = msg
 }
 
 // goBack moves to the previous step in activeSteps, clearing any error banner.
@@ -190,11 +232,19 @@ func (s *storageWizardState) validateCurrentStep() error {
 		if strings.TrimSpace(s.secretKey) == "" {
 			return errors.New("secret access key is required")
 		}
+	case stepGdriveClientID:
+		if strings.TrimSpace(s.gdriveClientID) == "" {
+			return errors.New("Google OAuth client ID is required")
+		}
+	case stepGdriveClientSecret:
+		if strings.TrimSpace(s.gdriveClientSecret) == "" {
+			return errors.New("Google OAuth client secret is required")
+		}
 	case stepConfirm:
 		_, err := s.buildResult()
 		return err
-	case stepPreset, stepPrefix, stepPublicURL, stepDefault:
-		// The preset, prefix, public URL and default steps take any value.
+	case stepPreset, stepPrefix, stepPublicURL, stepDefault, stepGdriveGuide, stepGdriveFolder, stepGdriveAccountLabel:
+		// These steps take any value or display instructions.
 	}
 	return nil
 }
@@ -209,14 +259,45 @@ func (s *storageWizardState) applyStepAutoFill() {
 		}
 	}
 
-	// Suggest the bucket name as the default backend display name.
+	// Suggest the bucket name as the default S3 backend display name.
 	if s.step == stepBucket && strings.TrimSpace(s.name) == "" && strings.TrimSpace(s.bucket) != "" {
 		s.name = strings.TrimSpace(s.bucket)
 	}
+
+	// Suggest "gdrive" as the default Google Drive backend display name.
+	if s.step == stepGdriveFolder && strings.TrimSpace(s.name) == "" {
+		s.name = "gdrive"
+	}
 }
 
-// buildResult constructs the validated S3Location and Credentials from state.
+// buildResult constructs the validated S3 or Google Drive configuration from state.
 func (s *storageWizardState) buildResult() (*storageWizardResult, error) {
+	// Build the Google Drive result when the Drive preset is selected.
+	if s.preset().id == "gdrive" {
+		client := block_store_gdrive.OAuthClient{
+			ClientID:     strings.TrimSpace(s.gdriveClientID),
+			ClientSecret: strings.TrimSpace(s.gdriveClientSecret),
+		}
+		if client.ClientID == "" || client.ClientSecret == "" {
+			return nil, block_store_gdrive.ErrOAuthNotConfigured
+		}
+		folderName := strings.TrimSpace(s.gdriveFolderName)
+		if folderName == "" {
+			folderName = defaultGdriveFolder
+		}
+		return &storageWizardResult{
+			isGdrive:     true,
+			name:         strings.TrimSpace(s.name),
+			gdriveClient: client,
+			gdriveArgs: &gdriveAddArgs{
+				clientID:     client.ClientID,
+				clientSecret: client.ClientSecret,
+				folderName:   folderName,
+				accountLabel: strings.TrimSpace(s.gdriveAccountLabel),
+			},
+		}, nil
+	}
+
 	// Resolve endpoint, region, TLS, and bucket from preset and input.
 	args := s3AddArgs{
 		preset:     s.preset().id,
@@ -308,6 +389,14 @@ func runStorageAddWizard(c *cli.Context, statePath string, sessionIdx uint) erro
 		}
 
 		// Probe and save the configured backend through the mounted session.
+		if res.isGdrive {
+			err = submitAddGdriveStorageBackend(c, statePath, sessionIdx, res.name, res.gdriveArgs, res.gdriveClient)
+			if err == nil {
+				return nil
+			}
+			state.returnToConfirm("Google Drive setup failed: " + err.Error())
+			continue
+		}
 		os.Stderr.WriteString("\nChecking bucket connectivity...\n")
 		err = submitAddS3StorageBackend(c, statePath, sessionIdx, res.name, res.location, res.creds, res.setDefault)
 		if err == nil {
@@ -315,9 +404,37 @@ func runStorageAddWizard(c *cli.Context, statePath string, sessionIdx uint) erro
 		}
 
 		// Keep the user's answers and return to the review step on probe failure.
-		state.step = stepConfirm
-		state.errMsg = "Connectivity check failed: " + err.Error()
+		state.returnToConfirm("Connectivity check failed: " + err.Error())
 	}
+}
+
+// submitAddGdriveStorageBackend runs Google device sign-in with client and
+// saves the Google Drive backend through the mounted session.
+func submitAddGdriveStorageBackend(
+	c *cli.Context,
+	statePath string,
+	sessionIdx uint,
+	name string,
+	args *gdriveAddArgs,
+	client block_store_gdrive.OAuthClient,
+) error {
+	// Build the device flow from the user's OAuth client.
+	flow, err := block_store_gdrive.NewDeviceFlow(client)
+	if err != nil {
+		return err
+	}
+
+	// Sign in and save the backend through the mounted session.
+	format := c.String("output")
+	return withSession(c, statePath, sessionIdx, func(ctx context.Context, sess *s4wave_session.Session) error {
+		calls := gdriveAddCalls{
+			findBackend: func(ctx context.Context, backendName string) (*account_settings.StorageBackend, error) {
+				return findStorageBackend(ctx, sess, backendName)
+			},
+			addBackend: sess.AddStorageBackend,
+		}
+		return runStorageAddGdrive(ctx, os.Stdout, format, name, args, flow, calls)
+	})
 }
 
 // runStorageWizardTUI enters raw mode on the alternate screen, renders the TUI,
@@ -512,7 +629,8 @@ func handlePrintableRune(s *storageWizardState, r rune) {
 // isTextStep reports whether the current step edits a text buffer.
 func (s *storageWizardState) isTextStep() bool {
 	switch s.step {
-	case stepEndpoint, stepBucket, stepName, stepPrefix, stepPublicURL, stepAccessKey, stepSecretKey:
+	case stepEndpoint, stepBucket, stepName, stepPrefix, stepPublicURL, stepAccessKey, stepSecretKey,
+		stepGdriveClientID, stepGdriveClientSecret, stepGdriveFolder, stepGdriveAccountLabel:
 		return true
 	default:
 		return false
@@ -536,6 +654,14 @@ func (s *storageWizardState) activeText() string {
 		return s.accessKey
 	case stepSecretKey:
 		return s.secretKey
+	case stepGdriveClientID:
+		return s.gdriveClientID
+	case stepGdriveClientSecret:
+		return s.gdriveClientSecret
+	case stepGdriveFolder:
+		return s.gdriveFolderName
+	case stepGdriveAccountLabel:
+		return s.gdriveAccountLabel
 	default:
 		return ""
 	}
@@ -558,8 +684,16 @@ func (s *storageWizardState) setActiveText(val string) {
 		s.accessKey = val
 	case stepSecretKey:
 		s.secretKey = val
-	case stepPreset, stepDefault, stepConfirm:
-		// The preset, default and confirm steps hold no text buffer.
+	case stepGdriveClientID:
+		s.gdriveClientID = val
+	case stepGdriveClientSecret:
+		s.gdriveClientSecret = val
+	case stepGdriveFolder:
+		s.gdriveFolderName = val
+	case stepGdriveAccountLabel:
+		s.gdriveAccountLabel = val
+	case stepPreset, stepDefault, stepGdriveGuide, stepConfirm:
+		// Non-text steps hold no text buffer.
 	}
 }
 
@@ -614,7 +748,7 @@ func buildStepBodyLines(s *storageWizardState) []string {
 	// Dispatch by active step.
 	switch s.step {
 	case stepPreset:
-		out := []string{"\x1b[1mSelect S3 provider preset:\x1b[0m"}
+		out := []string{"\x1b[1mSelect storage provider:\x1b[0m"}
 		for i, p := range wizardPresets {
 			cursor := "  "
 			style := ""
@@ -624,6 +758,11 @@ func buildStepBodyLines(s *storageWizardState) []string {
 			}
 			out = append(out, fmt.Sprintf("%s%s%d. %-14s\x1b[0m \x1b[2m%s\x1b[0m", cursor, style, i+1, p.label, p.hint))
 		}
+		return out
+	case stepGdriveGuide:
+		out := []string{"\x1b[1mSet up your Google Cloud OAuth app:\x1b[0m", ""}
+		out = append(out, gdriveSetupGuideLines...)
+		out = append(out, "", "\x1b[36mPress Enter once you have your Client ID and Client Secret.\x1b[0m")
 		return out
 	case stepDefault:
 		noStyle, yesStyle := "\x1b[1;36m[No]\x1b[0m", "\x1b[2m Yes \x1b[0m"
@@ -639,7 +778,7 @@ func buildStepBodyLines(s *storageWizardState) []string {
 	default:
 		label, hint := textStepPrompt(s)
 		display := s.activeText()
-		if s.step == stepSecretKey {
+		if s.step == stepSecretKey || s.step == stepGdriveClientSecret {
 			display = strings.Repeat("•", utf8.RuneCountInString(display))
 		}
 		out := []string{"\x1b[1m" + label + "\x1b[0m"}
@@ -679,18 +818,42 @@ func textStepPrompt(s *storageWizardState) (string, string) {
 		return "Access key ID", "S3 access key ID with read/write/delete on this bucket"
 	case stepSecretKey:
 		return "Secret access key", "Stored encrypted in your account settings Secret (never sent to Spacewave servers)"
+	case stepGdriveClientID:
+		return "Google OAuth Client ID", "Ends with .apps.googleusercontent.com (Ctrl+V pastes from clipboard)"
+	case stepGdriveClientSecret:
+		return "Google OAuth Client Secret", "Stored encrypted in your account settings Secret (Ctrl+V pastes from clipboard)"
+	case stepGdriveFolder:
+		return "My Drive folder name", "Leave blank for Spacewave (created in My Drive if missing)"
+	case stepGdriveAccountLabel:
+		return "Google account label (optional)", "For example, your Google email address"
 	default:
 		return "", ""
 	}
 }
 
-// buildConfirmLines builds the review summary shown before probing the bucket.
+// buildConfirmLines builds the review summary shown before probing the backend.
 func buildConfirmLines(s *storageWizardState) []string {
-	// Resolve the S3 settings and label the credential source and default flag.
+	// Resolve the settings and handle validation errors.
 	res, err := s.buildResult()
 	if err != nil {
 		return []string{"\x1b[1mReview:\x1b[0m", "  " + err.Error()}
 	}
+	if res.isGdrive {
+		lines := []string{
+			"\x1b[1mReview Google Drive backend (press Enter to sign in & save):\x1b[0m",
+			fmt.Sprintf("  Name:          %s", res.name),
+			fmt.Sprintf("  Provider:      %s", s.preset().label),
+			fmt.Sprintf("  My Drive dir:  %s", res.gdriveArgs.folderName),
+			fmt.Sprintf("  Client ID:     %s", res.gdriveClient.ClientID),
+			"  Client Secret: (hidden)",
+		}
+		if res.gdriveArgs.accountLabel != "" {
+			lines = append(lines, fmt.Sprintf("  Account:       %s", res.gdriveArgs.accountLabel))
+		}
+		return lines
+	}
+
+	// Label the S3 credential source and default flag.
 	credLabel := res.creds.GetAccessKeyId() + " (secret hidden)"
 	if s.envCreds != nil {
 		credLabel = res.creds.GetAccessKeyId() + " (from AWS_* env)"

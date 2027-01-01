@@ -10,17 +10,17 @@ import (
 	"github.com/s4wave/spacewave/db/block/store/gdrive/gdrivetest"
 )
 
-// useTestOAuth configures a test OAuth client against a fake OAuth server
-// and the fake Drive until the test ends.
-func useTestOAuth(t *testing.T, drive *gdrivetest.Server) *gdrivetest.OAuthServer {
-	// Set the build's client to a test client.
-	t.Helper()
-	prevID, prevSecret := OAuthClientID, OAuthClientSecret
-	OAuthClientID, OAuthClientSecret = "test-client.apps.googleusercontent.com", "test-client-secret"
-	t.Cleanup(func() { OAuthClientID, OAuthClientSecret = prevID, prevSecret })
+// testOAuthClient is the OAuth client used by tests in this package.
+var testOAuthClient = OAuthClient{
+	ClientID:     "test-client.apps.googleusercontent.com",
+	ClientSecret: "test-client-secret",
+}
 
-	// Point the endpoints at the fakes.
-	oauth := gdrivetest.NewOAuth(t, OAuthClientID, OAuthClientSecret)
+// useTestOAuth configures a fake OAuth server and points the package endpoints
+// at it and drive until the test ends.
+func useTestOAuth(t *testing.T, drive *gdrivetest.Server) *gdrivetest.OAuthServer {
+	t.Helper()
+	oauth := gdrivetest.NewOAuth(t, testOAuthClient.ClientID, testOAuthClient.ClientSecret)
 	t.Cleanup(SetEndpoints(Endpoints{DeviceAuthURL: oauth.DeviceAuthURL(), TokenURL: oauth.TokenURL(), API: drive.URL()}))
 	return oauth
 }
@@ -40,7 +40,7 @@ func TestDeviceFlowSlowDown(t *testing.T) {
 	// Answer two slow_downs and one pending poll before approving.
 	oauth := useTestOAuth(t, gdrivetest.New(t))
 	oauth.SetSignIn(1, 2, gdrivetest.OutcomeApprove)
-	flow, err := NewDeviceFlow()
+	flow, err := NewDeviceFlow(testOAuthClient)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestDeviceFlowOutcomes(t *testing.T) {
 			// Reach the outcome after one pending poll.
 			oauth := useTestOAuth(t, gdrivetest.New(t))
 			oauth.SetSignIn(1, 0, tc.outcome)
-			flow, err := NewDeviceFlow()
+			flow, err := NewDeviceFlow(testOAuthClient)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -103,19 +103,14 @@ func TestDeviceFlowOutcomes(t *testing.T) {
 	}
 }
 
-// TestOAuthNotConfigured refuses a sign-in and a token source when the build
-// sets no OAuth client.
+// TestOAuthNotConfigured refuses a sign-in and a token source when no OAuth
+// client ID or secret is provided.
 func TestOAuthNotConfigured(t *testing.T) {
-	// Clear the build's client.
-	prevID, prevSecret := OAuthClientID, OAuthClientSecret
-	OAuthClientID, OAuthClientSecret = "", ""
-	t.Cleanup(func() { OAuthClientID, OAuthClientSecret = prevID, prevSecret })
-
 	// Refuse both with the named error.
-	if _, err := NewDeviceFlow(); !errors.Is(err, ErrOAuthNotConfigured) {
+	if _, err := NewDeviceFlow(OAuthClient{}); !errors.Is(err, ErrOAuthNotConfigured) {
 		t.Fatalf("device flow = %v", err)
 	}
-	if _, err := NewSignedInClient("folder", "token"); !errors.Is(err, ErrOAuthNotConfigured) {
+	if _, err := NewSignedInClient("folder", OAuthClient{}, "token"); !errors.Is(err, ErrOAuthNotConfigured) {
 		t.Fatalf("signed-in client = %v", err)
 	}
 }
@@ -130,7 +125,7 @@ func TestSignedInClientFolders(t *testing.T) {
 	drive.RequireBearer(oauth.ValidAccessToken)
 
 	// Create the root folder in My Drive, then find it again.
-	top, err := NewSignedInClient(MyDriveFolderID, oauth.RefreshToken())
+	top, err := NewSignedInClient(MyDriveFolderID, testOAuthClient, oauth.RefreshToken())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +147,7 @@ func TestSignedInClientFolders(t *testing.T) {
 		{drive.AddFile(id, "file", []byte("x"), nil), false},
 		{"missing", false},
 	} {
-		c, err := NewSignedInClient(tc.id, oauth.RefreshToken())
+		c, err := NewSignedInClient(tc.id, testOAuthClient, oauth.RefreshToken())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -173,7 +168,7 @@ func TestSignedInClientRevoked(t *testing.T) {
 	drive := gdrivetest.New(t)
 	oauth := useTestOAuth(t, drive)
 	drive.RequireBearer(oauth.ValidAccessToken)
-	c, err := NewSignedInClient(MyDriveFolderID, oauth.RefreshToken())
+	c, err := NewSignedInClient(MyDriveFolderID, testOAuthClient, oauth.RefreshToken())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +193,7 @@ func TestTokenSourceSignInAgain(t *testing.T) {
 	// Revoke the refresh token before its first refresh.
 	oauth := useTestOAuth(t, gdrivetest.New(t))
 	oauth.Revoke()
-	ts, err := NewTokenSource(oauth.RefreshToken())
+	ts, err := NewTokenSource(testOAuthClient, oauth.RefreshToken())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +207,7 @@ func TestTokenSourceSignInAgain(t *testing.T) {
 	}
 
 	// Later tokens of it, from any source, fail without a call.
-	again, err := NewTokenSource(oauth.RefreshToken())
+	again, err := NewTokenSource(testOAuthClient, oauth.RefreshToken())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -60,16 +60,20 @@ class ClientConfig(_message.Message):
     def __init__(self, endpoint: _Optional[str] = ..., credentials: _Optional[_Union[Credentials, _Mapping]] = ..., disable_ssl: _Optional[bool] = ..., region: _Optional[str] = ...) -> None: ...
 
 class Credentials(_message.Message):
-    __slots__ = ("access_key_id", "secret_access_key", "token", "gdrive_refresh_token")
+    __slots__ = ("access_key_id", "secret_access_key", "token", "gdrive_refresh_token", "gdrive_client_id", "gdrive_client_secret")
     ACCESS_KEY_ID_FIELD_NUMBER: _ClassVar[int]
     SECRET_ACCESS_KEY_FIELD_NUMBER: _ClassVar[int]
     TOKEN_FIELD_NUMBER: _ClassVar[int]
     GDRIVE_REFRESH_TOKEN_FIELD_NUMBER: _ClassVar[int]
+    GDRIVE_CLIENT_ID_FIELD_NUMBER: _ClassVar[int]
+    GDRIVE_CLIENT_SECRET_FIELD_NUMBER: _ClassVar[int]
     access_key_id: str
     secret_access_key: str
     token: str
     gdrive_refresh_token: str
-    def __init__(self, access_key_id: _Optional[str] = ..., secret_access_key: _Optional[str] = ..., token: _Optional[str] = ..., gdrive_refresh_token: _Optional[str] = ...) -> None: ...
+    gdrive_client_id: str
+    gdrive_client_secret: str
+    def __init__(self, access_key_id: _Optional[str] = ..., secret_access_key: _Optional[str] = ..., token: _Optional[str] = ..., gdrive_refresh_token: _Optional[str] = ..., gdrive_client_id: _Optional[str] = ..., gdrive_client_secret: _Optional[str] = ...) -> None: ...
 
 class CheckResult(_message.Message):
     __slots__ = ("outcome", "detail", "usage")

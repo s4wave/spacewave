@@ -17,20 +17,17 @@ import (
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 )
 
-// useCLITestOAuth configures a test Google Drive OAuth client against a fake
-// OAuth server and a fake Drive until the test ends.
-func useCLITestOAuth(t *testing.T) *gdrivetest.OAuthServer {
-	// Set the build's client to a test client.
-	t.Helper()
-	prevID, prevSecret := block_store_gdrive.OAuthClientID, block_store_gdrive.OAuthClientSecret
-	block_store_gdrive.OAuthClientID = "cli-test.apps.googleusercontent.com"
-	block_store_gdrive.OAuthClientSecret = "cli-test-secret"
-	t.Cleanup(func() {
-		block_store_gdrive.OAuthClientID, block_store_gdrive.OAuthClientSecret = prevID, prevSecret
-	})
+// cliTestOAuthClient is the OAuth client used by CLI tests in this package.
+var cliTestOAuthClient = block_store_gdrive.OAuthClient{
+	ClientID:     "cli-test.apps.googleusercontent.com",
+	ClientSecret: "cli-test-secret",
+}
 
-	// Point the endpoints at the fakes.
-	oauth := gdrivetest.NewOAuth(t, block_store_gdrive.OAuthClientID, block_store_gdrive.OAuthClientSecret)
+// useCLITestOAuth points the Google Drive OAuth and Drive endpoints at fake
+// servers until the test ends.
+func useCLITestOAuth(t *testing.T) *gdrivetest.OAuthServer {
+	t.Helper()
+	oauth := gdrivetest.NewOAuth(t, cliTestOAuthClient.ClientID, cliTestOAuthClient.ClientSecret)
 	drive := gdrivetest.New(t)
 	t.Cleanup(block_store_gdrive.SetEndpoints(block_store_gdrive.Endpoints{
 		DeviceAuthURL: oauth.DeviceAuthURL(),
@@ -44,7 +41,7 @@ func useCLITestOAuth(t *testing.T) *gdrivetest.OAuthServer {
 // sleeping.
 func newCLITestFlow(t *testing.T) *block_store_gdrive.DeviceFlow {
 	t.Helper()
-	flow, err := block_store_gdrive.NewDeviceFlow()
+	flow, err := block_store_gdrive.NewDeviceFlow(cliTestOAuthClient)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,9 +104,13 @@ func TestStorageAddGdriveSignIn(t *testing.T) {
 	}
 	assertNoTokens(t, out.String(), oauth)
 
-	// The request carries the token and asks for the folder.
+	// The request carries the token and OAuth client and asks for the folder.
 	if req.GetCredentials().GetGdriveRefreshToken() != oauth.RefreshToken() {
 		t.Fatal("the request lacks the refresh token")
+	}
+	if req.GetCredentials().GetGdriveClientId() != cliTestOAuthClient.ClientID ||
+		req.GetCredentials().GetGdriveClientSecret() != cliTestOAuthClient.ClientSecret {
+		t.Fatalf("credentials = %v", req.GetCredentials())
 	}
 	if req.GetGdriveCreateFolder() != defaultGdriveFolder || req.GetGdrive().GetRootFolderId() != "" || req.GetDisplayName() != "backups" {
 		t.Fatalf("request = %v", req.GetGdrive())
@@ -188,15 +189,12 @@ func TestStorageAddGdriveReuse(t *testing.T) {
 	}
 }
 
-// TestStorageAddGdriveNotConfigured reports a build without the Google Drive
-// OAuth client before it contacts the daemon.
+// TestStorageAddGdriveNotConfigured reports missing OAuth client credentials
+// before contacting the daemon when run non-interactively.
 func TestStorageAddGdriveNotConfigured(t *testing.T) {
-	// Clear the build's client.
-	prevID, prevSecret := block_store_gdrive.OAuthClientID, block_store_gdrive.OAuthClientSecret
-	block_store_gdrive.OAuthClientID, block_store_gdrive.OAuthClientSecret = "", ""
-	t.Cleanup(func() {
-		block_store_gdrive.OAuthClientID, block_store_gdrive.OAuthClientSecret = prevID, prevSecret
-	})
+	// Ensure env vars are empty so the command cannot resolve an OAuth client.
+	t.Setenv(gdriveClientIDEnv, "")
+	t.Setenv(gdriveClientSecretEnv, "")
 
 	// Run storage add gdrive with a state path no daemon serves.
 	statePath := t.TempDir()
@@ -206,7 +204,71 @@ func TestStorageAddGdriveNotConfigured(t *testing.T) {
 	if !errors.Is(err, block_store_gdrive.ErrOAuthNotConfigured) {
 		t.Fatalf("error = %v", err)
 	}
-	if !strings.Contains(err.Error(), "Aperture Google Drive OAuth client is not yet configured") {
+	if !strings.Contains(err.Error(), "--client-id") {
 		t.Fatalf("message = %q", err.Error())
+	}
+}
+
+// TestStorageWizardGdriveWalkthrough steps through the Google Drive TUI wizard
+// preset, verifies the setup guide is rendered, masks the client secret, and
+// builds the validated Google Drive result.
+func TestStorageWizardGdriveWalkthrough(t *testing.T) {
+	// Select the Google Drive preset in a fresh wizard state.
+	t.Setenv(gdriveClientIDEnv, "")
+	t.Setenv(gdriveClientSecretEnv, "")
+	st := newStorageWizardState()
+	gdriveIdx := -1
+	for i, p := range wizardPresets {
+		if p.id == "gdrive" {
+			gdriveIdx = i
+			break
+		}
+	}
+	if gdriveIdx < 0 {
+		t.Fatal("google drive preset missing from wizardPresets")
+	}
+	st.presetIdx = gdriveIdx
+
+	// Advance from preset selection into the Google Cloud setup guide.
+	if done := st.goNext(); done || st.step != stepGdriveGuide {
+		t.Fatalf("after preset: done=%v step=%v", done, st.step)
+	}
+	guide := strings.Join(buildWizardLines(st), "\n")
+	for _, want := range []string{"console.cloud.google.com", "TVs and Limited Input devices"} {
+		if !strings.Contains(guide, want) {
+			t.Fatalf("guide missing %q: %s", want, guide)
+		}
+	}
+
+	// Step through Client ID, masked Client Secret, folder, name, label, and review.
+	st.goNext()
+	st.setActiveText(cliTestOAuthClient.ClientID)
+	st.goNext()
+	st.setActiveText(cliTestOAuthClient.ClientSecret)
+	secretScreen := strings.Join(buildWizardLines(st), "\n")
+	if strings.Contains(secretScreen, cliTestOAuthClient.ClientSecret) {
+		t.Fatal("client secret appeared unmasked on screen")
+	}
+	st.goNext()
+	st.goNext()
+	st.goNext()
+	st.setActiveText("me@example.com")
+	if done := st.goNext(); done || st.step != stepConfirm {
+		t.Fatalf("before confirm: done=%v step=%v", done, st.step)
+	}
+	confirmScreen := strings.Join(buildWizardLines(st), "\n")
+	if strings.Contains(confirmScreen, cliTestOAuthClient.ClientSecret) {
+		t.Fatal("client secret appeared unmasked on review screen")
+	}
+	if done := st.goNext(); !done {
+		t.Fatalf("confirm did not finish: err=%q", st.errMsg)
+	}
+	res, err := st.buildResult()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.isGdrive || res.name != "gdrive" || res.gdriveArgs.folderName != defaultGdriveFolder ||
+		res.gdriveClient != cliTestOAuthClient || res.gdriveArgs.accountLabel != "me@example.com" {
+		t.Fatalf("result = %+v, args = %+v", res, res.gdriveArgs)
 	}
 }

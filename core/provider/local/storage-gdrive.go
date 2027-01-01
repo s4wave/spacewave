@@ -43,6 +43,10 @@ func signInGdrive(location *account_settings.GdriveLocation, creds *block_store_
 		return nil, err
 	}
 
-	// Sign in with the refresh token.
-	return block_store_gdrive.NewSignedInClient(location.GetRootFolderId(), creds.GetGdriveRefreshToken())
+	// Sign in with the OAuth client and refresh token.
+	oauthClient := block_store_gdrive.OAuthClient{
+		ClientID:     creds.GetGdriveClientId(),
+		ClientSecret: creds.GetGdriveClientSecret(),
+	}
+	return block_store_gdrive.NewSignedInClient(location.GetRootFolderId(), oauthClient, creds.GetGdriveRefreshToken())
 }

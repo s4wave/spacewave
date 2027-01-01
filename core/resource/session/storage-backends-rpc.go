@@ -111,6 +111,8 @@ func (r *SessionResource) AddStorageBackend(
 	var check *block_store_s3.CheckResult
 	if req.GetGdrive().SizeVT() != 0 || req.GetGdriveCreateFolder() != "" || req.GetReuseCredentialBackendId() != "" {
 		id, check, err = prov.StorageBackends().AddGdriveStorageBackend(ctx, req.GetDisplayName(), req.GetGdrive(), provider_storage.GdriveSignIn{
+			ClientID:       req.GetCredentials().GetGdriveClientId(),
+			ClientSecret:   req.GetCredentials().GetGdriveClientSecret(),
 			RefreshToken:   req.GetCredentials().GetGdriveRefreshToken(),
 			ReuseBackendID: req.GetReuseCredentialBackendId(),
 			CreateFolder:   req.GetGdriveCreateFolder(),

@@ -435,6 +435,22 @@
         }
       }
     },
+    "5d2fc1151ae0b2d59b5fa69e67f76de76333dab2acc8e1aab091a77bef1212f1": {
+      "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
+      "toolVersions": "protoc=embedded,generator=h1:hDWwmlEj/gPbmSEZ0xgU8m6zq3LSZFgbMeyUVzIe5hE=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
+      "packages": {
+        "github.com/s4wave/spacewave/db/block/store/s3": {
+          "hash": "edb0c467cc2afbbe1e3cecb6b9b2c0eb427c784d64def1be0ad477f6624fc4da",
+          "generatedFiles": [
+            "db/block/store/s3/s3.pb.go",
+            "db/block/store/s3/s3.pb.ts"
+          ],
+          "protoFiles": [
+            "db/block/store/s3/s3.proto"
+          ]
+        }
+      }
+    },
     "5d6eac972d6d2f5a5b09ba60d080d82229645c3e8a3a173414d2e4b4430b5bde": {
       "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
       "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
@@ -2694,7 +2710,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block/store/s3": {
-          "hash": "f831c2c44bd439256b8343e441fa2e0d0ff8d8837299e6732e253b3e3d87fb32",
+          "hash": "edb0c467cc2afbbe1e3cecb6b9b2c0eb427c784d64def1be0ad477f6624fc4da",
           "generatedFiles": [
             "db/block/store/s3/s3.pb.go",
             "db/block/store/s3/s3.pb.ts"
@@ -6157,7 +6173,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block/store/s3": {
-          "hash": "f831c2c44bd439256b8343e441fa2e0d0ff8d8837299e6732e253b3e3d87fb32",
+          "hash": "edb0c467cc2afbbe1e3cecb6b9b2c0eb427c784d64def1be0ad477f6624fc4da",
           "generatedFiles": [
             "db/block/store/s3/s3_pb2.py",
             "db/block/store/s3/s3_pb2.pyi"

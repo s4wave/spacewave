@@ -13,22 +13,6 @@ import (
 	"golang.org/x/oauth2"
 )
 
-// OAuthClientID and OAuthClientSecret identify the Aperture Google Drive
-// OAuth client, a client of the "TVs and Limited Input devices" type. A build
-// sets them with -ldflags, such as:
-//
-//	-X github.com/s4wave/spacewave/db/block/store/gdrive.OAuthClientID=...
-//	-X github.com/s4wave/spacewave/db/block/store/gdrive.OAuthClientSecret=...
-//
-// Google treats the secret of an installed-app client as public, so the build
-// may carry it. A build that sets neither cannot sign in to Google Drive.
-var (
-	// OAuthClientID is the OAuth client ID the build sets.
-	OAuthClientID string
-	// OAuthClientSecret is the OAuth client secret the build sets.
-	OAuthClientSecret string
-)
-
 // Scope is the OAuth scope a sign-in requests: the files the app created.
 const Scope = "https://www.googleapis.com/auth/drive.file"
 
@@ -45,9 +29,9 @@ const slowDownStep = 5 * time.Second
 const oauthTimeout = 30 * time.Second
 
 var (
-	// ErrOAuthNotConfigured is returned when the build sets no Google Drive
-	// OAuth client.
-	ErrOAuthNotConfigured = errors.New("the Aperture Google Drive OAuth client is not yet configured in this build")
+	// ErrOAuthNotConfigured is returned when no Google Drive OAuth client ID
+	// and client secret were provided.
+	ErrOAuthNotConfigured = errors.New("google drive OAuth client ID and client secret are required")
 	// ErrAccessDenied is returned when the user denies the device sign-in.
 	ErrAccessDenied = errors.New("google drive sign-in was denied")
 	// ErrDeviceCodeExpired is returned when the device sign-in code expires
@@ -95,19 +79,19 @@ func SetEndpoints(e Endpoints) (restore func()) {
 	return func() { endpoints.Store(prev) }
 }
 
-// OAuthConfig returns the OAuth client of the build at the current
-// endpoints, or ErrOAuthNotConfigured.
-func OAuthConfig() (*oauth2.Config, error) {
-	// Refuse a build without the client.
-	if OAuthClientID == "" || OAuthClientSecret == "" {
+// OAuthConfig returns the OAuth client config for client at the current
+// endpoints, or ErrOAuthNotConfigured when either field is empty.
+func OAuthConfig(client OAuthClient) (*oauth2.Config, error) {
+	// Refuse an incomplete OAuth client.
+	if client.ClientID == "" || client.ClientSecret == "" {
 		return nil, ErrOAuthNotConfigured
 	}
 
 	// Build the client at the current endpoints.
 	ep := CurrentEndpoints()
 	return &oauth2.Config{
-		ClientID:     OAuthClientID,
-		ClientSecret: OAuthClientSecret,
+		ClientID:     client.ClientID,
+		ClientSecret: client.ClientSecret,
 		Scopes:       []string{Scope},
 		Endpoint: oauth2.Endpoint{
 			DeviceAuthURL: ep.DeviceAuthURL,
@@ -120,10 +104,10 @@ func OAuthConfig() (*oauth2.Config, error) {
 // oauthHTTPClient is the client of the OAuth calls.
 var oauthHTTPClient = &http.Client{Timeout: oauthTimeout}
 
-// NewDeviceFlow builds a device sign-in with the build's OAuth client, or
-// returns ErrOAuthNotConfigured.
-func NewDeviceFlow() (*DeviceFlow, error) {
-	cfg, err := OAuthConfig()
+// NewDeviceFlow builds a device sign-in with client, or returns
+// ErrOAuthNotConfigured.
+func NewDeviceFlow(client OAuthClient) (*DeviceFlow, error) {
+	cfg, err := OAuthConfig(client)
 	if err != nil {
 		return nil, err
 	}
@@ -141,11 +125,10 @@ func CredentialKey(refreshToken string) string {
 	return "gdrive-" + hex.EncodeToString(sum[:12])
 }
 
-// NewTokenSource builds the access token source of a refresh token with the
-// build's OAuth client.
-func NewTokenSource(refreshToken string) (*TokenSource, error) {
-	// Refuse an unconfigured build or a missing token.
-	cfg, err := OAuthConfig()
+// NewTokenSource builds the access token source of a refresh token with client.
+func NewTokenSource(client OAuthClient, refreshToken string) (*TokenSource, error) {
+	// Refuse an incomplete OAuth client or a missing token.
+	cfg, err := OAuthConfig(client)
 	if err != nil {
 		return nil, err
 	}
@@ -168,10 +151,10 @@ func IsInvalidGrant(err error) bool {
 }
 
 // NewSignedInClient builds a client of the root folder that authorizes its
-// calls with the refresh token through the build's OAuth client. Clients of
-// one refresh token share one pacer.
-func NewSignedInClient(rootFolderID, refreshToken string) (*Client, error) {
-	ts, err := NewTokenSource(refreshToken)
+// calls with the refresh token through client. Clients of one refresh token
+// share one pacer.
+func NewSignedInClient(rootFolderID string, client OAuthClient, refreshToken string) (*Client, error) {
+	ts, err := NewTokenSource(client, refreshToken)
 	if err != nil {
 		return nil, err
 	}

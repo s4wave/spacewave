@@ -12,6 +12,12 @@ import (
 // GdriveSignIn names the Google Drive sign-in and root folder of a new Drive
 // backend.
 type GdriveSignIn struct {
+	// ClientID is the user's Google Cloud OAuth client ID. Empty with
+	// ReuseBackendID set.
+	ClientID string
+	// ClientSecret is the user's Google Cloud OAuth client secret. Empty with
+	// ReuseBackendID set.
+	ClientSecret string
 	// RefreshToken is the refresh token of a new device sign-in. Empty with
 	// ReuseBackendID set.
 	RefreshToken string
@@ -25,14 +31,18 @@ type GdriveSignIn struct {
 }
 
 // CheckGdriveLocation reads the location's root folder and lists it with the
-// credentials' refresh token. A refused sign-in is a credentials rejection
-// whose detail asks for a new sign-in.
+// credentials' OAuth client and refresh token. A refused sign-in is a
+// credentials rejection whose detail asks for a new sign-in.
 func CheckGdriveLocation(
 	ctx context.Context,
 	location *account_settings.GdriveLocation,
 	creds *block_store_s3.Credentials,
 ) *block_store_s3.CheckResult {
-	client, err := block_store_gdrive.NewSignedInClient(location.GetRootFolderId(), creds.GetGdriveRefreshToken())
+	oauthClient := block_store_gdrive.OAuthClient{
+		ClientID:     creds.GetGdriveClientId(),
+		ClientSecret: creds.GetGdriveClientSecret(),
+	}
+	client, err := block_store_gdrive.NewSignedInClient(location.GetRootFolderId(), oauthClient, creds.GetGdriveRefreshToken())
 	if err == nil {
 		err = client.CheckRoot(ctx)
 	}
@@ -96,7 +106,7 @@ func (m *Manager) AddGdriveStorageBackend(
 
 	// Find or create the root folder in My Drive when none is named.
 	if location.GetRootFolderId() == "" && signIn.CreateFolder != "" {
-		folderID, err := ensureGdriveFolder(ctx, creds.GetGdriveRefreshToken(), signIn.CreateFolder)
+		folderID, err := ensureGdriveFolder(ctx, creds, signIn.CreateFolder)
 		if err != nil {
 			return "", gdriveCheckResult(err), nil
 		}
@@ -121,14 +131,21 @@ func (m *Manager) gdriveCredentials(
 	location *account_settings.GdriveLocation,
 	signIn GdriveSignIn,
 ) (*block_store_s3.Credentials, error) {
-	// Use the new sign-in's refresh token.
+	// Use the new sign-in's OAuth client and refresh token.
 	if signIn.ReuseBackendID == "" {
 		if signIn.RefreshToken == "" {
 			return nil, errors.New("a google drive sign-in or a drive backend to reuse is required")
 		}
-		return &block_store_s3.Credentials{GdriveRefreshToken: signIn.RefreshToken}, nil
+		if signIn.ClientID == "" || signIn.ClientSecret == "" {
+			return nil, block_store_gdrive.ErrOAuthNotConfigured
+		}
+		return &block_store_s3.Credentials{
+			GdriveRefreshToken: signIn.RefreshToken,
+			GdriveClientId:     signIn.ClientID,
+			GdriveClientSecret: signIn.ClientSecret,
+		}, nil
 	}
-	if signIn.RefreshToken != "" {
+	if signIn.RefreshToken != "" || signIn.ClientID != "" || signIn.ClientSecret != "" {
 		return nil, errors.New("choose a new google drive sign-in or a drive backend to reuse, not both")
 	}
 
@@ -145,24 +162,33 @@ func (m *Manager) gdriveCredentials(
 		return nil, errors.Errorf("storage backend %q is not a google drive backend", source.GetDisplayName())
 	}
 
-	// Copy its refresh token, and its account label when the location has none.
+	// Copy its OAuth client and refresh token, and its account label when the
+	// location has none.
 	saved, err := m.ReadStorageCredentials(ctx, source)
 	if err != nil {
 		return nil, err
 	}
-	if saved.GetGdriveRefreshToken() == "" {
+	if saved.GetGdriveRefreshToken() == "" || saved.GetGdriveClientId() == "" || saved.GetGdriveClientSecret() == "" {
 		return nil, errors.Errorf("storage backend %q keeps no google drive sign-in", source.GetDisplayName())
 	}
 	if location.GetAccountLabel() == "" {
 		location.AccountLabel = source.GetGdrive().GetAccountLabel()
 	}
-	return &block_store_s3.Credentials{GdriveRefreshToken: saved.GetGdriveRefreshToken()}, nil
+	return &block_store_s3.Credentials{
+		GdriveRefreshToken: saved.GetGdriveRefreshToken(),
+		GdriveClientId:     saved.GetGdriveClientId(),
+		GdriveClientSecret: saved.GetGdriveClientSecret(),
+	}, nil
 }
 
 // ensureGdriveFolder returns the id of the folder named name in My Drive,
 // creating it when missing.
-func ensureGdriveFolder(ctx context.Context, refreshToken, name string) (string, error) {
-	client, err := block_store_gdrive.NewSignedInClient(block_store_gdrive.MyDriveFolderID, refreshToken)
+func ensureGdriveFolder(ctx context.Context, creds *block_store_s3.Credentials, name string) (string, error) {
+	oauthClient := block_store_gdrive.OAuthClient{
+		ClientID:     creds.GetGdriveClientId(),
+		ClientSecret: creds.GetGdriveClientSecret(),
+	}
+	client, err := block_store_gdrive.NewSignedInClient(block_store_gdrive.MyDriveFolderID, oauthClient, creds.GetGdriveRefreshToken())
 	if err != nil {
 		return "", err
 	}

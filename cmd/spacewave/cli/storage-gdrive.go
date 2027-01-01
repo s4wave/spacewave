@@ -3,9 +3,11 @@
 package spacewave_cli
 
 import (
+	"bufio"
 	"context"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
@@ -13,14 +15,40 @@ import (
 	block_store_gdrive "github.com/s4wave/spacewave/db/block/store/gdrive"
 	block_store_s3 "github.com/s4wave/spacewave/db/block/store/s3"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
+	"golang.org/x/term"
 )
 
-// defaultGdriveFolder is the My Drive folder storage add gdrive creates when
-// no folder is named.
-const defaultGdriveFolder = "Spacewave"
+const (
+	// defaultGdriveFolder is the My Drive folder storage add gdrive creates
+	// when no folder is named.
+	defaultGdriveFolder = "Spacewave"
+	// gdriveClientIDEnv is the environment variable holding the user's Google
+	// Cloud OAuth client ID.
+	gdriveClientIDEnv = "SPACEWAVE_GDRIVE_CLIENT_ID" //nolint:gosec // env var name, not a credential.
+	// gdriveClientSecretEnv is the environment variable holding the user's
+	// Google Cloud OAuth client secret.
+	gdriveClientSecretEnv = "SPACEWAVE_GDRIVE_CLIENT_SECRET" //nolint:gosec // env var name, not a credential.
+)
+
+// gdriveSetupGuideLines are the Google Cloud Console steps shown before asking
+// for a Google Drive OAuth client ID and client secret.
+var gdriveSetupGuideLines = []string{
+	"Google Drive uses your own Google Cloud OAuth app (no shared credentials):",
+	"  1. Open https://console.cloud.google.com/ and create or select a project.",
+	"  2. Enable the Google Drive API:",
+	"     https://console.cloud.google.com/apis/library/drive.googleapis.com",
+	"  3. Configure the OAuth consent screen (Google Auth Platform -> Audience):",
+	"     choose External, then publish \"In production\" so refresh tokens do",
+	"     not expire after 7 days (or add yourself as a test user for testing).",
+	"  4. Create an OAuth client (Google Auth Platform -> Clients -> Create):",
+	"     Application type: \"TVs and Limited Input devices\".",
+	"  5. Paste the Client ID and Client Secret below.",
+}
 
 // gdriveAddArgs holds the flags of storage add gdrive.
 type gdriveAddArgs struct {
+	clientID     string
+	clientSecret string
 	folderID     string
 	folderName   string
 	reuse        string
@@ -43,12 +71,27 @@ func newStorageAddGdriveCommand(statePath *string, sessionIdx *uint) *cli.Comman
 		Name:      "gdrive",
 		Usage:     "add a Google Drive folder",
 		ArgsUsage: "<name>",
-		Description: "Signs in to Google Drive with a device code: open the printed page on\n" +
-			"any device and enter the code. The app sees only the files it creates.\n" +
-			"Creates the folder (Spacewave by default) in My Drive unless --folder-id\n" +
-			"names one, and saves the backend only after it lists the folder.\n" +
+		Description: "Signs in to Google Drive with your own Google Cloud OAuth app using a\n" +
+			"device code: open the printed page on any device and enter the code.\n" +
+			"When --client-id or --client-secret is omitted in a terminal, walks you\n" +
+			"through creating a \"TVs and Limited Input devices\" OAuth client on\n" +
+			"Google Cloud. The app sees only the files it creates. Creates the folder\n" +
+			"(Spacewave by default) in My Drive unless --folder-id names one, and\n" +
+			"saves the backend only after it lists the folder.\n" +
 			"--reuse-token copies the sign-in of a saved Google Drive backend instead.",
 		Flags: []cli.Flag{
+			&cli.StringFlag{
+				Name:        "client-id",
+				Usage:       "Google Cloud OAuth client ID (TVs and Limited Input devices)",
+				EnvVars:     []string{gdriveClientIDEnv},
+				Destination: &args.clientID,
+			},
+			&cli.StringFlag{
+				Name:        "client-secret",
+				Usage:       "Google Cloud OAuth client secret",
+				EnvVars:     []string{gdriveClientSecretEnv},
+				Destination: &args.clientSecret,
+			},
 			&cli.StringFlag{
 				Name:        "folder-id",
 				Usage:       "id of an existing folder the app created to hold the backups",
@@ -78,22 +121,40 @@ func newStorageAddGdriveCommand(statePath *string, sessionIdx *uint) *cli.Comman
 			outputFlag(),
 		},
 		Action: func(c *cli.Context) error {
-			// Require a name and, for a new sign-in, the build's OAuth client.
+			// Require a name and, for a new sign-in, resolve the user's OAuth client.
 			name := c.Args().First()
 			if name == "" {
 				return errors.New("backend name required")
 			}
+			format := c.String("output")
+			promptOut := io.Writer(os.Stdout)
+			if format == "json" || format == "yaml" {
+				promptOut = os.Stderr
+			}
 			var flow *block_store_gdrive.DeviceFlow
 			if args.reuse == "" {
-				var err error
-				flow, err = block_store_gdrive.NewDeviceFlow()
+				oauthClient, err := promptGdriveOAuthClient(
+					os.Stdin,
+					promptOut,
+					int(os.Stdin.Fd()),
+					block_store_gdrive.OAuthClient{
+						ClientID:     args.clientID,
+						ClientSecret: args.clientSecret,
+					},
+					true,
+				)
+				if err != nil {
+					return err
+				}
+				args.clientID = oauthClient.ClientID
+				args.clientSecret = oauthClient.ClientSecret
+				flow, err = block_store_gdrive.NewDeviceFlow(oauthClient)
 				if err != nil {
 					return err
 				}
 			}
 
 			// Sign in and add the backend through the mounted session.
-			format := c.String("output")
 			return withSession(c, *statePath, *sessionIdx, func(ctx context.Context, sess *s4wave_session.Session) error {
 				calls := gdriveAddCalls{
 					findBackend: func(ctx context.Context, name string) (*account_settings.StorageBackend, error) {
@@ -155,7 +216,21 @@ func runStorageAddGdrive(
 		if err != nil {
 			return err
 		}
-		req.Credentials = &block_store_s3.Credentials{GdriveRefreshToken: refreshToken}
+		clientID := args.clientID
+		clientSecret := args.clientSecret
+		if flow != nil && flow.Config != nil {
+			if clientID == "" {
+				clientID = flow.Config.ClientID
+			}
+			if clientSecret == "" {
+				clientSecret = flow.Config.ClientSecret
+			}
+		}
+		req.Credentials = &block_store_s3.Credentials{
+			GdriveRefreshToken: refreshToken,
+			GdriveClientId:     clientID,
+			GdriveClientSecret: clientSecret,
+		}
 	}
 
 	// Save the backend after the daemon checks the folder.
@@ -218,4 +293,71 @@ func runGdriveSignIn(ctx context.Context, out io.Writer, flow *block_store_gdriv
 		return "", err
 	}
 	return tok.RefreshToken, nil
+}
+
+// promptGdriveOAuthClient returns existing when both fields are populated, or
+// walks an interactive terminal user through creating a Google Cloud OAuth
+// client and reads any missing Client ID and Client Secret.
+func promptGdriveOAuthClient(
+	in io.Reader,
+	out io.Writer,
+	stdinFD int,
+	existing block_store_gdrive.OAuthClient,
+	showGuide bool,
+) (block_store_gdrive.OAuthClient, error) {
+	// Return immediately when both fields are already supplied.
+	client := block_store_gdrive.OAuthClient{
+		ClientID:     strings.TrimSpace(existing.ClientID),
+		ClientSecret: strings.TrimSpace(existing.ClientSecret),
+	}
+	if client.ClientID != "" && client.ClientSecret != "" {
+		return client, nil
+	}
+
+	// Non-interactive callers must pass flags or environment variables.
+	if stdinFD < 0 || !term.IsTerminal(stdinFD) {
+		return block_store_gdrive.OAuthClient{}, errors.Wrap(
+			block_store_gdrive.ErrOAuthNotConfigured,
+			"pass --client-id and --client-secret (or set "+gdriveClientIDEnv+" and "+gdriveClientSecretEnv+"), or run in a terminal for the setup walkthrough",
+		)
+	}
+
+	// Print the Google Cloud Console walkthrough when requested.
+	if showGuide {
+		if _, err := io.WriteString(out, strings.Join(gdriveSetupGuideLines, "\n")+"\n\n"); err != nil {
+			return block_store_gdrive.OAuthClient{}, err
+		}
+	}
+
+	// Prompt for the Client ID when omitted.
+	reader := bufio.NewReader(in)
+	if client.ClientID == "" {
+		if _, err := io.WriteString(out, "Google OAuth Client ID: "); err != nil {
+			return block_store_gdrive.OAuthClient{}, err
+		}
+		line, err := reader.ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return block_store_gdrive.OAuthClient{}, err
+		}
+		client.ClientID = strings.TrimSpace(line)
+	}
+
+	// Prompt for the Client Secret without echoing it to the terminal.
+	if client.ClientSecret == "" {
+		if _, err := io.WriteString(out, "Google OAuth Client Secret: "); err != nil {
+			return block_store_gdrive.OAuthClient{}, err
+		}
+		secretBytes, err := term.ReadPassword(stdinFD)
+		_, _ = io.WriteString(out, "\n")
+		if err != nil {
+			return block_store_gdrive.OAuthClient{}, err
+		}
+		client.ClientSecret = strings.TrimSpace(string(secretBytes))
+	}
+
+	// Validate both fields before starting the device flow.
+	if client.ClientID == "" || client.ClientSecret == "" {
+		return block_store_gdrive.OAuthClient{}, block_store_gdrive.ErrOAuthNotConfigured
+	}
+	return client, nil
 }

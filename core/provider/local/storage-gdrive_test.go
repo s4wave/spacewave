@@ -72,13 +72,12 @@ func TestGdriveStorageBackend(t *testing.T) {
 
 	// Serve a fake Drive that accepts only the fake OAuth server's tokens.
 	drive := gdrivetest.New(t)
-	oauth := gdrivetest.NewOAuth(t, "local-test.apps.googleusercontent.com", "local-test-secret")
+	oauthClient := block_store_gdrive.OAuthClient{
+		ClientID:     "local-test.apps.googleusercontent.com",
+		ClientSecret: "local-test-secret",
+	}
+	oauth := gdrivetest.NewOAuth(t, oauthClient.ClientID, oauthClient.ClientSecret)
 	drive.RequireBearer(oauth.ValidAccessToken)
-	prevID, prevSecret := block_store_gdrive.OAuthClientID, block_store_gdrive.OAuthClientSecret
-	block_store_gdrive.OAuthClientID, block_store_gdrive.OAuthClientSecret = "local-test.apps.googleusercontent.com", "local-test-secret"
-	t.Cleanup(func() {
-		block_store_gdrive.OAuthClientID, block_store_gdrive.OAuthClientSecret = prevID, prevSecret
-	})
 	t.Cleanup(block_store_gdrive.SetEndpoints(block_store_gdrive.Endpoints{
 		DeviceAuthURL: oauth.DeviceAuthURL(),
 		TokenURL:      oauth.TokenURL(),
@@ -86,7 +85,7 @@ func TestGdriveStorageBackend(t *testing.T) {
 	}))
 
 	// Sign in with a device code the fake approves after one pending poll.
-	flow, err := block_store_gdrive.NewDeviceFlow()
+	flow, err := block_store_gdrive.NewDeviceFlow(oauthClient)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +101,12 @@ func TestGdriveStorageBackend(t *testing.T) {
 
 	// Add the backend, creating its root folder in My Drive.
 	backendID, check, err := acc.StorageBackends().AddGdriveStorageBackend(ctx, "drive", &account_settings.GdriveLocation{AccountLabel: "me@example.com"},
-		provider_storage.GdriveSignIn{RefreshToken: tok.RefreshToken, CreateFolder: "Spacewave"}, false)
+		provider_storage.GdriveSignIn{
+			ClientID:     oauthClient.ClientID,
+			ClientSecret: oauthClient.ClientSecret,
+			RefreshToken: tok.RefreshToken,
+			CreateFolder: "Spacewave",
+		}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,15 +131,18 @@ func TestGdriveStorageBackend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if creds.GetGdriveRefreshToken() != oauth.RefreshToken() || creds.GetAccessKeyId() != "" {
-		t.Fatal("the credential Secret does not hold the refresh token alone")
+	if creds.GetGdriveRefreshToken() != oauth.RefreshToken() ||
+		creds.GetGdriveClientId() != oauthClient.ClientID ||
+		creds.GetGdriveClientSecret() != oauthClient.ClientSecret ||
+		creds.GetAccessKeyId() != "" {
+		t.Fatal("the credential Secret does not hold the Google Drive OAuth credentials alone")
 	}
 	settingsJSON, err := settings.MarshalJSON()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(settingsJSON), oauth.RefreshToken()) {
-		t.Fatal("the account settings hold the refresh token")
+	if strings.Contains(string(settingsJSON), oauth.RefreshToken()) || strings.Contains(string(settingsJSON), oauthClient.ClientSecret) {
+		t.Fatal("the account settings hold the Google Drive secret or refresh token")
 	}
 
 	// Open the block store's pack store on the backend and write a batch.
@@ -198,7 +205,10 @@ func TestGdriveStorageBackend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if oauth.Polls() != polls || secondCreds.GetGdriveRefreshToken() != oauth.RefreshToken() {
+	if oauth.Polls() != polls ||
+		secondCreds.GetGdriveRefreshToken() != oauth.RefreshToken() ||
+		secondCreds.GetGdriveClientId() != oauthClient.ClientID ||
+		secondCreds.GetGdriveClientSecret() != oauthClient.ClientSecret {
 		t.Fatal("the second backend did not reuse the sign-in")
 	}
 	if second.GetCredential().GetNestedSharedObjectId() == backend.GetCredential().GetNestedSharedObjectId() {
