@@ -28,10 +28,13 @@ func ReadWorldBlock[T any, PT block.Ptr[T]](
 	return out, err
 }
 
-// WatchWorldObject streams re-reads of one world object after each revision.
-// read runs once per revision against the object handle. emit runs after each
-// read with changed reporting whether the value differs (EqualVT) from the
-// previous revision. The watch ends when ctx is canceled.
+// WatchWorldObject streams re-reads of one world object as it changes. ws must
+// be engine backed, so its object handles read the object now at their key.
+// read runs after each change, and once for changes close together. emit runs
+// after each read with changed reporting whether the value differs (EqualVT)
+// from the previous read. An object created again under the same key is a
+// change, even at a lower revision. The watch ends with world.ErrObjectNotFound
+// when it finds no object, or when ctx is canceled.
 func WatchWorldObject[T watchValue[T]](
 	ctx context.Context,
 	ws world.WorldState,
@@ -49,7 +52,7 @@ func WatchWorldObject[T watchValue[T]](
 		return world.ErrObjectNotFound
 	}
 
-	// Track the last emitted block while observing object revisions.
+	// Track the last emitted block while observing object changes.
 	var lastSent T
 	for {
 		// Stop the object watch when its context is canceled.
@@ -57,10 +60,13 @@ func WatchWorldObject[T watchValue[T]](
 			return err
 		}
 
-		// Read the object revision that the next wait must advance past.
-		_, rev, err := objState.GetRootRef(ctx)
+		// Read the object root that the next wait must differ from.
+		seen, err := world.GetObjectRoot(ctx, ws, objectKey)
 		if err != nil {
 			return err
+		}
+		if !seen.Exists {
+			return world.ErrObjectNotFound
 		}
 
 		// Read the block from the current object state.
@@ -78,8 +84,8 @@ func WatchWorldObject[T watchValue[T]](
 			lastSent = state
 		}
 
-		// Wait for the object to publish its next revision.
-		if _, err := objState.WaitRev(ctx, rev+1, false); err != nil {
+		// Wait for the object to change, or to be deleted or replaced.
+		if err := world.WaitObjectChange(ctx, ws, seen); err != nil {
 			return err
 		}
 	}
