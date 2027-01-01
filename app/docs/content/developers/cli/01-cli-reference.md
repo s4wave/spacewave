@@ -91,6 +91,8 @@ built-in kinds such as UnixFS, Git, and Canvas, as well as other object types.
 - `apt import-deb`
 - `forge create-cluster|create-job|create-worker`
 - `vm list|info|create|start|stop|watch|image|run`
+- `printer ls|find|add|print`
+- `scanner ls|find|add|scan`
 - `debug trace|cpu-profile|mem-profile|goroutine-profile`
 
 `plugin list` shows each plugin's state and the rev of the manifest it runs;
@@ -99,6 +101,8 @@ state as it changes. `device approve` approves a device's link ticket for a
 Space. `device policy` manages this machine's device settings, such as the Forge
 Worker it offers and the Flowgraph node types it may run.
 `apt import-deb` imports a Debian package into an Apt repository object.
+[Print and scan](/docs/users/devices/print-and-scan) explains the `printer` and
+`scanner` commands.
 
 `bifrost` and `hydra` are advanced command groups built into the binary from
 Spacewave's networking and storage packages. There is no top-level `start` or
