@@ -1,0 +1,35 @@
+[
+  {
+    "name": "Scanning again drops the old page first",
+    "replace": [
+      [
+        "/\\ scan' = \"again\"\n  /\\ UNCHANGED <<watch, up, pages, saving>>",
+        "/\\ scan' = \"again\"\n  /\\ pages' = pages - 1\n  /\\ UNCHANGED <<watch, up, saving>>"
+      ]
+    ],
+    "expect": "PagesStay",
+    "config": "ScannerView.cfg"
+  },
+  {
+    "name": "Save needs the scanner",
+    "replace": [
+      [
+        "(IF scan = \"none\" /\\ pages > 0 /\\ ~saving THEN {\"save\"} ELSE {})",
+        "(IF up /\\ scan = \"none\" /\\ pages > 0 /\\ ~saving THEN {\"save\"} ELSE {})"
+      ]
+    ],
+    "expect": "SaveNeedsNoScanner",
+    "config": "ScannerView.cfg"
+  },
+  {
+    "name": "Scan shows while no Device reaches the scanner",
+    "replace": [
+      [
+        "(IF watch = \"open\" /\\ up /\\ scan = \"none\" THEN {\"scan\"} ELSE {})",
+        "(IF watch = \"open\" /\\ scan = \"none\" THEN {\"scan\"} ELSE {})"
+      ]
+    ],
+    "expect": "EveryShownActionWorks",
+    "config": "ScannerView.cfg"
+  }
+]

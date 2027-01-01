@@ -1,0 +1,30 @@
+---
+title: "Scanner: one document, page by page"
+---
+stateDiagram-v2
+  s0: Loading
+  s1: Could not read, Retry shown
+  s2: No path
+  s3: Scan shown
+  s4: Scanning, Stop shown
+  s5: Scan and Save shown
+  s6: No path, Save shown
+  [*] --> s0
+  s0 --> s1: watch fails
+  s0 --> s2: arrives
+  s0 --> s3: arrives
+  s1 --> s0: presses Retry
+  s2 --> s1: watch fails
+  s2 --> s3: a Device returns
+  s3 --> s1: watch fails
+  s3 --> s2: last Device leaves
+  s3 --> s4: presses Scan
+  s4 --> s2: last Device leaves
+  s4 --> s3: scan fails or stops
+  s4 --> s5: page arrives or scan fails or stops
+  s5 --> s3: removes the last page
+  s5 --> s4: presses Scan again or presses Scan
+  s5 --> s6: last Device leaves
+  s4 --> s6: last Device leaves
+  s6 --> s2: removes the last page
+  s6 --> s5: a Device returns

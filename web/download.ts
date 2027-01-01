@@ -6,13 +6,17 @@ export function downloadPemFile(
   filename = 'spacewave-backup.pem',
 ): void {
   const content = typeof data === 'string' ? data : new Uint8Array(data)
-  const blob = new Blob([content], { type: 'application/x-pem-file' })
+  downloadBlob(
+    new Blob([content], { type: 'application/x-pem-file' }),
+    filename,
+  )
+}
+
+/** downloadBlob triggers a browser download of a blob. */
+export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.click()
-  URL.revokeObjectURL(url)
+  clickDownloadLink(url, filename)
+  setTimeout(() => URL.revokeObjectURL(url), 10000)
 }
 
 // maxBlobDownloadBytes caps the blob size for downloadURL, which triggers a

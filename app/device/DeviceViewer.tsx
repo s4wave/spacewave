@@ -36,12 +36,17 @@ import {
   DeviceSetupState,
   DeviceUpdateState,
 } from '@s4wave/sdk/device/device.pb.js'
-import { DeviceHandle } from '@s4wave/sdk/device/device.js'
+import {
+  DeviceCapabilityKindPaper,
+  DeviceHandle,
+} from '@s4wave/sdk/device/device.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
 
+import { DevicePaper } from '../paper/DevicePaper.js'
 import { DeviceCapabilityTable } from './DeviceCapabilityTable.js'
 import { DeviceDrive } from './DeviceDrive.js'
 import { isBrowsableCheckoutRoot } from './checkout-root.js'
+import { isBrowsablePaper } from './paper-capability.js'
 import { describeDeviceLinkPath } from './device-link-path.js'
 import { formatDevicePlatform } from './device-platform.js'
 import { buildCreateFrameOpData, getFrameAction } from './frame-action.js'
@@ -104,9 +109,10 @@ export function DeviceViewer({
     isRevoked,
   })
 
-  // A browsed root stays selected while its Device disconnects and returns.
-  const [checkout, setCheckout] = useState<DeviceCapability | null>(null)
-  const closeCheckout = useCallback(() => setCheckout(null), [])
+  // A browsed capability stays selected while its Device disconnects and
+  // returns.
+  const [browsed, setBrowsed] = useState<DeviceCapability | null>(null)
+  const closeBrowsed = useCallback(() => setBrowsed(null), [])
 
   // Open a Terminal from the Device's declared capability.
   const handleOpenTerminal = async () => {
@@ -151,8 +157,8 @@ export function DeviceViewer({
 
   // Open what an opened capability row serves. Other rows only become selected.
   const handleOpenCapability = (capability: DeviceCapability) => {
-    if (isBrowsableCheckoutRoot(capability)) {
-      setCheckout(capability)
+    if (isBrowsableCheckoutRoot(capability) || isBrowsablePaper(capability)) {
+      setBrowsed(capability)
       return
     }
     if (isOpenableTerminalCapability(capability)) {
@@ -185,13 +191,25 @@ export function DeviceViewer({
         retry: stateResource.retry,
       })
 
-  if (checkout) {
+  if (browsed?.kind === DeviceCapabilityKindPaper) {
+    return (
+      <DevicePaper
+        handle={handle}
+        device={stateResource}
+        deviceObjectKey={deviceObjectKey}
+        world={spaceWorld}
+        onOpenObject={(key) => navigateToObjects([key])}
+        back={closeBrowsed}
+      />
+    )
+  }
+  if (browsed) {
     return (
       <DeviceDrive
         handle={handle}
         device={stateResource}
-        selection={checkout}
-        back={closeCheckout}
+        selection={browsed}
+        back={closeBrowsed}
       />
     )
   }
@@ -254,7 +272,7 @@ export function DeviceViewer({
           <DeviceCapabilityTable
             capabilities={capabilities}
             onOpenCapability={handleOpenCapability}
-            onBrowse={setCheckout}
+            onBrowse={setBrowsed}
           />
         </ViewerSide>
       )}
