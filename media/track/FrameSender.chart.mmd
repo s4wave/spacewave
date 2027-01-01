@@ -4,18 +4,29 @@ title: "Frame sender: groups and keyframe wait"
 stateDiagram-v2
   s0: Waiting for a keyframe, 0 queued
   s1: Group open, 1 queued
-  s2: Group open, 0 queued
-  s3: Group open, 2 queued
-  s4: Waiting for a keyframe, 2 queued
-  s5: Waiting for a keyframe, 1 queued
+  s2: Group open, 1 queued behind an older keyframe
+  s3: Group open, 0 queued
+  s4: Group open, 2 queued
+  s5: Group open, 2 queued behind an older keyframe
+  s6: Waiting for a keyframe, 2 queued
+  s7: Waiting for a keyframe, 2 queued behind an older keyframe
+  s8: Waiting for a keyframe, 1 queued
   [*] --> s0
   s0 --> s1: keyframe opens a group
-  s1 --> s2: writes a frame
-  s1 --> s3: queues a frame
-  s2 --> s1: queues a frame
-  s3 --> s1: writes a frame or new keyframe resets the group
-  s3 --> s4: viewer behind: drops a frame, ends the group
-  s4 --> s5: writes a frame
-  s4 --> s1: keyframe opens a group
-  s5 --> s0: writes a frame
-  s5 --> s1: keyframe opens a group
+  s1 --> s2: new keyframe waits its turn
+  s1 --> s3: writes a frame
+  s1 --> s4: queues a frame
+  s2 --> s5: queues a frame
+  s2 --> s1: finishes the older keyframe
+  s3 --> s1: queues a frame
+  s4 --> s2: new keyframe waits its turn
+  s4 --> s1: writes a frame or new keyframe resets the group
+  s4 --> s6: viewer behind: drops a frame, ends the group
+  s5 --> s2: new keyframe resets the group
+  s5 --> s7: viewer behind: drops a frame, ends the group
+  s5 --> s4: finishes the older keyframe
+  s6 --> s2: new keyframe waits its turn
+  s6 --> s8: writes a frame
+  s7 --> s6: finishes the older keyframe
+  s8 --> s0: writes a frame
+  s8 --> s1: keyframe opens a group

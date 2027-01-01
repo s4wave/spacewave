@@ -30,6 +30,7 @@ func NewRelay(ctx context.Context, window int) (*Relay, error) {
 	if err != nil {
 		return nil, err
 	}
+	sender.replaceKeyframe = true
 	r.sender = sender
 	return r, nil
 }

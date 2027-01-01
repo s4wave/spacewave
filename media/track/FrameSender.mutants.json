@@ -7,7 +7,7 @@
   },
   {
     "name": "A dropped frame leaves its group open",
-    "replace": [["/\\ open' = FALSE\n            /\\ keyAsked' = Encoder", "/\\ open' = open\n            /\\ keyAsked' = Encoder"]],
+    "replace": [["/\\ open' = FALSE\n            /\\ dropped' = TRUE", "/\\ open' = open\n            /\\ dropped' = TRUE"]],
     "expect": "DecodeComplete",
     "config": "FrameSender-passthrough.cfg"
   },
@@ -15,5 +15,15 @@
     "name": "The sender ignores the window",
     "replace": [["[] open /\\ Len(queue) < Window ->", "[] open ->"]],
     "expect": "QueueBounded"
+  },
+  {
+    "name": "A new keyframe cuts one on its way",
+    "replace": [["IF ahead = <<>> /\\ KeyUnwritten THEN <<Head(queue)>> ELSE ahead", "ahead"]],
+    "expect": "KeyframeFinishes"
+  },
+  {
+    "name": "Each drop asks for a keyframe while a group waits",
+    "replace": [["keyAsked' = (Encoder /\\ ahead = <<>>)", "keyAsked' = Encoder"]],
+    "expect": "AsksOnce"
   }
 ]

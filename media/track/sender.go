@@ -28,24 +28,31 @@ type Sender struct {
 	write WriteGroup
 	// requestKeyframe signals an encoder after a drop. It can be nil.
 	requestKeyframe func()
+	// replaceKeyframe lets a new keyframe cancel the write of an older one. It
+	// suits a writer that hands over whole frames and wastes nothing it sent.
+	replaceKeyframe bool
 
-	// bcast guards the current group, next sequence and pending request.
+	// bcast guards the groups, next sequence and pending request.
 	bcast broadcast.Broadcast
-	// group is the newest group, which may still be draining its prefix.
+	// group is the newest group. It takes the deltas, and it waits for its turn
+	// while finishing is set.
 	group *sendGroup
+	// finishing is the older group that still writes its keyframe, or nil.
+	finishing *sendGroup
 	// sequence is the last assigned group number, including failed opens.
 	sequence uint64
+	// dropped records whether the newest group lost a frame, to a full window or
+	// to a failed write. Only a newer keyframe can then bring the viewer further.
+	dropped bool
 	// keyRequested records whether the source has been asked for a keyframe.
 	keyRequested bool
-	// pendingHeader and pendingFrame hold the newest superseded keyframe for
-	// window == 1 (keyframe-only tracks such as MJPEG) while one frame writes.
-	pendingHeader *GroupHeader
-	pendingFrame  *Frame
 }
 
 // sendGroup holds a group's unwritten frames under the sender's broadcast lock.
 type sendGroup struct {
-	// cancel interrupts the writer when a newer keyframe replaces the group.
+	// header describes the group. Its sequence is set when the group starts.
+	header *GroupHeader
+	// cancel interrupts the writer once the group has started.
 	cancel context.CancelFunc
 	// frames is the ring of unwritten frames.
 	frames []*Frame
@@ -55,6 +62,8 @@ type sendGroup struct {
 	count int
 	// sealed prevents further deltas from joining this group.
 	sealed bool
+	// opened records that the keyframe was written whole.
+	opened bool
 }
 
 // NewSender creates a sender for one subscription.
@@ -94,9 +103,6 @@ func NewSender(
 func (s *Sender) Send(header *GroupHeader, frame *Frame) bool {
 	// Decide where the frame belongs and seal the group on the first gap.
 	var previous *sendGroup
-	var group *sendGroup
-	var groupCtx context.Context
-	var groupHeader GroupHeader
 	var queued, request bool
 	locked := s.bcast.Lock()
 	switch {
@@ -108,33 +114,35 @@ func (s *Sender) Send(header *GroupHeader, frame *Frame) bool {
 			break
 		}
 
-		// For single-frame keyframe-only tracks (window == 1, such as MJPEG),
-		// keep the newest waiting frame while the active frame finishes writing
-		// so fast sources do not cancel every in-flight frame mid-write.
-		if s.window == 1 && s.group != nil {
-			s.pendingHeader = header
-			s.pendingFrame = frame
-			queued = true
+		// Queue the keyframe at the head of a new group, which takes the deltas.
+		previous = s.group
+		s.group = &sendGroup{
+			header: &GroupHeader{
+				SubscriptionId: subscriptionID,
+				Format:         header.GetFormat(),
+				KeyEpoch:       header.GetKeyEpoch(),
+				SenderSalt:     header.GetSenderSalt(),
+			},
+			frames: make([]*Frame, s.window),
+			count:  1,
+			sealed: s.window == 1,
+		}
+		s.group.frames[0] = frame
+		s.dropped, s.keyRequested = false, false
+		queued = true
+
+		// Start the group, unless an older keyframe is still on its way. A slow
+		// link would otherwise lose each keyframe to the next and never show one.
+		if previous == nil || previous.opened || s.replaceKeyframe {
+			s.startGroup()
 			break
 		}
-
-		// Publish a new group with the keyframe at the head of its queue.
-		previous = s.group
-		var cancel context.CancelFunc
-		groupCtx, cancel = context.WithCancel(s.ctx)
-		group = &sendGroup{cancel: cancel, frames: make([]*Frame, s.window), count: 1, sealed: s.window == 1}
-		group.frames[0] = frame
-		s.sequence++
-		groupHeader = GroupHeader{
-			SubscriptionId: subscriptionID,
-			GroupSequence:  s.sequence,
-			Format:         header.GetFormat(),
-			KeyEpoch:       header.GetKeyEpoch(),
-			SenderSalt:     header.GetSenderSalt(),
+		if s.finishing == nil {
+			s.finishing = previous
+			clear(previous.frames[1:])
+			previous.count = 1
 		}
-		s.group = group
-		s.keyRequested = false
-		queued = true
+		previous = nil
 	case s.group != nil && !s.group.sealed && s.group.count < s.window:
 		// Append the delta behind all earlier unwritten frames.
 		g := s.group
@@ -149,12 +157,9 @@ func (s *Sender) Send(header *GroupHeader, frame *Frame) bool {
 	}
 	locked.Unlock()
 
-	// Let the new group's writer proceed independently of the preceding stream.
+	// Close the stream of the group that was replaced and drop its unsent tail.
 	if previous != nil {
 		previous.cancel()
-	}
-	if group != nil {
-		go s.runGroup(groupCtx, group, &groupHeader)
 	}
 
 	// Signal the encoder outside the sender lock.
@@ -170,58 +175,47 @@ func (s *Sender) Close() error {
 	return nil
 }
 
-// runGroup writes one group and requests recovery if its writer fails.
-func (s *Sender) runGroup(ctx context.Context, group *sendGroup, header *GroupHeader) {
-	// Clear the current group on exit and start any newest pending keyframe
-	// for single-frame tracks, or request recovery after a wire failure.
+// startGroup starts the newest group's writer under s.bcast.
+func (s *Sender) startGroup() {
+	// Number the group in the order that the viewer receives them.
+	s.sequence++
+	s.group.header.GroupSequence = s.sequence
+
+	// Write until the group ends or a newer one resets it.
+	ctx, cancel := context.WithCancel(s.ctx)
+	s.group.cancel = cancel
+	go s.runGroup(ctx, s.group)
+}
+
+// runGroup writes one group, then starts the group that waited for it. It
+// requests a keyframe if the newest group lost a frame by then.
+func (s *Sender) runGroup(ctx context.Context, group *sendGroup) {
+	// The writer returns on an ended group or an I/O error.
 	defer group.cancel()
-	defer func() {
-		// Release s.group and promote any queued single-frame keyframe under the lock.
-		var request bool
-		var nextGroup *sendGroup
-		var nextCtx context.Context
-		var nextHeader GroupHeader
-		locked := s.bcast.Lock()
-		if s.group == group {
-			request = ctx.Err() == nil && !group.sealed && s.sealGroup()
-			s.group = nil
-			if s.window == 1 && s.ctx.Err() == nil && s.pendingFrame != nil {
-				hdr, fr := s.pendingHeader, s.pendingFrame
-				s.pendingHeader, s.pendingFrame = nil, nil
-				subscriptionID := cmp.Or(s.subscriptionID, hdr.GetSubscriptionId())
-				if subscriptionID != "" {
-					var cancel context.CancelFunc
-					nextCtx, cancel = context.WithCancel(s.ctx)
-					nextGroup = &sendGroup{cancel: cancel, frames: []*Frame{fr}, count: 1, sealed: true}
-					s.sequence++
-					nextHeader = GroupHeader{
-						SubscriptionId: subscriptionID,
-						GroupSequence:  s.sequence,
-						Format:         hdr.GetFormat(),
-						KeyEpoch:       hdr.GetKeyEpoch(),
-						SenderSalt:     hdr.GetSenderSalt(),
-					}
-					s.group = nextGroup
-				}
-			}
-		}
-		locked.Unlock()
-
-		// Launch any promoted keyframe writer and request recovery outside the lock.
-		if nextGroup != nil {
-			go s.runGroup(nextCtx, nextGroup, &nextHeader)
-		}
-		if request {
-			s.requestKeyframe()
-		}
-	}()
-
-	// The writer returns on an ended group or an I/O error. The defer
-	// above handles the transition when the writer stopped unexpectedly.
 	if ctx.Err() == nil {
-		_ = s.write(ctx, header, func(write func(*Frame) error) error {
+		_ = s.write(ctx, group.header, func(write func(*Frame) error) error {
 			return s.drainGroup(ctx, group, write)
 		})
+	}
+
+	// Hand over to the waiting group, or close intake until the next keyframe.
+	var request bool
+	locked := s.bcast.Lock()
+	switch group {
+	case s.finishing:
+		s.finishing = nil
+		s.startGroup()
+		request = s.needKeyframe()
+	case s.group:
+		s.dropped = s.dropped || !group.sealed
+		s.group = nil
+		request = s.needKeyframe()
+	}
+	locked.Unlock()
+
+	// Signal the encoder outside the sender lock.
+	if request {
+		s.requestKeyframe()
 	}
 }
 
@@ -233,7 +227,7 @@ func (s *Sender) drainGroup(ctx context.Context, group *sendGroup, write func(*F
 		var wait <-chan struct{}
 		locked := s.bcast.Lock()
 		switch {
-		case s.group != group || ctx.Err() != nil:
+		case ctx.Err() != nil || (s.group != group && group.opened):
 		case group.count != 0:
 			frame = group.frames[group.head]
 		case !group.sealed:
@@ -262,19 +256,27 @@ func (s *Sender) drainGroup(ctx context.Context, group *sendGroup, write func(*F
 		group.frames[group.head] = nil
 		group.head = (group.head + 1) % s.window
 		group.count--
+		group.opened = true
 		retire.Unlock()
 	}
 }
 
-// sealGroup stops intake and records a new keyframe request under s.bcast.
+// sealGroup stops intake under s.bcast and reports whether to request a keyframe.
 func (s *Sender) sealGroup() bool {
 	// Close the group to later deltas while its writer drains the prefix.
 	if s.group != nil {
 		s.group.sealed = true
 	}
+	s.dropped = true
+	return s.needKeyframe()
+}
 
-	// Coalesce drops until the source produces a keyframe.
-	if s.keyRequested || s.requestKeyframe == nil {
+// needKeyframe records a keyframe request under s.bcast and reports whether to
+// send it. It asks once for each newest group, and not while that group waits
+// for its turn. The answer could only replace the waiting group, and would do so
+// again and again for a viewer that takes nothing.
+func (s *Sender) needKeyframe() bool {
+	if s.ctx.Err() != nil || !s.dropped || s.keyRequested || s.finishing != nil || s.requestKeyframe == nil {
 		return false
 	}
 	s.keyRequested = true
