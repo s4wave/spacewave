@@ -88,6 +88,8 @@ type testViewer struct {
 	frameTime time.Duration
 	// stall holds every write until it is closed. Nil never holds one.
 	stall chan struct{}
+	// relay takes the frames in place of got when the consumer is the slow part.
+	relay *Relay
 	// sender delivers the track to the viewer.
 	sender *Sender
 
@@ -158,6 +160,10 @@ func addTestViewer(t *testing.T, track *Track, viewer *testViewer, window int) *
 		go func() {
 			defer recv.Close()
 			group, err := NewGroupReader(recv)
+			if err == nil && viewer.relay != nil {
+				viewer.relay.ReadGroup(t.Context(), group)
+				return
+			}
 			for err == nil {
 				var frame *Frame
 				if frame, err = group.ReadFrame(); err == nil {
@@ -276,40 +282,50 @@ func TestTrackDropsOneViewerMidGroup(t *testing.T) {
 // size. None of them may cost the healthy viewer a frame, a copy or a wait, nor
 // have the shared encoder make keyframes that no one can take.
 func TestTrackStalledViewersCost(t *testing.T) {
-	for _, stalled := range []int{0, 1, 4, 16, 64} {
-		synctest.Test(t, func(t *testing.T) {
-			// Watch one track with a healthy viewer and the stalled ones.
-			encoder := &testEncoder{limit: 300}
-			track := NewTrack(encoder)
-			healthy := addTestViewer(t, track, &testViewer{}, 4)
-			viewers := []*testViewer{healthy}
-			for range stalled {
-				viewer := &testViewer{stall: make(chan struct{})}
-				viewers = append(viewers, addTestViewer(t, track, viewer, 4))
-			}
+	const window = 4
+	for _, consumer := range []bool{false, true} {
+		for _, stalled := range []int{0, 1, 4, 16, 64} {
+			synctest.Test(t, func(t *testing.T) {
+				// Stall each viewer at its link, or at its consumer behind a relay.
+				encoder := &testEncoder{limit: 300}
+				track := NewTrack(encoder)
+				healthy := addTestViewer(t, track, &testViewer{}, window)
+				viewers := []*testViewer{healthy}
+				for range stalled {
+					viewer := &testViewer{stall: make(chan struct{})}
+					if consumer {
+						relay, err := NewRelay(t.Context(), window)
+						if err != nil {
+							t.Fatal(err)
+						}
+						viewer = &testViewer{relay: relay}
+					}
+					viewers = append(viewers, addTestViewer(t, track, viewer, window))
+				}
 
-			// Count the copies and the longest wait for the next healthy frame.
-			if err := track.Run(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			synctest.Wait()
-			copied := 0
-			for _, viewer := range viewers {
-				copied += viewer.copied
-			}
-			var wait time.Duration
-			for i := 1; i < len(healthy.at); i++ {
-				wait = max(wait, healthy.at[i].Sub(healthy.at[i-1]))
-			}
-			t.Logf("stalled viewers %d: copies %d, keyframes %d of 300, next healthy frame after %s",
-				stalled, copied/testFrameSize, encoder.keyframes, wait)
-			if got := healthy.check(t); len(got) != 300 || wait != testFrameInterval || copied != 0 {
-				t.Errorf("the healthy viewer got %d of 300 frames, waited %s and %d bytes were copied", len(got), wait, copied)
-			}
-			if encoder.keyframes > 2 {
-				t.Errorf("%d stalled viewers had the encoder make %d keyframes, want at most 2", stalled, encoder.keyframes)
-			}
-		})
+				// Count the copies and the longest wait for the next healthy frame.
+				if err := track.Run(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+				copied := 0
+				for _, viewer := range viewers {
+					copied += viewer.copied
+				}
+				var wait time.Duration
+				for i := 1; i < len(healthy.at); i++ {
+					wait = max(wait, healthy.at[i].Sub(healthy.at[i-1]))
+				}
+				t.Logf("stalled at the consumer %t, viewers %d: copies %d, keyframes %d of 300, next healthy frame after %s",
+					consumer, stalled, copied/testFrameSize, encoder.keyframes, wait)
+				if got := healthy.check(t); len(got) != 300 || wait != testFrameInterval || copied != 0 {
+					t.Errorf("the healthy viewer got %d of 300 frames, waited %s and %d bytes were copied", len(got), wait, copied)
+				}
+				if encoder.keyframes > 2 {
+					t.Errorf("%d stalled viewers had the encoder make %d keyframes, want at most 2", stalled, encoder.keyframes)
+				}
+			})
+		}
 	}
 }
 

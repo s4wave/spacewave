@@ -61,11 +61,23 @@ func (r *GroupReader) ReadFrame() (*Frame, error) {
 	return frame, nil
 }
 
-// relayTo forwards complete frames while the relay admits this group.
+// relayTo forwards complete frames until the relay needs a newer group. It
+// returns to end the stream, which has the sender ask for a keyframe.
 func (r *GroupReader) relayTo(relay *Relay) {
+	start := relay.sender.writtenFrames()
 	for {
+		// Take the next frame as long as it joins the relay's queue.
 		frame, err := r.ReadFrame()
-		if err != nil || !relay.enqueue(r.header, frame) {
+		if err != nil {
+			return
+		}
+		if relay.enqueue(r.header, frame) {
+			continue
+		}
+
+		// Discard deltas while the consumer took no frame since this group opened.
+		// It has no use for a keyframe yet, which costs every viewer of the track.
+		if frame.GetKeyframe() || !relay.stalledAt(r.header, start) {
 			return
 		}
 	}

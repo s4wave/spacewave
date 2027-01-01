@@ -23,8 +23,8 @@ var (
 
 // Subscribe opens the track that remotePeer serves on id through the running
 // Session transport of localPeer, and passes each packet to recv in order
-// until either end closes. window bounds the frames the relay holds; a group
-// whose pending frames fill it is cut at its next keyframe.
+// until either end closes. window bounds the frames the relay holds. A group
+// that would exceed it ends there, and a later group goes on from a keyframe.
 //
 // opened runs once the Device admits the subscription, with the control stream
 // on which the track accepts input. opened must not read the stream, and a

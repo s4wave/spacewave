@@ -46,6 +46,8 @@ type Sender struct {
 	dropped bool
 	// keyRequested records whether the source has been asked for a keyframe.
 	keyRequested bool
+	// written counts the frames written whole.
+	written uint64
 }
 
 // sendGroup holds a group's unwritten frames under the sender's broadcast lock.
@@ -169,6 +171,13 @@ func (s *Sender) Send(header *GroupHeader, frame *Frame) bool {
 	return queued
 }
 
+// writtenFrames returns the number of frames written whole so far.
+func (s *Sender) writtenFrames() uint64 {
+	locked := s.bcast.Lock()
+	defer locked.Unlock()
+	return s.written
+}
+
 // Close cancels the subscription and interrupts its group writers.
 func (s *Sender) Close() error {
 	s.cancel()
@@ -257,6 +266,7 @@ func (s *Sender) drainGroup(ctx context.Context, group *sendGroup, write func(*F
 		group.head = (group.head + 1) % s.window
 		group.count--
 		group.opened = true
+		s.written++
 		retire.Unlock()
 	}
 }

@@ -88,3 +88,12 @@ func (r *Relay) enqueue(header *GroupHeader, frame *Frame) bool {
 	}
 	return false
 }
+
+// stalledAt reports whether header's group is still the newest, and the number
+// of frames that the consumer took is still taken.
+func (r *Relay) stalledAt(header *GroupHeader, taken uint64) bool {
+	r.mtx.Lock()
+	defer r.mtx.Unlock()
+	return header.GetGroupSequence() == r.newest &&
+		r.sender.ctx.Err() == nil && r.sender.writtenFrames() == taken
+}
