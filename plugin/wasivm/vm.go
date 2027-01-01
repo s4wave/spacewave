@@ -95,12 +95,16 @@ func (r *vmResource) Execute(req *s4wave_process.ExecuteRequest, stream s4wave_p
 		return emit(s4wave_process.ExecutionState_ExecutionState_STOPPED, "")
 	}
 
-	// Reconcile the run against each revision of the VM object.
+	// Reconcile the run against each change of the VM object, until it is
+	// deleted.
 	for {
 		// Read the VM and drop a run of an earlier generation.
-		_, rev, err := objState.GetRootRef(ctx)
+		seen, err := world.GetObjectRoot(ctx, r.ws, r.objectKey)
 		if err != nil {
 			return err
+		}
+		if !seen.Exists {
+			return nil
 		}
 		vm, err := readVm(ctx, objState)
 		if err != nil {
@@ -154,14 +158,8 @@ func (r *vmResource) Execute(req *s4wave_process.ExecuteRequest, stream s4wave_p
 			}
 		}
 
-		// Wait for the next revision of the VM object.
-		if _, err := objState.WaitRev(ctx, rev+1, false); err != nil {
-			if errors.Is(err, context.Canceled) {
-				return ctx.Err()
-			}
-			if errors.Is(err, world.ErrObjectNotFound) {
-				return nil
-			}
+		// Wait for the VM object to change, or to be deleted or replaced.
+		if err := world.WaitObjectChange(ctx, r.ws, seen); err != nil {
 			return err
 		}
 	}
