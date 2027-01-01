@@ -127,8 +127,8 @@ func (r *v86Resource) acquireHomeMount(ctx context.Context) (func(), error) {
 // accepted report committed to World becomes the observed state and process
 // status. Mount or plugin-load failure is committed as ERROR.
 //
-// Reacts to SetV86StateOp by waiting on the object's revision via WaitRev.
-// Every transition updates desired state and wakes the handler.
+// Each change of the VM object wakes the handler, such as the desired state a
+// SetV86StateOp writes. Execute ends once the object is deleted.
 func (r *v86Resource) Execute(req *s4wave_process.ExecuteRequest, stream s4wave_process.SRPCPersistentExecutionService_ExecuteStream) error {
 	// Use the execution stream context for runtime reconciliation.
 	ctx := stream.Context()
@@ -182,17 +182,21 @@ func (r *v86Resource) Execute(req *s4wave_process.ExecuteRequest, stream s4wave_
 		return emit(s4wave_process.ExecutionState_ExecutionState_STOPPED, "")
 	}
 
-	// Reconcile runtime resources against each VM object revision.
+	// Reconcile runtime resources against each change of the VM object, until it
+	// is deleted.
 	for {
 		// End reconciliation when the execution stream is canceled.
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 
-		// Read the VM revision before reconciling its state.
-		_, rev, err := objState.GetRootRef(ctx)
+		// Read the VM root before reconciling its state.
+		seen, err := world.GetObjectRoot(ctx, r.ws, r.objectKey)
 		if err != nil {
 			return err
+		}
+		if !seen.Exists {
+			return nil
 		}
 
 		// Read the desired state and runtime configuration from the VM object.
@@ -367,15 +371,8 @@ func (r *v86Resource) Execute(req *s4wave_process.ExecuteRequest, stream s4wave_
 			continue
 		}
 
-		// Wait for the VM object revision to change before reconciling again.
-		if _, err := objState.WaitRev(ctx, rev+1, false); err != nil {
-			if errors.Is(err, context.Canceled) {
-				return ctx.Err()
-			}
-			if errors.Is(err, world.ErrObjectNotFound) {
-				releaseRuntime()
-				return nil
-			}
+		// Wait for the VM object to change, or to be deleted or replaced.
+		if err := world.WaitObjectChange(ctx, r.ws, seen); err != nil {
 			return err
 		}
 	}
