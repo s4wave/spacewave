@@ -19,6 +19,8 @@ type verifyFixture struct {
 	target mapSource
 	// lists holds their child lists.
 	lists kvtx.Store
+	// queue is kept across passes, nil to start each from nothing.
+	queue kvtx.Store
 }
 
 // newVerifyFixture builds the copy as a good pass leaves it.
@@ -61,11 +63,15 @@ func (f *verifyFixture) list(t *testing.T, b *typedBlock, refs []*block.BlockRef
 func (f *verifyFixture) verify(t *testing.T) (*VerifyResult, map[string]string) {
 	t.Helper()
 	faults := make(map[string]string)
+	queue := f.queue
+	if queue == nil {
+		queue = store_kvtx_inmem.NewStore()
+	}
 	result, err := Verify(t.Context(), &VerifyOptions{
 		Roots:  []*block.BlockRef{f.root.ref},
 		Target: f.target,
 		Lists:  f.lists,
-		Queue:  store_kvtx_inmem.NewStore(),
+		Queue:  queue,
 		Typer:  lineTyper{root: "node"},
 		Fault:  func(ref *block.BlockRef, fault string) { faults[ref.MarshalString()] = fault },
 	})
@@ -141,6 +147,36 @@ func TestVerify(t *testing.T) {
 				t.Fatalf("absent %v, want one %s", result.Absent, tc.absent)
 			}
 		})
+	}
+}
+
+// TestVerifyAfter checks that a pass over the queue of a finished one reads only
+// the blocks a new root adds, and finds the damage among them.
+func TestVerifyAfter(t *testing.T) {
+	for _, damaged := range []bool{false, true} {
+		// Finish a pass, then add a root with one new child and one old.
+		f := newVerifyFixture(t)
+		f.queue = store_kvtx_inmem.NewStore()
+		if result, faults := f.verify(t); !result.Good() {
+			t.Fatalf("the first pass gave %+v, %v", result, faults)
+		}
+		added := newTypedBlock(t, "added", "leaf", f.leaf)
+		f.root = newTypedBlock(t, "root two", "node", f.node, "node", added)
+		f.put(t, added, f.leaf)
+		f.put(t, f.root, f.node, added)
+		if damaged {
+			delete(f.target, added.ref.MarshalString())
+		}
+
+		// Only the new root and its new child are read.
+		result, faults := f.verify(t)
+		if damaged {
+			if result.Good() || result.Blocks != 1 || faults[added.ref.MarshalString()] != ReasonMissing {
+				t.Fatalf("a new block that is missing gave %+v, %v", result, faults)
+			}
+		} else if !result.Good() || result.Blocks != 2 {
+			t.Fatalf("a good addition gave %+v, %v", result, faults)
+		}
 	}
 }
 

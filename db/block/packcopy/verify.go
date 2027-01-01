@@ -53,7 +53,9 @@ type VerifyOptions struct {
 	Placer Placer
 	// Lists is the account store that holds the copy's child lists.
 	Lists kvtx.Store
-	// Queue holds the pass's position. It must not be the copy's own.
+	// Queue holds the pass's position. It must not be the copy's own. The queue
+	// of a finished pass over the same store limits this one to the blocks that
+	// pass did not reach.
 	Queue kvtx.Store
 	// Typer types the blocks, nil for none.
 	Typer SavingTyper
@@ -68,8 +70,12 @@ type VerifyOptions struct {
 // block's bytes against its hash, and compares the refs its bytes name with
 // those its pack records and with its child list. It takes nothing on the
 // copy's word: it reads no proof and no record of the copy's progress. A block
-// whose bytes it cannot decode is a fault too. The queue must be empty, since a
-// resumed pass would report only the blocks it read itself.
+// whose bytes it cannot decode is a fault too.
+//
+// A pass over the queue of an earlier one reads only the blocks that no earlier
+// pass reached. It reports the undecoded blocks of both, and the other faults and
+// absent blocks of its own alone. So it proves the copy only if the caller
+// settled every fault of a pass that finished.
 func Verify(ctx context.Context, opts *VerifyOptions) (*VerifyResult, error) {
 	// Sweep the target, checking each batch.
 	v := &verifier{opts: opts}

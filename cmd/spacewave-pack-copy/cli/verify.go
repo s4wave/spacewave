@@ -30,12 +30,20 @@ import (
 type verifyArgs struct {
 	// packs is the directory the target's packs are mirrored into.
 	packs string
+	// verified says the scratch file is a copy of an earlier pass's.
+	verified bool
 }
 
 // verifyFlags binds the flags of the verify command.
 func (a *Args) verifyFlags(v *verifyArgs) []cli.Flag {
 	return []cli.Flag{
 		&cli.StringFlag{Name: "scratch", Usage: "new scratch file for the pass; never the copy's", Destination: &a.Scratch, Required: true},
+		&cli.BoolFlag{
+			Name: "verified",
+			Usage: "--scratch is a copy of the scratch file of a finished verify of an earlier head, whose faults were all settled; " +
+				"read only the blocks that pass did not reach",
+			Destination: &v.verified,
+		},
 		&cli.StringFlag{
 			Name: "packs",
 			Usage: "directory to mirror the clean store's packs into, whole; " +
@@ -88,9 +96,14 @@ func (a *Args) runVerify(v *verifyArgs) error {
 	defer cancel()
 	le := logrus.NewEntry(logrus.StandardLogger())
 
-	// Start from nothing: a resumed pass would forget the faults of the last.
-	if _, err := os.Stat(a.Scratch); !os.IsNotExist(err) {
-		return errors.Errorf("--scratch %s exists; give a new file", a.Scratch)
+	// Start from nothing, as a resumed pass forgets the faults of the last,
+	// unless the caller has settled them.
+	_, err := os.Stat(a.Scratch)
+	if err == nil && !v.verified {
+		return errors.Errorf("--scratch %s exists; give a new file, or --verified", a.Scratch)
+	}
+	if err != nil && (v.verified || !os.IsNotExist(err)) {
+		return errors.Wrap(err, "find --scratch")
 	}
 	scratch, err := s4db.Open(a.Scratch, s4db.Options{})
 	if err != nil {
