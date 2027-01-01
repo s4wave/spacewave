@@ -4207,7 +4207,7 @@
           ]
         },
         "github.com/s4wave/spacewave/net/rpc/errcode": {
-          "hash": "81479b565ed365eb4268bb334ac64b6f2feef5340d691c166d255da7ea27fb51",
+          "hash": "4ac6e425ba87aae197024a7c2b782857aecde898f185365b07994924da8501a2",
           "generatedFiles": [
             "net/rpc/errcode/errcode.pb.go",
             "net/rpc/errcode/errcode.pb.ts"

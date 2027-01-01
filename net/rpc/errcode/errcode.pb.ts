@@ -170,6 +170,46 @@ export enum ErrorCode {
    * ERROR_CODE_PLUGIN_RELAY_REFUSED is bldr_plugin.ErrRelayRefused.
    */
   PLUGIN_RELAY_REFUSED = 1053,
+
+  /**
+   * ERROR_CODE_WORLD_OBJECT_NOT_FOUND is world.ErrObjectNotFound.
+   */
+  WORLD_OBJECT_NOT_FOUND = 1054,
+
+  /**
+   * ERROR_CODE_WORLD_OBJECT_EXISTS is world.ErrObjectExists.
+   */
+  WORLD_OBJECT_EXISTS = 1055,
+
+  /**
+   * ERROR_CODE_WORLD_EMPTY_OBJECT_KEY is world.ErrEmptyObjectKey.
+   */
+  WORLD_EMPTY_OBJECT_KEY = 1056,
+
+  /**
+   * ERROR_CODE_WORLD_EMPTY_QUAD_SUBJECT is world.ErrEmptyQuadSubject.
+   */
+  WORLD_EMPTY_QUAD_SUBJECT = 1057,
+
+  /**
+   * ERROR_CODE_WORLD_EMPTY_QUAD_PRED is world.ErrEmptyQuadPred.
+   */
+  WORLD_EMPTY_QUAD_PRED = 1058,
+
+  /**
+   * ERROR_CODE_WORLD_EMPTY_QUAD_OBJECT is world.ErrEmptyQuadObject.
+   */
+  WORLD_EMPTY_QUAD_OBJECT = 1059,
+
+  /**
+   * ERROR_CODE_WORLD_QUAD_SUBJECT_NOT_IRI is world.ErrQuadSubjectNotIRI.
+   */
+  WORLD_QUAD_SUBJECT_NOT_IRI = 1060,
+
+  /**
+   * ERROR_CODE_WORLD_QUAD_OBJECT_NOT_IRI is world.ErrQuadObjectNotIRI.
+   */
+  WORLD_QUAD_OBJECT_NOT_IRI = 1061,
 }
 
 export const ErrorCode_Enum = /* @__PURE__ */ createEnumType(
@@ -206,5 +246,13 @@ export const ErrorCode_Enum = /* @__PURE__ */ createEnumType(
     [1051, 'ERROR_CODE_PLUGIN_WORKER_GONE'],
     [1052, 'ERROR_CODE_PLUGIN_NOT_HOST_PLUGIN'],
     [1053, 'ERROR_CODE_PLUGIN_RELAY_REFUSED'],
+    [1054, 'ERROR_CODE_WORLD_OBJECT_NOT_FOUND'],
+    [1055, 'ERROR_CODE_WORLD_OBJECT_EXISTS'],
+    [1056, 'ERROR_CODE_WORLD_EMPTY_OBJECT_KEY'],
+    [1057, 'ERROR_CODE_WORLD_EMPTY_QUAD_SUBJECT'],
+    [1058, 'ERROR_CODE_WORLD_EMPTY_QUAD_PRED'],
+    [1059, 'ERROR_CODE_WORLD_EMPTY_QUAD_OBJECT'],
+    [1060, 'ERROR_CODE_WORLD_QUAD_SUBJECT_NOT_IRI'],
+    [1061, 'ERROR_CODE_WORLD_QUAD_OBJECT_NOT_IRI'],
   ],
 )

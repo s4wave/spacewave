@@ -179,4 +179,15 @@ func init() {
 	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_WORLD_DURABILITY_UNKNOWN, ErrDurabilityUnknown)
 	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_WORLD_SUPERSEDED, ErrSuperseded)
 	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_WORLD_STORAGE_UNAVAILABLE, ErrWorldStorageUnavailable)
+
+	// A caller over RPC tells an absent or taken key, or a malformed quad, from
+	// a failed read, as RefuseStateError does.
+	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_WORLD_OBJECT_NOT_FOUND, ErrObjectNotFound)
+	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_WORLD_OBJECT_EXISTS, ErrObjectExists)
+	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_WORLD_EMPTY_OBJECT_KEY, ErrEmptyObjectKey)
+	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_WORLD_EMPTY_QUAD_SUBJECT, ErrEmptyQuadSubject)
+	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_WORLD_EMPTY_QUAD_PRED, ErrEmptyQuadPred)
+	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_WORLD_EMPTY_QUAD_OBJECT, ErrEmptyQuadObject)
+	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_WORLD_QUAD_SUBJECT_NOT_IRI, ErrQuadSubjectNotIRI)
+	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_WORLD_QUAD_OBJECT_NOT_IRI, ErrQuadObjectNotIRI)
 }
