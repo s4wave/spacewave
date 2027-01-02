@@ -1558,6 +1558,10 @@ type SpaceBackup struct {
 	MinIntervalSeconds uint64 `protobuf:"varint,4,opt,name=min_interval_seconds,json=minIntervalSeconds,proto3" json:"minIntervalSeconds,omitempty"`
 	// Automatic starts a pass at each new checkpoint. Off by default.
 	Automatic bool `protobuf:"varint,5,opt,name=automatic,proto3" json:"automatic,omitempty"`
+	// ScheduleTimeOfDay is the local wall-clock time of day in 24-hour "HH:MM"
+	// format (00:00 to 23:59) when automatic passes run. Empty means no
+	// time-of-day restriction.
+	ScheduleTimeOfDay string `protobuf:"bytes,6,opt,name=schedule_time_of_day,json=scheduleTimeOfDay,proto3" json:"scheduleTimeOfDay,omitempty"`
 }
 
 func (x *SpaceBackup) Reset() {
@@ -1599,6 +1603,13 @@ func (x *SpaceBackup) GetAutomatic() bool {
 		return x.Automatic
 	}
 	return false
+}
+
+func (x *SpaceBackup) GetScheduleTimeOfDay() string {
+	if x != nil {
+		return x.ScheduleTimeOfDay
+	}
+	return ""
 }
 
 // SpaceBackupProgress is the packcopy Result of a pass.
@@ -2771,6 +2782,7 @@ func (m *SpaceBackup) CloneVT() *SpaceBackup {
 	r.StorageBackendId = m.StorageBackendId
 	r.MinIntervalSeconds = m.MinIntervalSeconds
 	r.Automatic = m.Automatic
+	r.ScheduleTimeOfDay = m.ScheduleTimeOfDay
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -4078,6 +4090,9 @@ func (this *SpaceBackup) EqualVT(that *SpaceBackup) bool {
 		return false
 	}
 	if this.Automatic != that.Automatic {
+		return false
+	}
+	if this.ScheduleTimeOfDay != that.ScheduleTimeOfDay {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -6523,6 +6538,11 @@ func (x *SpaceBackup) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("automatic")
 		s.WriteBool(x.Automatic)
 	}
+	if x.ScheduleTimeOfDay != "" || s.HasField("scheduleTimeOfDay") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("scheduleTimeOfDay")
+		s.WriteString(x.ScheduleTimeOfDay)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -6555,6 +6575,9 @@ func (x *SpaceBackup) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "automatic":
 			s.AddField("automatic")
 			x.Automatic = s.ReadBool()
+		case "schedule_time_of_day", "scheduleTimeOfDay":
+			s.AddField("schedule_time_of_day")
+			x.ScheduleTimeOfDay = s.ReadString()
 		}
 	})
 }
@@ -9133,6 +9156,11 @@ func (m *SpaceBackup) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.ScheduleTimeOfDay) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ScheduleTimeOfDay)
+		i--
+		dAtA[i] = 0x32
+	}
 	if m.Automatic {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Automatic)
 		i--
@@ -10510,6 +10538,7 @@ func (m *SpaceBackup) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.StorageBackendId)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.MinIntervalSeconds)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Automatic)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ScheduleTimeOfDay)
 	n += len(m.unknownFields)
 	return n
 }
@@ -11687,6 +11716,10 @@ func (x *SpaceBackup) MarshalProtoText() string {
 	if x.Automatic != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "automatic")
 		protobuf_go_lite.TextWriteBool(&sb, x.Automatic)
+	}
+	if x.ScheduleTimeOfDay != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "schedule_time_of_day")
+		protobuf_go_lite.TextWriteString(&sb, x.ScheduleTimeOfDay)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -14452,6 +14485,16 @@ func (m *SpaceBackup) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Automatic = bool(v)
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ScheduleTimeOfDay", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ScheduleTimeOfDay = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

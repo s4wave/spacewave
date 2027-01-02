@@ -194,12 +194,17 @@ func (r *Backups) lookup(ctx context.Context, id string) (*backup, error) {
 
 // Set creates or updates a backup of a Space to a Google Drive
 // backend and returns it with its ID. An empty ID reuses the backup of the
-// same Space and backend. An automatic backup that names no minimum
-// interval gets defaultMinInterval.
+// same Space and backend. An automatic backup that names neither a minimum
+// interval nor a daily time of day gets defaultMinInterval.
 func (r *Backups) Set(ctx context.Context, conf *account_settings.SpaceBackup) (*account_settings.SpaceBackup, error) {
-	// Check the Space and the backend.
+	// Check the Space, backend and optional time-of-day schedule.
 	if conf.GetSpaceId() == "" || conf.GetStorageBackendId() == "" {
 		return nil, errors.New("a backup needs a Space and a storage backend")
+	}
+	if tod := conf.GetScheduleTimeOfDay(); tod != "" {
+		if _, _, err := ParseScheduleTimeOfDay(tod); err != nil {
+			return nil, err
+		}
 	}
 	if err := r.source.CheckBackup(ctx, conf); err != nil {
 		return nil, err
@@ -217,7 +222,7 @@ func (r *Backups) Set(ctx context.Context, conf *account_settings.SpaceBackup) (
 
 	// Resolve the backup, keeping each ID on its Space and backend.
 	conf = conf.CloneVT()
-	if conf.GetAutomatic() && conf.GetMinIntervalSeconds() == 0 {
+	if conf.GetAutomatic() && conf.GetMinIntervalSeconds() == 0 && conf.GetScheduleTimeOfDay() == "" {
 		conf.MinIntervalSeconds = uint64(defaultMinInterval / time.Second)
 	}
 	var existing *backup

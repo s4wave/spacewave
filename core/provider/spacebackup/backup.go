@@ -290,6 +290,7 @@ func (b *backup) schedule(ctx context.Context, automatic bool) error {
 
 	// Keep at most one timer, armed for the next due pass.
 	var armed time.Time
+	var firedDue time.Time
 	var fire <-chan time.Time
 	stop := func() {}
 	defer func() { stop() }()
@@ -297,8 +298,9 @@ func (b *backup) schedule(ctx context.Context, automatic bool) error {
 	// Start each due pass, then wait for a change, the timer or the watch.
 	for {
 		// Start the pass once it is due.
-		due, wait := b.nextAutoPass()
 		now := b.clock.Now()
+		due, wait := b.nextAutoPass(now, firedDue)
+		firedDue = time.Time{}
 		if !due.IsZero() && !now.Before(due) {
 			b.request()
 			continue
@@ -324,6 +326,7 @@ func (b *backup) schedule(ctx context.Context, automatic bool) error {
 			return err
 		case <-wait:
 		case <-fire:
+			firedDue = armed
 			armed, fire, stop = time.Time{}, nil, func() {}
 		}
 	}
@@ -333,9 +336,10 @@ func (b *backup) schedule(ctx context.Context, automatic bool) error {
 // for none, and the channel closed when that may change. A pass is wanted
 // for a checkpoint newer than the last pass's or than the newest index, or
 // to resume a pass waiting on the upload limit. It is due once the minimum
-// interval since the last pass and any upload limit reset have passed, and
-// never while a pass is copying or the automatic switch is off.
-func (b *backup) nextAutoPass() (time.Time, <-chan struct{}) {
+// interval since the last pass, any upload limit reset, and any configured
+// daily time of day have been met, and never while a pass is copying or the
+// automatic switch is off.
+func (b *backup) nextAutoPass(now, firedDue time.Time) (time.Time, <-chan struct{}) {
 	// Read the schedule's inputs and the wait channel together.
 	var due time.Time
 	var wait <-chan struct{}
@@ -356,13 +360,44 @@ func (b *backup) nextAutoPass() (time.Time, <-chan struct{}) {
 		}
 
 		// Wait out the minimum interval and the upload limit's reset.
-		due = b.lastStart.Add(minInterval(b.conf))
-		if resume := limited.GetResumeUnixSeconds(); resume != 0 && time.Unix(resume, 0).After(due) {
-			due = time.Unix(resume, 0)
+		var floor time.Time
+		if !b.lastStart.IsZero() {
+			floor = b.lastStart.Add(minInterval(b.conf))
 		}
-		if due.IsZero() {
-			due = time.Unix(0, 0)
+		if resume := limited.GetResumeUnixSeconds(); resume != 0 && time.Unix(resume, 0).After(floor) {
+			floor = time.Unix(resume, 0)
 		}
+
+		// Without a time of day, run as soon as the floor has passed.
+		tod := b.conf.GetScheduleTimeOfDay()
+		if tod == "" {
+			if floor.IsZero() {
+				due = time.Unix(0, 0)
+			} else {
+				due = floor
+			}
+			return
+		}
+
+		// With a time of day, schedule the next wall-clock occurrence at or
+		// after both now (or the just-fired deadline) and the floor.
+		hour, minute, err := ParseScheduleTimeOfDay(tod)
+		if err != nil {
+			return
+		}
+		base := now
+		if !firedDue.IsZero() && !firedDue.After(now) {
+			base = firedDue
+		}
+		if !floor.IsZero() && floor.After(base) {
+			base = floor
+		}
+		base = base.In(now.Location())
+		if !b.lastStart.IsZero() && !base.After(b.lastStart) {
+			due = NextTimeOfDay(base, hour, minute)
+			return
+		}
+		due = nextTimeOfDayAtOrAfter(base, hour, minute)
 	})
 	return due, wait
 }

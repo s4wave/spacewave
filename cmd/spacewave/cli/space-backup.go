@@ -13,6 +13,7 @@ import (
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
+	provider_spacebackup "github.com/s4wave/spacewave/core/provider/spacebackup"
 	s4wave_mount "github.com/s4wave/spacewave/sdk/mount"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 	"golang.org/x/term"
@@ -42,6 +43,8 @@ type spaceBackupArgs struct {
 	auto string
 	// interval is the minimum interval set sets.
 	interval time.Duration
+	// at is the local time of day set sets: HH:MM, off/none, or empty to keep it.
+	at string
 	// out receives command output.
 	out io.Writer
 	// isTTY reports whether out is an interactive terminal; defaults to checking os.Stdout.
@@ -126,12 +129,13 @@ func (a *spaceBackupArgs) command() *cli.Command {
 			},
 			{
 				Name:      "set",
-				Usage:     "turn automatic backups on or off and set their minimum interval",
+				Usage:     "turn automatic backups on or off and set their schedule",
 				ArgsUsage: "SPACE",
 				Flags: []cli.Flag{
 					backupFlag,
 					&cli.StringFlag{Name: "auto", Usage: "back up after each new checkpoint: on or off", Destination: &a.auto},
 					&cli.DurationFlag{Name: "interval", Usage: "least time between two automatic backups, such as 30m", Destination: &a.interval},
+					&cli.StringFlag{Name: "at", Usage: "local time of day for automatic backups in 24-hour HH:MM (e.g. 02:00), or off to clear", Destination: &a.at},
 				},
 				Action: a.set,
 			},
@@ -259,7 +263,7 @@ func (a *spaceBackupArgs) runBackup(ctx context.Context, calls spaceBackupCalls,
 	}
 }
 
-// set changes the automatic switch or the minimum interval of a backup.
+// set changes the automatic switch, minimum interval or daily time of day of a backup.
 func (a *spaceBackupArgs) set(c *cli.Context) error {
 	// Check the arguments before connecting.
 	if c.NArg() != 1 {
@@ -269,22 +273,51 @@ func (a *spaceBackupArgs) set(c *cli.Context) error {
 		return errors.New("--auto takes on or off")
 	}
 	setInterval := c.IsSet("interval")
-	if a.auto == "" && !setInterval {
-		return errors.New("set --auto=on|off, --interval=DURATION or both")
+	setAt := c.IsSet("at")
+	if a.auto == "" && !setInterval && !setAt {
+		return errors.New("set --auto=on|off, --interval=DURATION, --at=HH:MM|off or a combination")
 	}
 	if setInterval && (a.interval < time.Second || a.interval%time.Second != 0) {
 		return errors.New("--interval takes whole seconds, at least 1s")
 	}
+	var scheduleAt string
+	if setAt {
+		var err error
+		scheduleAt, err = parseSpaceBackupAt(a.at)
+		if err != nil {
+			return err
+		}
+	}
 
 	// Save the backup through the daemon's Session.
 	return a.connect(c, func(ctx context.Context, calls spaceBackupCalls) error {
-		return a.setBackup(ctx, calls, c.Args().First(), setInterval)
+		return a.setBackup(ctx, calls, c.Args().First(), setInterval, setAt, scheduleAt)
 	})
 }
 
-// setBackup saves the named Space's backup with the --auto switch and, when
-// setInterval, the --interval minimum interval, then prints the result.
-func (a *spaceBackupArgs) setBackup(ctx context.Context, calls spaceBackupCalls, space string, setInterval bool) error {
+// parseSpaceBackupAt parses the --at flag into a canonical 24-hour "HH:MM"
+// string, or empty for "off" and "none".
+func parseSpaceBackupAt(raw string) (string, error) {
+	// Accept off or none to clear the schedule time of day.
+	if raw == "off" || raw == "none" {
+		return "", nil
+	}
+
+	// Normalize a single-digit hour like "2:00" to "02:00" before validating.
+	normalized := raw
+	if len(normalized) == 4 && normalized[1] == ':' {
+		normalized = "0" + normalized
+	}
+	if _, _, err := provider_spacebackup.ParseScheduleTimeOfDay(normalized); err != nil {
+		return "", errors.Errorf("--at takes 24-hour HH:MM (e.g. 02:00), or off/none to clear: got %q", raw)
+	}
+	return normalized, nil
+}
+
+// setBackup saves the named Space's backup with the --auto switch, the
+// --interval minimum interval when setInterval, and the --at time of day when
+// setAt, then prints the result.
+func (a *spaceBackupArgs) setBackup(ctx context.Context, calls spaceBackupCalls, space string, setInterval, setAt bool, scheduleAt string) error {
 	// Change the backup's configuration.
 	backup, err := a.find(ctx, calls, space)
 	if err != nil {
@@ -297,14 +330,21 @@ func (a *spaceBackupArgs) setBackup(ctx context.Context, calls spaceBackupCalls,
 	if setInterval {
 		conf.MinIntervalSeconds = uint64(a.interval / time.Second) //nolint:gosec // set checks the interval is positive.
 	}
+	if setAt {
+		conf.ScheduleTimeOfDay = scheduleAt
+	}
 
 	// Save it and print what the daemon saved.
 	saved, err := calls.setBackup(ctx, conf)
 	if err != nil {
 		return err
 	}
+	label := ", minimum interval "
+	if saved.GetScheduleTimeOfDay() != "" {
+		label = ", schedule "
+	}
 	_, err = io.WriteString(a.out, "Backup "+saved.GetId()+": automatic "+spaceBackupAutoText(saved)+
-		", minimum interval "+spaceBackupIntervalText(saved)+"\n")
+		label+spaceBackupIntervalText(saved)+"\n")
 	return err
 }
 
@@ -379,14 +419,23 @@ func spaceBackupAutoText(backup *account_settings.SpaceBackup) string {
 	return "off"
 }
 
-// spaceBackupIntervalText describes a backup's minimum interval, "none"
-// when it has none.
+// spaceBackupIntervalText describes a backup's schedule interval and optional
+// daily time of day, or "none" when neither is set.
 func spaceBackupIntervalText(backup *account_settings.SpaceBackup) string {
+	// Format the interval portion when configured.
+	tod := backup.GetScheduleTimeOfDay()
 	if backup.GetMinIntervalSeconds() == 0 {
+		if tod != "" {
+			return "daily @ " + tod
+		}
 		return "none"
 	}
 	secs := min(backup.GetMinIntervalSeconds(), math.MaxInt64/uint64(time.Second))
-	return (time.Duration(secs) * time.Second).String() //nolint:gosec // secs is capped to fit.
+	interval := (time.Duration(secs) * time.Second).String() //nolint:gosec // secs is capped to fit.
+	if tod != "" {
+		return interval + " @ " + tod
+	}
+	return interval
 }
 
 // find resolves the backup of a Space, requiring --backup when it has several.

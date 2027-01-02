@@ -332,18 +332,20 @@ class RemoveSessionPresentationOp(_message.Message):
     def __init__(self, peer_id: _Optional[str] = ...) -> None: ...
 
 class SpaceBackup(_message.Message):
-    __slots__ = ("id", "space_id", "storage_backend_id", "min_interval_seconds", "automatic")
+    __slots__ = ("id", "space_id", "storage_backend_id", "min_interval_seconds", "automatic", "schedule_time_of_day")
     ID_FIELD_NUMBER: _ClassVar[int]
     SPACE_ID_FIELD_NUMBER: _ClassVar[int]
     STORAGE_BACKEND_ID_FIELD_NUMBER: _ClassVar[int]
     MIN_INTERVAL_SECONDS_FIELD_NUMBER: _ClassVar[int]
     AUTOMATIC_FIELD_NUMBER: _ClassVar[int]
+    SCHEDULE_TIME_OF_DAY_FIELD_NUMBER: _ClassVar[int]
     id: str
     space_id: str
     storage_backend_id: str
     min_interval_seconds: int
     automatic: bool
-    def __init__(self, id: _Optional[str] = ..., space_id: _Optional[str] = ..., storage_backend_id: _Optional[str] = ..., min_interval_seconds: _Optional[int] = ..., automatic: _Optional[bool] = ...) -> None: ...
+    schedule_time_of_day: str
+    def __init__(self, id: _Optional[str] = ..., space_id: _Optional[str] = ..., storage_backend_id: _Optional[str] = ..., min_interval_seconds: _Optional[int] = ..., automatic: _Optional[bool] = ..., schedule_time_of_day: _Optional[str] = ...) -> None: ...
 
 class SpaceBackupProgress(_message.Message):
     __slots__ = ("read", "read_bytes", "held", "written", "written_bytes", "packs", "proven", "holes", "complete")

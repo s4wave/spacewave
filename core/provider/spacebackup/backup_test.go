@@ -241,9 +241,20 @@ type autoBackupFixture struct {
 // newAutoBackupFixture starts a backup with conf whose pass settles as
 // settle returns for the nth pass, counting from one.
 func newAutoBackupFixture(t *testing.T, conf *account_settings.SpaceBackup, settle func(n int, now time.Time) *account_settings.SpaceBackupState) *autoBackupFixture {
+	return newAutoBackupFixtureAt(t, time.Unix(1_800_000_000, 0), conf, settle)
+}
+
+// newAutoBackupFixtureAt starts a backup with conf at start whose pass settles
+// as settle returns for the nth pass, counting from one.
+func newAutoBackupFixtureAt(
+	t *testing.T,
+	start time.Time,
+	conf *account_settings.SpaceBackup,
+	settle func(n int, now time.Time) *account_settings.SpaceBackupState,
+) *autoBackupFixture {
 	// Build the fixture's clock, passes and checkpoint watch.
 	f := &autoBackupFixture{
-		clock:   newFakeClock(time.Unix(1_800_000_000, 0)),
+		clock:   newFakeClock(start),
 		passes:  make(chan time.Time, 16),
 		changed: make(chan func(uint64), 4),
 	}
@@ -458,5 +469,205 @@ func TestSpaceBackupAutoResumesAfterUploadLimit(t *testing.T) {
 	}
 	if settled := f.waitSettled(t, 2); settled.GetUpToDate() == nil {
 		t.Fatalf("resumed pass settled %v", settled)
+	}
+}
+
+// TestSpaceBackupAutoTimeOfDay checks that an automatic backup with a daily
+// time of day waits until that wall-clock time, coalesces checkpoints before
+// it, and waits until the next day's occurrence after the pass completes.
+func TestSpaceBackupAutoTimeOfDay(t *testing.T) {
+	// Start at 01:00 local time with a 02:00 daily schedule.
+	loc, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		t.Fatalf("load timezone: %v", err)
+	}
+	start := time.Date(2026, 3, 6, 1, 0, 0, 0, loc)
+	conf := &account_settings.SpaceBackup{
+		Id:                "b",
+		SpaceId:           "s",
+		StorageBackendId:  "d",
+		Automatic:         true,
+		ScheduleTimeOfDay: "02:00",
+	}
+	var seqno uint64
+	f := newAutoBackupFixtureAt(t, start, conf, func(_ int, now time.Time) *account_settings.SpaceBackupState {
+		return upToDate(seqno, now)
+	})
+	changed := f.waitWatch(t)
+
+	// A checkpoint before 02:00 arms the timer for 02:00 today, not immediately.
+	seqno = 2
+	changed(1)
+	wantToday := time.Date(2026, 3, 6, 2, 0, 0, 0, loc)
+	if at := f.waitArmed(t); !at.Equal(wantToday) {
+		t.Fatalf("timer armed for %v, want %v", at, wantToday)
+	}
+	f.clock.Advance(30 * time.Minute)
+	changed(2)
+	f.assertNoPass(t)
+
+	// Advancing to 02:00 runs the pass covering both checkpoints.
+	f.clock.Advance(30 * time.Minute)
+	if at := f.waitPass(t); !at.Equal(wantToday) {
+		t.Fatalf("first pass at %v, want %v", at, wantToday)
+	}
+	if settled := f.waitSettled(t, 1); settled.GetUpToDate().GetSeqno() != 2 {
+		t.Fatalf("first pass settled %v", settled)
+	}
+
+	// A new checkpoint after 02:00 waits until 02:00 tomorrow.
+	f.clock.Advance(5 * time.Minute)
+	seqno = 3
+	changed(3)
+	wantTomorrow := time.Date(2026, 3, 7, 2, 0, 0, 0, loc)
+	if at := f.waitArmed(t); !at.Equal(wantTomorrow) {
+		t.Fatalf("second timer armed for %v, want %v", at, wantTomorrow)
+	}
+	f.clock.Advance(23*time.Hour + 50*time.Minute)
+	f.assertNoPass(t)
+
+	// Reaching 02:00 tomorrow runs the second pass.
+	f.clock.Advance(5 * time.Minute)
+	if at := f.waitPass(t); !at.Equal(wantTomorrow) {
+		t.Fatalf("second pass at %v, want %v", at, wantTomorrow)
+	}
+	f.waitSettled(t, 2)
+}
+
+// TestSpaceBackupAutoTimeOfDayAfterAndMinInterval checks that a checkpoint
+// arriving after today's HH:MM waits for tomorrow, and that MinIntervalSeconds
+// is respected when both are set.
+func TestSpaceBackupAutoTimeOfDayAfterAndMinInterval(t *testing.T) {
+	// Start at 10:00 with a 02:00 daily schedule and a 48h minimum interval.
+	loc, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		t.Fatalf("load timezone: %v", err)
+	}
+	start := time.Date(2026, 3, 6, 10, 0, 0, 0, loc)
+	conf := &account_settings.SpaceBackup{
+		Id:                 "b",
+		SpaceId:            "s",
+		StorageBackendId:   "d",
+		Automatic:          true,
+		MinIntervalSeconds: 48 * 3600,
+		ScheduleTimeOfDay:  "02:00",
+	}
+	var seqno uint64
+	f := newAutoBackupFixtureAt(t, start, conf, func(_ int, now time.Time) *account_settings.SpaceBackupState {
+		return upToDate(seqno, now)
+	})
+	changed := f.waitWatch(t)
+
+	// A checkpoint at 10:00 arms for 02:00 tomorrow.
+	seqno = 1
+	changed(1)
+	wantFirst := time.Date(2026, 3, 7, 2, 0, 0, 0, loc)
+	if at := f.waitArmed(t); !at.Equal(wantFirst) {
+		t.Fatalf("first timer armed for %v, want %v", at, wantFirst)
+	}
+	f.clock.Advance(16 * time.Hour)
+	if at := f.waitPass(t); !at.Equal(wantFirst) {
+		t.Fatalf("first pass at %v, want %v", at, wantFirst)
+	}
+	f.waitSettled(t, 1)
+
+	// A checkpoint after the first pass waits at least 48h and aligns to 02:00
+	// (crossing spring-forward DST on 2026-03-08 so 2026-03-09 02:00 PDT is 47h
+	// after 2026-03-07 02:00 PST, pushing to 2026-03-10 02:00 PDT).
+	f.clock.Advance(time.Hour)
+	seqno = 2
+	changed(2)
+	wantSecond := time.Date(2026, 3, 10, 2, 0, 0, 0, loc)
+	if at := f.waitArmed(t); !at.Equal(wantSecond) {
+		t.Fatalf("second timer armed for %v, want %v", at, wantSecond)
+	}
+}
+
+// TestSpaceBackupAutoTimeOfDayClear checks that clearing ScheduleTimeOfDay
+// drops the pending time-of-day timer and runs the waiting checkpoint under
+// the interval schedule.
+func TestSpaceBackupAutoTimeOfDayClear(t *testing.T) {
+	// Start at 10:00 with a 02:00 schedule so a checkpoint waits for tomorrow.
+	loc, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		t.Fatalf("load timezone: %v", err)
+	}
+	start := time.Date(2026, 3, 6, 10, 0, 0, 0, loc)
+	conf := &account_settings.SpaceBackup{
+		Id:                 "b",
+		SpaceId:            "s",
+		StorageBackendId:   "d",
+		Automatic:          true,
+		MinIntervalSeconds: 600,
+		ScheduleTimeOfDay:  "02:00",
+	}
+	f := newAutoBackupFixtureAt(t, start, conf, func(_ int, now time.Time) *account_settings.SpaceBackupState {
+		return upToDate(1, now)
+	})
+	changed := f.waitWatch(t)
+	changed(1)
+	wantTomorrow := time.Date(2026, 3, 7, 2, 0, 0, 0, loc)
+	if at := f.waitArmed(t); !at.Equal(wantTomorrow) {
+		t.Fatalf("timer armed for %v, want %v", at, wantTomorrow)
+	}
+
+	// Clearing ScheduleTimeOfDay runs the waiting pass immediately.
+	conf.ScheduleTimeOfDay = ""
+	f.b.configure(conf)
+	if at := f.waitPass(t); !at.Equal(start) {
+		t.Fatalf("pass after clear at %v, want %v", at, start)
+	}
+	f.waitSettled(t, 1)
+}
+
+// TestSpaceBackupSetValidatesTimeOfDay checks that Backups.Set rejects invalid
+// schedule times and keeps MinIntervalSeconds zero when only ScheduleTimeOfDay
+// is configured.
+func TestSpaceBackupSetValidatesTimeOfDay(t *testing.T) {
+	// Build a registry backed by an in-memory store.
+	var store kvtx.Store = store_kvtx_inmem.NewStore()
+	source := testSource{
+		run: func(_ context.Context, _ *account_settings.SpaceBackup, _ func(*account_settings.SpaceBackupProgress)) *account_settings.SpaceBackupState {
+			return upToDate(1, time.Now())
+		},
+		watch: func(ctx context.Context, _ *account_settings.SpaceBackup, _ func(uint64)) error {
+			<-ctx.Done()
+			return context.Cause(ctx)
+		},
+	}
+	r := New(t.Context(), logrus.NewEntry(logrus.New()), store, source, testRetry)
+
+	// Reject malformed time-of-day strings before persisting.
+	if _, err := r.Set(t.Context(), &account_settings.SpaceBackup{
+		SpaceId:           "s1",
+		StorageBackendId:  "d1",
+		Automatic:         true,
+		ScheduleTimeOfDay: "24:00",
+	}); err == nil {
+		t.Fatal("Set with 24:00: want error, got nil")
+	}
+
+	// Accept a valid HH:MM without forcing defaultMinInterval.
+	saved, err := r.Set(t.Context(), &account_settings.SpaceBackup{
+		SpaceId:           "s1",
+		StorageBackendId:  "d1",
+		Automatic:         true,
+		ScheduleTimeOfDay: "02:00",
+	})
+	if err != nil {
+		t.Fatalf("Set with 02:00: %v", err)
+	}
+	if saved.GetScheduleTimeOfDay() != "02:00" || saved.GetMinIntervalSeconds() != 0 {
+		t.Fatalf("saved %v, want schedule_time_of_day=02:00 and min_interval_seconds=0", saved)
+	}
+
+	// Clearing ScheduleTimeOfDay while automatic with zero interval restores defaultMinInterval.
+	saved.ScheduleTimeOfDay = ""
+	cleared, err := r.Set(t.Context(), saved)
+	if err != nil {
+		t.Fatalf("Set clearing schedule_time_of_day: %v", err)
+	}
+	if cleared.GetScheduleTimeOfDay() != "" || cleared.GetMinIntervalSeconds() != uint64(defaultMinInterval/time.Second) {
+		t.Fatalf("cleared %v, want empty schedule_time_of_day and defaultMinInterval", cleared)
 	}
 }

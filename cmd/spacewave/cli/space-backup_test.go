@@ -149,8 +149,79 @@ func TestSpaceBackupSetAndStatus(t *testing.T) {
 	}
 }
 
+// TestSpaceBackupSetAtAndStatus sets, combines and clears the --at daily time
+// of day and checks both set confirmation and status output.
+func TestSpaceBackupSetAtAndStatus(t *testing.T) {
+	// Start with a manual backup.
+	f := &fakeSpaceBackups{list: &account_settings.SpaceBackupList{Backups: []*account_settings.SpaceBackupState{{
+		Backup: &account_settings.SpaceBackup{Id: "b1", SpaceId: "s1", StorageBackendId: "d1"},
+		State:  &account_settings.SpaceBackupState_Idle{Idle: &account_settings.SpaceBackupIdle{}},
+	}}}}
+
+	// Set --auto=on --at=2:00 and verify canonical HH:MM and daily @ 02:00 output.
+	out, err := runSpaceBackupCLI(t, f, "set", "--auto=on", "--at=2:00", "docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.sets[len(f.sets)-1]; !got.GetAutomatic() || got.GetScheduleTimeOfDay() != "02:00" || got.GetMinIntervalSeconds() != 0 {
+		t.Fatalf("saved %v", got)
+	}
+	if !strings.Contains(out, "Backup b1: automatic on, schedule daily @ 02:00") {
+		t.Fatalf("set output %q", out)
+	}
+	out, err = runSpaceBackupCLI(t, f, "status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "daily @ 02:00") {
+		t.Fatalf("status after --at: %q", out)
+	}
+
+	// Combine with --interval=24h and verify both appear in set and status.
+	out, err = runSpaceBackupCLI(t, f, "set", "--interval=24h", "docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.sets[len(f.sets)-1]; got.GetScheduleTimeOfDay() != "02:00" || got.GetMinIntervalSeconds() != 86400 {
+		t.Fatalf("saved %v", got)
+	}
+	if !strings.Contains(out, "Backup b1: automatic on, schedule 24h0m0s @ 02:00") {
+		t.Fatalf("set output %q", out)
+	}
+	out, err = runSpaceBackupCLI(t, f, "status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "24h0m0s @ 02:00") {
+		t.Fatalf("status with interval and --at: %q", out)
+	}
+
+	// Clear with --at=off and verify the interval stays.
+	out, err = runSpaceBackupCLI(t, f, "set", "--at=off", "docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.sets[len(f.sets)-1]; got.GetScheduleTimeOfDay() != "" || got.GetMinIntervalSeconds() != 86400 {
+		t.Fatalf("saved %v", got)
+	}
+	if !strings.Contains(out, "Backup b1: automatic on, minimum interval 24h0m0s") {
+		t.Fatalf("set output after clear: %q", out)
+	}
+
+	// Set again and clear with --at=none.
+	if _, err := runSpaceBackupCLI(t, f, "set", "--at=03:30", "docs"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runSpaceBackupCLI(t, f, "set", "--at=none", "docs"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.sets[len(f.sets)-1]; got.GetScheduleTimeOfDay() != "" {
+		t.Fatalf("saved after --at=none: %v", got)
+	}
+}
+
 // TestSpaceBackupSetRejectsFlags refuses a set with no change, a bad
-// switch or a bad interval before saving anything.
+// switch, a bad interval or a bad time of day before saving anything.
 func TestSpaceBackupSetRejectsFlags(t *testing.T) {
 	// Each bad command line fails without saving.
 	f := &fakeSpaceBackups{list: &account_settings.SpaceBackupList{}}
@@ -159,6 +230,11 @@ func TestSpaceBackupSetRejectsFlags(t *testing.T) {
 		{"set", "--auto=maybe", "docs"},
 		{"set", "--interval=1500ms", "docs"},
 		{"set", "--interval=0s", "docs"},
+		{"set", "--at=24:00", "docs"},
+		{"set", "--at=12:60", "docs"},
+		{"set", "--at=2:5", "docs"},
+		{"set", "--at=abc", "docs"},
+		{"set", "--at=", "docs"},
 		{"set", "--auto=on"},
 	} {
 		if _, err := runSpaceBackupCLI(t, f, args...); err == nil {

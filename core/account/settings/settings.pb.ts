@@ -1015,6 +1015,12 @@ export interface SpaceBackup {
    * Automatic starts a pass at each new checkpoint. Off by default.
    */
   automatic?: boolean
+  /**
+   * ScheduleTimeOfDay is the local wall-clock time of day in 24-hour "HH:MM"
+   * format (00:00 to 23:59) when automatic passes run. Empty means no
+   * time-of-day restriction.
+   */
+  scheduleTimeOfDay?: string
 }
 
 export const SpaceBackup: MessageType<SpaceBackup> =
@@ -1026,6 +1032,7 @@ export const SpaceBackup: MessageType<SpaceBackup> =
       [3, 'storage_backend_id', 9],
       [4, 'min_interval_seconds', 4],
       [5, 'automatic', 8],
+      [6, 'schedule_time_of_day', 9],
     ],
   )
 

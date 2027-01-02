@@ -455,6 +455,10 @@ message SpaceBackup {
   uint64 min_interval_seconds = 4;
   // Automatic starts a pass at each new checkpoint. Off by default.
   bool automatic = 5;
+  // ScheduleTimeOfDay is the local wall-clock time of day in 24-hour "HH:MM"
+  // format (00:00 to 23:59) when automatic passes run. Empty means no
+  // time-of-day restriction.
+  string schedule_time_of_day = 6;
 }
 
 // SpaceBackupProgress is the packcopy Result of a pass.
