@@ -43,7 +43,7 @@ func (r *Resource) GetMux() srpc.Mux {
 // reads one World state, and the next waits for a change to the object.
 func (r *Resource) WatchSegments(req *WatchSegmentsRequest, strm SRPCTimeSeriesResourceService_WatchSegmentsStream) error {
 	ctx := strm.Context()
-	w := &segmentWatch{match: req.GetMatch(), after: req.GetMinTime() - 1, selected: make(map[uint64]bool)}
+	w := &segmentWatch{match: req.GetMatch(), from: req.GetMinTime(), selected: make(map[uint64]bool)}
 	for first := true; ; first = false {
 		// Read what was stored since the last step, recording the read.
 		ws, release, err := r.readState(ctx)
@@ -91,12 +91,12 @@ func (r *Resource) readState(ctx context.Context) (world.WorldState, func(), err
 }
 
 // segmentWatch is one WatchSegments call's position: the series it selects
-// and the latest time it has sent.
+// and the first time it has not sent.
 type segmentWatch struct {
 	// match are the labels a selected series has.
 	match []*timeseries.Label
-	// after is the latest time sent; segments ending after it are new.
-	after int64
+	// from is the first time not sent; segments ending at or after it are new.
+	from int64
 	// named is the number of series the table had at the last step.
 	named uint64
 	// selected holds the numbers of the selected series.
@@ -132,9 +132,9 @@ func (w *segmentWatch) read(ctx context.Context, kv kvtx.Tx, resp *WatchSegments
 		return err
 	}
 
-	// Send each segment ending after the last step, holding only the
+	// Send each segment ending past the last step, holding only the
 	// selected series.
-	err = reader.ForEachSegment(ctx, w.after+1, math.MaxInt64, func(seg *timeseries.Segment) error {
+	err = reader.ForEachSegment(ctx, w.from, math.MaxInt64, func(seg *timeseries.Segment) error {
 		kept := seg.GetSeries()[:0]
 		for _, s := range seg.GetSeries() {
 			if w.selected[s.GetSeries()] {
@@ -150,7 +150,9 @@ func (w *segmentWatch) read(ctx context.Context, kv kvtx.Tx, resp *WatchSegments
 	if err != nil {
 		return err
 	}
-	w.after = max(w.after, through)
+	if through >= w.from && through != math.MaxInt64 {
+		w.from = through + 1
+	}
 	return nil
 }
 

@@ -5,6 +5,7 @@ package s4wave_prom
 
 import (
 	"context"
+	"math"
 	"net/url"
 	"time"
 
@@ -87,10 +88,11 @@ func (c *ScrapeConfig) Timeout() time.Duration {
 	return timeout
 }
 
-// Retention returns how long the target keeps samples.
+// Retention returns how long the target keeps samples, at most the longest
+// Duration.
 func (m *TargetMeta) Retention() time.Duration {
 	if ms := m.GetRetentionMs(); ms != 0 {
-		return time.Duration(ms) * time.Millisecond //nolint:gosec // a retention past 292 years wraps.
+		return time.Duration(min(ms, uint64(math.MaxInt64/time.Millisecond))) * time.Millisecond
 	}
 	return DefaultRetention
 }

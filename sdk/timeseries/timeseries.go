@@ -5,6 +5,7 @@ package s4wave_timeseries
 
 import (
 	"context"
+	"math"
 	"time"
 
 	"github.com/pkg/errors"
@@ -41,10 +42,11 @@ func StatusKey() []byte {
 	return []byte{StatusKeyPrefix}
 }
 
-// Retention returns how long the object keeps samples.
+// Retention returns how long the object keeps samples, at most the longest
+// Duration.
 func (m *TimeSeriesMeta) Retention() time.Duration {
 	if ms := m.GetRetentionMs(); ms != 0 {
-		return time.Duration(ms) * time.Millisecond //nolint:gosec // a retention past 292 years wraps.
+		return time.Duration(min(ms, uint64(math.MaxInt64/time.Millisecond))) * time.Millisecond
 	}
 	return DefaultRetention
 }

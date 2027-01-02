@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
+	"github.com/pkg/errors"
 	"github.com/prometheus/prometheus/model/labels"
 	"github.com/prometheus/prometheus/model/value"
 	"github.com/prometheus/prometheus/tsdb/chunkenc"
@@ -177,7 +178,10 @@ func readSnapshotAt(
 			byVariant[v] = bucket
 		}
 		comp := lset.Get(ComponentLabel)
-		sampled := evaluateSeriesAt(s.Iterator(nil), pinnedMs)
+		sampled, err := evaluateSeriesAt(s.Iterator(nil), pinnedMs)
+		if err != nil {
+			return nil, nil, nil, errors.Wrapf(err, "read series %s", lset)
+		}
 		if comp == ConfidenceComponent {
 			bucket.confidence = sampled
 			continue
@@ -284,8 +288,9 @@ func readSnapshotAt(
 
 // evaluateSeriesAt evaluates one fitted or XOR series at pinnedMs, returning
 // either the interpolated/held value at pinnedMs or the last reliable value
-// before a gap with gapped=true.
-func evaluateSeriesAt(it chunkenc.Iterator, pinnedMs int64) sampledSeries {
+// before a gap with gapped=true. It fails when a chunk does not decode, since
+// the samples read before that are not the latest ones.
+func evaluateSeriesAt(it chunkenc.Iterator, pinnedMs int64) (sampledSeries, error) {
 	// Track the last valued knot at or before pinnedMs and the first valued knot after.
 	var lastValT, nextT int64
 	var lastVal, nextVal float64
@@ -306,8 +311,11 @@ func evaluateSeriesAt(it chunkenc.Iterator, pinnedMs int64) sampledSeries {
 		}
 		break
 	}
+	if err := it.Err(); err != nil {
+		return sampledSeries{}, err
+	}
 	if !haveVal {
-		return sampledSeries{}
+		return sampledSeries{}, nil
 	}
 
 	// Interpolate linearly when pinnedMs lies between two valued knots with
@@ -324,7 +332,7 @@ func evaluateSeriesAt(it chunkenc.Iterator, pinnedMs int64) sampledSeries {
 		value:      val,
 		observedAt: observedAt,
 		gapped:     gapped,
-	}
+	}, nil
 }
 
 // buildTransform assembles a normalized Transform from seven sampled

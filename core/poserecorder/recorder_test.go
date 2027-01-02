@@ -1,6 +1,7 @@
 package core_poserecorder
 
 import (
+	"bytes"
 	"context"
 	"math"
 	"testing"
@@ -11,7 +12,9 @@ import (
 	"github.com/prometheus/prometheus/model/value"
 	"github.com/prometheus/prometheus/tsdb/chunkenc"
 	"github.com/s4wave/spacewave/core/timeseries"
+	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/kvtx"
+	block_kvtx "github.com/s4wave/spacewave/db/kvtx/block"
 	"github.com/s4wave/spacewave/db/world"
 	s4wave_scene "github.com/s4wave/spacewave/sdk/scene"
 	posetrack "github.com/s4wave/spacewave/sdk/scene/posetrack"
@@ -109,6 +112,100 @@ func TestResumeMarksGap(t *testing.T) {
 				if i != len(want) {
 					t.Fatalf("%s holds %d samples, want %d", s.Labels(), i, len(want))
 				}
+			}
+			return nil
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// corruptLastChunk cuts the last chunk of each series in the object's one
+// segment short, so its last sample does not decode.
+func corruptLastChunk(t *testing.T, ctx context.Context, eng world.Engine, key string) {
+	t.Helper()
+	err := world.ExecTransaction(ctx, eng, true, func(ctx context.Context, ws world.WorldState) error {
+		_, _, err := world.AccessWorldObject(ctx, ws, key, true, func(bcs *block.Cursor) error {
+			// Open the object's tree for the change.
+			kv, err := block_kvtx.BuildKvTransaction(ctx, bcs, true)
+			if err != nil {
+				return err
+			}
+			defer kv.Discard()
+
+			// Read the segment, whose keys start with 0x02.
+			var segKey, segValue []byte
+			if err := kv.ScanPrefix(ctx, []byte{0x02}, func(key, value []byte) error {
+				segKey, segValue = bytes.Clone(key), bytes.Clone(value)
+				return nil
+			}); err != nil {
+				return err
+			}
+			seg := &timeseries.Segment{}
+			if err := seg.UnmarshalVT(segValue); err != nil {
+				return err
+			}
+
+			// Store it back with each last chunk cut short.
+			for _, s := range seg.GetSeries() {
+				c := s.GetChunks()[len(s.GetChunks())-1]
+				c.Data = c.GetData()[:len(c.GetData())-4]
+			}
+			data, err := seg.MarshalVT()
+			if err != nil {
+				return err
+			}
+			if err := kv.Set(ctx, segKey, data); err != nil {
+				return err
+			}
+			return kv.Commit(ctx)
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestSnapshotReportsCorruptChunk checks that a read of a chunk that does not
+// decode fails, rather than returning the samples before the damage as the
+// latest pose.
+func TestSnapshotReportsCorruptChunk(t *testing.T) {
+	// Record poses that move unevenly, so each is its own sample.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	tb, err := testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Release()
+	const key = "timeseries/corrupt"
+	conf := timeseries.Config{StatusKey: s4wave_timeseries.StatusKey(), Encoding: encoding(0.001, 0.1)}
+	store, rec, err := openStore(ctx, tb.Engine, key, conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range int64(20) {
+		transform := s4wave_scene.IdentityTransform()
+		transform.Position = &s4wave_scene.Vec3{X: float64(i * i), Y: float64(i * i), Z: float64(i * i)}
+		if err := rec.apply([]*posetrack.Pose{{
+			FrameKey: "frame/rover", Transform: transform, CapturedAt: timestamppb.New(time.UnixMilli(1000 + i*100)),
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := timeseries.CommitStores(ctx, tb.Engine, store); err != nil {
+		t.Fatal(err)
+	}
+	corruptLastChunk(t, ctx, tb.Engine, key)
+
+	// The snapshot fails instead of returning an earlier pose.
+	err = world.ExecTransaction(ctx, tb.Engine, false, func(ctx context.Context, ws world.WorldState) error {
+		return s4wave_timeseries.Access(ctx, ws, key, func(kv kvtx.Tx) error {
+			poses, _, err := ReadSnapshotAt(ctx, timeseries.NewReader(kv), "frame/rover", time.UnixMilli(3000))
+			if err == nil {
+				t.Errorf("read %v from a corrupt chunk", poses)
 			}
 			return nil
 		})
