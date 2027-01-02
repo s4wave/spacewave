@@ -3,6 +3,7 @@ package unixfs
 import (
 	"context"
 	"io"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -61,12 +62,12 @@ func TestReleaseManyHandles(t *testing.T) {
 				t.Fatalf("shared=%v handle %d inode released = %v", shared, i, h.i().checkReleased())
 			}
 		}
-		for i := len(handles) - 1; i >= 0; i-- {
+		for i, handle := range slices.Backward(handles) {
 			released := i%3 == 0 && (!shared || i == 0)
-			if handles[i].i().checkReleased() != released {
+			if handle.i().checkReleased() != released {
 				t.Fatalf("shared=%v handle %d inode released = %v", shared, i, !released)
 			}
-			handles[i].Release()
+			handle.Release()
 		}
 
 		// The pins may keep recent inodes until the root goes.
@@ -92,8 +93,8 @@ func BenchmarkReleaseHandles(b *testing.B) {
 					b.StopTimer()
 					root, handles := openHandles(b, count, shared)
 					b.StartTimer()
-					for i := len(handles) - 1; i >= 0; i-- {
-						handles[i].Release()
+					for _, handle := range slices.Backward(handles) {
+						handle.Release()
 					}
 					b.StopTimer()
 					root.Release()
