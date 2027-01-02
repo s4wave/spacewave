@@ -65,6 +65,7 @@ import { WizardNameField } from '../wizard/WizardNameField.js'
 import { WizardShell, type WizardAction } from '../wizard/WizardShell.js'
 import { WizardField } from '../wizard/WizardField.js'
 import { WizardTextareaField } from '../wizard/WizardTextareaField.js'
+import { quoteShellArg } from './shell-quote.js'
 import { buildCreateSshHostTerminalOpData } from './terminal-action.js'
 import {
   deriveSshHostKeys,
@@ -1956,11 +1957,6 @@ function buildDeviceSetupArgs(label: string, sharedObjectId: string): string {
     parts.push('--target-hint', quoteShellArg(sharedObjectId))
   }
   return parts.join(' ')
-}
-
-function quoteShellArg(value: string): string {
-  if (/^[a-zA-Z0-9_./:@%+=,-]+$/.test(value)) return value
-  return `'${value.replaceAll("'", "'\"'\"'")}'`
 }
 
 function base64ToBytes(value: string): Uint8Array {

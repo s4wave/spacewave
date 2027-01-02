@@ -417,7 +417,7 @@ describe('SshHostViewer', () => {
       />,
     )
     expect(
-      screen.getByText(/spacewave device setup --label "Prod SSH"/),
+      screen.getByText(/spacewave device setup --label 'Prod SSH'/),
     ).toBeTruthy()
     fireEvent.click(
       screen.getByRole('button', { name: /run setup in terminal/i }),
@@ -450,5 +450,34 @@ describe('SshHostViewer', () => {
     expect(screen.getByText('The SSH Host returned no details.')).toBeDefined()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(h.streamRetry).toHaveBeenCalledTimes(1)
+  })
+
+  it('shell-quotes labels with backslashes, quotes, and substitutions in the promotion command', () => {
+    currentState = {
+      ...defaultState(),
+      label: 'Host \\"$(id)\\" \\\\ \'prod\'',
+    }
+    render(
+      <SshHostViewer
+        objectInfo={{
+          info: {
+            case: 'worldObjectInfo',
+            value: {
+              objectKey: 'hosts/prod',
+              objectType: 'spacewave/ssh-host',
+            },
+          },
+        }}
+        worldState={{
+          value: null,
+          loading: false,
+          error: null,
+          retry: vi.fn(),
+        }}
+      />,
+    )
+
+    const expected = `uname -sm && spacewave device setup --label 'Host \\"$(id)\\" \\\\ '"'"'prod'"'"''`
+    expect(screen.getByText(expected)).toBeTruthy()
   })
 })

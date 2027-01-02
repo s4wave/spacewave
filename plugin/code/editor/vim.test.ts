@@ -78,4 +78,34 @@ describe('Vim keymap', () => {
       expect(src, `${rel} must not side-effect import vim`).not.toMatch(/import\s+['"][^'"]*vim(?:\.js)?['"]/)
     }
   })
+
+  test('ex substitute handles escaped slashes, ranges, flags, and adversarial inputs in linear time', () => {
+    const ed = new Editor('a/b a/b\nfoo\\bar\nkeep', plain)
+    const v = new Vim(ed)
+    ed.keymap = v
+
+    const runEx = (cmd: string) => {
+      send(v, [':', ...cmd, 'Enter'])
+    }
+
+    // Substitute with escaped slashes and global flag.
+    runEx('s/a\\/b/x\\/y/g')
+    expect(ed.doc.lines[0]).toBe('x/y x/y')
+
+    // Substitute with escaped backslash before the delimiter on a line range.
+    runEx('2,2s/foo\\\\/baz/')
+    expect(ed.doc.lines[1]).toBe('bazbar')
+
+    // Adversarial inputs that triggered exponential backtracking finish quickly in linear time.
+    const repeat = '\\.'.repeat(2_000)
+    let exMs = 0
+    for (const cmd of [`s/${repeat}`, `s//${repeat}/x`]) {
+      send(v, [':', ...cmd])
+      const t0 = performance.now()
+      send(v, ['Enter'])
+      exMs += performance.now() - t0
+    }
+    expect(exMs).toBeLessThan(50)
+    expect(ed.doc.lines[2]).toBe('keep')
+  })
 })

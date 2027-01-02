@@ -776,13 +776,18 @@ export class Vim implements Keymap {
     const { doc } = editor
     if (/^\d+$/.test(line)) { this.jump(); editor.move(this.indent(Math.min(Number(line), doc.lines.length) - 1)); return }
     if (line === 'noh' || line === 'nohlsearch') { editor.query = null; return }
-    const swap = /^(%|'<,'>|(\d+),(\d+))?s\/((?:\\.|[^/])*)\/((?:\\.|[^/])*)(?:\/([gi]*))?$/.exec(line)
+    const swap = parseSubstitute(line)
     if (!swap) { this.host.command?.(line); return }
-    const find = pattern(swap[4])
-    const flags = swap[6] ?? ''
+    const find = pattern(swap.find)
+    const { flags } = swap
     const regex = new RegExp(find.source, `${flags.includes('g') ? 'g' : ''}${flags.includes('i') || find.ignoreCase ? 'i' : ''}u`)
-    const into = swap[5].replace(/\$/g, '$$$$').replace(/(?<!\\)&/g, '$&').replace(/\\(\d)/g, '$$$1').replace(/\\([/&\\])/g, '$1')
-    const [a, b] = swap[1] === '%' ? [0, doc.lines.length - 1] : swap[2] ? [Number(swap[2]) - 1, Number(swap[3]) - 1] : [editor.head.line, editor.head.line]
+    const into = swap.replace.replace(/\$/g, '$$$$').replace(/(?<!\\)&/g, '$&').replace(/\\(\d)/g, '$$$1').replace(/\\([/&\\])/g, '$1')
+    const [a, b] =
+      swap.range === '%'
+        ? [0, doc.lines.length - 1]
+        : swap.fromLine !== undefined && swap.toLine !== undefined
+          ? [swap.fromLine - 1, swap.toLine - 1]
+          : [editor.head.line, editor.head.line]
     let last = -1
     this.edit(editor.head, () => {
       for (let i = Math.max(0, a); i <= Math.min(b, doc.lines.length - 1); i++) {
@@ -1057,6 +1062,56 @@ function shiftWidth(lines: string[]): string {
     if (lead) return lead[0].length % 4 ? '  ' : '    '
   }
   return '    '
+}
+
+interface SubstituteCommand {
+  range: string
+  fromLine?: number
+  toLine?: number
+  find: string
+  replace: string
+  flags: string
+}
+
+// parseSubstitute parses an ex :s/find/replace/flags command in a single linear scan.
+function parseSubstitute(line: string): SubstituteCommand | null {
+  // Parse an optional line range (%, '<,'>, or N,M) before the s/ command.
+  const prefix = /^(%|'<,'>|(\d+),(\d+))?s\//.exec(line)
+  if (!prefix) return null
+
+  // Scan the find pattern until the first unescaped slash delimiter.
+  const findStart = prefix[0].length
+  const findEnd = scanUntilSlash(line, findStart)
+  if (findEnd < 0) return null
+
+  // Scan the replacement until an optional closing slash and validate trailing flags.
+  const replaceStart = findEnd + 1
+  const replaceEnd = scanUntilSlash(line, replaceStart)
+  const replace =
+    replaceEnd < 0
+      ? line.slice(replaceStart)
+      : line.slice(replaceStart, replaceEnd)
+  const flags = replaceEnd < 0 ? '' : line.slice(replaceEnd + 1)
+  if (flags && !/^[gi]*$/.test(flags)) return null
+
+  return {
+    range: prefix[1] ?? '',
+    fromLine: prefix[2] ? Number(prefix[2]) : undefined,
+    toLine: prefix[3] ? Number(prefix[3]) : undefined,
+    find: line.slice(findStart, findEnd),
+    replace,
+    flags,
+  }
+}
+
+// scanUntilSlash returns the index of the next unescaped slash at or after start, or -1.
+function scanUntilSlash(line: string, start: number): number {
+  for (let i = start; i < line.length; i++) {
+    const ch = line[i]
+    if (ch === '/') return i
+    if (ch === '\\' && i + 1 < line.length) i++
+  }
+  return -1
 }
 
 /** pattern turns a Vim search into a RegExp. Lower case matches either case. */

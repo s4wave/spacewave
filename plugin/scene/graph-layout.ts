@@ -77,8 +77,8 @@ interface LayoutLink {
 
 // GraphLayout is the worker's force layout of the graph, by slot.
 export class GraphLayout {
-  private readonly nodes: (LayoutNode | undefined)[] = []
-  private readonly links: (LayoutLink | undefined)[] = []
+  private readonly nodes = new Map<number, LayoutNode>()
+  private readonly links = new Map<number, LayoutLink>()
   private readonly linkForce = forceLink<LayoutNode>([]).distance(30)
   private readonly sim = forceSimulation<LayoutNode>([], 3)
     .force('charge', forceManyBody<LayoutNode>().strength(-30))
@@ -90,22 +90,27 @@ export class GraphLayout {
 
   // apply changes the graph and wakes the layout.
   apply(update: LayoutUpdate): void {
-    for (const slot of update.removeLinks) this.links[slot] = undefined
-    for (const slot of update.remove) this.nodes[slot] = undefined
+    // Apply removals and additions by validated numeric slot.
+    for (const slot of update.removeLinks) this.links.delete(slot)
+    for (const slot of update.remove) this.nodes.delete(slot)
     const added: LayoutNode[] = []
     for (const { slot, fixed } of update.add) {
+      if (!isValidSlot(slot)) continue
       const node: LayoutNode = { slot }
-      this.nodes[slot] = node
+      this.nodes.set(slot, node)
       if (fixed) fixNode(node, fixed)
       else added.push(node)
     }
+
+    // Wire added links and apply pinned-position updates for existing nodes.
     for (const { slot, source, target } of update.addLinks) {
-      const from = this.nodes[source]
-      const to = this.nodes[target]
-      if (from && to) this.links[slot] = { source: from, target: to }
+      if (!isValidSlot(slot)) continue
+      const from = this.nodes.get(source)
+      const to = this.nodes.get(target)
+      if (from && to) this.links.set(slot, { source: from, target: to })
     }
     for (const { slot, at } of update.fix) {
-      const node = this.nodes[slot]
+      const node = this.nodes.get(slot)
       if (node) fixNode(node, at)
     }
     this.nodeCapacity = update.nodeCapacity
@@ -114,14 +119,15 @@ export class GraphLayout {
     // Start a new node beside a placed neighbor, so a joining node does not
     // cross the graph; the simulation places the rest around the origin.
     if (added.length !== 0) {
-      for (const link of this.links) {
-        if (!link) continue
+      for (const link of this.links.values()) {
         startBeside(link.source, link.target)
         startBeside(link.target, link.source)
       }
     }
-    this.sim.nodes(this.nodes.filter((n): n is LayoutNode => !!n))
-    this.linkForce.links(this.links.filter((l): l is LayoutLink => !!l))
+
+    // Refresh the force simulation with the live nodes and links, then reheat.
+    this.sim.nodes([...this.nodes.values()])
+    this.linkForce.links([...this.links.values()])
     this.sim.alpha(Math.max(this.sim.alpha(), reheat))
   }
 
@@ -147,14 +153,19 @@ export class GraphLayout {
   // which hold nodeCapacity and linkCapacity slots.
   write(nodes: Float32Array, links: Float32Array): void {
     for (let slot = 0; slot < this.nodeCapacity; slot++) {
-      writePoint(nodes, slot * 3, this.nodes[slot])
+      writePoint(nodes, slot * 3, this.nodes.get(slot))
     }
     for (let slot = 0; slot < this.linkCapacity; slot++) {
-      const link = this.links[slot]
+      const link = this.links.get(slot)
       writePoint(links, slot * 6, link?.source)
       writePoint(links, slot * 6 + 3, link?.target)
     }
   }
+}
+
+// isValidSlot reports whether slot is a non-negative integer index.
+function isValidSlot(slot: number): boolean {
+  return typeof slot === 'number' && Number.isInteger(slot) && slot >= 0
 }
 
 // fixNode holds node at a point in meters, or frees it when at is null.

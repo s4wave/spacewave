@@ -42,6 +42,7 @@ import {
   type SshRoute,
 } from './ssh-route.js'
 import { useSshDelegates } from './useSshDelegates.js'
+import { quoteShellArg } from './shell-quote.js'
 import { buildCreateSshHostTerminalOpData } from './terminal-action.js'
 import { CreateTerminalOpTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.js'
 import { SshHostTypeID } from '@s4wave/sdk/sshhost/sshhost_typeid.pb.js'
@@ -103,8 +104,8 @@ export function SshHostViewer({
   } = useSshHostRemove(spaceWorld, objectKey, state)
 
   const promotionCommand = useMemo(() => {
-    const safeLabel = (state?.label || 'Device').replace(/"/g, '\\"')
-    return `uname -sm && spacewave device setup --label "${safeLabel}"`
+    const quotedLabel = quoteShellArg(state?.label || 'Device')
+    return `uname -sm && spacewave device setup --label ${quotedLabel}`
   }, [state?.label])
 
   // Until the host arrives, show what is read or why the read failed. A

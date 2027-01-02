@@ -11,6 +11,26 @@ import { spectrum } from '../theme.js'
 import { codeBlockHtml, codeHtml } from './html.js'
 import { diffTexts, parsePatch, type Hunk } from './patch.js'
 
+// extractHtmlText strips HTML tags in a linear scan and decodes the entities
+// emitted by codeHtml and codeBlockHtml.
+function extractHtmlText(markup: string): string {
+  let text = ''
+  let inTag = false
+  for (let i = 0; i < markup.length; i++) {
+    const ch = markup[i]
+    if (ch === '<') {
+      inTag = true
+    } else if (ch === '>' && inTag) {
+      inTag = false
+    } else if (!inTag) {
+      text += ch
+    }
+  }
+  return text.replace(/&(lt|gt|amp);/g, (_, name: string) =>
+    name === 'lt' ? '<' : name === 'gt' ? '>' : '&',
+  )
+}
+
 describe('static html and patch', () => {
   test('a patch with full context highlights each side as the whole file', () => {
     const before = readFileSync(
@@ -73,13 +93,9 @@ describe('static html and patch', () => {
     const code = 'const a = "<b>&" // }\nf({ x: [1] })'
     const crlf = code.replaceAll('\n', '\r\n')
     const html = codeHtml(crlf, languages.get('ts'), ['', '', '', ''])
-    expect(
-      html
-        .replace(/<[^>]+>/g, '')
-        .replaceAll('&lt;', '<')
-        .replaceAll('&gt;', '>')
-        .replaceAll('&amp;', '&'),
-    ).toBe(code)
+    expect(html).not.toContain('<b>')
+    expect(html).toContain('&lt;b&gt;&amp;')
+    expect(extractHtmlText(html)).toBe(code)
     expect(html).toContain('d2')
   })
 
@@ -95,13 +111,9 @@ describe('static html and patch', () => {
     expect(rendered).toContain('#5ad4e6')
     expect(rendered).toContain('#fce566')
     expect(rendered).not.toContain('\n\n')
-    expect(
-      rendered
-        .replace(/<[^>]+>/g, '')
-        .replaceAll('&lt;', '<')
-        .replaceAll('&gt;', '>')
-        .replaceAll('&amp;', '&'),
-    ).toBe(code)
+    expect(rendered).not.toContain('<b>')
+    expect(rendered).toContain('&lt;b&gt;')
+    expect(extractHtmlText(rendered)).toBe(code)
   })
 
   test('diffTexts builds unified hunks with full-file highlighting and inline marks', () => {

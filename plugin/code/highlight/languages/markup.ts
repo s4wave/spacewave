@@ -59,6 +59,12 @@ export const toml: GrammarSpec = {
   },
 }
 
+// htmlComment matches HTML5 comments across lines, ending at --> or --!>.
+const htmlComment = {
+  kind: Kind.Comment,
+  rules: [{ match: /--!?>/, kind: Kind.Comment, pop: true }],
+}
+
 export const html: GrammarSpec = {
   id: 'html',
   names: ['htm', 'xml', 'svg', 'vue', 'plist'],
@@ -73,7 +79,7 @@ export const html: GrammarSpec = {
         { match: /&#?\w+;/, kind: Kind.Escape },
       ],
     },
-    comment: { kind: Kind.Comment, rules: [{ match: /-->/, kind: Kind.Comment, pop: true }] },
+    comment: htmlComment,
     tag: {
       rules: [
         { match: /(?<=<\/?)[A-Za-z][\w.:-]*/, kind: Kind.Tag },
@@ -112,9 +118,10 @@ export const markdown: GrammarSpec = {
         { match: /`[^`]+`/, kind: Kind.String },
         { match: /!?\[[^\]]*\]\([^)]*\)|<https?:[^>]*>|https?:\/\/[^\s)]+/, kind: Kind.Link },
         { match: /\*\*[^*]+\*\*|__[^_]+__/, kind: Kind.Strong },
-        { match: /<!--.*?-->/, kind: Kind.Comment },
+        { match: /<!--/, kind: Kind.Comment, enter: 'comment' },
       ],
     },
+    comment: htmlComment,
     fence: { rules: [], kind: Kind.Meta, embed: (lang) => lang, end: () => /^\s*```+\s*$/ },
   },
 }

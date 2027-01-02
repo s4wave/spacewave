@@ -103,4 +103,38 @@ describe('GraphLayout', () => {
     expect([...links.subarray(0, 3)]).toEqual([...nodes.subarray(0, 3)])
     expect([...links.subarray(9, 12)]).toEqual([1, 2, 3])
   })
+
+  it('ignores non-integer and prototype-key slots without polluting prototypes', () => {
+    const layout = new GraphLayout()
+    const protoSlot = '__proto__' as unknown as number
+    const ctorSlot = 'constructor' as unknown as number
+
+    // Apply updates carrying prototype-like keys in every slot field.
+    layout.apply({
+      type: 'update',
+      nodeCapacity: 2,
+      linkCapacity: 1,
+      remove: [protoSlot],
+      removeLinks: [protoSlot],
+      add: [
+        { slot: 0, fixed: [1, 2, 3] },
+        { slot: protoSlot, fixed: [9, 9, 9] },
+      ],
+      addLinks: [{ slot: protoSlot, source: 0, target: protoSlot }],
+      fix: [
+        { slot: protoSlot, at: [4, 5, 6] },
+        { slot: ctorSlot, at: null },
+      ],
+    })
+
+    // Prototypes remain untouched while valid slot 0 still writes normally.
+    expect('fx' in Object.prototype).toBe(false)
+    expect('fx' in Array.prototype).toBe(false)
+    expect('x' in Array.prototype).toBe(false)
+    const nodes = new Float32Array(2 * 3)
+    const links = new Float32Array(1 * 6)
+    layout.write(nodes, links)
+    expect([...nodes.subarray(0, 3)]).toEqual([1, 2, 3])
+    expect(nodes.subarray(3).every(Number.isNaN)).toBe(true)
+  })
 })

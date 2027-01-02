@@ -251,4 +251,27 @@ describe('Highlighter', () => {
     expect(large.depthAfterEdit).toBe(small.depthAfterEdit)
     expect(large.paintMs).toBeLessThan(20)
   })
+
+  test('html and markdown highlight multi-line comments and --!> end tags', () => {
+    // HTML comments close on both --> and HTML5 --!>, restoring normal tag highlighting after.
+    const htmlLines = tokenize(
+      ['<!-- first', 'second --!><div>ok</div>', '<!-- a --><span>x</span>'],
+      languages.get('html'),
+    )
+    expect(htmlLines[0].tokens).toEqual([10, Kind.Comment])
+    expect(htmlLines[1].tokens.slice(0, 2)).toEqual([11, Kind.Comment])
+    expect(htmlLines[1].tokens).toContain(Kind.Tag)
+    expect(htmlLines[2].tokens.slice(0, 2)).toEqual([10, Kind.Comment])
+    expect(htmlLines[2].tokens).toContain(Kind.Tag)
+
+    // Markdown comments span newlines and close on either --> or --!>.
+    const mdLines = tokenize(
+      ['<!-- open', 'middle line', 'close --!>', '# Heading'],
+      languages.get('markdown'),
+    )
+    expect(mdLines[0].tokens).toEqual([9, Kind.Comment])
+    expect(mdLines[1].tokens).toEqual([11, Kind.Comment])
+    expect(mdLines[2].tokens).toEqual([10, Kind.Comment])
+    expect(mdLines[3].tokens).toEqual([9, Kind.Heading])
+  })
 })
