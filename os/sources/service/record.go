@@ -114,21 +114,23 @@ func promoteRoleTreeToParent(
 		}
 		defer srcHandle.Release()
 
-		// Stream the entire tree into parentEngine and anchor targetKey in one transaction.
-		return world.ExecTransaction(ctx, parentEngine, true, func(ctx context.Context, pws world.WorldState) error {
-			// Build a fresh writable UnixFS tree in parentEngine storage and copy entries.
-			if aerr := pws.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
-				ref, werr := buildPromotedUnixFSTree(ctx, cs, srcHandle, ts)
-				if werr != nil {
-					return werr
-				}
-				promotedRef = ref
-				return nil
-			}); aerr != nil {
-				return aerr
-			}
+		// Copy the entire tree into staged parent storage, which needs no World
+		// writer and keeps the blocks until targetKey refers to them.
+		stage, serr := parentEngine.StageWorldState(ctx)
+		if serr != nil {
+			return serr
+		}
+		defer stage.Release()
+		if aerr := stage.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
+			var werr error
+			promotedRef, werr = buildPromotedUnixFSTree(ctx, cs, srcHandle, ts)
+			return werr
+		}); aerr != nil {
+			return aerr
+		}
 
-			// Anchor promotedRef at targetKey and mark its UnixFS node TypeID.
+		// Anchor promotedRef at targetKey and mark its UnixFS node TypeID.
+		return world.ExecTransaction(ctx, parentEngine, true, func(ctx context.Context, pws world.WorldState) error {
 			if err := anchorPromotedUnixFSObject(ctx, pws, targetKey, promotedRef); err != nil {
 				return err
 			}

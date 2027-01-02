@@ -15,6 +15,7 @@ import (
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_block "github.com/s4wave/spacewave/db/unixfs/block"
 	unixfs_iofs "github.com/s4wave/spacewave/db/unixfs/iofs"
@@ -254,8 +255,8 @@ func storeUnixFSHandleAsWorldObjectWithPolicy(
 	})
 }
 
-// storeUnixFSWorldObject writes a UnixFS directory tree into objKey inside one
-// World write transaction and returns the stored root BlockRef.
+// storeUnixFSWorldObject writes a UnixFS directory tree and points objKey at it,
+// recording the UnixFS node World TypeID with the new root.
 func storeUnixFSWorldObject(
 	ctx context.Context,
 	engine world.Engine,
@@ -263,7 +264,7 @@ func storeUnixFSWorldObject(
 	ts time.Time,
 	populate func(ctx context.Context, fsTree *unixfs_block.FSTree, pbTS *timestamp.Timestamp) error,
 ) (*block.BlockRef, error) {
-	// Require a valid destination engine and object key before opening a transaction.
+	// Require a valid destination engine and object key before storing blocks.
 	if engine == nil {
 		return nil, errors.Wrap(ErrInvalidSpec, "destination engine is nil")
 	}
@@ -271,10 +272,15 @@ func storeUnixFSWorldObject(
 		return nil, errors.Wrap(ErrInvalidSpec, "destination object key is empty")
 	}
 
-	// Build and store the UnixFS block tree inside a single World write transaction.
-	var rootRef *block.BlockRef
+	// Write the tree into staged storage, which needs no World writer and keeps
+	// the blocks until objKey refers to them.
+	stage, err := engine.StageWorldState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer stage.Release()
 	pbTS := timestamp.New(ts)
-	writeTree := func(bcs *block.Cursor) error {
+	treeRef, err := world.AccessObject(ctx, stage.AccessWorldState, nil, func(bcs *block.Cursor) error {
 		// Initialize the root directory inode and populate it via the caller callback.
 		rootNode := unixfs_block.NewFSNode(unixfs_block.NodeType_NodeType_DIRECTORY, 0, pbTS)
 		bcs.SetBlock(rootNode, true)
@@ -283,45 +289,45 @@ func storeUnixFSWorldObject(
 			return err
 		}
 		return populate(ctx, fsTree, pbTS)
-	}
-	err := world.ExecTransaction(ctx, engine, true, func(ctx context.Context, ws world.WorldState) error {
-		// Create or overwrite objKey so the stored root reflects only the new tree.
-		existing, exists, err := ws.GetObject(ctx, objKey)
-		world.ReleaseObjectState(existing)
-		if err != nil {
-			return err
-		}
-		var storedRef *block.BlockRef
-		if !exists {
-			obj, ref, err := world.CreateWorldObject(ctx, ws, objKey, writeTree)
-			world.ReleaseObjectState(obj)
-			if err != nil {
-				return err
-			}
-			storedRef = ref.GetRootRef()
-		} else {
-			ref, _, err := world.AccessWorldObject(ctx, ws, objKey, true, func(bcs *block.Cursor) error {
-				bcs.ClearAllRefs()
-				return writeTree(bcs)
-			})
-			if err != nil {
-				return err
-			}
-			storedRef = ref.GetRootRef()
-		}
-
-		// Record the UnixFS node World TypeID atomically in the same transaction
-		// so Space UI viewers and downstream pinned source readers recognize objKey.
-		if err := world_types.SetObjectType(ctx, ws, objKey, unixfs_block.FSNodeTypeID); err != nil {
-			return err
-		}
-		rootRef = storedRef
-		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	return rootRef, nil
+
+	// Anchor the tree and its UnixFS node World TypeID in one write transaction.
+	err = world.ExecTransaction(ctx, engine, true, func(ctx context.Context, ws world.WorldState) error {
+		if err := setObjectRoot(ctx, ws, objKey, treeRef); err != nil {
+			return err
+		}
+		return world_types.SetObjectType(ctx, ws, objKey, unixfs_block.FSNodeTypeID)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return treeRef.GetRootRef(), nil
+}
+
+// setObjectRoot creates objKey with root or points the existing object at it.
+func setObjectRoot(ctx context.Context, ws world.WorldState, objKey string, root *bucket.ObjectRef) error {
+	// Look up the object.
+	obj, exists, err := ws.GetObject(ctx, objKey)
+	defer world.ReleaseObjectState(obj)
+	if err != nil {
+		return err
+	}
+
+	// Create the object or replace its root.
+	if !exists {
+		created, err := ws.CreateObject(ctx, objKey, root)
+		world.ReleaseObjectState(created)
+		return err
+	}
+	current, _, err := obj.GetRootRef(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = obj.SetRootRef(ctx, root, current)
+	return err
 }
 
 // copyFSWithSymlinksToFSTree copies srcFS into fsTree while enforcing policy

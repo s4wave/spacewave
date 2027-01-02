@@ -85,6 +85,8 @@ func BuildPreview(
 		RemovedPackages: removed,
 	}
 	requiredDownloads := make([]DownloadRequirement, 0)
+	ranks := graph.orderRanks()
+	whyTrees := graph.dependencyTrees(requested)
 	for _, name := range graph.Order {
 		node := graph.Nodes[name]
 		downloads := buildNodeDownloads(node)
@@ -95,8 +97,8 @@ func BuildPreview(
 			Version:                  node.Version,
 			ReuseKey:                 node.ReuseKey,
 			DirectPredecessors:       slices.Clone(node.Dependencies),
-			Invalidates:              downstreamInvalidations(graph, node.Name),
-			WhyNeeded:                graph.WhyNeeded(node.Name, requested),
+			Invalidates:              downstreamInvalidations(graph, ranks, node.Name),
+			WhyNeeded:                whyNeededPaths(node.Name, whyTrees),
 			Downloads:                downloads,
 			EstimatedDurationKnown:   false,
 			EstimatedDurationSeconds: 0,
@@ -239,21 +241,18 @@ func predecessorsChanged(graph, prev *PackageGraph, node, prevNode *PackageNode)
 	return false
 }
 
-// downstreamInvalidations returns reverse-dependency closure excluding pkg itself.
-func downstreamInvalidations(graph *PackageGraph, pkg string) []string {
+// downstreamInvalidations returns the packages that depend on pkg, in the
+// topological order ranks gives.
+func downstreamInvalidations(graph *PackageGraph, ranks map[string]int, pkg string) []string {
 	// Return nil when pkg has no downstream dependents.
-	closure := graph.AffectedClosure([]string{pkg})
+	closure := graph.reverseClosure([]string{pkg})
 	if len(closure) <= 1 {
 		return nil
 	}
 
-	// Filter pkg itself out of its reverse-dependency closure.
-	out := make([]string, 0, len(closure)-1)
-	for _, name := range closure {
-		if name != pkg {
-			out = append(out, name)
-		}
-	}
+	// Order the dependents without pkg, which starts the closure.
+	out := closure[1:]
+	slices.SortFunc(out, func(a, b string) int { return cmp.Compare(ranks[a], ranks[b]) })
 	return out
 }
 

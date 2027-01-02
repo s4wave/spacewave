@@ -31,6 +31,9 @@ const (
 	// exports the olddefconfig-normalized Buildroot .config without colliding with
 	// Forge's /tmp/out mount.
 	showInfoOutTarget = "/tmp/showinfo-out"
+	// maxResolvedConfigBytes bounds the resolved Buildroot .config read back from
+	// the sandbox. A complete Buildroot .config is well under 1 MiB.
+	maxResolvedConfigBytes = 16 << 20
 )
 
 // defaultShowInfoScript executes native Buildroot olddefconfig and show-info
@@ -198,11 +201,39 @@ func (e *SandboxShowInfoEvaluator) EvaluateShowInfoResult(ctx context.Context, r
 		}
 		return nil, errors.Wrapf(ErrShowInfoFailed, "%v", err)
 	}
-	resolvedCfg, _ := os.ReadFile(filepath.Join(outDir, "resolved.config"))
+	resolvedCfg, err := readSandboxResolvedConfig(outDir)
+	if err != nil {
+		return nil, errors.Wrapf(ErrShowInfoFailed, "read resolved Buildroot config: %v", err)
+	}
 	return &ShowInfoResult{
 		RawJSON:        raw,
 		ResolvedConfig: resolvedCfg,
 	}, nil
+}
+
+// readSandboxResolvedConfig reads the resolved.config the sandbox left in
+// outDir, or returns nil if it left none. The sandbox chose what is there, so
+// only a regular file of at most maxResolvedConfigBytes is read: a symlink
+// would name a host file and a FIFO would never end.
+func readSandboxResolvedConfig(outDir string) ([]byte, error) {
+	// Look up the file without following a symlink.
+	cfgPath := filepath.Join(outDir, "resolved.config")
+	info, err := os.Lstat(cfgPath)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	// Refuse anything but a regular file of a plausible size.
+	if !info.Mode().IsRegular() {
+		return nil, errors.Errorf("resolved.config is not a regular file: %s", info.Mode().Type())
+	}
+	if info.Size() > maxResolvedConfigBytes {
+		return nil, errors.Errorf("resolved.config is %d bytes, more than %d", info.Size(), maxResolvedConfigBytes)
+	}
+	return os.ReadFile(cfgPath)
 }
 
 // runShowInfoSandbox launches spec on runtime, guarantees Stop teardown, and

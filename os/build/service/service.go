@@ -1074,7 +1074,11 @@ func (s *Service) monitorRunLoop(ctx context.Context, run *managedRun) {
 	}
 	childWS := rs.Child.WorldState
 	childEngine := rs.Child.Engine
+
+	// Publish the run after every World commit until it ends.
+	var tasks map[string]*os_build.TaskSnapshot
 	for {
+		// Inspect the run at the current World revision.
 		seqno, err := childWS.GetSeqno(ctx)
 		if err != nil {
 			return
@@ -1084,8 +1088,15 @@ func (s *Service) monitorRunLoop(ctx context.Context, run *managedRun) {
 			if ctx.Err() != nil {
 				return
 			}
+
+			// Inspect again only once the World has changed.
+			s.le.WithError(err).WithField("run-id", run.runID).Warn("inspect build run")
+			if !s.waitRunChange(ctx, run, seqno, tasks) {
+				return
+			}
 			continue
 		}
+		tasks = rawSnap.Tasks
 
 		// Stop publishing non-cancel updates once CancelBuildRun has been requested (B4).
 		if canceled, cancelReason := run.checkCancelRequested(); canceled {
@@ -1129,42 +1140,64 @@ func (s *Service) monitorRunLoop(ctx context.Context, run *managedRun) {
 			return
 		}
 
-		// Wait for either the next World commit or unexpected Worker loss.
-		if _, err := run.runner.WaitSeqnoOrWorkerLost(ctx, seqno+1); err != nil {
-			if errors.Is(err, os_build.ErrWorkerLost) {
-				lostAt := s.nowFn()
-				lostRaw := &os_build.RunSnapshot{
-					RunID:             run.plan.RunID,
-					JobKey:            run.plan.JobKey,
-					ChildSpaceID:      run.plan.ChildSpaceID,
-					PlanDigest:        run.plan.PlanDigest,
-					WorkspaceRevision: run.plan.WorkspaceRevision,
-					Phase:             os_build.PhaseWorkerLost,
-					FailureReason:     os_build.ErrWorkerLost.Error(),
-					Tasks:             rawSnap.Tasks,
-					TransitionedAt:    lostAt,
-				}
-				lostProto := runSnapshotToProto(
-					run.plan,
-					lostRaw,
-					run.device.DeviceKey,
-					run.device.WorkerKey,
-					run.clusterKey,
-					run.promoteTargets,
-					run.promotedList(),
-					lostAt,
-				)
-				run.publish(lostProto, lostRaw)
-				s.persistRunFailure(run, os_build.ErrWorkerLost.Error(), lostAt)
-			} else if canceled, _ := run.checkCancelRequested(); canceled {
-				// CancelBuildRun stopped this watch and still needs the mounted Space
-				// to drain the Forge Job and record the cancellation. It releases it.
-				return
-			}
-			run.releaseRunSpace()
+		// Wait for the next World commit, ending with the run's Worker or this watch.
+		if !s.waitRunChange(ctx, run, seqno, tasks) {
 			return
 		}
 	}
+}
+
+// waitRunChange waits for a child World commit after seqno and returns true. It
+// returns false once the run has ended: a lost Worker publishes and persists
+// WORKER_LOST with the last known tasks, and a canceled watch releases the run
+// space unless CancelBuildRun still needs it.
+func (s *Service) waitRunChange(
+	ctx context.Context,
+	run *managedRun,
+	seqno uint64,
+	tasks map[string]*os_build.TaskSnapshot,
+) bool {
+	// Wait for either the next World commit or unexpected Worker loss.
+	_, err := run.runner.WaitSeqnoOrWorkerLost(ctx, seqno+1)
+	if err == nil {
+		return true
+	}
+
+	// Publish and persist a lost Worker with the last known tasks.
+	if errors.Is(err, os_build.ErrWorkerLost) {
+		lostAt := s.nowFn()
+		lostRaw := &os_build.RunSnapshot{
+			RunID:             run.plan.RunID,
+			JobKey:            run.plan.JobKey,
+			ChildSpaceID:      run.plan.ChildSpaceID,
+			PlanDigest:        run.plan.PlanDigest,
+			WorkspaceRevision: run.plan.WorkspaceRevision,
+			Phase:             os_build.PhaseWorkerLost,
+			FailureReason:     os_build.ErrWorkerLost.Error(),
+			Tasks:             tasks,
+			TransitionedAt:    lostAt,
+		}
+		lostProto := runSnapshotToProto(
+			run.plan,
+			lostRaw,
+			run.device.DeviceKey,
+			run.device.WorkerKey,
+			run.clusterKey,
+			run.promoteTargets,
+			run.promotedList(),
+			lostAt,
+		)
+		run.publish(lostProto, lostRaw)
+		s.persistRunFailure(run, os_build.ErrWorkerLost.Error(), lostAt)
+	} else if canceled, _ := run.checkCancelRequested(); canceled {
+		// CancelBuildRun stopped this watch and still needs the mounted Space
+		// to drain the Forge Job and record the cancellation. It releases it.
+		return false
+	}
+
+	// Dispose the live Worker of the ended run.
+	run.releaseRunSpace()
+	return false
 }
 
 // auditGraphRunAndPersist enforces os_build.AuditGraphRun before a graph run

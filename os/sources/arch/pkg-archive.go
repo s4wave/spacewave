@@ -2,7 +2,6 @@ package os_sources_arch
 
 import (
 	"archive/tar"
-	"bufio"
 	"bytes"
 	"io"
 	"maps"
@@ -173,9 +172,8 @@ func BuildSyncDBTar(descs map[string][]byte) ([]byte, error) {
 // parsePkgInfo parses "key = value" lines from an Arch .PKGINFO file.
 func parsePkgInfo(raw []byte, dst map[string][]string) {
 	// Ignore comments and record each "key = value" pair.
-	scanner := bufio.NewScanner(bytes.NewReader(raw))
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
+	for rawLine := range bytes.Lines(raw) {
+		line := string(bytes.TrimSpace(rawLine))
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}

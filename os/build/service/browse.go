@@ -108,8 +108,11 @@ func (s *Service) BrowseRunTree(
 					mode = uint32(perm)
 				}
 				if de.GetNodeType() == unixfs_block.NodeType_NodeType_SYMLINK {
-					if parts, ok, serr := childTree.Readlink(); serr == nil && ok {
+					if parts, isAbs, serr := childTree.Readlink(); serr == nil {
 						symTarget = strings.Join(parts, "/")
+						if isAbs {
+							symTarget = "/" + symTarget
+						}
 					}
 				}
 			}

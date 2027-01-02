@@ -2,6 +2,7 @@ package os_sources_gentoo
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,7 +32,7 @@ func CompareVersion(a, b string) int {
 	bMain, bRev := splitGentooRevision(b)
 	aCore, aSuf := splitGentooSuffixes(aMain)
 	bCore, bSuf := splitGentooSuffixes(bMain)
-	if c := compareDotNumeric(aCore, bCore); c != 0 {
+	if c := compareGentooNumbers(aCore, bCore); c != 0 {
 		return c
 	}
 	if c := compareGentooSuffixes(aSuf, bSuf); c != 0 {
@@ -177,7 +178,7 @@ func resolveGentooPackages(
 			return nil, nil, errors.Wrapf(os_sources.ErrPackageConflict, "gentoo blocker !%s conflicts with selected %s", blk.catPkg, cur.CPV)
 		}
 	}
-	return topoSortGentoo(selected, depEdges)
+	return topoSortGentoo(selected, depEdges), depEdges, nil
 }
 
 // resolveDepGroup resolves either a single atom or an any-of ("|| ( ... )") group.
@@ -467,69 +468,16 @@ func satisfiesAtomVersion(ver, op, target string) bool {
 	}
 }
 
-// topoSortGentoo orders selected packages dependencies-first via Kahn sort,
-// breaking remaining legitimate runtime RDEPEND cycles deterministically by
-// minimum in-degree with lexicographic tie-breaking.
-func topoSortGentoo(selected map[string]PackageEntry, depEdges map[string][]string) ([]PackageEntry, map[string][]string, error) {
-	// Compute in-degrees and reverse edges over selected category/package keys.
-	inDeg := make(map[string]int, len(selected))
-	rev := make(map[string][]string, len(selected))
-	for k := range selected {
-		inDeg[k] = 0
+// topoSortGentoo orders selected packages dependencies first, breaking
+// legitimate runtime RDEPEND cycles deterministically.
+func topoSortGentoo(selected map[string]PackageEntry, depEdges map[string][]string) []PackageEntry {
+	// Order by runtime dependencies alone, which never fails on a cycle.
+	order, _ := os_sources.OrderDependencies(slices.Collect(maps.Keys(selected)), nil, depEdges)
+	ordered := make([]PackageEntry, 0, len(order))
+	for _, name := range order {
+		ordered = append(ordered, selected[name])
 	}
-	for pkg, deps := range depEdges {
-		for _, dep := range deps {
-			inDeg[pkg]++
-			rev[dep] = append(rev[dep], pkg)
-		}
-	}
-
-	// Collect initially ready zero-in-degree nodes in lexicographic order.
-	var ready []string
-	for k, d := range inDeg {
-		if d == 0 {
-			ready = append(ready, k)
-		}
-	}
-	slices.Sort(ready)
-	emitted := make(map[string]bool, len(selected))
-	ordered := make([]PackageEntry, 0, len(selected))
-
-	// Drain zero-in-degree nodes first, breaking remaining cycles deterministically.
-	for len(ordered) < len(selected) {
-		if len(ready) == 0 {
-			best := ""
-			bestDeg := 0
-			for k, d := range inDeg {
-				if emitted[k] {
-					continue
-				}
-				if best == "" || d < bestDeg || (d == bestDeg && k < best) {
-					best = k
-					bestDeg = d
-				}
-			}
-			ready = append(ready, best)
-		}
-		cur := ready[0]
-		ready = ready[1:]
-		if emitted[cur] {
-			continue
-		}
-		emitted[cur] = true
-		ordered = append(ordered, selected[cur])
-		for _, depOf := range rev[cur] {
-			if emitted[depOf] {
-				continue
-			}
-			inDeg[depOf]--
-			if inDeg[depOf] == 0 {
-				ready = append(ready, depOf)
-				slices.Sort(ready)
-			}
-		}
-	}
-	return ordered, depEdges, nil
+	return ordered
 }
 
 // splitGentooRevision splits trailing "-rN" revision suffix.
@@ -551,59 +499,73 @@ func splitGentooSuffixes(v string) (string, string) {
 	return v, ""
 }
 
-// compareDotNumeric compares dot-separated decimal version segments.
-func compareDotNumeric(a, b string) int {
-	// Compare each dot component numerically, falling back to string order.
-	ap := strings.Split(a, ".")
-	bp := strings.Split(b, ".")
-	n := max(len(ap), len(bp))
-	for i := range n {
-		as, bs := "0", "0"
-		if i < len(ap) {
-			as = ap[i]
+// compareGentooNumbers compares dotted version numbers with an optional
+// trailing letter, such as 1.0.2u, by the rules of PMS section 3.3.
+func compareGentooNumbers(a, b string) int {
+	// Separate the letter that ends the last component.
+	aNum := strings.TrimRight(a, "abcdefghijklmnopqrstuvwxyz")
+	bNum := strings.TrimRight(b, "abcdefghijklmnopqrstuvwxyz")
+	aParts, bParts := strings.Split(aNum, "."), strings.Split(bNum, ".")
+
+	// Compare the shared components. After the first one, a leading zero makes
+	// the component a decimal fraction.
+	for i := range min(len(aParts), len(bParts)) {
+		c := os_sources.CompareDecimals(aParts[i], bParts[i])
+		if i != 0 && (strings.HasPrefix(aParts[i], "0") || strings.HasPrefix(bParts[i], "0")) {
+			c = cmp.Compare(strings.TrimRight(aParts[i], "0"), strings.TrimRight(bParts[i], "0"))
 		}
-		if i < len(bp) {
-			bs = bp[i]
+		if c != 0 {
+			return c
 		}
-		ai, aErr := strconv.Atoi(as)
-		bi, bErr := strconv.Atoi(bs)
-		if aErr == nil && bErr == nil {
-			if c := cmp.Compare(ai, bi); c != 0 {
-				return c
-			}
-			continue
-		}
-		if c := cmp.Compare(as, bs); c != 0 {
+	}
+
+	// A version with more components is newer, and then one with a later letter.
+	return cmp.Or(cmp.Compare(len(aParts), len(bParts)), cmp.Compare(a[len(aNum):], b[len(bNum):]))
+}
+
+// compareGentooSuffixes compares suffix lists such as _rc2_p1 by the rules of
+// PMS section 3.3, where _alpha < _beta < _pre < _rc < no suffix < _p.
+func compareGentooSuffixes(a, b string) int {
+	// Compare the lists one suffix at a time, class first and then number.
+	for a != "" || b != "" {
+		var aRank, bRank int
+		var aNum, bNum string
+		aRank, aNum, a = nextGentooSuffix(a)
+		bRank, bNum, b = nextGentooSuffix(b)
+		if c := cmp.Or(cmp.Compare(aRank, bRank), os_sources.CompareDecimals(aNum, bNum)); c != 0 {
 			return c
 		}
 	}
 	return 0
 }
 
-// compareGentooSuffixes compares Gentoo PMS suffix precedence (_alpha < _beta <
-// _pre < _rc < none < _p).
-func compareGentooSuffixes(a, b string) int {
-	// Rank suffix classes according to PMS section 3.3.
-	rank := func(s string) int {
-		switch {
-		case strings.HasPrefix(s, "_alpha"):
-			return -4
-		case strings.HasPrefix(s, "_beta"):
-			return -3
-		case strings.HasPrefix(s, "_pre"):
-			return -2
-		case strings.HasPrefix(s, "_rc"):
-			return -1
-		case s == "":
-			return 0
-		case strings.HasPrefix(s, "_p"):
-			return 1
-		default:
-			return 2
-		}
+// nextGentooSuffix splits the first suffix off a list and returns its class rank,
+// its number and the rest. An empty list yields the rank of a missing suffix.
+func nextGentooSuffix(list string) (rank int, number, rest string) {
+	// Split the first suffix from the ones that follow it.
+	suffix := strings.TrimPrefix(list, "_")
+	suffix, after, more := strings.Cut(suffix, "_")
+	if more {
+		rest = "_" + after
 	}
-	if c := cmp.Compare(rank(a), rank(b)); c != 0 {
-		return c
+
+	// Rank the class named before the number.
+	class := strings.TrimRight(suffix, "0123456789")
+	switch class {
+	case "alpha":
+		rank = -4
+	case "beta":
+		rank = -3
+	case "pre":
+		rank = -2
+	case "rc":
+		rank = -1
+	case "":
+		rank = 0
+	case "p":
+		rank = 1
+	default:
+		rank = 2
 	}
-	return cmp.Compare(a, b)
+	return rank, suffix[len(class):], rest
 }

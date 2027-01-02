@@ -1,7 +1,6 @@
 package os_sources_gentoo
 
 import (
-	"bufio"
 	"bytes"
 	"compress/gzip"
 	"strconv"
@@ -163,12 +162,10 @@ func decodePackagesIndex(raw []byte) ([]byte, error) {
 // parseKeyValueStanzas splits RFC822-like Gentoo Packages stanzas on blank lines.
 func parseKeyValueStanzas(raw []byte) []map[string]string {
 	// Scan line by line collecting uppercase key: value pairs per stanza.
-	scanner := bufio.NewScanner(bytes.NewReader(raw))
-	scanner.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
 	var stanzas []map[string]string
 	cur := make(map[string]string)
-	for scanner.Scan() {
-		line := scanner.Text()
+	for rawLine := range bytes.Lines(raw) {
+		line := string(rawLine)
 		if strings.TrimSpace(line) == "" {
 			if len(cur) > 0 {
 				stanzas = append(stanzas, cur)

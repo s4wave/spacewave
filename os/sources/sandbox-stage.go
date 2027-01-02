@@ -315,45 +315,46 @@ func ImportTarFromUnixFS(
 		ts = time.Unix(deterministicTarEpoch, 0).UTC()
 	}
 
-	// Stream from srcRootRef into the new UnixFS tree inside one write transaction.
+	// Stream from srcRootRef into staged storage, which needs no World writer and
+	// keeps the tree's blocks until dstObjKey refers to them.
+	stage, err := engine.StageWorldState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer stage.Release()
 	res := &ImportedTree{KernelConfig: make(map[string]string)}
 	driverSet := make(map[string]struct{})
 	firmwareSet := make(map[string]struct{})
-	err := world.ExecTransaction(ctx, engine, true, func(ctx context.Context, ws world.WorldState) error {
-		// Open srcRelPath as a streaming reader and import directly into dst cursor.
-		if err := ws.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
-			// Open a read-only UnixFS handle over the sandbox output tree.
-			srcCs := cs.Clone()
-			srcCs.SetRootRef(srcRootRef)
-			rfs := unixfs_block_fs.NewFS(ctx, unixfs_block.NodeType_NodeType_DIRECTORY, srcCs, nil)
-			defer rfs.Release()
-			srcHandle, err := unixfs.NewFSHandle(rfs)
-			if err != nil {
-				return err
-			}
-			defer srcHandle.Release()
-
-			// Stream the tar file directly into the destination UnixFS tree.
-			srcFile, err := unixfs_iofs.NewFS(ctx, srcHandle).Open(cleanSrc)
-			if err != nil {
-				return errors.Wrapf(ErrSandboxFailed, "open staged tar %q in UnixFS: %v", cleanSrc, err)
-			}
-			defer srcFile.Close() //nolint:errcheck
-			tr, closeDecomp, err := openAutoTarReader(srcFile)
-			if err != nil {
-				return err
-			}
-			defer closeDecomp()
-			return writeTarIntoCursor(ctx, cs, tr, opts, ts, res, driverSet, firmwareSet)
-		}); err != nil {
+	if err := stage.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
+		// Open a read-only UnixFS handle over the sandbox output tree.
+		srcCs := cs.Clone()
+		srcCs.SetRootRef(srcRootRef)
+		rfs := unixfs_block_fs.NewFS(ctx, unixfs_block.NodeType_NodeType_DIRECTORY, srcCs, nil)
+		defer rfs.Release()
+		srcHandle, err := unixfs.NewFSHandle(rfs)
+		if err != nil {
 			return err
 		}
-		if strings.TrimSpace(dstObjKey) != "" && res.RootRef != nil && !res.RootRef.GetEmpty() {
-			return anchorUnixFSObject(ctx, ws, dstObjKey, res.RootRef)
+		defer srcHandle.Release()
+
+		// Stream the tar file directly into the destination UnixFS tree.
+		srcFile, err := unixfs_iofs.NewFS(ctx, srcHandle).Open(cleanSrc)
+		if err != nil {
+			return errors.Wrapf(ErrSandboxFailed, "open staged tar %q in UnixFS: %v", cleanSrc, err)
 		}
-		return nil
-	})
-	if err != nil {
+		defer srcFile.Close() //nolint:errcheck
+		tr, closeDecomp, err := openAutoTarReader(srcFile)
+		if err != nil {
+			return err
+		}
+		defer closeDecomp()
+		return writeTarIntoCursor(ctx, cs, tr, opts, ts, res, driverSet, firmwareSet)
+	}); err != nil {
+		return nil, err
+	}
+
+	// Anchor and describe the finished tree.
+	if err := anchorImportedTree(ctx, engine, dstObjKey, res.RootRef); err != nil {
 		return nil, err
 	}
 	finalizeImportedTree(res, driverSet, firmwareSet)
@@ -386,25 +387,26 @@ func ImportTarToUnixFS(
 	}
 	defer closeDecomp()
 
-	// Stream tar entries into a writable World transaction and anchor objKey.
+	// Stream tar entries into staged storage, which needs no World writer and
+	// keeps the tree's blocks until objKey refers to them.
+	stage, err := engine.StageWorldState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer stage.Release()
 	res := &ImportedTree{
 		KernelConfig: make(map[string]string),
 	}
 	driverSet := make(map[string]struct{})
 	firmwareSet := make(map[string]struct{})
-	err = world.ExecTransaction(ctx, engine, true, func(ctx context.Context, ws world.WorldState) error {
-		// Write all files, directories, and symlinks through a writable UnixFS cursor.
-		if err := ws.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
-			return writeTarIntoCursor(ctx, cs, tr, opts, ts, res, driverSet, firmwareSet)
-		}); err != nil {
-			return err
-		}
-		if strings.TrimSpace(objKey) != "" && res.RootRef != nil && !res.RootRef.GetEmpty() {
-			return anchorUnixFSObject(ctx, ws, objKey, res.RootRef)
-		}
-		return nil
-	})
-	if err != nil {
+	if err := stage.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
+		return writeTarIntoCursor(ctx, cs, tr, opts, ts, res, driverSet, firmwareSet)
+	}); err != nil {
+		return nil, err
+	}
+
+	// Anchor the finished tree at objKey in a short write transaction.
+	if err := anchorImportedTree(ctx, engine, objKey, res.RootRef); err != nil {
 		return nil, err
 	}
 
@@ -453,6 +455,17 @@ func writeTarIntoCursor(
 	}
 	res.RootRef = tree.GetRef().GetRootRef().CloneVT()
 	return nil
+}
+
+// anchorImportedTree points objKey at the staged tree rootRef in one write
+// transaction. An empty key or an empty tree anchors nothing.
+func anchorImportedTree(ctx context.Context, engine world.Engine, objKey string, rootRef *block.BlockRef) error {
+	if strings.TrimSpace(objKey) == "" || rootRef == nil || rootRef.GetEmpty() {
+		return nil
+	}
+	return world.ExecTransaction(ctx, engine, true, func(ctx context.Context, ws world.WorldState) error {
+		return anchorUnixFSObject(ctx, ws, objKey, rootRef)
+	})
 }
 
 // anchorUnixFSObject attaches rootRef as a live World object under objKey so
@@ -819,7 +832,7 @@ func writeBoundedTarFile(
 			}
 		}
 		if isKCfg {
-			maps.Copy(res.KernelConfig, ParseKernelConfig(bytes.NewReader(data)))
+			maps.Copy(res.KernelConfig, ParseKernelConfig(data))
 		}
 		sum := sha256.Sum256(data)
 		if err := parent.MknodWithContent(ctx, base, unixfs.NewFSCursorNodeType_File(), int64(len(data)), bytes.NewReader(data), perm, ts); err != nil {

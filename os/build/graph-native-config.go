@@ -287,29 +287,19 @@ func FilterBuildrootConfigForPackage(
 	return []byte(b.String())
 }
 
-// packageSymbolIndex maps Buildroot Kconfig prefixes to exclusive owning packages.
+// packageSymbolIndex maps Buildroot Kconfig symbols to exclusive owning packages.
 type packageSymbolIndex struct {
-	// exact maps exact Kconfig root symbol (e.g. BR2_PACKAGE_BUSYBOX) to package name.
-	exact map[string]string
-	// prefixes holds sorted longest-first (prefix, pkgName) pairs for sub-options.
-	prefixes []symbolPrefixOwner
+	// owners maps a package's root symbol (e.g. BR2_PACKAGE_BUSYBOX) to its name.
+	owners map[string]string
 	// pkgRoot maps package name to its primary BR2_PACKAGE_<SYM> symbol.
 	pkgRoot map[string]string
-}
-
-// symbolPrefixOwner pairs a Kconfig symbol prefix with its owning package name.
-type symbolPrefixOwner struct {
-	// prefix is the uppercase Kconfig prefix including trailing underscore.
-	prefix string
-	// pkg is the owning Buildroot package name.
-	pkg string
 }
 
 // buildPackageSymbolIndex constructs the Kconfig symbol ownership table for graph.
 func buildPackageSymbolIndex(graph *os_build_showinfo.PackageGraph) *packageSymbolIndex {
 	// Initialize empty maps when graph is nil.
 	idx := &packageSymbolIndex{
-		exact:   make(map[string]string),
+		owners:  make(map[string]string),
 		pkgRoot: make(map[string]string),
 	}
 	if graph == nil {
@@ -323,27 +313,17 @@ func buildPackageSymbolIndex(graph *os_build_showinfo.PackageGraph) *packageSymb
 			continue
 		}
 		if pkgName == "linux" {
-			idx.exact["BR2_LINUX_KERNEL"] = "linux"
+			idx.owners["BR2_LINUX_KERNEL"] = "linux"
 			idx.pkgRoot["linux"] = "BR2_LINUX_KERNEL"
-			idx.prefixes = append(idx.prefixes, symbolPrefixOwner{prefix: "BR2_LINUX_KERNEL_", pkg: "linux"})
 			continue
 		}
 		sym := packageToKconfigSymbol(pkgName)
 		if sym == "" {
 			continue
 		}
-		idx.exact[sym] = pkgName
+		idx.owners[sym] = pkgName
 		idx.pkgRoot[pkgName] = sym
-		idx.prefixes = append(idx.prefixes, symbolPrefixOwner{prefix: sym + "_", pkg: pkgName})
 	}
-
-	// Sort prefixes longest-first so BR2_PACKAGE_FOO_BAR_ matches foo-bar before foo.
-	slices.SortFunc(idx.prefixes, func(a, b symbolPrefixOwner) int {
-		if len(a.prefix) != len(b.prefix) {
-			return len(b.prefix) - len(a.prefix)
-		}
-		return strings.Compare(a.prefix, b.prefix)
-	})
 	return idx
 }
 
@@ -362,15 +342,19 @@ func (idx *packageSymbolIndex) ownerForSymbol(sym string) (string, bool) {
 		strings.HasPrefix(sym, "BR2_PACKAGE_HOST_TOOLCHAIN") {
 		return "", false
 	}
-	if owner, ok := idx.exact[sym]; ok {
-		return owner, true
-	}
-	for _, p := range idx.prefixes {
-		if strings.HasPrefix(sym, p.prefix) {
-			return p.pkg, true
+
+	// Drop trailing words until a package's root symbol remains, so
+	// BR2_PACKAGE_FOO_BAR_X belongs to foo-bar before foo.
+	for root := sym; ; {
+		if owner, ok := idx.owners[root]; ok {
+			return owner, true
 		}
+		end := strings.LastIndexByte(root, '_')
+		if end < 0 {
+			return "", false
+		}
+		root = root[:end]
 	}
-	return "", false
 }
 
 // packageToKconfigSymbol translates a Buildroot package name into its canonical

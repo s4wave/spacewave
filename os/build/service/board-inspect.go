@@ -27,9 +27,8 @@ import (
 )
 
 const (
-	// maxBoardInspectReadBytes bounds per-file in-memory reads during board
-	// artifact ELF/header/Kconfig inspection so large rootfs/kernel blobs never
-	// exhaust memory while still streaming full SHA-256 digests.
+	// maxBoardInspectReadBytes bounds the Kconfig, release and module list text
+	// read into memory from one board file. Digests stream the whole file.
 	maxBoardInspectReadBytes = 4 << 20
 	// boardInspectHeaderBytes reads enough leading bytes to detect ELF magic,
 	// x86 bzImage boot headers (offset 510..518), and ARM64 Image magic (offset 56..60).
@@ -288,11 +287,9 @@ func inspectBoardRegularFile(
 	_, _ = h.Write(prefix)
 	total := int64(nHead)
 
-	// Inspect the full bounded payload when the file is an ELF, Kconfig, release, or modules.builtin file.
-	isELF := len(prefix) >= 4 && bytes.Equal(prefix[:4], []byte{0x7f, 'E', 'L', 'F'})
-	needFull := isELF || isBoardKernelConfigPath(rel) || isBoardReleasePath(rel) || isBoardModulesBuiltinPath(rel)
+	// Keep the bounded text of a Kconfig, release, or modules.builtin file.
 	var fullData []byte
-	if needFull {
+	if isBoardKernelConfigPath(rel) || isBoardReleasePath(rel) || isBoardModulesBuiltinPath(rel) {
 		var buf bytes.Buffer
 		buf.Write(prefix)
 		limited := io.LimitReader(f, maxBoardInspectReadBytes-int64(len(prefix)))
@@ -312,8 +309,12 @@ func inspectBoardRegularFile(
 	total += nRest
 
 	// Extract verified ELF, kernel image header, Kconfig, and module metadata.
-	if isELF {
-		if err := recordBoardELFMetadata(rel, fullData, res); err != nil {
+	if bytes.HasPrefix(prefix, []byte{0x7f, 'E', 'L', 'F'}) {
+		elfReader, ok := f.(io.ReaderAt)
+		if !ok {
+			return 0, 0, "", errors.Errorf("board ELF %s does not support reads at an offset", rel)
+		}
+		if err := recordBoardELFMetadata(rel, elfReader, res); err != nil {
 			return 0, 0, "", err
 		}
 	} else {
@@ -639,10 +640,10 @@ func walkResolvedConfigDir(
 }
 
 // recordBoardELFMetadata extracts architecture, ABI, and module vermagic from
-// actual ELF bytes and fails closed on conflicting arch, ABI, or vermagic.
-func recordBoardELFMetadata(rel string, data []byte, res *inspectedBoardTree) error {
+// an ELF file and fails closed on conflicting arch, ABI, or vermagic.
+func recordBoardELFMetadata(rel string, r io.ReaderAt, res *inspectedBoardTree) error {
 	// Parse the ELF header and optional PT_INTERP / .modinfo sections.
-	info, err := os_sources.InspectELFBytes(data)
+	info, err := os_sources.InspectELF(r)
 	if err != nil {
 		return errors.Wrapf(err, "inspect board ELF %s", rel)
 	}
@@ -710,7 +711,7 @@ func recordBoardKernelImageHeader(rel string, header []byte, res *inspectedBoard
 // from built board output trees are preserved.
 func recordBoardKernelConfigBytes(data []byte, res *inspectedBoardTree, overwrite bool) error {
 	// Parse explicit CONFIG_* assignments via os_sources.ParseKernelConfig.
-	parsed := os_sources.ParseKernelConfig(bytes.NewReader(data))
+	parsed := os_sources.ParseKernelConfig(data)
 	if overwrite {
 		maps.Copy(res.KernelConfig, parsed)
 	} else {
@@ -742,9 +743,8 @@ func recordBoardKernelConfigBytes(data []byte, res *inspectedBoardTree, overwrit
 // recordModulesBuiltinBytes extracts built-in module names from modules.builtin.
 func recordModulesBuiltinBytes(data []byte, res *inspectedBoardTree) {
 	// Parse each line's .ko basename as a normalized driver name.
-	scanner := bufio.NewScanner(bytes.NewReader(data))
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
+	for rawLine := range bytes.Lines(data) {
+		line := string(bytes.TrimSpace(rawLine))
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}

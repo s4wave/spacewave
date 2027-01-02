@@ -1,7 +1,6 @@
 package os_build
 
 import (
-	"bytes"
 	"context"
 	"io"
 	"os"
@@ -251,24 +250,12 @@ func VerifyQEMUBoot(ctx context.Context, spec *QEMUBootSpec) (*QEMUBootResult, e
 		return nil, errors.Wrap(err, "start qemu")
 	}
 	var (
-		logMtx         sync.Mutex
-		logBuf         bytes.Buffer
-		sawLoginPrompt bool
-		sentLogin      bool
-		sentProbe      bool
-		probeTimer     *time.Timer
+		console    = qemuConsole{loginPrompt: []byte(loginPrompt)}
+		sentLogin  bool
+		probeOnce  sync.Once
+		probeTimer *time.Timer
 	)
-	sendProbeOnce := func() {
-		// Send the userspace verification command once across timer and prompt triggers.
-		logMtx.Lock()
-		if sentProbe {
-			logMtx.Unlock()
-			return
-		}
-		sentProbe = true
-		logMtx.Unlock()
-		_, _ = io.WriteString(stdin, probeCmd+"\n")
-	}
+	sendProbe := func() { _, _ = io.WriteString(stdin, probeCmd+"\n") }
 
 	// Read streaming serial bytes until EOF and react immediately to prompts.
 	readDone := make(chan struct{})
@@ -279,23 +266,14 @@ func VerifyQEMUBoot(ctx context.Context, spec *QEMUBootSpec) (*QEMUBootResult, e
 		for {
 			n, readErr := stdout.Read(buf)
 			if n > 0 {
-				chunk := string(buf[:n])
-				logMtx.Lock()
-				_, _ = logBuf.WriteString(chunk)
-				current := logBuf.String()
-				triggerLogin := !sentLogin && loginPrompt != "" && strings.Contains(current, loginPrompt)
-				if triggerLogin {
-					sawLoginPrompt = true
+				console.write(buf[:n])
+				if console.sawLogin && !sentLogin {
 					sentLogin = true
-				}
-				triggerProbeNow := sentLogin && !sentProbe && hasShellPromptAfterLogin(current, loginPrompt)
-				logMtx.Unlock()
-				if triggerLogin {
 					_, _ = io.WriteString(stdin, loginUser+"\n")
-					probeTimer = time.AfterFunc(2*time.Second, sendProbeOnce)
+					probeTimer = time.AfterFunc(2*time.Second, func() { probeOnce.Do(sendProbe) })
 				}
-				if triggerProbeNow {
-					sendProbeOnce()
+				if console.sawShell {
+					probeOnce.Do(sendProbe)
 				}
 			}
 			if readErr != nil {
@@ -316,10 +294,7 @@ func VerifyQEMUBoot(ctx context.Context, spec *QEMUBootSpec) (*QEMUBootResult, e
 	duration := time.Since(start)
 
 	// Snapshot the serial log and persist it when ConsoleLogPath is configured.
-	logMtx.Lock()
-	consoleLog := logBuf.String()
-	sawLogin := sawLoginPrompt
-	logMtx.Unlock()
+	consoleLog := console.log.String()
 	if logPath := strings.TrimSpace(spec.ConsoleLogPath); logPath != "" {
 		if mkErr := os.MkdirAll(filepath.Dir(logPath), 0o755); mkErr == nil {
 			_ = os.WriteFile(logPath, []byte(consoleLog), 0o644)
@@ -339,7 +314,7 @@ func VerifyQEMUBoot(ctx context.Context, spec *QEMUBootSpec) (*QEMUBootResult, e
 	}
 	res := &QEMUBootResult{
 		KernelBanner:   kernelBanner,
-		SawLoginPrompt: sawLogin,
+		SawLoginPrompt: console.sawLogin,
 		MatchedMarkers: matched,
 		ConsoleLog:     consoleLog,
 		Duration:       duration,
@@ -352,17 +327,6 @@ func VerifyQEMUBoot(ctx context.Context, spec *QEMUBootSpec) (*QEMUBootResult, e
 		return res, errors.Wrapf(ErrInvalidArtifact, "qemu console log missing userspace markers %v", missing)
 	}
 	return res, nil
-}
-
-// hasShellPromptAfterLogin reports whether a root shell prompt appeared after
-// the serial login prompt in logText.
-func hasShellPromptAfterLogin(logText, loginPrompt string) bool {
-	idx := strings.LastIndex(logText, loginPrompt)
-	if idx < 0 {
-		return false
-	}
-	tail := logText[idx+len(loginPrompt):]
-	return strings.Contains(tail, "# ") || strings.Contains(tail, "root@") || strings.Contains(tail, "~ #")
 }
 
 // findMatchingLine returns the first trimmed line in text containing substr.

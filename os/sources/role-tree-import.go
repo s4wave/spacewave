@@ -114,25 +114,34 @@ func ImportRoleTreesFromUnixFS(
 		ts = time.Unix(deterministicTarEpoch, 0).UTC()
 	}
 
-	// Stream the staged archive once into disjoint per-role UnixFS trees in one tx.
+	// Stream the staged archive once into disjoint per-role UnixFS trees. Staged
+	// storage needs no World writer and keeps the blocks until they are anchored.
+	stage, err := engine.StageWorldState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer stage.Release()
 	roles := slices.Sorted(maps.Keys(roleObjKeys))
 	slots := make(map[OutputRole]*roleTreeSlot, len(roles))
-	err := world.ExecTransaction(ctx, engine, true, func(ctx context.Context, ws world.WorldState) error {
-		// Open the staged tar and populate each owned role tree in a single pass.
-		if err := ws.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
-			return importRoleSlotsInCursor(ctx, cs, srcRootRef, cleanSrc, roles, slots, classify, opts, ts)
-		}); err != nil {
-			return err
-		}
+	if err := stage.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
+		return importRoleSlotsInCursor(ctx, cs, srcRootRef, cleanSrc, roles, slots, classify, opts, ts)
+	}); err != nil {
+		return nil, err
+	}
 
-		// Require every owned role to contain real files and anchor each UnixFS root.
+	// Require every owned role to contain real files.
+	for _, role := range roles {
+		slot := slots[role]
+		if slot == nil || slot.res.FileCount == 0 || slot.res.RootRef == nil || slot.res.RootRef.GetEmpty() {
+			return nil, errors.Wrapf(ErrMissingRequiredOutput, "staged archive %q produced no files for owned role %s", cleanSrc, role)
+		}
+	}
+
+	// Anchor every role's tree in one short write transaction.
+	err = world.ExecTransaction(ctx, engine, true, func(ctx context.Context, ws world.WorldState) error {
 		for _, role := range roles {
-			slot := slots[role]
-			if slot == nil || slot.res.FileCount == 0 || slot.res.RootRef == nil || slot.res.RootRef.GetEmpty() {
-				return errors.Wrapf(ErrMissingRequiredOutput, "staged archive %q produced no files for owned role %s", cleanSrc, role)
-			}
 			if objKey := strings.TrimSpace(roleObjKeys[role]); objKey != "" {
-				if err := anchorUnixFSObject(ctx, ws, objKey, slot.res.RootRef); err != nil {
+				if err := anchorUnixFSObject(ctx, ws, objKey, slots[role].res.RootRef); err != nil {
 					return err
 				}
 			}

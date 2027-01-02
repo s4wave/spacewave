@@ -80,6 +80,16 @@ func (g *PackageGraph) AffectedClosure(changed []string) []string {
 		return nil
 	}
 
+	// Put the closure in the graph's deterministic topological order.
+	affected := g.reverseClosure(changed)
+	rank := g.orderRanks()
+	slices.SortFunc(affected, func(a, b string) int { return cmp.Compare(rank[a], rank[b]) })
+	return affected
+}
+
+// reverseClosure returns the changed packages that are in the graph and every
+// package that depends on one, in no useful order.
+func (g *PackageGraph) reverseClosure(changed []string) []string {
 	// Seed the BFS queue with every changed package present in the graph.
 	visited := make(map[string]struct{}, len(changed))
 	queue := make([]string, 0, len(changed))
@@ -94,10 +104,9 @@ func (g *PackageGraph) AffectedClosure(changed []string) []string {
 		queue = append(queue, name)
 	}
 
-	// Walk reverse-dependency edges until every transitively affected package is marked.
+	// Walk reverse-dependency edges until every affected package is queued.
 	for head := 0; head < len(queue); head++ {
-		node := g.Nodes[queue[head]]
-		for _, rev := range node.ReverseDependencies {
+		for _, rev := range g.Nodes[queue[head]].ReverseDependencies {
 			if _, seen := visited[rev]; seen {
 				continue
 			}
@@ -105,15 +114,16 @@ func (g *PackageGraph) AffectedClosure(changed []string) []string {
 			queue = append(queue, rev)
 		}
 	}
+	return queue
+}
 
-	// Project the visited set onto the graph's deterministic topological order.
-	affected := make([]string, 0, len(visited))
-	for _, name := range g.Order {
-		if _, ok := visited[name]; ok {
-			affected = append(affected, name)
-		}
+// orderRanks maps each package to its position in the topological order.
+func (g *PackageGraph) orderRanks() map[string]int {
+	rank := make(map[string]int, len(g.Order))
+	for i, name := range g.Order {
+		rank[name] = i
 	}
-	return affected
+	return rank
 }
 
 // WhyNeeded returns shortest deterministic dependency paths from requested roots down to pkg.
@@ -125,20 +135,55 @@ func (g *PackageGraph) WhyNeeded(pkg string, requested []string) [][]string {
 	if _, ok := g.Nodes[pkg]; !ok {
 		return nil
 	}
+	return whyNeededPaths(pkg, g.dependencyTrees(requested))
+}
 
-	// Resolve the sorted root set from requested packages or zero-reverse-dependency roots.
+// dependencyTrees builds the shortest-path tree of each requested root, or of
+// each package nothing depends on when none is requested. One set of trees
+// answers WhyNeeded for every package of the graph.
+func (g *PackageGraph) dependencyTrees(requested []string) []dependencyTree {
+	// Run one BFS per root over the sorted Dependencies, so the first parent of
+	// a package lies on its shortest path and is deterministic.
 	roots := g.resolveWhyRoots(requested)
-	if len(roots) == 0 {
+	trees := make([]dependencyTree, 0, len(roots))
+	for _, root := range roots {
+		parents := map[string]string{root: ""}
+		queue := []string{root}
+		for head := 0; head < len(queue); head++ {
+			for _, dep := range g.Nodes[queue[head]].Dependencies {
+				if _, seen := parents[dep]; seen {
+					continue
+				}
+				parents[dep] = queue[head]
+				queue = append(queue, dep)
+			}
+		}
+		trees = append(trees, dependencyTree{root: root, parents: parents})
+	}
+	return trees
+}
+
+// whyNeededPaths returns the path to pkg in each tree that reaches it, ordered
+// by length and then lexicographically.
+func whyNeededPaths(pkg string, trees []dependencyTree) [][]string {
+	// Report no paths for a graph without roots.
+	if len(trees) == 0 {
 		return nil
 	}
 
-	// Run deterministic BFS from each root to collect the shortest path reaching pkg.
-	paths := make([][]string, 0, len(roots))
-	for _, root := range roots {
-		path := g.shortestDependencyPath(root, pkg)
-		if len(path) > 0 {
-			paths = append(paths, path)
+	// Follow the parents from pkg to each root that reaches it.
+	paths := make([][]string, 0, len(trees))
+	for _, tree := range trees {
+		if _, reached := tree.parents[pkg]; !reached {
+			continue
 		}
+		path := []string{pkg}
+		for cur := pkg; cur != tree.root; {
+			cur = tree.parents[cur]
+			path = append(path, cur)
+		}
+		slices.Reverse(path)
+		paths = append(paths, path)
 	}
 
 	// Order paths by length and then lexicographically for stable output.
@@ -149,6 +194,14 @@ func (g *PackageGraph) WhyNeeded(pkg string, requested []string) [][]string {
 		return slices.Compare(a, b)
 	})
 	return paths
+}
+
+// dependencyTree is the shortest-path tree of the packages one root needs.
+type dependencyTree struct {
+	// root is the package the paths start from.
+	root string
+	// parents maps each reached package to the one before it on its path.
+	parents map[string]string
 }
 
 // Subgraph returns a new PackageGraph containing roots and all their transitive dependencies.
@@ -249,47 +302,6 @@ func (g *PackageGraph) resolveWhyRoots(requested []string) []string {
 	}
 	slices.Sort(roots)
 	return roots
-}
-
-// shortestDependencyPath finds one deterministic shortest path from root to target along Dependencies.
-func (g *PackageGraph) shortestDependencyPath(root, target string) []string {
-	// Handle the trivial self-path directly.
-	if root == target {
-		return []string{root}
-	}
-
-	// Run BFS over sorted forward Dependencies so the first hit is shortest and deterministic.
-	parent := make(map[string]string)
-	visited := map[string]struct{}{root: {}}
-	queue := []string{root}
-	found := false
-	for head := 0; head < len(queue) && !found; head++ {
-		cur := queue[head]
-		for _, dep := range g.Nodes[cur].Dependencies {
-			if _, seen := visited[dep]; seen {
-				continue
-			}
-			visited[dep] = struct{}{}
-			parent[dep] = cur
-			if dep == target {
-				found = true
-				break
-			}
-			queue = append(queue, dep)
-		}
-	}
-	if !found {
-		return nil
-	}
-
-	// Reconstruct the path from target back to root and reverse it.
-	path := []string{target}
-	for cur := target; cur != root; {
-		cur = parent[cur]
-		path = append(path, cur)
-	}
-	slices.Reverse(path)
-	return path
 }
 
 // buildPackageGraph validates edges, computes topological order and reuse keys, and seals GraphDigest.

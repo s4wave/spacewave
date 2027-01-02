@@ -1,7 +1,6 @@
 package os_sources
 
 import (
-	"bufio"
 	"bytes"
 	"debug/elf"
 	"io"
@@ -35,7 +34,18 @@ func InspectELFBytes(data []byte) (*ELFInspection, error) {
 	if len(data) < 4 || !bytes.Equal(data[:4], []byte{0x7f, 'E', 'L', 'F'}) {
 		return nil, errors.New("not an ELF binary")
 	}
-	ef, err := elf.NewFile(bytes.NewReader(data))
+	return InspectELF(bytes.NewReader(data))
+}
+
+// maxELFInterpreterBytes bounds the PT_INTERP path read from an ELF file. It is
+// Linux PATH_MAX, the longest interpreter path the kernel accepts.
+const maxELFInterpreterBytes = 4096
+
+// InspectELF reads the same facts as InspectELFBytes from the parts of r that
+// hold them, so the size of the binary does not matter.
+func InspectELF(r io.ReaderAt) (*ELFInspection, error) {
+	// Parse the ELF header and its program and section tables.
+	ef, err := elf.NewFile(r)
 	if err != nil {
 		return nil, errors.Wrap(err, "parse ELF header")
 	}
@@ -57,7 +67,7 @@ func InspectELFBytes(data []byte) (*ELFInspection, error) {
 		if prog.Type != elf.PT_INTERP {
 			continue
 		}
-		raw, rErr := io.ReadAll(prog.Open())
+		raw, rErr := io.ReadAll(io.LimitReader(prog.Open(), maxELFInterpreterBytes))
 		if rErr != nil {
 			continue
 		}
@@ -98,14 +108,13 @@ func VerifyELFMatchesTarget(filePath string, data []byte, wantArch Arch, wantABI
 	return info, nil
 }
 
-// ParseKernelConfig parses a Linux .config or /boot/config-* stream into a map
+// ParseKernelConfig parses a Linux .config or /boot/config-* file into a map
 // of CONFIG_* keys to their values ("y", "m", quoted string, or numeric value).
-func ParseKernelConfig(r io.Reader) map[string]string {
+func ParseKernelConfig(raw []byte) map[string]string {
 	// Scan line by line keeping explicit CONFIG_* assignments.
 	cfg := make(map[string]string)
-	scanner := bufio.NewScanner(r)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
+	for rawLine := range bytes.Lines(raw) {
+		line := string(bytes.TrimSpace(rawLine))
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}

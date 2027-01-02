@@ -2,6 +2,7 @@ package os_sources_debian
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 
@@ -317,81 +318,27 @@ func checkConflicts(selected map[string]PackageEntry) error {
 	return nil
 }
 
-// topoSortPackages orders selected packages with dependencies first using
-// deterministic Kahn sort. Pre-Depends cycles fail closed per Debian Policy
-// 7.2, while legitimate Debian Depends cycles (such as libc6 <-> libgcc-s1)
-// are broken deterministically after honoring all Pre-Depends edges.
+// topoSortPackages orders selected packages with dependencies first.
+// Pre-Depends cycles fail closed per Debian Policy 7.2, while legitimate Debian
+// Depends cycles (such as libc6 <-> libgcc-s1) are broken deterministically
+// after honoring all Pre-Depends edges.
 func topoSortPackages(
 	selected map[string]PackageEntry,
 	preDepEdges map[string][]string,
 	depEdges map[string][]string,
 ) ([]PackageEntry, error) {
-	// Build in-degree tables and reverse adjacency lists for Pre-Depends and Depends.
-	preInDeg := make(map[string]int, len(selected))
-	preRev := make(map[string][]string, len(selected))
-	inDeg := make(map[string]int, len(selected))
-	rev := make(map[string][]string, len(selected))
-	for name := range selected {
-		preInDeg[name] = 0
-		inDeg[name] = 0
-	}
-	for pkg, deps := range preDepEdges {
-		for _, dep := range deps {
-			preInDeg[pkg]++
-			preRev[dep] = append(preRev[dep], pkg)
-		}
-	}
-	for pkg, deps := range depEdges {
-		for _, dep := range deps {
-			inDeg[pkg]++
-			rev[dep] = append(rev[dep], pkg)
-		}
+	// Order the package names, refusing a Pre-Depends cycle.
+	order, acyclic := os_sources.OrderDependencies(slices.Collect(maps.Keys(selected)), preDepEdges, depEdges)
+	if !acyclic {
+		return nil, errors.Wrap(os_sources.ErrDependencyCycle, "cyclic Debian Pre-Depends detected")
 	}
 
-	// Drain zero-in-degree nodes in sorted order, breaking Depends-only cycles
-	// deterministically while failing closed on any Pre-Depends cycle.
-	emitted := make(map[string]bool, len(selected))
-	ordered := make([]PackageEntry, 0, len(selected))
-	for len(ordered) < len(selected) {
-		next, ok := pickNextTopoPackage(selected, emitted, preInDeg, inDeg)
-		if !ok {
-			return nil, errors.Wrap(os_sources.ErrDependencyCycle, "cyclic Debian Pre-Depends detected")
-		}
-		emitted[next] = true
-		ordered = append(ordered, selected[next])
-		for _, dependent := range preRev[next] {
-			preInDeg[dependent]--
-		}
-		for _, dependent := range rev[next] {
-			inDeg[dependent]--
-		}
+	// Return the selected package for each ordered name.
+	ordered := make([]PackageEntry, 0, len(order))
+	for _, name := range order {
+		ordered = append(ordered, selected[name])
 	}
 	return ordered, nil
-}
-
-// pickNextTopoPackage selects the lexicographically smallest unemitted package
-// with zero total in-degree, falling back to the lowest-in-degree package with
-// zero unsatisfied Pre-Depends when breaking a Debian Depends cycle.
-func pickNextTopoPackage(
-	selected map[string]PackageEntry,
-	emitted map[string]bool,
-	preInDeg map[string]int,
-	inDeg map[string]int,
-) (string, bool) {
-	// Collect remaining packages whose Pre-Depends are already satisfied.
-	best := ""
-	bestDeg := -1
-	for name := range selected {
-		if emitted[name] || preInDeg[name] > 0 {
-			continue
-		}
-		deg := inDeg[name]
-		if best == "" || deg < bestDeg || (deg == bestDeg && name < best) {
-			best = name
-			bestDeg = deg
-		}
-	}
-	return best, best != ""
 }
 
 // parseDepClauses parses a Debian Depends/Pre-Depends/Conflicts field.

@@ -2,6 +2,7 @@ package os_sources_arch
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,6 +22,11 @@ func CompareVersion(a, b string) int {
 	}
 	if c := compareALPMPart(aVer, bVer); c != 0 {
 		return c
+	}
+
+	// A version without a release, as a dependency may give, matches every one.
+	if aRel == "" || bRel == "" {
+		return 0
 	}
 	return compareALPMPart(aRel, bRel)
 }
@@ -100,8 +106,7 @@ func resolveTransaction(
 	if err := checkArchConflicts(selected); err != nil {
 		return nil, nil, err
 	}
-	ordered, edges := topoSortArch(selected, depEdges)
-	return ordered, edges, nil
+	return topoSortArch(selected, depEdges), depEdges, nil
 }
 
 // indexArchCandidates builds target-compatible and foreign-arch lookup tables.
@@ -209,77 +214,16 @@ func checkArchConflicts(selected map[string]PackageEntry) error {
 	return nil
 }
 
-// topoSortArch orders selected packages dependencies-first via Kahn sort,
-// breaking any remaining Arch runtime dependency cycles deterministically.
-func topoSortArch(selected map[string]PackageEntry, depEdges map[string][]string) ([]PackageEntry, map[string][]string) {
-	// Compute in-degrees and reverse adjacency lists.
-	inDeg := make(map[string]int, len(selected))
-	rev := make(map[string][]string, len(selected))
-	for name := range selected {
-		inDeg[name] = 0
+// topoSortArch orders selected packages dependencies first, breaking Arch
+// runtime dependency cycles deterministically.
+func topoSortArch(selected map[string]PackageEntry, depEdges map[string][]string) []PackageEntry {
+	// Order by runtime dependencies alone, which never fails on a cycle.
+	order, _ := os_sources.OrderDependencies(slices.Collect(maps.Keys(selected)), nil, depEdges)
+	ordered := make([]PackageEntry, 0, len(order))
+	for _, name := range order {
+		ordered = append(ordered, selected[name])
 	}
-	for pkg, deps := range depEdges {
-		for _, dep := range deps {
-			inDeg[pkg]++
-			rev[dep] = append(rev[dep], pkg)
-		}
-	}
-
-	// Seed zero-in-degree packages in sorted order.
-	var ready []string
-	for name, deg := range inDeg {
-		if deg == 0 {
-			ready = append(ready, name)
-		}
-	}
-	slices.Sort(ready)
-
-	// Drain ready nodes, breaking remaining cycles by lowest in-degree and name.
-	emitted := make(map[string]bool, len(selected))
-	ordered := make([]PackageEntry, 0, len(selected))
-	for len(ordered) < len(selected) {
-		if len(ready) == 0 {
-			ready = append(ready, pickCycleBreakNode(inDeg, emitted))
-		}
-		for len(ready) > 0 {
-			cur := ready[0]
-			ready = ready[1:]
-			if emitted[cur] {
-				continue
-			}
-			emitted[cur] = true
-			ordered = append(ordered, selected[cur])
-			for _, dependent := range rev[cur] {
-				if emitted[dependent] {
-					continue
-				}
-				inDeg[dependent]--
-				if inDeg[dependent] == 0 {
-					ready = append(ready, dependent)
-					slices.Sort(ready)
-				}
-			}
-		}
-	}
-	return ordered, depEdges
-}
-
-// pickCycleBreakNode selects the un-emitted package with minimum in-degree,
-// breaking ties lexicographically by package name.
-func pickCycleBreakNode(inDeg map[string]int, emitted map[string]bool) string {
-	// Scan remaining packages to find the lowest in-degree and lexicographic name.
-	best := ""
-	bestDeg := 0
-	for name, deg := range inDeg {
-		if emitted[name] {
-			continue
-		}
-		if best == "" || deg < bestDeg || (deg == bestDeg && name < best) {
-			best = name
-			bestDeg = deg
-		}
-	}
-	return best
+	return ordered
 }
 
 // parseArchDep parses "name>=1.2-1", "name=2.0", or bare "name".
@@ -333,56 +277,71 @@ func splitALPMVersion(v string) (int, string, string) {
 	return epoch, v, ""
 }
 
-// compareALPMPart compares alternating numeric and alphabetic segments per ALPM.
+// compareALPMPart compares one version or release string as libalpm's
+// rpmvercmp does, by alternating numeric and alphabetic segments.
 func compareALPMPart(a, b string) int {
-	// Walk both strings splitting on separators and comparing numeric vs alpha runs.
-	i, j := 0, 0
-	for i < len(a) || j < len(b) {
-		for i < len(a) && !isAlnum(a[i]) {
-			i++
-		}
-		for j < len(b) && !isAlnum(b[j]) {
-			j++
-		}
-		if i >= len(a) || j >= len(b) {
+	// Compare segments until one string runs out.
+	for a != "" && b != "" {
+		// Skip the separators, where a longer run is the newer version.
+		aRest := strings.TrimLeftFunc(a, isALPMSeparator)
+		bRest := strings.TrimLeftFunc(b, isALPMSeparator)
+		if aRest == "" || bRest == "" {
+			a, b = aRest, bRest
 			break
 		}
-		ai, aj := i, j
-		aNum := isDigit(a[i])
-		bNum := isDigit(b[j])
-		for ai < len(a) && isAlnum(a[ai]) && isDigit(a[ai]) == aNum {
-			ai++
+		if c := cmp.Compare(len(a)-len(aRest), len(b)-len(bRest)); c != 0 {
+			return c
 		}
-		for aj < len(b) && isAlnum(b[aj]) && isDigit(b[aj]) == bNum {
-			aj++
-		}
+
+		// Compare the next segments, where a number is newer than letters.
+		aNum, bNum := isDigit(aRest[0]), isDigit(bRest[0])
 		if aNum != bNum {
 			if aNum {
 				return 1
 			}
 			return -1
 		}
+		aSeg := alpmSegment(aRest, aNum)
+		bSeg := alpmSegment(bRest, bNum)
+		c := cmp.Compare(aSeg, bSeg)
 		if aNum {
-			if c := compareDecimalStrings(a[i:ai], b[j:aj]); c != 0 {
-				return c
-			}
-		} else if c := cmp.Compare(a[i:ai], b[j:aj]); c != 0 {
+			c = os_sources.CompareDecimals(aSeg, bSeg)
+		}
+		if c != 0 {
 			return c
 		}
-		i, j = ai, aj
+		a, b = aRest[len(aSeg):], bRest[len(bSeg):]
 	}
-	return cmp.Compare(len(a)-i, len(b)-j)
+
+	// A remaining letter marks a pre-release, such as 1.0rc1, older than the
+	// version without it. Any other remainder is newer.
+	switch {
+	case a == "" && b == "":
+		return 0
+	case a == "" && !isAlpha(b[0]), a != "" && isAlpha(a[0]):
+		return -1
+	default:
+		return 1
+	}
 }
 
-// compareDecimalStrings compares two unsigned decimal digit strings numerically.
-func compareDecimalStrings(a, b string) int {
-	// Strip leading zeros and compare length before lexicographic digits.
-	a = strings.TrimLeft(a, "0")
-	b = strings.TrimLeft(b, "0")
-	if c := cmp.Compare(len(a), len(b)); c != 0 {
-		return c
+// alpmSegment returns the leading run of digits or of letters in s.
+func alpmSegment(s string, digits bool) string {
+	end := 0
+	for end < len(s) && isAlnum(s[end]) && isDigit(s[end]) == digits {
+		end++
 	}
-	return cmp.Compare(a, b)
+	return s[:end]
+}
+
+// isALPMSeparator reports whether r separates version segments.
+func isALPMSeparator(r rune) bool {
+	return r >= 0x80 || !isAlnum(byte(r)) //nolint:gosec // the first test leaves only ASCII runes.
+}
+
+// isAlpha reports whether c is an ASCII letter.
+func isAlpha(c byte) bool {
+	return isAlnum(c) && !isDigit(c)
 }
 
 // isDigit reports whether c is ASCII 0-9.

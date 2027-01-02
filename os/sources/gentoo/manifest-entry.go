@@ -5,7 +5,6 @@
 package os_sources_gentoo
 
 import (
-	"bufio"
 	"bytes"
 	"strconv"
 	"strings"
@@ -32,9 +31,8 @@ type ManifestEntry struct {
 func ParseManifest(raw []byte) map[string]ManifestEntry {
 	// Parse whitespace-delimited "<TYPE> <NAME> <SIZE> <ALG> <HEX> ..." lines.
 	out := make(map[string]ManifestEntry)
-	scanner := bufio.NewScanner(bytes.NewReader(raw))
-	for scanner.Scan() {
-		fields := strings.Fields(scanner.Text())
+	for line := range bytes.Lines(raw) {
+		fields := strings.Fields(string(line))
 		if len(fields) < 5 {
 			continue
 		}

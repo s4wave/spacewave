@@ -1,7 +1,7 @@
 package os_sources_buildroot
 
 import (
-	"cmp"
+	"maps"
 	"slices"
 	"strings"
 
@@ -51,22 +51,10 @@ func ParseShowInfoGraph(raw []byte) ([]ShowInfoPackage, error) {
 
 	// Extract every package entry and its declared dependencies.
 	byName := make(map[string]ShowInfoPackage, obj.Len())
-	var parseErr error
 	obj.Visit(func(k []byte, v *fastjson.Value) {
-		// Decode each Buildroot package object into byName.
-		if parseErr != nil {
-			return
-		}
 		name := string(k)
-		pkg := parseSingleShowInfoPackage(name, v)
-		byName[name] = pkg
+		byName[name] = parseSingleShowInfoPackage(name, v)
 	})
-	if parseErr != nil {
-		return nil, parseErr
-	}
-	if len(byName) == 0 {
-		return nil, errors.Wrap(os_sources.ErrInvalidPin, "buildroot show-info contains no packages")
-	}
 	return topoSortShowInfo(byName)
 }
 
@@ -113,56 +101,29 @@ func parseSingleShowInfoPackage(name string, v *fastjson.Value) ShowInfoPackage 
 	return pkg
 }
 
-// topoSortShowInfo validates every edge exists and orders packages via
-// deterministic Kahn topological sort, failing closed on cycles.
+// topoSortShowInfo validates every edge exists and orders packages
+// dependencies first, failing closed on cycles.
 func topoSortShowInfo(byName map[string]ShowInfoPackage) ([]ShowInfoPackage, error) {
-	// Validate dependency targets and build in-degree + reverse adjacency maps.
-	inDeg := make(map[string]int, len(byName))
-	rev := make(map[string][]string, len(byName))
-	names := make([]string, 0, len(byName))
-	for name := range byName {
-		names = append(names, name)
-		inDeg[name] = 0
-	}
-	slices.Sort(names)
+	// Require every dependency to name a package in the graph.
+	names := slices.Sorted(maps.Keys(byName))
+	edges := make(map[string][]string, len(byName))
 	for _, name := range names {
 		for _, dep := range byName[name].Dependencies {
 			if _, exists := byName[dep]; !exists {
 				return nil, errors.Wrapf(os_sources.ErrUnresolvedDependency, "buildroot package %q depends on missing %q", name, dep)
 			}
-			inDeg[name]++
-			rev[dep] = append(rev[dep], name)
 		}
+		edges[name] = byName[name].Dependencies
 	}
 
-	// Drain zero-in-degree nodes in lexicographic order to guarantee determinism.
-	var ready []string
-	for _, name := range names {
-		if inDeg[name] == 0 {
-			ready = append(ready, name)
-		}
-	}
-	ordered := make([]ShowInfoPackage, 0, len(byName))
-	for len(ready) > 0 {
-		cur := ready[0]
-		ready = ready[1:]
-		ordered = append(ordered, byName[cur])
-		for _, next := range rev[cur] {
-			inDeg[next]--
-			if inDeg[next] == 0 {
-				ready = append(ready, next)
-				slices.Sort(ready)
-			}
-		}
-	}
-	if len(ordered) != len(byName) {
+	// Order the packages, refusing a graph with a cycle.
+	order, acyclic := os_sources.OrderDependencies(names, edges, nil)
+	if !acyclic {
 		return nil, errors.Wrap(os_sources.ErrDependencyCycle, "cyclic Buildroot show-info package graph")
 	}
-	slices.SortStableFunc(ordered, func(a, b ShowInfoPackage) int {
-		if a.Name == b.Name {
-			return 0
-		}
-		return cmp.Compare(0, 0)
-	})
+	ordered := make([]ShowInfoPackage, 0, len(order))
+	for _, name := range order {
+		ordered = append(ordered, byName[name])
+	}
 	return ordered, nil
 }

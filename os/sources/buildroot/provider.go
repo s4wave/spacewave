@@ -2,9 +2,9 @@ package os_sources_buildroot
 
 import (
 	"archive/tar"
-	"bufio"
 	"bytes"
 	"context"
+	"encoding/csv"
 	"io"
 	"maps"
 	"slices"
@@ -80,7 +80,7 @@ func (p *Provider) Resolve(ctx context.Context, req *os_sources.ResolveRequest) 
 	if err != nil {
 		return nil, err
 	}
-	linuxCfg := os_sources.ParseKernelConfig(bytes.NewReader(cfg.LinuxConfigRaw))
+	linuxCfg := os_sources.ParseKernelConfig(cfg.LinuxConfigRaw)
 	return buildBuildrootLockedPlan(req, cfg, pkgs, linuxCfg, defDigest, showDigest, linuxDigest), nil
 }
 
@@ -113,7 +113,10 @@ func (p *Provider) StagePlan(
 
 	// Parse optional packages-file-list.txt and verify/stage every owned role.
 	pathOwners := parsePackagesFileList(cfg.PackagesFileList)
-	manifestCSV := buildManifestCSV(plan.Packages)
+	manifestCSV, err := buildManifestCSV(plan.Packages)
+	if err != nil {
+		return nil, err
+	}
 	licenses := collectBuildrootLicenses(plan.Packages)
 	var outputs []*os_sources.StagedOutput
 	for _, role := range plan.OwnedOutputs {
@@ -192,9 +195,8 @@ func checkDefconfigArchAndABI(defconfig []byte, wantArch os_sources.Arch, wantAB
 func parseBR2Options(raw []byte) map[string]string {
 	// Scan line by line ignoring comments and blank lines.
 	opts := make(map[string]string)
-	scanner := bufio.NewScanner(bytes.NewReader(raw))
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
+	for rawLine := range bytes.Lines(raw) {
+		line := string(bytes.TrimSpace(rawLine))
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
@@ -504,8 +506,11 @@ func appendManifestToTar(rawTar []byte, entryPath string, content []byte, limits
 	hasManifest := false
 	for {
 		hdr, err := tr.Next()
-		if err != nil {
+		if err == io.EOF {
 			break
+		}
+		if err != nil {
+			return nil, errors.Wrap(err, "read buildroot rootfs tar")
 		}
 		if strings.TrimPrefix(hdr.Name, "./") == entryPath {
 			hasManifest = true
@@ -544,9 +549,8 @@ func appendManifestToTar(rawTar []byte, entryPath string, content []byte, limits
 func parsePackagesFileList(raw []byte) map[string]string {
 	// Split each comma-separated line into package name and clean root-relative path.
 	owners := make(map[string]string)
-	scanner := bufio.NewScanner(bytes.NewReader(raw))
-	for scanner.Scan() {
-		pkg, rel, ok := strings.Cut(scanner.Text(), ",")
+	for line := range bytes.Lines(raw) {
+		pkg, rel, ok := strings.Cut(string(line), ",")
 		if !ok {
 			continue
 		}
@@ -559,14 +563,18 @@ func parsePackagesFileList(raw []byte) map[string]string {
 }
 
 // buildManifestCSV formats resolved Buildroot packages as a deterministic CSV.
-func buildManifestCSV(pkgs []os_sources.PackageRecord) []byte {
-	// Format one deterministic CSV row per resolved Buildroot package.
+func buildManifestCSV(pkgs []os_sources.PackageRecord) ([]byte, error) {
+	// Write one row per package, quoting fields such as comma-separated licenses.
 	var buf bytes.Buffer
-	buf.WriteString("package,version,license\n")
+	w := csv.NewWriter(&buf)
+	rows := [][]string{{"package", "version", "license"}}
 	for _, p := range pkgs {
-		buf.WriteString(p.Name + "," + p.Version + "," + p.License + "\n")
+		rows = append(rows, []string{p.Name, p.Version, p.License})
 	}
-	return buf.Bytes()
+	if err := w.WriteAll(rows); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // collectBuildrootLicenses converts resolved Buildroot packages to LicenseRecords.

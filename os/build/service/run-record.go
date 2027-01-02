@@ -196,42 +196,85 @@ func showInfoPinsFromProto(rec *ShowInfoPinsRecord) *os_build_showinfo.BuildPins
 // storeBuildRunRecord writes rec and its BuildRunRecord World TypeID
 // atomically into childEngine under os/build/run/<run_id>.
 func storeBuildRunRecord(ctx context.Context, childEngine world.Engine, rec *BuildRunRecord) error {
-	// Store the BuildRunRecord block inside the disposable child Space World.
 	if childEngine == nil || rec == nil || strings.TrimSpace(rec.GetRunId()) == "" {
 		return errors.Wrap(os_build.ErrInvalidSpec, "child engine and run record are required")
 	}
-	key := runRecordKey(rec.GetRunId())
 	return world.ExecTransaction(ctx, childEngine, true, func(ctx context.Context, ws world.WorldState) error {
-		// Check whether the record object already exists in the child Space World.
-		existing, exists, err := ws.GetObject(ctx, key)
-		world.ReleaseObjectState(existing)
+		return writeBuildRunRecord(ctx, ws, rec)
+	})
+}
+
+// writeBuildRunRecord creates or replaces rec and its World TypeID in ws.
+func writeBuildRunRecord(ctx context.Context, ws world.WorldState, rec *BuildRunRecord) error {
+	// Check whether the record object already exists in the child Space World.
+	key := runRecordKey(rec.GetRunId())
+	existing, exists, err := ws.GetObject(ctx, key)
+	world.ReleaseObjectState(existing)
+	if err != nil {
+		return err
+	}
+
+	// Create the record object or replace its block.
+	if !exists {
+		obj, _, err := world.CreateWorldObject(ctx, ws, key, func(bcs *block.Cursor) error {
+			bcs.SetBlock(rec, true)
+			return nil
+		})
+		world.ReleaseObjectState(obj)
 		if err != nil {
 			return err
 		}
-		if !exists {
-			obj, _, err := world.CreateWorldObject(ctx, ws, key, func(bcs *block.Cursor) error {
-				bcs.SetBlock(rec, true)
-				return nil
-			})
-			world.ReleaseObjectState(obj)
-			if err != nil {
-				return err
-			}
-		} else {
-			// Update the existing run record in place.
-			_, _, err = world.AccessWorldObject(ctx, ws, key, true, func(bcs *block.Cursor) error {
-				bcs.ClearAllRefs()
-				bcs.SetBlock(rec, true)
-				return nil
-			})
-			if err != nil {
-				return err
-			}
+	} else {
+		_, _, err = world.AccessWorldObject(ctx, ws, key, true, func(bcs *block.Cursor) error {
+			bcs.ClearAllRefs()
+			bcs.SetBlock(rec, true)
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+
+	// Record BuildRunRecordTypeID atomically in the same transaction so
+	// BuildRunRecordViewer and typed queries dispatch cleanly on create and update.
+	return world_types.SetObjectType(ctx, ws, key, BuildRunRecordTypeID)
+}
+
+// updateBuildRunRecord loads the run's record, verifies its parent Space, and
+// stores what update changed, all in one write transaction, so an update that
+// runs at the same time is kept. update returns false to store nothing. It runs
+// once on the current record, so a record that needs no change opens no write
+// transaction, then once in each attempt of the transaction.
+func updateBuildRunRecord(
+	ctx context.Context,
+	childEngine world.Engine,
+	runID string,
+	expectedParentSpaceID string,
+	update func(rec *BuildRunRecord) bool,
+) error {
+	// Stop when the current record needs no change.
+	current, err := loadBuildRunRecord(ctx, world.NewEngineWorldState(childEngine, false), runID, expectedParentSpaceID, "")
+	if err != nil {
+		return err
+	}
+	if !update(current.CloneVT()) {
+		return nil
+	}
+
+	// Load the record again and replace it in one write transaction.
+	return world.ExecTransaction(ctx, childEngine, true, func(ctx context.Context, ws world.WorldState) error {
+		// Load the record this transaction will replace.
+		stored, err := loadBuildRunRecord(ctx, ws, runID, expectedParentSpaceID, "")
+		if err != nil {
+			return err
 		}
 
-		// Record BuildRunRecordTypeID atomically in the same transaction so
-		// BuildRunRecordViewer and typed queries dispatch cleanly on create and update.
-		return world_types.SetObjectType(ctx, ws, key, BuildRunRecordTypeID)
+		// Apply the update to a copy, then store it.
+		rec := stored.CloneVT()
+		if !update(rec) {
+			return nil
+		}
+		return writeBuildRunRecord(ctx, ws, rec)
 	})
 }
 
@@ -298,22 +341,15 @@ func persistBuildRunCanceled(
 	reason string,
 	canceledAt time.Time,
 ) error {
-	// Load and verify ownership before updating the child Space BuildRunRecord.
 	if childEngine == nil {
 		return nil
 	}
-	childWS := world.NewEngineWorldState(childEngine, true)
-	rec, err := loadBuildRunRecord(ctx, childWS, runID, expectedParentSpaceID, "")
-	if err != nil {
-		return err
-	}
-
-	// Store the cancellation, its reason and its time inside the child Space World.
-	updated := rec.CloneVT()
-	updated.Canceled = true
-	updated.CancelReason = strings.TrimSpace(reason)
-	updated.TransitionedAt = timestamp.New(canceledAt)
-	return storeBuildRunRecord(ctx, childEngine, updated)
+	return updateBuildRunRecord(ctx, childEngine, runID, expectedParentSpaceID, func(rec *BuildRunRecord) bool {
+		rec.Canceled = true
+		rec.CancelReason = strings.TrimSpace(reason)
+		rec.TransitionedAt = timestamp.New(canceledAt)
+		return true
+	})
 }
 
 // persistBuildRunHandoff records verified AssembleForBuildRun role output wire
@@ -330,11 +366,6 @@ func persistBuildRunHandoff(
 	// Skip when engine, snapshot, or manifest is absent.
 	if childEngine == nil || rawSnap == nil || manifest == nil {
 		return nil
-	}
-	childWS := world.NewEngineWorldState(childEngine, true)
-	rec, err := loadBuildRunRecord(ctx, childWS, runID, expectedParentSpaceID, "")
-	if err != nil {
-		return err
 	}
 
 	// Serialize each resolved transform-complete role output BlockRef and verified
@@ -367,15 +398,21 @@ func persistBuildRunHandoff(
 		})
 	}
 
-	// Commit the updated BuildRunRecord inside the disposable child Space World.
-	updated := rec.CloneVT()
-	updated.HandoffOutputs = refs
-	updated.HandoffManifestDigest = manifest.ManifestDigest
-	updated.HandoffCompleted = true
-	updated.Failed = false
-	updated.FailureReason = ""
-	updated.TransitionedAt = nil
-	return storeBuildRunRecord(ctx, childEngine, updated)
+	// Record the handoff in the child Space World.
+	return updateBuildRunRecord(ctx, childEngine, runID, expectedParentSpaceID, func(rec *BuildRunRecord) bool {
+		// Store the verified outputs over any earlier failure.
+		rec.HandoffOutputs = refs
+		rec.HandoffManifestDigest = manifest.ManifestDigest
+		rec.HandoffCompleted = true
+		rec.Failed = false
+		rec.FailureReason = ""
+
+		// Keep the time of a cancellation.
+		if !rec.GetCanceled() {
+			rec.TransitionedAt = nil
+		}
+		return true
+	})
 }
 
 // persistBuildRunFailed records a terminal service-level failure at failedAt (such
@@ -389,25 +426,21 @@ func persistBuildRunFailed(
 	reason string,
 	failedAt time.Time,
 ) error {
-	// Load and verify ownership before recording failure; never overwrite Canceled.
 	if childEngine == nil {
 		return nil
 	}
-	childWS := world.NewEngineWorldState(childEngine, true)
-	rec, err := loadBuildRunRecord(ctx, childWS, runID, expectedParentSpaceID, "")
-	if err != nil {
-		return err
-	}
-	if rec.GetCanceled() {
-		return nil
-	}
+	return updateBuildRunRecord(ctx, childEngine, runID, expectedParentSpaceID, func(rec *BuildRunRecord) bool {
+		// A cancellation stays the run's outcome.
+		if rec.GetCanceled() {
+			return false
+		}
 
-	// Store the durable failure flag and reason inside the child Space World.
-	updated := rec.CloneVT()
-	updated.Failed = true
-	updated.FailureReason = strings.TrimSpace(reason)
-	updated.TransitionedAt = timestamp.New(failedAt)
-	return storeBuildRunRecord(ctx, childEngine, updated)
+		// Record the failure, its reason and its time.
+		rec.Failed = true
+		rec.FailureReason = strings.TrimSpace(reason)
+		rec.TransitionedAt = timestamp.New(failedAt)
+		return true
+	})
 }
 
 // persistBuildRunWorkerLost records lostAt as the time this host found the run's
@@ -420,20 +453,23 @@ func persistBuildRunWorkerLost(
 	expectedParentSpaceID string,
 	lostAt time.Time,
 ) (time.Time, error) {
-	// Load and verify ownership, keeping a transition that is already recorded.
-	childWS := world.NewEngineWorldState(childEngine, true)
-	rec, err := loadBuildRunRecord(ctx, childWS, runID, expectedParentSpaceID, "")
+	var recorded time.Time
+	err := updateBuildRunRecord(ctx, childEngine, runID, expectedParentSpaceID, func(rec *BuildRunRecord) bool {
+		// Keep a transition that is already recorded.
+		recorded = os_build.LatestTime(rec.GetTransitionedAt().AsTime())
+		if !recorded.IsZero() {
+			return false
+		}
+
+		// Record the loss time.
+		recorded = lostAt
+		rec.TransitionedAt = timestamp.New(lostAt)
+		return true
+	})
 	if err != nil {
 		return time.Time{}, err
 	}
-	if recorded := os_build.LatestTime(rec.GetTransitionedAt().AsTime()); !recorded.IsZero() {
-		return recorded, nil
-	}
-
-	// Store the loss time inside the child Space World.
-	updated := rec.CloneVT()
-	updated.TransitionedAt = timestamp.New(lostAt)
-	return lostAt, storeBuildRunRecord(ctx, childEngine, updated)
+	return recorded, nil
 }
 
 // persistBuildRunGraphAuditVerified records that BUILD_MODE_GRAPH execution
@@ -444,18 +480,13 @@ func persistBuildRunGraphAuditVerified(
 	runID string,
 	expectedParentSpaceID string,
 ) error {
-	// Load and verify ownership before marking GraphAuditVerified.
 	if childEngine == nil {
 		return nil
 	}
-	childWS := world.NewEngineWorldState(childEngine, true)
-	rec, err := loadBuildRunRecord(ctx, childWS, runID, expectedParentSpaceID, "")
-	if err != nil {
-		return err
-	}
-	updated := rec.CloneVT()
-	updated.GraphAuditVerified = true
-	return storeBuildRunRecord(ctx, childEngine, updated)
+	return updateBuildRunRecord(ctx, childEngine, runID, expectedParentSpaceID, func(rec *BuildRunRecord) bool {
+		rec.GraphAuditVerified = true
+		return true
+	})
 }
 
 // applyPersistedRunRecordState overlays durable BuildRunRecord terminal and

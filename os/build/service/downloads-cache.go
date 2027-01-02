@@ -18,6 +18,7 @@ import (
 	"github.com/aperturerobotics/util/ulid"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/bucket"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	unixfs_block "github.com/s4wave/spacewave/db/unixfs/block"
 	"github.com/s4wave/spacewave/db/world"
@@ -176,55 +177,16 @@ func EnsureDownloadsInCache(
 		return nil, err
 	}
 
-	// Merge newly verified archives into the Space's growing UnixFS cache inside
-	// a serialized World write transaction so concurrent planners never lose entries.
-	pbTS := timestamp.New(now)
+	// Merge the archives into the growing cache, starting over from its new tree
+	// whenever another planner changed the cache first, so no entry is lost.
 	var frozenRef *block.BlockRef
-	if err := world.ExecTransaction(ctx, parentEngine, true, func(txCtx context.Context, ws world.WorldState) error {
-		// Create the growing cache object if absent, otherwise merge into its latest root.
-		existingObj, objExists, gerr := ws.GetObject(txCtx, resolvedKey)
-		world.ReleaseObjectState(existingObj)
-		if gerr != nil {
-			return gerr
+	for {
+		frozenRef, err = mergeDownloadsIntoCache(ctx, parentEngine, resolvedKey, toMerge, timestamp.New(now))
+		if !errors.Is(err, errDownloadsCacheChanged) {
+			break
 		}
-		mergeIntoCursor := func(initRoot bool) func(bcs *block.Cursor) error {
-			return func(bcs *block.Cursor) error {
-				// Initialize root directory when newly created, then open FSTree for additive merge.
-				if initRoot {
-					rootNode := unixfs_block.NewFSNode(unixfs_block.NodeType_NodeType_DIRECTORY, 0o755, pbTS)
-					bcs.SetBlock(rootNode, true)
-				}
-				tree, terr := unixfs_block.NewFSTree(txCtx, bcs, unixfs_block.NodeType_NodeType_DIRECTORY)
-				if terr != nil {
-					return terr
-				}
-				for _, item := range toMerge {
-					if err := upsertArchiveInTree(txCtx, tree, item.relPath, item.data, pbTS); err != nil {
-						return err
-					}
-				}
-				return nil
-			}
-		}
-		if !objExists {
-			obj, ref, cerr := world.CreateWorldObject(txCtx, ws, resolvedKey, mergeIntoCursor(true))
-			world.ReleaseObjectState(obj)
-			if cerr != nil {
-				return cerr
-			}
-			frozenRef = ref.GetRootRef()
-		} else {
-			objRef, _, aerr := world.AccessWorldObject(txCtx, ws, resolvedKey, true, mergeIntoCursor(false))
-			if aerr != nil {
-				return aerr
-			}
-			frozenRef = objRef.GetRootRef()
-		}
-		if err := world_types.SetObjectType(txCtx, ws, resolvedKey, downloadsCacheTypeID); err != nil {
-			return err
-		}
-		return nil
-	}); err != nil {
+	}
+	if err != nil {
 		return nil, errors.Wrap(err, "merge verified downloads into space cache")
 	}
 
@@ -234,6 +196,107 @@ func EnsureDownloadsInCache(
 		AddedCount:  len(toMerge),
 		ReusedCount: reusedCount,
 	}, nil
+}
+
+// errDownloadsCacheChanged is returned when another planner replaced the cache
+// tree a merge was built on.
+var errDownloadsCacheChanged = errors.New("os/build/service: downloads cache changed during the merge")
+
+// mergeDownloadsIntoCache adds archives to the cacheKey tree and returns its new
+// root. The archives can be gigabytes, so their blocks are written to staged
+// storage and only the new root is set while holding the World writer. It
+// returns errDownloadsCacheChanged if the cache no longer has the tree it read.
+func mergeDownloadsIntoCache(
+	ctx context.Context,
+	engine world.Engine,
+	cacheKey string,
+	archives []verifiedDownloadArchive,
+	pbTS *timestamp.Timestamp,
+) (*block.BlockRef, error) {
+	// Hold the staged blocks until the cache object refers to them.
+	stage, err := engine.StageWorldState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer stage.Release()
+
+	// Build the merged tree on the cache's current tree, or on an empty one.
+	base, _, err := world.LookupRootRef(ctx, engine, cacheKey)
+	if err != nil {
+		return nil, err
+	}
+	merged, err := world.AccessObject(ctx, stage.AccessWorldState, base, func(bcs *block.Cursor) error {
+		// Open the root directory, creating it for a new cache.
+		if base.GetRootRef().GetEmpty() {
+			bcs.SetBlock(unixfs_block.NewFSNode(unixfs_block.NodeType_NodeType_DIRECTORY, 0o755, pbTS), true)
+		}
+		tree, err := unixfs_block.NewFSTree(ctx, bcs, unixfs_block.NodeType_NodeType_DIRECTORY)
+		if err != nil {
+			return err
+		}
+
+		// Add every archive the tree lacks.
+		for _, item := range archives {
+			if err := upsertArchiveInTree(ctx, tree, item.relPath, item.data, pbTS); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	// Point the cache at the merged tree if it still has the tree it was built on.
+	err = world.ExecTransaction(ctx, engine, true, func(ctx context.Context, ws world.WorldState) error {
+		return replaceDownloadsCacheRoot(ctx, ws, cacheKey, base, merged)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return merged.GetRootRef(), nil
+}
+
+// replaceDownloadsCacheRoot sets the root of cacheKey from base to merged and
+// records its World type. A nil base means the cache must not exist yet. It
+// returns errDownloadsCacheChanged if the cache has another root.
+func replaceDownloadsCacheRoot(
+	ctx context.Context,
+	ws world.WorldState,
+	cacheKey string,
+	base *bucket.ObjectRef,
+	merged *bucket.ObjectRef,
+) error {
+	// Look up the cache object.
+	obj, exists, err := ws.GetObject(ctx, cacheKey)
+	defer world.ReleaseObjectState(obj)
+	if err != nil {
+		return err
+	}
+
+	// Create the object or replace the root the merge was built on.
+	if !exists {
+		if base != nil {
+			return errDownloadsCacheChanged
+		}
+		created, err := ws.CreateObject(ctx, cacheKey, merged)
+		world.ReleaseObjectState(created)
+		if err != nil {
+			return err
+		}
+	} else {
+		current, _, err := obj.GetRootRef(ctx)
+		if err != nil {
+			return err
+		}
+		if base == nil || !current.EqualsRef(base) {
+			return errDownloadsCacheChanged
+		}
+		if _, err := obj.SetRootRef(ctx, merged, current); err != nil {
+			return err
+		}
+	}
+	return world_types.SetObjectType(ctx, ws, cacheKey, downloadsCacheTypeID)
 }
 
 // verifiedDownloadArchive holds one verified archive payload ready for UnixFS merge.

@@ -1,7 +1,6 @@
 package os_sources_skiffos
 
 import (
-	"bufio"
 	"bytes"
 	"cmp"
 	"crypto/sha256"
@@ -107,9 +106,8 @@ func applyConfigFragments(
 ) {
 	// Process fragment files in sorted filename order for determinism.
 	for _, file := range slices.Sorted(maps.Keys(fragments)) {
-		scanner := bufio.NewScanner(bytes.NewReader(fragments[file]))
-		for scanner.Scan() {
-			k, v, ok := parseConfigLine(scanner.Text())
+		for line := range bytes.Lines(fragments[file]) {
+			k, v, ok := parseConfigLine(string(line))
 			if !ok {
 				continue
 			}

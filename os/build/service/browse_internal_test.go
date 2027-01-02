@@ -1,11 +1,18 @@
 package os_build_service
 
 import (
+	"context"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
+	"github.com/s4wave/spacewave/db/block"
+	unixfs_block "github.com/s4wave/spacewave/db/unixfs/block"
+	"github.com/s4wave/spacewave/db/world"
+	forge_testbed "github.com/s4wave/spacewave/forge/testbed"
+	"github.com/s4wave/spacewave/net/peer"
 	os_build "github.com/s4wave/spacewave/os/build"
 )
 
@@ -108,5 +115,69 @@ func TestCleanBrowsePathRejectsTraversal(t *testing.T) {
 		if err != nil || got != tc.want {
 			t.Fatalf("cleanBrowsePath(%q) = (%q, %v), want (%q, nil)", tc.raw, got, err, tc.want)
 		}
+	}
+}
+
+// allowAllAuthorizer admits every caller and writer.
+type allowAllAuthorizer struct{}
+
+// CheckCaller admits the caller.
+func (allowAllAuthorizer) CheckCaller(context.Context) error { return nil }
+
+// CheckWriter admits the writer.
+func (allowAllAuthorizer) CheckWriter(context.Context) error { return nil }
+
+// WriterPeerID returns no peer.
+func (allowAllAuthorizer) WriterPeerID() peer.ID { return "" }
+
+// TestBrowseRunTreeReportsSymlinkTargets requires a run tree listing to show the
+// target of a relative link and the leading slash of an absolute one.
+func TestBrowseRunTreeReportsSymlinkTargets(t *testing.T) {
+	// Store a tree with one link of each kind.
+	ctx := t.Context()
+	tb, err := forge_testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Release()
+	ts := timestamp.New(time.Unix(1700000000, 0))
+	obj, ref, err := world.CreateWorldObject(ctx, tb.WorldState, "os/test/links", func(bcs *block.Cursor) error {
+		// Create the root directory.
+		bcs.SetBlock(unixfs_block.NewFSNode(unixfs_block.NodeType_NodeType_DIRECTORY, 0o755, ts), true)
+		tree, err := unixfs_block.NewFSTree(ctx, bcs, unixfs_block.NodeType_NodeType_DIRECTORY)
+		if err != nil {
+			return err
+		}
+
+		// Link relative and absolute targets.
+		if _, err := tree.Symlink(false, "relative", unixfs_block.NewFSSymlink(unixfs_block.NewFSPath([]string{"bin", "busybox"}, false)), ts); err != nil {
+			return err
+		}
+		_, err = tree.Symlink(false, "absolute", unixfs_block.NewFSSymlink(unixfs_block.NewFSPath([]string{"etc", "passwd"}, true)), ts)
+		return err
+	})
+	world.ReleaseObjectState(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// List it as the output of a finished run.
+	s := &Service{browseCache: make(map[string]*cachedBrowseSpace), nowFn: time.Now, authorizer: allowAllAuthorizer{}}
+	s.storeCachedBrowseSpace("run", "space", tb.WorldState, &os_build.Plan{}, &os_build.RunSnapshot{
+		Phase: os_build.PhaseSucceeded,
+		Tasks: map[string]*os_build.TaskSnapshot{"compile": {OutputRefs: map[string]*block.BlockRef{"images": ref.GetRootRef()}}},
+	}, func() {})()
+	res, err := s.BrowseRunTree(ctx, &BrowseRunTreeRequest{RunId: "run", ChildSpaceId: "space", RootRef: ref.GetRootRef().MarshalString()})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Require both targets.
+	got := make(map[string]string)
+	for _, entry := range res.GetEntries() {
+		got[entry.GetName()] = entry.GetSymlinkTarget()
+	}
+	if got["relative"] != "bin/busybox" || got["absolute"] != "/etc/passwd" {
+		t.Errorf("targets = %v", got)
 	}
 }
