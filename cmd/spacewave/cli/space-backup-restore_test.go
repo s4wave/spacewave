@@ -662,8 +662,8 @@ func assertDriveReadOnly(t *testing.T, driveSrv *gdrivetest.Server) {
 func parseFieldValue(output, label string) string {
 	prefix := label + ":"
 	for line := range strings.SplitSeq(output, "\n") {
-		if strings.HasPrefix(line, prefix) {
-			return strings.TrimSpace(strings.TrimPrefix(line, prefix))
+		if after, ok := strings.CutPrefix(line, prefix); ok {
+			return strings.TrimSpace(after)
 		}
 	}
 	return ""
@@ -752,11 +752,11 @@ func TestSpaceBackupRestore(t *testing.T) {
 		t.Fatalf("unexpected json output:\n%s", pemOut)
 	}
 	// Extract space_id from JSON without importing encoding/json.
-	idx := strings.Index(pemOut, `"space_id":"`)
-	if idx < 0 {
+	_, after, ok := strings.Cut(pemOut, `"space_id":"`)
+	if !ok {
 		t.Fatalf("missing space_id in json output:\n%s", pemOut)
 	}
-	rest := pemOut[idx+len(`"space_id":"`):]
+	rest := after
 	pemSpaceID := rest[:strings.IndexByte(rest, '"')]
 	verifyRestoredStatePath(t, pemState, pemSpaceID, "Recovered From PEM", fx, true)
 
