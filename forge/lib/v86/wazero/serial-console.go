@@ -31,7 +31,10 @@ func (h *HostRuntime) RunSerialConsole(ctx context.Context, in io.Reader, out io
 	h.SetSerialSink(haltDetector)
 	defer h.SetSerialSink(nil)
 
-	// Forward console input and read errors to the goroutine driving the guest.
+	// Forward console input and read errors to the goroutine driving the guest,
+	// until this function returns.
+	inputCtx, cancelInput := context.WithCancel(ctx)
+	defer cancelInput()
 	inputCh := make(chan []byte)
 	readErr := make(chan error, 1)
 	go func() {
@@ -42,14 +45,14 @@ func (h *HostRuntime) RunSerialConsole(ctx context.Context, in io.Reader, out io
 				chunk := append([]byte(nil), buf[:n]...)
 				select {
 				case inputCh <- chunk:
-				case <-ctx.Done():
+				case <-inputCtx.Done():
 					return
 				}
 			}
 			if err != nil {
 				select {
 				case readErr <- err:
-				case <-ctx.Done():
+				case <-inputCtx.Done():
 				}
 				return
 			}

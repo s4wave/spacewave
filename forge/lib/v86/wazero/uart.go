@@ -239,7 +239,7 @@ func (h *HostRuntime) WriteSerialInput(ctx context.Context, data []byte) error {
 	return nil
 }
 
-// SerialOutput returns bytes transmitted by the COM1 UART.
+// SerialOutput returns the last serialLogSize bytes transmitted by the COM1 UART.
 func (h *HostRuntime) SerialOutput() []byte {
 	return h.serialLog.bytes()
 }
@@ -252,10 +252,14 @@ func (h *HostRuntime) SetSerialSink(w io.Writer) {
 	h.serialLog.setSink(w)
 }
 
-// serialLog is the bytes the COM1 UART transmitted and the writer that also
+// serialLogSize is how many of the last bytes a serialLog keeps.
+const serialLogSize = 1 << 20
+
+// serialLog is the last bytes the COM1 UART transmitted and the writer that also
 // receives each one as it is sent.
 type serialLog struct {
-	// out is every byte transmitted.
+	// out ends with the bytes to keep. It holds up to twice as many, so that
+	// dropping the older ones costs little per byte.
 	out []byte
 	// sink receives each byte as it is transmitted, or is nil.
 	sink io.Writer
@@ -263,6 +267,9 @@ type serialLog struct {
 
 // write records one transmitted byte and passes it to the sink.
 func (l *serialLog) write(value byte) {
+	if len(l.out) == 2*serialLogSize {
+		l.out = l.out[:copy(l.out, l.out[serialLogSize:])]
+	}
 	l.out = append(l.out, value)
 	if l.sink != nil {
 		_, _ = l.sink.Write([]byte{value})
@@ -274,7 +281,7 @@ func (l *serialLog) setSink(w io.Writer) {
 	l.sink = w
 }
 
-// bytes returns a copy of the transmitted bytes.
+// bytes returns a copy of the last serialLogSize transmitted bytes.
 func (l *serialLog) bytes() []byte {
-	return append([]byte(nil), l.out...)
+	return append([]byte(nil), l.out[max(len(l.out)-serialLogSize, 0):]...)
 }

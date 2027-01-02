@@ -22,10 +22,16 @@ type allocatedRoot struct {
 	result   *AllocationResult
 }
 
+// allocationSlot is one repo's allocation, which several writers may await.
 type allocationSlot struct {
+	// ready closes once the fields below are set.
 	ready chan struct{}
+	// alloc is the writable tree, nil after an error.
 	alloc *allocatedRoot
-	err   error
+	// err is why the allocation failed.
+	err error
+	// canceled reports that the allocating writer's own context ended.
+	canceled bool
 }
 
 type lazyTree struct {
@@ -46,7 +52,7 @@ type FSCursor struct {
 
 	mtx      sync.Mutex
 	cbs      unixfs.FSCursorChangeCbSlice
-	children []*FSCursor
+	children map[*FSCursor]struct{}
 }
 
 // NewFSCursor wraps a canonical read-mode cursor with lazy repo allocation.
@@ -126,9 +132,14 @@ func (c *FSCursor) Release() {
 		return
 	}
 
-	// Release the read cursor and its descendants.
+	// Release the read cursor and its descendants, and let the parent forget it.
 	c.releaseChildren()
 	c.base.Release()
+	if c.parent != nil {
+		c.parent.mtx.Lock()
+		delete(c.parent.children, c)
+		c.parent.mtx.Unlock()
+	}
 
 	// Detach the lazy cursor callbacks under the cursor lock.
 	c.mtx.Lock()
@@ -160,30 +171,61 @@ func (c *FSCursor) child(name string, base unixfs.FSCursor) *FSCursor {
 		child.Release()
 		return child
 	}
-	c.children = append(c.children, child)
+	if c.children == nil {
+		c.children = make(map[*FSCursor]struct{})
+	}
+	c.children[child] = struct{}{}
 	c.mtx.Unlock()
 
 	return child
 }
 
-func (c *FSCursor) ensureWritable(ctx context.Context, operation string, mutationPath []string) (*allocatedRoot, bool, error) {
-	// Resolve repository provenance for the requested mutation.
-	resolved, err := c.tree.resolver.ResolveCursorPath(mutationPath, operation)
+// ensureWritable allocates the repo that contains the cursor's own content.
+func (c *FSCursor) ensureWritable(ctx context.Context, operation string) (*allocatedRoot, error) {
+	resolved, err := c.tree.resolver.ResolveCursorPath(c.path, operation)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	key := allocationKey(resolved)
+	return c.allocate(ctx, operation, resolved)
+}
 
-	// Reuse an existing allocation or reserve its completion slot.
+// ensureChildWritable allocates the repo that holds the dirent called name in the
+// cursor's directory. The dirent of a nested repo's root belongs to the repo
+// around it.
+func (c *FSCursor) ensureChildWritable(ctx context.Context, operation, name string) (*allocatedRoot, error) {
+	// Find the repo that holds the child's path.
+	childPath := append(slices.Clone(c.path), name)
+	resolved, err := c.tree.resolver.ResolveCursorPath(childPath, operation)
+	if err != nil {
+		return nil, err
+	}
+
+	// Allocate it, or the cursor's own repo for the root of a nested one.
+	if len(resolved.RepoRelativePath) == 0 {
+		return c.ensureWritable(ctx, operation)
+	}
+	return c.allocate(ctx, operation, resolved)
+}
+
+// allocate returns the writable tree of the resolved repo. Concurrent callers
+// share one allocation.
+func (c *FSCursor) allocate(ctx context.Context, operation string, resolved ResolvedPath) (*allocatedRoot, error) {
+	// Reuse an existing allocation or reserve its completion slot. A writer that
+	// was cancelled while it allocated leaves the work to the next one.
+	key := allocationKey(resolved)
 	c.tree.mtx.Lock()
-	if slot := c.tree.allocations[key]; slot != nil {
+	for c.tree.allocations[key] != nil {
+		slot := c.tree.allocations[key]
 		c.tree.mtx.Unlock()
 		select {
 		case <-ctx.Done():
-			return nil, false, context.Canceled
+			return nil, context.Canceled
 		case <-slot.ready:
 		}
-		return slot.alloc, false, slot.err
+		if !slot.canceled || ctx.Err() != nil {
+			return slot.alloc, slot.err
+		}
+		c.tree.mtx.Lock()
 	}
 	slot := &allocationSlot{ready: make(chan struct{})}
 	c.tree.allocations[key] = slot
@@ -202,7 +244,7 @@ func (c *FSCursor) ensureWritable(ctx context.Context, operation string, mutatio
 	c.tree.mtx.Lock()
 	if err != nil {
 		delete(c.tree.allocations, key)
-		slot.err = err
+		slot.err, slot.canceled = err, ctx.Err() != nil
 	} else {
 		slot.alloc = &allocatedRoot{
 			resolved: resolved,
@@ -212,7 +254,7 @@ func (c *FSCursor) ensureWritable(ctx context.Context, operation string, mutatio
 	c.tree.mtx.Unlock()
 	close(slot.ready)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 
 	// Release stale read children beneath the allocated repository root.
@@ -221,7 +263,7 @@ func (c *FSCursor) ensureWritable(ctx context.Context, operation string, mutatio
 		rootCursor.releaseChildren()
 	}
 
-	return slot.alloc, true, nil
+	return slot.alloc, nil
 }
 
 func (c *FSCursor) lookupAllocation() *allocatedRoot {
@@ -318,7 +360,7 @@ func (c *FSCursor) releaseChildren() {
 	c.mtx.Unlock()
 
 	// Release each detached read child.
-	for _, child := range children {
+	for child := range children {
 		child.Release()
 	}
 }

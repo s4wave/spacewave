@@ -1,7 +1,10 @@
 package forge_lib_skiffos_showinfo
 
 import (
+	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -43,5 +46,43 @@ func TestParseShowInfoAndClosure(t *testing.T) {
 	}
 	if g1.Nodes["busybox"].ReuseKey != g2.Nodes["busybox"].ReuseKey {
 		t.Fatal("expected independent busybox ReuseKey to stay unchanged")
+	}
+}
+
+// wideShowInfo returns show-info of n packages that all depend on one, so that
+// they become ready to build together.
+func wideShowInfo(n int) []byte {
+	var out strings.Builder
+	out.WriteString(`{"root": {"type": "target", "version": "1"}`)
+	for i := range n {
+		fmt.Fprintf(&out, `, "p%06d": {"type": "target", "version": "1", "dependencies": ["root"]}`, i)
+	}
+	out.WriteString("}")
+	return []byte(out.String())
+}
+
+// TestParseShowInfoOrdersWideGraph checks that packages which become ready
+// together are ordered by name.
+func TestParseShowInfoOrdersWideGraph(t *testing.T) {
+	g, err := ParseShowInfo(wideShowInfo(500), "cfg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Order) != 501 || g.Order[0] != "root" || !slices.IsSorted(g.Order[1:]) {
+		t.Fatalf("order = %v", g.Order)
+	}
+}
+
+// BenchmarkParseShowInfo orders graphs with a wide frontier.
+func BenchmarkParseShowInfo(b *testing.B) {
+	for _, n := range []int{500, 5000} {
+		raw := wideShowInfo(n)
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			for b.Loop() {
+				if _, err := ParseShowInfo(raw, "cfg"); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }

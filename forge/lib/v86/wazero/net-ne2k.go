@@ -19,6 +19,9 @@ const (
 	ne2kStartRXPage = 0x4c
 	ne2kStopPage    = 0x80
 	ne2kMinFrameLen = 60
+	// ne2kMaxInbound bounds the frames that wait for the receive ring. Each TCP
+	// flow has one segment under way, so only a flood of datagrams reaches it.
+	ne2kMaxInbound = 4096
 
 	e8390Cmd = 0x00
 
@@ -176,7 +179,8 @@ func (d *ne2kDevice) register(ctx context.Context) error {
 }
 
 // QueueInbound enqueues a guest-inbound Ethernet frame from any goroutine. The
-// frame is copied and later delivered into the receive ring by DrainInbound on
+// frame is copied, unless ne2kMaxInbound frames wait already, and later
+// delivered into the receive ring by DrainInbound on
 // the CPU goroutine, so the network stack never touches device or wasm state
 // concurrently with guest port I/O.
 func (d *ne2kDevice) QueueInbound(frame []byte) {
@@ -186,13 +190,17 @@ func (d *ne2kDevice) QueueInbound(frame []byte) {
 	}
 	cp := append([]byte(nil), frame...)
 
-	// Append the copied frame under the inbound queue lock.
+	// Append the copied frame under the inbound queue lock while it has room.
 	d.mtx.Lock()
-	d.inbound = append(d.inbound, cp)
+	if len(d.inbound) < ne2kMaxInbound {
+		d.inbound = append(d.inbound, cp)
+	}
 	d.mtx.Unlock()
 }
 
-// DrainInbound delivers queued inbound frames into the receive ring. It must run
+// DrainInbound delivers queued inbound frames into the receive ring, and keeps
+// those the ring has no room for until the driver reads some. The network stack
+// does not repeat a TCP segment, so a lost one would stall its flow. It must run
 // on the CPU goroutine, between main-loop ticks, so receive-ring writes and IRQ
 // delivery stay single-threaded with guest port I/O.
 func (d *ne2kDevice) DrainInbound(ctx context.Context) {
@@ -208,29 +216,41 @@ func (d *ne2kDevice) DrainInbound(ctx context.Context) {
 	d.mtx.Unlock()
 
 	// Deliver the detached Ethernet frames on the CPU goroutine.
-	for _, frame := range frames {
-		d.ReceiveFrame(ctx, frame)
+	for len(frames) != 0 && d.ReceiveFrame(ctx, frames[0]) {
+		frames = frames[1:]
 	}
+	if len(frames) == 0 {
+		return
+	}
+
+	// Put the rest back ahead of what arrived meanwhile.
+	d.mtx.Lock()
+	d.inbound = append(frames, d.inbound...)
+	d.mtx.Unlock()
 }
 
 // ReceiveFrame is the stack-to-NE2K boundary. It applies the receive filter and
-// places accepted Ethernet frames into the NE2000 receive ring. It runs on the
-// CPU goroutine. Off-thread callers use QueueInbound plus DrainInbound.
-func (d *ne2kDevice) ReceiveFrame(ctx context.Context, frame []byte) {
+// places accepted Ethernet frames into the NE2000 receive ring. It reports false
+// when the ring has no room for the frame until the driver reads some. It runs on
+// the CPU goroutine. Off-thread callers use QueueInbound plus DrainInbound.
+func (d *ne2kDevice) ReceiveFrame(ctx context.Context, frame []byte) bool {
 	// Apply the NE2000 run state and Ethernet destination filter.
 	if d == nil || d.cr&ne2kCRStop != 0 || len(frame) < 6 {
-		return
+		return true
 	}
 	if !d.acceptsFrame(frame) {
-		return
+		return true
 	}
 
 	// Reserve receive ring pages for the padded Ethernet frame and header.
 	packetLen := max(len(frame), ne2kMinFrameLen)
 	totalLen := packetLen + 4
 	needed := byte(1 + (totalLen >> 8)) //nolint:gosec // the NE2000 receive ring uses an 8-bit page count for bounded Ethernet frames.
+	if int(needed) >= int(d.pstop)-int(d.pstart) {
+		return true
+	}
 	if !d.rxAvailable(needed) {
-		return
+		return false
 	}
 
 	// Locate the receive ring page and wrap its next-page pointer.
@@ -254,6 +274,7 @@ func (d *ne2kDevice) ReceiveFrame(ctx context.Context, frame []byte) {
 	// as an rx_error. The driver advances BOUNDARY itself as it consumes frames.
 	d.curpg = next
 	d.interrupt(ctx, enisrRX)
+	return true
 }
 
 // readPort services one register read, dispatching by register page.
@@ -500,7 +521,8 @@ func (d *ne2kDevice) acceptsFrame(frame []byte) bool {
 }
 
 // rxAvailable reports whether needed ring pages are free between BOUNDARY and
-// CURR.
+// CURR. One page always stays free, since a CURR that reaches BOUNDARY reads as
+// an empty ring.
 func (d *ne2kDevice) rxAvailable(needed byte) bool {
 	// Treat an unset or coincident receive boundary as available ring space.
 	if d.boundary == 0 {
@@ -517,7 +539,7 @@ func (d *ne2kDevice) rxAvailable(needed byte) bool {
 	} else {
 		available = d.pstop - d.curpg + d.boundary - d.pstart
 	}
-	return available >= needed
+	return available > needed
 }
 
 // writeRing copies bytes into ring memory, wrapping pages.

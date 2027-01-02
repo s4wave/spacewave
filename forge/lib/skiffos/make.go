@@ -15,7 +15,8 @@ const stopGrace = 30 * time.Second
 
 // runMake runs make with the targets in dir, appending its output to logPath.
 // The build runs in its own process group, so canceling ctx stops every
-// compiler it started and not only make.
+// compiler it started and not only make: with SIGTERM first, and with SIGKILL
+// once make has exited or stopGrace has passed.
 func runMake(ctx context.Context, dir, logPath string, env []string, targets ...string) error {
 	// Append the build output to the workspace's log.
 	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
@@ -34,5 +35,11 @@ func runMake(ctx context.Context, dir, logPath string, env []string, targets ...
 		return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
 	}
 	cmd.WaitDelay = stopGrace
-	return cmd.Run()
+	err = cmd.Run()
+
+	// Kill what ignored the cancel. The group has no members when nothing did.
+	if ctx.Err() != nil && cmd.Process != nil {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+	return err
 }

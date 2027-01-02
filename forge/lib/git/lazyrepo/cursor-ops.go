@@ -296,7 +296,7 @@ func (o *FSCursorOps) mutateCurrent(ctx context.Context, operation string, cb fu
 	if o.CheckReleased() {
 		return unixfs_errors.ErrReleased
 	}
-	alloc, _, err := o.cursor.ensureWritable(ctx, operation, o.cursor.path)
+	alloc, err := o.cursor.ensureWritable(ctx, operation)
 	if err != nil {
 		return err
 	}
@@ -312,8 +312,7 @@ func (o *FSCursorOps) mutateChildren(ctx context.Context, operation string, name
 	// Allocate writable repository roots for the requested children.
 	var alloc *allocatedRoot
 	for _, name := range names {
-		childPath := append(append([]string(nil), o.cursor.path...), name)
-		nextAlloc, _, err := o.cursor.ensureWritable(ctx, operation, childPath)
+		nextAlloc, err := o.cursor.ensureChildWritable(ctx, operation, name)
 		if err != nil {
 			return err
 		}
@@ -361,14 +360,13 @@ func (o *FSCursorOps) lookupWritableChild(ctx context.Context, alloc *allocatedR
 func (o *FSCursorOps) copyToLazyTarget(ctx context.Context, tgt *FSCursorOps, tgtName string, move bool, ts time.Time) error {
 	// Allocate the source repository for the copy.
 	operation := "copy-to"
-	srcAlloc, _, err := o.cursor.ensureWritable(ctx, operation, o.cursor.path)
+	srcAlloc, err := o.cursor.ensureWritable(ctx, operation)
 	if err != nil {
 		return err
 	}
 
 	// Allocate the destination repository for the copied child.
-	tgtPath := append(append([]string(nil), tgt.cursor.path...), tgtName)
-	tgtAlloc, _, err := tgt.cursor.ensureWritable(ctx, operation, tgtPath)
+	tgtAlloc, err := tgt.cursor.ensureChildWritable(ctx, operation, tgtName)
 	if err != nil {
 		return err
 	}
@@ -391,11 +389,10 @@ func (o *FSCursorOps) copyToLazyTarget(ctx context.Context, tgt *FSCursorOps, tg
 }
 
 func (o *FSCursorOps) allocateLazyMove(ctx context.Context, tgt *FSCursorOps, tgtName string) error {
-	if _, _, err := o.cursor.ensureWritable(ctx, "move-to", o.cursor.path); err != nil {
+	if _, err := o.cursor.ensureWritable(ctx, "move-to"); err != nil {
 		return err
 	}
-	tgtPath := append(append([]string(nil), tgt.cursor.path...), tgtName)
-	_, _, err := tgt.cursor.ensureWritable(ctx, "move-to", tgtPath)
+	_, err := tgt.cursor.ensureChildWritable(ctx, "move-to", tgtName)
 	return err
 }
 

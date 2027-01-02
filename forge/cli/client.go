@@ -92,6 +92,7 @@ func (a *ClientArgs) buildClient() (api.ForgeDaemonClient, error) {
 	}
 	muxedConn, err := srpc.NewMuxedConn(nconn, false, nil)
 	if err != nil {
+		_ = nconn.Close()
 		return nil, err
 	}
 	client := srpc.NewClientWithMuxedConn(muxedConn)

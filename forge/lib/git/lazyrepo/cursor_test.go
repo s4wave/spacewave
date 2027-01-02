@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
@@ -1286,4 +1287,151 @@ func sendV86fs(t *testing.T, strm v86fs.SRPCV86FsService_RelayV86FsClient, msg *
 	// Fail the test when the filesystem relay yields no matching reply.
 	t.Fatalf("no reply for v86fs tag %d", msg.GetTag())
 	return nil
+}
+
+// newNestedRepoCursor returns a lazy tree of the repo at "outer" with another
+// repo mounted at "outer/sub", and the writable outer tree.
+func newNestedRepoCursor(t *testing.T, onAllocate func()) (*FSCursor, *memNode, *fakeAllocator) {
+	// Build the same tree twice.
+	t.Helper()
+	tree := func() *memNode {
+		return newMemDir("", map[string]*memNode{
+			"outer": newMemDir("outer", map[string]*memNode{
+				"a.txt": newMemFile("a.txt", []byte("a")),
+				"sub":   newMemDir("sub", map[string]*memNode{"b.txt": newMemFile("b.txt", []byte("b"))}),
+			}),
+		})
+	}
+	writable := tree()
+
+	// Open the writable tree of whichever repo was allocated.
+	allocator := &fakeAllocator{onAllocate: onAllocate}
+	allocator.open = func(context.Context) (unixfs.FSCursor, error) {
+		outer := writable.children["outer"]
+		if allocator.request(0).RepoObjectKey == "repo/sub" {
+			return newMemCursor(outer.children["sub"]), nil
+		}
+		return newMemCursor(outer), nil
+	}
+	resolver, err := NewMountedRepoResolver([]RepoMount{
+		{RepoRootPath: "outer", RepoObjectKey: "repo/outer", BaseCommitHash: "1"},
+		{RepoRootPath: "outer/sub", RepoObjectKey: "repo/sub", BaseCommitHash: "2"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cursor, err := NewFSCursor(newMemCursor(tree()), resolver, allocator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cursor.Release)
+	return cursor, writable, allocator
+}
+
+// TestLazyRepoCursorRemovesNestedRoot removes the root of a nested repo from the
+// repo around it, which holds that directory entry.
+func TestLazyRepoCursorRemovesNestedRoot(t *testing.T) {
+	// Remove it.
+	cursor, writable, allocator := newNestedRepoCursor(t, nil)
+	handle, err := unixfs.NewFSHandle(cursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handle.Release()
+	outer, err := handle.Lookup(t.Context(), "outer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer outer.Release()
+	if err := outer.Remove(t.Context(), []string{"sub"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Expect the change in the outer repo.
+	if got := allocator.request(0).RepoObjectKey; got != "repo/outer" {
+		t.Fatalf("allocated %s", got)
+	}
+	if writable.children["outer"].children["sub"] != nil {
+		t.Fatal("the outer repo still has the directory")
+	}
+}
+
+// TestLazyRepoCursorForgetsReleasedChildren looks up and releases a child many
+// times, as a long-lived mount does.
+func TestLazyRepoCursorForgetsReleasedChildren(t *testing.T) {
+	cursor, _, _ := newNestedRepoCursor(t, nil)
+	ops, err := cursor.GetCursorOps(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 100 {
+		child, err := ops.Lookup(t.Context(), "outer")
+		if err != nil {
+			t.Fatal(err)
+		}
+		child.Release()
+	}
+	if got := len(cursor.children); got != 0 {
+		t.Fatalf("the cursor keeps %d released children", got)
+	}
+}
+
+// TestLazyRepoCursorWriteSurvivesOtherCancel cancels the writer that allocates
+// while another one waits for it. The second write must go through.
+func TestLazyRepoCursorWriteSurvivesOtherCancel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Hold the first allocation until its writer is cancelled.
+		firstCtx, cancelFirst := context.WithCancel(t.Context())
+		defer cancelFirst()
+		cursor, writable, allocator := newNestedRepoCursor(t, nil)
+		cursor.tree.allocator = &cancelableAllocator{next: allocator, ctx: firstCtx}
+		ops, err := cursor.GetCursorOps(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		outer, err := ops.Lookup(t.Context(), "outer")
+		if err != nil {
+			t.Fatal(err)
+		}
+		outerOps, err := outer.GetCursorOps(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		errs := make(chan error, 2)
+		for _, ctx := range []context.Context{firstCtx, t.Context()} {
+			go func() {
+				errs <- outerOps.Remove(ctx, []string{"a.txt"}, time.Now())
+			}()
+			synctest.Wait()
+		}
+
+		// Cancel the first writer.
+		cancelFirst()
+		if err := <-errs; err != context.Canceled {
+			t.Fatalf("the cancelled write returned %v", err)
+		}
+		if err := <-errs; err != nil {
+			t.Fatalf("the waiting write returned %v", err)
+		}
+		if writable.children["outer"].children["a.txt"] != nil {
+			t.Fatal("the waiting write changed nothing")
+		}
+	})
+}
+
+// cancelableAllocator holds its first allocation until ctx ends.
+type cancelableAllocator struct {
+	next Allocator
+	ctx  context.Context
+	done bool
+}
+
+// AllocateWritableRepoTree fails the first call once its writer is cancelled.
+func (a *cancelableAllocator) AllocateWritableRepoTree(ctx context.Context, req AllocationRequest) (*AllocationResult, error) {
+	if !a.done {
+		a.done = true
+		<-a.ctx.Done()
+		return nil, ctx.Err()
+	}
+	return a.next.AllocateWritableRepoTree(ctx, req)
 }

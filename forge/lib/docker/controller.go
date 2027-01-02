@@ -1,7 +1,6 @@
 package forge_lib_docker
 
 import (
-	"bytes"
 	"context"
 
 	"github.com/aperturerobotics/controllerbus/bus"
@@ -149,17 +148,18 @@ func (c *Controller) Execute(ctx context.Context) (retErr error) {
 		return err
 	}
 
-	// Retain both container output streams before recording the exit status.
-	var stdout, stderr bytes.Buffer
+	// Retain the end of both container output streams before recording the exit
+	// status.
+	var stdout, stderr logTail
 	if err := ctr.Logs(ctx, false, &stdout, &stderr); err != nil {
 		return err
 	}
-	if stdout.Len() != 0 {
+	if stdout.total != 0 {
 		if err := c.handle.WriteLog(ctx, "info", stdout.String()); err != nil {
 			return errors.Wrap(err, "retain docker stdout")
 		}
 	}
-	if stderr.Len() != 0 {
+	if stderr.total != 0 {
 		if err := c.handle.WriteLog(ctx, "error", stderr.String()); err != nil {
 			return errors.Wrap(err, "retain docker stderr")
 		}

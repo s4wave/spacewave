@@ -2,6 +2,7 @@ package v86_wazero
 
 import (
 	"context"
+	"slices"
 	"sync/atomic"
 
 	"github.com/pkg/errors"
@@ -45,7 +46,8 @@ type HostRuntime struct {
 	exceptions    atomic.Uint64
 	lastException atomic.Uint32
 
-	// Logs holds messages written by the guest through its wasm log callbacks.
+	// Logs ends with the last maxLogs messages that the guest wrote through its
+	// wasm log callbacks. Older ones are dropped now and then.
 	Logs []string
 
 	// host9p is the registered 9P device, when present.
@@ -307,6 +309,9 @@ func (h *HostRuntime) codegenFinalize(ctx context.Context, stack []uint64) {
 	_, _ = fn.Call(ctx, stack[0], stack[1], stack[2])
 }
 
+// maxLogs is how many of the last guest messages HostRuntime.Logs keeps.
+const maxLogs = 1024
+
 // appendLog appends a debug-console string written by the guest to Logs.
 func (h *HostRuntime) appendLog(mod api.Module, stack []uint64) {
 	// Require guest log arguments and readable wasm memory.
@@ -323,6 +328,9 @@ func (h *HostRuntime) appendLog(mod api.Module, stack []uint64) {
 	}
 
 	// Retain the guest console message in the host log.
+	if len(h.Logs) == 2*maxLogs {
+		h.Logs = slices.Delete(h.Logs, 0, maxLogs)
+	}
 	h.Logs = append(h.Logs, string(data))
 }
 

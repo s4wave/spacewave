@@ -4,7 +4,12 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"time"
 )
+
+// udpIdleTimeout closes a flow without traffic, as a NAT does (RFC 4787). UDP
+// has no other end of a conversation.
+const udpIdleTimeout = 5 * time.Minute
 
 // udpConn relays one guest UDP flow to a host UDP socket.
 type udpConn struct {
@@ -54,9 +59,10 @@ func (c *udpConn) write(dat []byte) {
 	}
 
 	// Forward the guest UDP payload and release the relay on a write failure.
+	c.extend()
 	_, err := c.host.Write(dat)
 	if err != nil {
-		c.stack.releaseUDP(c.key)
+		c.stack.releaseUDP(c.key, c)
 		err = c.close()
 		if err != nil {
 			c.stack.le.WithError(err).Debug("close udp after write error")
@@ -77,17 +83,25 @@ func (c *udpConn) close() error {
 	return c.host.Close()
 }
 
-// readLoop pumps host datagrams back toward the guest until the host
-// socket returns an error.
+// extend postpones the end of the flow after traffic in either direction.
+func (c *udpConn) extend() {
+	if err := c.host.SetReadDeadline(time.Now().Add(udpIdleTimeout)); err != nil {
+		c.stack.le.WithError(err).Debug("extend udp flow")
+	}
+}
+
+// readLoop pumps host datagrams back toward the guest until the host socket
+// returns an error or the flow is idle for udpIdleTimeout.
 func (c *udpConn) readLoop() {
 	buf := make([]byte, defaultMTU-ipv4HeaderSize-udpHeaderSize)
 	for {
 		n, err := c.host.Read(buf)
 		if n > 0 {
+			c.extend()
 			c.stack.sendUDP(c, buf[:n])
 		}
 		if err != nil {
-			c.stack.releaseUDP(c.key)
+			c.stack.releaseUDP(c.key, c)
 			closeErr := c.close()
 			if closeErr != nil {
 				c.stack.le.WithError(closeErr).Debug("close udp after read error")

@@ -168,7 +168,7 @@ func (c *Controller) checkoutInputs(ctx context.Context, dir string) ([]string, 
 	return env, nil
 }
 
-// readLogTail returns the end of the build log.
+// readLogTail returns the end of the build log as valid UTF-8.
 func readLogTail(logPath string) string {
 	// Open the log, or return nothing when the build never wrote it.
 	f, err := os.Open(logPath)
@@ -185,7 +185,7 @@ func readLogTail(logPath string) string {
 	}
 	var buf bytes.Buffer
 	_, _ = buf.ReadFrom(f)
-	return buf.String()
+	return strings.ToValidUTF8(buf.String(), "")
 }
 
 // HandleDirective asks if the handler can resolve the directive.

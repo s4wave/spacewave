@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"sort"
 
 	"github.com/aperturerobotics/fastjson"
@@ -143,8 +144,8 @@ func topoSort(nodes map[string]*PackageNode) ([]string, error) {
 		for _, next := range rdeps[cur] {
 			inDeg[next]--
 			if inDeg[next] == 0 {
-				ready = append(ready, next)
-				sort.Strings(ready)
+				at, _ := slices.BinarySearch(ready, next)
+				ready = slices.Insert(ready, at, next)
 			}
 		}
 	}

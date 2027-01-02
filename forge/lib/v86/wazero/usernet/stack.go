@@ -34,7 +34,15 @@ type Stack struct {
 	udp map[string]*udpConn
 	// tcp maps guest TCP tuples to host sockets.
 	tcp map[string]*tcpConn
+	// dialing holds the guest TCP tuples whose host socket is being opened.
+	dialing map[string]struct{}
+	// lookups counts the running dials and DNS queries.
+	lookups int
 }
+
+// maxLookups bounds the dials and DNS queries that run at once. The guest
+// repeats a SYN or a query that gets no answer.
+const maxLookups = 256
 
 // New constructs a Stack. A nil le is replaced with a usable entry so the
 // host-socket error paths can log without a nil dereference (this logrus fork
@@ -57,11 +65,14 @@ func New(cfg Config, inbound func(frame []byte), le *logrus.Entry) *Stack {
 		cancel:  cancel,
 		udp:     make(map[string]*udpConn),
 		tcp:     make(map[string]*tcpConn),
+		dialing: make(map[string]struct{}),
 	}
 	return s
 }
 
-// HandleOutbound processes one guest-transmitted Ethernet frame.
+// HandleOutbound processes one guest-transmitted Ethernet frame, which the
+// caller must not change afterwards. It runs on the guest CPU goroutine, so it
+// never waits for the network.
 func (s *Stack) HandleOutbound(frame []byte) {
 	// Decode the guest Ethernet frame before dispatching its payload.
 	packet, err := parseEth(frame)
@@ -229,7 +240,7 @@ func (s *Stack) handleDHCP(packet *ethPacket) {
 	s.emit(buildEth(packet.src, routerMAC, ethTypeIPv4, ip))
 }
 
-// handleDNS resolves each A/AAAA question through the configured resolver.
+// handleDNS starts to answer a DNS query, or drops it when too many run.
 func (s *Stack) handleDNS(packet *ethPacket) {
 	// Decode the guest DNS query before resolving its questions.
 	req, err := parseDNS(packet.ipv4.udp.data)
@@ -237,6 +248,34 @@ func (s *Stack) handleDNS(packet *ethPacket) {
 		return
 	}
 
+	// Resolve it in the background.
+	s.mtx.Lock()
+	defer s.mtx.Unlock()
+	s.startLookupLocked(func() { s.resolveDNS(packet, req) })
+}
+
+// startLookupLocked runs fn in the background and reports true, or reports false
+// when maxLookups run or the Stack is closed.
+func (s *Stack) startLookupLocked(fn func()) bool {
+	// Take a slot.
+	if s.closed || s.lookups >= maxLookups {
+		return false
+	}
+	s.lookups++
+
+	// Return it after the call.
+	go func() {
+		fn()
+		s.mtx.Lock()
+		s.lookups--
+		s.mtx.Unlock()
+	}()
+	return true
+}
+
+// resolveDNS resolves each A/AAAA question of req through the configured
+// resolver and answers the guest.
+func (s *Stack) resolveDNS(packet *ethPacket, req *dnsPacket) {
 	// Resolve supported DNS questions into address answer records.
 	answers := make([][]byte, 0)
 	rcode := byte(0)
@@ -345,7 +384,9 @@ func (s *Stack) handleTCP(packet *ethPacket) {
 	conn := s.tcp[key]
 	s.mtx.Unlock()
 	if conn == nil {
-		s.sendTCPReset(packet)
+		if !tcpFlag(packet.ipv4.tcp, tcpFlagRST) {
+			s.sendTCPReset(packet)
+		}
 		return
 	}
 
@@ -353,12 +394,34 @@ func (s *Stack) handleTCP(packet *ethPacket) {
 	conn.process(packet)
 }
 
-// openTCP dials the host target for a new connection and registers it.
+// openTCP starts to dial the host target for a new connection. It ignores a SYN
+// that the guest repeats before it has the answer to the first one.
 func (s *Stack) openTCP(key string, packet *ethPacket) {
+	// Skip a connection that is open or being opened.
+	s.mtx.Lock()
+	defer s.mtx.Unlock()
+	if _, ok := s.dialing[key]; ok {
+		return
+	}
+	if old := s.tcp[key]; old != nil && old.startSeq == packet.ipv4.tcp.seq {
+		return
+	}
+
+	// Dial in the background.
+	if s.startLookupLocked(func() { s.dialTCP(key, packet) }) {
+		s.dialing[key] = struct{}{}
+	}
+}
+
+// dialTCP dials the host target for a new connection and registers it.
+func (s *Stack) dialTCP(key string, packet *ethPacket) {
 	// Dial the TCP destination or reset the failed guest connection request.
 	addr := net.JoinHostPort(packet.ipv4.dest.String(), strconv.Itoa(int(packet.ipv4.tcp.dport)))
 	host, err := s.cfg.Dialer.DialContext(s.ctx, "tcp", addr)
 	if err != nil {
+		s.mtx.Lock()
+		delete(s.dialing, key)
+		s.mtx.Unlock()
 		s.sendTCPReset(packet)
 		return
 	}
@@ -366,6 +429,7 @@ func (s *Stack) openTCP(key string, packet *ethPacket) {
 	// Register the TCP relay while checking shutdown and replacing an old flow.
 	conn := newTCPConn(s, key, host, packet)
 	s.mtx.Lock()
+	delete(s.dialing, key)
 	if s.closed {
 		s.mtx.Unlock()
 		err = conn.closeHost()
@@ -385,7 +449,7 @@ func (s *Stack) openTCP(key string, packet *ethPacket) {
 	s.mtx.Unlock()
 
 	// Complete the guest TCP handshake and start the host read loop.
-	conn.accept(packet)
+	conn.accept()
 	conn.start()
 }
 
@@ -434,10 +498,12 @@ func (s *Stack) sendUDP(conn *udpConn, data []byte) {
 	s.emit(buildEth(conn.hdest, conn.hsrc, ethTypeIPv4, ip))
 }
 
-// releaseUDP drops the connection-table entry under its tuple key.
-func (s *Stack) releaseUDP(key string) {
+// releaseUDP drops a connection-table entry when still registered.
+func (s *Stack) releaseUDP(key string, conn *udpConn) {
 	s.mtx.Lock()
-	delete(s.udp, key)
+	if s.udp[key] == conn {
+		delete(s.udp, key)
+	}
 	s.mtx.Unlock()
 }
 
