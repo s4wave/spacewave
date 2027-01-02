@@ -1,6 +1,7 @@
 package bloom
 
 import (
+	"math"
 	"strconv"
 	"testing"
 
@@ -148,5 +149,46 @@ func TestBloomMarshalUnwrittenWords(t *testing.T) {
 		if !decoded.EqualVT(NewBloom(bf)) {
 			t.Fatalf("a filter of %d keys changed when it was decoded", n)
 		}
+	}
+}
+
+// TestFromTooManyHashes checks that a stored filter cannot make one lookup run
+// billions of hash functions, and reads as no filter.
+func TestFromTooManyHashes(t *testing.T) {
+	if f, err := From(make([]uint64, 1), 64, maxHashes+1); err != ErrTooManyHashes || f != nil {
+		t.Fatalf("From(k=%d) = %v, %v", maxHashes+1, f, err)
+	}
+	if f, err := From(make([]uint64, 1), 64, maxHashes); err != nil || f == nil {
+		t.Fatalf("From(k=%d) = %v, %v", maxHashes, f, err)
+	}
+	b := &BloomFilter{K: math.MaxUint32, M: 64, BitSet: &bitset.BitSet{Set: []uint64{math.MaxUint64}}}
+	if f := b.ToBloomFilter(); f != nil {
+		t.Fatal("ToBloomFilter returned a filter of 2^32-1 hash functions")
+	}
+}
+
+// TestNewFilterSizeSurvivesEncoding checks that a filter never outgrows the
+// sizes its block can hold, since a lookup at a truncated size misses keys.
+func TestNewFilterSizeSurvivesEncoding(t *testing.T) {
+	// A very low rate asks for more hash functions than a filter may have.
+	low := NewFilter(1, 1e-300)
+	if low.K() != maxHashes {
+		t.Fatalf("k = %d, want %d", low.K(), maxHashes)
+	}
+	low.AddString("key")
+	if f, err := NewBloom(low).ParseFilter(); err != nil || !f.TestString("key") {
+		t.Fatalf("decoded filter = %v, %v; want one that holds the key", f, err)
+	}
+
+	// A filter for 2^32 entries would need more than 2^32 bits.
+	if testing.Short() {
+		t.Skip("allocates a 512 MiB filter")
+	}
+	big := NewFilter(1<<32, 0.1)
+	if big.Cap() != math.MaxUint32 {
+		t.Fatalf("m = %d, want %d", big.Cap(), uint(math.MaxUint32))
+	}
+	if block := NewBloom(big); uint(block.GetM()) != big.Cap() {
+		t.Fatalf("encoded m = %d, want %d", block.GetM(), big.Cap())
 	}
 }

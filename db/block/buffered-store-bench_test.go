@@ -136,3 +136,33 @@ func BenchmarkPendingStorePinRoot(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkBufferedStoreMergeRefs puts a block without its refs and then again
+// with n of them, as a copy that learns a block's refs late does. The merge
+// runs under the store's lock, so its cost must stay linear in n.
+func BenchmarkBufferedStoreMergeRefs(b *testing.B) {
+	for _, n := range []int{1_000, 10_000} {
+		b.Run("refs="+strconv.Itoa(n), func(b *testing.B) {
+			// Name n distinct children.
+			refs := make([]*BlockRef, n)
+			for i := range refs {
+				ref, err := BuildBlockRef([]byte("child "+strconv.Itoa(i)), nil)
+				if err != nil {
+					b.Fatal(err)
+				}
+				refs[i] = ref
+			}
+
+			// Merge them into a pending block.
+			for b.Loop() {
+				store := NewBufferedStore(b.Context(), newCountStore(hash.HashType_HashType_BLAKE3))
+				for _, opts := range []*PutOpts{nil, {Refs: refs, RefsKnown: true}} {
+					if _, _, err := store.PutBlock(b.Context(), []byte("parent"), opts); err != nil {
+						b.Fatal(err)
+					}
+				}
+			}
+			b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*n), "ns/ref")
+		})
+	}
+}

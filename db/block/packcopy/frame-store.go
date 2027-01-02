@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/packfile"
 )
@@ -47,7 +48,7 @@ func OpenFrameStore(paths []string) (*FrameStore, error) {
 		s.files = append(s.files, f)
 		if err := s.scan(f); err != nil {
 			s.Close()
-			return nil, err
+			return nil, errors.Wrap(err, path)
 		}
 	}
 	return s, nil
@@ -80,12 +81,25 @@ func (s *FrameStore) scan(f *os.File) error {
 	}
 }
 
+// maxFrameKey and maxFrameObject bound a frame's hash and object lengths. A
+// longer length is not one an export wrote.
+const (
+	maxFrameKey    = 1 << 10
+	maxFrameObject = 1 << 30
+)
+
+// errBadFrame is returned for a frame whose lengths no export writes.
+var errBadFrame = errors.New("frame file is corrupt")
+
 // readFrameHeader reads a frame up to its object.
 func readFrameHeader(r *countReader) (key []byte, known bool, size int, err error) {
 	// Read the hash.
 	keyLen, err := binary.ReadUvarint(r)
 	if err != nil {
 		return nil, false, 0, err
+	}
+	if keyLen > maxFrameKey {
+		return nil, false, 0, errBadFrame
 	}
 	key = make([]byte, keyLen)
 	if _, err := io.ReadFull(r, key); err != nil {
@@ -101,7 +115,10 @@ func readFrameHeader(r *countReader) (key []byte, known bool, size int, err erro
 	if err != nil {
 		return nil, false, 0, io.ErrUnexpectedEOF
 	}
-	return key, flag == 1, int(objLen), nil //nolint:gosec // a frame holds one block, far under the int range.
+	if objLen > maxFrameObject {
+		return nil, false, 0, errBadFrame
+	}
+	return key, flag == 1, int(objLen), nil
 }
 
 // GetStoredBlock reads the block's frame, or returns nil.

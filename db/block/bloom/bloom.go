@@ -7,6 +7,11 @@ import (
 	"github.com/s4wave/spacewave/db/block/bitset"
 )
 
+// maxHashes bounds the hash functions of a filter. A filter of k functions has
+// a false-positive rate near 2^-k, so no useful filter has more, and each
+// lookup runs them all. A stored filter names its own count, up to 2^32.
+const maxHashes = 64
+
 // Filter is the runtime bloom filter used by block metadata.
 type Filter struct {
 	words []uint64
@@ -14,7 +19,10 @@ type Filter struct {
 	k     uint
 }
 
-// NewFilter creates a bloom filter sized for n entries and p false-positive rate.
+// NewFilter creates a bloom filter sized for n entries and p false-positive
+// rate. A stored filter holds its size as a uint32, so a filter that would need
+// more bits gets the largest size and a higher false-positive rate. Its size
+// must survive encoding: a lookup at another size misses keys the filter holds.
 func NewFilter(n uint, p float64) *Filter {
 	// Normalize the entry count and false-positive rate for filter sizing.
 	if n == 0 {
@@ -25,14 +33,9 @@ func NewFilter(n uint, p float64) *Filter {
 	}
 
 	// Calculate the bloom filter bit count and number of hash functions.
-	m := uint(math.Ceil(-float64(n) * math.Log(p) / (math.Ln2 * math.Ln2)))
-	if m == 0 {
-		m = 1
-	}
-	k := uint(math.Ceil(float64(m) / float64(n) * math.Ln2))
-	if k == 0 {
-		k = 1
-	}
+	bits := math.Ceil(-float64(n) * math.Log(p) / (math.Ln2 * math.Ln2))
+	m := uint(min(max(bits, 1), math.MaxUint32))
+	k := uint(min(max(math.Ceil(float64(m)/float64(n)*math.Ln2), 1), maxHashes))
 	return &Filter{
 		words: make([]uint64, (m+63)/64),
 		m:     m,
@@ -42,7 +45,8 @@ func NewFilter(n uint, p float64) *Filter {
 
 // From constructs a runtime bloom filter from serialized words. It returns nil
 // for an empty filter, and ErrInconsistentBloom if the words hold fewer than m
-// bits, because a lookup would index past the words.
+// bits, because a lookup would index past the words. It returns
+// ErrTooManyHashes for more than maxHashes hash functions.
 func From(words []uint64, m, k uint) (*Filter, error) {
 	// An empty filter is none, and one whose words are short of m is refused.
 	if len(words) == 0 || m == 0 || k == 0 {
@@ -50,6 +54,9 @@ func From(words []uint64, m, k uint) (*Filter, error) {
 	}
 	if uint64(m) > uint64(len(words))*64 {
 		return nil, ErrInconsistentBloom
+	}
+	if k > maxHashes {
+		return nil, ErrTooManyHashes
 	}
 
 	// Copy the words so the filter owns them.
@@ -101,14 +108,15 @@ func (b *BloomFilter) Clone() *BloomFilter {
 }
 
 // ToBloomFilter converts the bloom block into a BloomFilter.
-// Returns nil if empty or inconsistent.
+// Returns nil, which callers read as a pack without a filter, if the block is
+// empty or ParseFilter refuses it.
 func (b *BloomFilter) ToBloomFilter() *Filter {
 	f, _ := b.ParseFilter()
 	return f
 }
 
 // ParseFilter converts the bloom block into a BloomFilter. It returns nil if
-// empty, and ErrInconsistentBloom if its bits are fewer than its size.
+// empty, and the error of From if it is not a usable filter.
 func (b *BloomFilter) ParseFilter() (*Filter, error) {
 	// An empty block holds no filter.
 	if b.IsEmpty() {

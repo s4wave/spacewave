@@ -321,19 +321,9 @@ func (s *BufferedStore) enqueue(ctx context.Context, ref *BlockRef, data []byte,
 					// borrowed entry stays as it is, and the merged successor
 					// queues beside it.
 					merged := *pendingClone
-					merged.refs = CloneBlockRefs(p.refs)
-					merged.heldRefs = CloneBlockRefs(p.heldRefs)
+					merged.refs = unionBlockRefs(CloneBlockRefs(p.refs), pendingClone.refs)
+					merged.heldRefs = unionBlockRefs(CloneBlockRefs(p.heldRefs), pendingClone.heldRefs)
 					merged.refsKnown = p.refsKnown || pendingClone.refsKnown
-					for _, child := range pendingClone.refs {
-						if !containsBlockRefs(merged.refs, []*BlockRef{child}) {
-							merged.refs = append(merged.refs, child.Clone())
-						}
-					}
-					for _, child := range pendingClone.heldRefs {
-						if !containsBlockRefs(merged.heldRefs, []*BlockRef{child}) {
-							merged.heldRefs = append(merged.heldRefs, child.Clone())
-						}
-					}
 					merged.metadataBytes = bufferedMetadataSize(ref, merged.refs, s.maxPendingMetadataBytes)
 					notify, putErr = s.putPendingLocked(key, &merged)
 				}

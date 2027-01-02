@@ -328,6 +328,8 @@ func (b *Blob) WriteChunkIndex(ctx context.Context, bcs *block.Cursor, opts *Bui
 // larger one chunks the tail together with the new bytes. Implicit zero-filled
 // growth stays before the appended bytes. A zero-length append does no I/O.
 // Negative lengths and logical sizes beyond signed reader offsets are rejected.
+// A reader that ends before dataLen bytes is an error, and the blob is then
+// unusable.
 func (b *Blob) AppendData(
 	ctx context.Context,
 	dataLen int64,
@@ -388,6 +390,9 @@ func (b *Blob) appendRaw(
 	mrdr := io.MultiReader(bytes.NewReader(b.GetRawData()), io.LimitReader(rdr, dataLen))
 	if err := b.WriteChunkIndex(ctx, bcs, opts, mrdr); err != nil {
 		return err
+	}
+	if b.GetTotalSize() != nextLen {
+		return io.ErrUnexpectedEOF
 	}
 	b.RawData = nil
 	bcs.SetBlock(b, true)
@@ -482,9 +487,12 @@ func (b *Blob) appendChunked(
 
 	// Chunk the tail and the appended bytes, holding back the bytes after the
 	// last boundary.
-	nci, _, held, err := buildChunkIndex(ctx, io.MultiReader(rdrs...), ciBcs, opts.GetChunkerArgs(), true)
+	nci, chunkedEnd, held, err := buildChunkIndex(ctx, io.MultiReader(rdrs...), ciBcs, opts.GetChunkerArgs(), true)
 	if err != nil {
 		return err
+	}
+	if chunkedEnd != nextEnd {
+		return io.ErrUnexpectedEOF
 	}
 
 	// Keep the held bytes as the new tail.
@@ -666,15 +674,16 @@ func (b *Blob) TransformToRaw(ctx context.Context, bcs *block.Cursor, nsize uint
 	var err error
 
 	// Read available chunks up to the new end, leaving growth beyond them as zeros.
+	// A chunk that fails to read fails the transform: its bytes are not zeros.
 	for pos < len(nraw) {
 		rn, chkIdx, err = ReadFromChunks(ctx, ciChunkSet, nraw[pos:], pos, chkIdx)
-		pos += rn
-		if rn == 0 || err == io.EOF {
+		if err == io.EOF {
 			break
 		}
 		if err != nil {
 			return err
 		}
+		pos += rn
 	}
 
 	// Replace chunk metadata with the contiguous representation.

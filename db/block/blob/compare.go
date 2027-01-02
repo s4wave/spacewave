@@ -32,9 +32,11 @@ func CompareBlobs(ctx context.Context, bcs1, bcs2 *block.Cursor) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	defer r1.Close()
 	r2, err := NewReader(ctx, bcs2)
 	if err != nil {
 		return false, err
 	}
+	defer r2.Close()
 	return rcompare.CompareReadersEqual(r1, r2)
 }

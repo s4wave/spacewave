@@ -130,10 +130,15 @@ func readFromChunks(
 		return 0, 0, block.ErrUnexpectedType
 	}
 
-	// findChunk checked that the chunk bounds fit in an int.
+	// Copy the requested bytes of the chunk. findChunk checked that its bounds
+	// fit in an int. io.EOF means the chunks end before start, which a reader
+	// fills with zeros, so a fetch that fails with io.EOF reports another error.
 	readStartPos := start - int(chunk.GetStart())                  //nolint:gosec
 	readEndPos := min(readStartPos+len(buf), int(chunk.GetSize())) //nolint:gosec
 	data, err := fetchChunkDataNoCursorCache(ctx, chunk, chunkCursor, chunkIdx, cache)
+	if err == io.EOF {
+		err = io.ErrUnexpectedEOF
+	}
 	if err != nil {
 		return 0, 0, err
 	}

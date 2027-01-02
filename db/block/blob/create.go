@@ -38,7 +38,8 @@ func NewRawBlob(data []byte) *Blob {
 // BuildBlob constructs a blob chunking / sharding it.
 // Blocks will be written to the block transaction.
 // The new root Blob block will become the root of bcs.
-// Constructs a blob with a known size.
+// Constructs a blob with a known size: a reader that ends before dataLen bytes
+// is an error, whatever the size.
 func BuildBlob(
 	ctx context.Context,
 	dataLen int64,
@@ -79,6 +80,9 @@ func BuildBlob(
 	err := blob.WriteChunkIndex(ctx, bcs, opts, io.LimitReader(rdr, dataLen))
 	if err != nil {
 		return nil, err
+	}
+	if blob.GetTotalSize() != uint64(dataLen) { //nolint:gosec // dataLen is above the nonnegative high-water mark.
+		return nil, io.ErrUnexpectedEOF
 	}
 	return blob, nil
 }

@@ -30,7 +30,8 @@ func (s *BufferedStore) recordWriteLocked(key RefKey, ref *BlockRef, refs []*Blo
 }
 
 // unionBlockRefs returns have followed by each ref of add that have lacks, in
-// one pass over both lists.
+// one pass over both lists. It skips the empty refs of add, which name no
+// block.
 func unionBlockRefs(have, add []*BlockRef) []*BlockRef {
 	// Index the refs already held.
 	seen := make(map[RefKey]struct{}, len(have)+len(add))
@@ -40,6 +41,9 @@ func unionBlockRefs(have, add []*BlockRef) []*BlockRef {
 
 	// Append each added ref the held refs lack.
 	for _, r := range add {
+		if r.GetEmpty() {
+			continue
+		}
 		k := r.Key()
 		if _, ok := seen[k]; ok {
 			continue
