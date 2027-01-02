@@ -5,12 +5,16 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/s4wave/spacewave/net/discovery/dnssd"
 	"github.com/s4wave/spacewave/paper"
@@ -51,7 +55,7 @@ func (f *fakeCUPS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		group := &Group{Tag: TagPrinter}
 		group.Add("printer-name", Text(TagName, "Office"))
 		group.Add("printer-info", Text(TagName, "Office Printer"))
-		group.Add("device-uri", Text(TagURI, "dnssd://Office._ipp._tcp.local./?uuid="+strings.ToUpper(testUUID)))
+		group.Add("device-uri", Text(TagURI, "dnssd://Front%20Office._ipp._tcp.local./?uuid="+strings.ToUpper(testUUID)))
 		group.Add("printer-state", Integer(TagEnum, 3))
 		group.Add("sides-supported", Text(TagKeyword, "one-sided"), Text(TagKeyword, "two-sided-long-edge"))
 		group.Add("document-format-supported", Text(TagMimeType, "application/pdf"))
@@ -77,7 +81,7 @@ func newDirectory(t *testing.T, fake http.Handler, services ...*dnssd.Service) *
 	t.Helper()
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
-	directory := NewDirectory(server.Client(), server.URL)
+	directory := NewDirectory(server.Client(), server.Client(), server.URL)
 	directory.browse = func(ctx context.Context, _ string, emit func([]*dnssd.Service) error) error {
 		if err := emit(services); err != nil {
 			return err
@@ -115,6 +119,33 @@ func TestDirectoryPrefersQueue(t *testing.T) {
 	})
 	if err != done || !slices.Equal(ids, []string{testUUID, "name/Hall"}) {
 		t.Fatalf("ids = %v, err = %v", ids, err)
+	}
+}
+
+// TestCUPSSocket verifies that the queues are found through the socket of a
+// CUPS server whose TCP port refuses callers, as an idle one does.
+func TestCUPSSocket(t *testing.T) {
+	// Serve CUPS on a socket only. Its path must be short.
+	dir, err := os.MkdirTemp("", "cups")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	socket := filepath.Join(dir, "s")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Skip("no unix sockets here")
+	}
+	server := &http.Server{Handler: &fakeCUPS{}, ReadHeaderTimeout: time.Second}
+	defer server.Close()
+	go func() { _ = server.Serve(listener) }()
+
+	// Name a port where nothing listens.
+	directory := newDirectory(t, &fakeCUPS{})
+	directory.cupsClient = newSocketClient([]string{filepath.Join(dir, "missing"), socket})
+	directory.cups = "http://localhost:1"
+	if _, err := paper.Find(t.Context(), directory, testUUID); err != nil {
+		t.Fatal(err)
 	}
 }
 

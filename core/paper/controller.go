@@ -59,7 +59,7 @@ type Controller struct {
 func NewFactory(b bus.Bus) controller.Factory {
 	client := paper_lan.NewHTTPClient()
 	return NewDirectoryFactory(b,
-		paper_printer_ipp.NewDirectory(client, paper_printer_ipp.DefaultCUPS),
+		paper_printer_ipp.NewDirectory(client, paper_printer_ipp.NewCUPSClient(), paper_printer_ipp.DefaultCUPS),
 		paper_scanner_escl.NewDirectory(client))
 }
 
