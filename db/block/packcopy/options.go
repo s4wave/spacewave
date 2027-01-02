@@ -31,6 +31,10 @@ type Options struct {
 	// of its blocks in memory while it writes. Zero uses the target's batch
 	// limits.
 	Uploads int
+	// ReadAheadBytes bounds the bytes held in the reorder buffer waiting for
+	// earlier reads and removes extra flush-channel buffering when positive.
+	// Zero keeps the default limit sized to the target's packs.
+	ReadAheadBytes int
 	// Progress observes the counts after each pack, nil for none.
 	Progress func(Result)
 	// Typer decodes blocks by type, nil for none. With a Typer, a block with

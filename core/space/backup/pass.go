@@ -33,6 +33,10 @@ import (
 // MaxReportedHoles bounds the holes an incomplete pass lists.
 const MaxReportedHoles = 16
 
+// backupReadAheadBytes bounds the reorder buffer of a Space backup pass, which
+// reads from a local block store and uploads one pack at a time.
+const backupReadAheadBytes = 4 << 20
+
 // Local rows of one destination's namespace:
 //
 //   - published: the Published record of the newest index.
@@ -160,13 +164,14 @@ func (p *Pass) Run(ctx context.Context, progress func(*account_settings.SpaceBac
 	// Copy what the roots reach, keeping the first holes.
 	incomplete := &account_settings.SpaceBackupIncomplete{}
 	result, err := packcopy.Copy(ctx, &packcopy.Options{
-		Roots:   roots,
-		Target:  target,
-		Sources: []packcopy.Source{source},
-		Proofs:  kvtx_prefixer.NewPrefixer(gen, proofsPrefix),
-		Typer:   typer,
-		Reads:   4,
-		Uploads: 1,
+		Roots:          roots,
+		Target:         target,
+		Sources:        []packcopy.Source{source},
+		Proofs:         kvtx_prefixer.NewPrefixer(gen, proofsPrefix),
+		Typer:          typer,
+		Reads:          4,
+		Uploads:        1,
+		ReadAheadBytes: backupReadAheadBytes,
 		Holes: func(ref *block.BlockRef, reason string) error {
 			incomplete.HoleCount++
 			if len(incomplete.Holes) < MaxReportedHoles {

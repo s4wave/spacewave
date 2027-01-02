@@ -103,6 +103,17 @@ type Result struct {
 // proven, so the next run resumes from there. Copy returns only after every
 // reader has returned and the last pack is durable.
 func Copy(ctx context.Context, opts *Options) (*Result, error) {
+	return newCopier(opts).run(ctx)
+}
+
+// newCopier constructs a copier sized from opts and the target's packs.
+func newCopier(opts *Options) *copier {
+	// Remove extra flush buffering when the caller bounds read-ahead.
+	flushCap := 1
+	if opts.ReadAheadBytes > 0 {
+		flushCap = 0
+	}
+
 	// Size the walk from the options and the target's packs.
 	c := &copier{
 		opts:    opts,
@@ -111,17 +122,20 @@ func Copy(ctx context.Context, opts *Options) (*Result, error) {
 		limits:  opts.Target.GetBatchLimits(),
 		nodes:   make(map[block.RefKey]*node),
 		proving: make(map[block.RefKey]struct{}),
-		flushes: make(chan *flush, 1),
+		flushes: make(chan *flush, flushCap),
 		result:  Result{Holes: make(map[string]uint64)},
 	}
 	c.order.limit = max(int(c.limits.Bytes), minPlaceBytes)
+	if opts.ReadAheadBytes > 0 {
+		c.order.limit = opts.ReadAheadBytes
+	}
 	if c.reads <= 0 {
 		c.reads = DefaultReads
 	}
 	if c.uploads <= 0 {
 		c.uploads = max(c.limits.Workers, 1)
 	}
-	return c.run(ctx)
+	return c
 }
 
 // copier holds the state of one Copy call. Only the calling goroutine touches
@@ -676,6 +690,25 @@ func (c *copier) prove(n *node) {
 // must not commit its proofs. A failure stops the walk and drains the rest:
 // their proofs stay uncommitted, and the only cost is a repeated walk.
 func (c *copier) runFlusher(ctx context.Context, stop context.CancelCauseFunc) error {
+	// Upload and commit sequentially when only one upload runs at once, so
+	// the flusher never pulls a second pack off flushes while one uploads.
+	if c.uploads == 1 {
+		var failed error
+		for f := range c.flushes {
+			if failed != nil {
+				continue
+			}
+			err := c.upload(ctx, f)
+			if err == nil {
+				err = c.commitProofs(ctx, f)
+			}
+			if failed = err; failed != nil {
+				stop(failed)
+			}
+		}
+		return failed
+	}
+
 	// Commit in order. The queue holds the uploads behind the one the
 	// committer waits on, so the queue bounds how many uploads run.
 	queue := make(chan *flush, c.uploads-1)

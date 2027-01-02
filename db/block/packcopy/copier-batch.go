@@ -48,6 +48,10 @@ func (c *copier) walkBatched(ctx context.Context) error {
 	// Split leading local sources from remote sources while preserving priority.
 	localSources, remoteSources := splitLocalSources(c.opts.Sources)
 	remotePending := make([]pendingNode, 0, min(remoteBatchMax, 256))
+	localLimit := localBatchMax
+	if c.opts.ReadAheadBytes > 0 {
+		localLimit = min(localBatchMax, c.reads)
+	}
 
 	// Alternate greedy local expansion with batched remote fetches until drained.
 	for {
@@ -77,7 +81,7 @@ func (c *copier) walkBatched(ctx context.Context) error {
 			if len(remotePending) == 0 {
 				c.order.spilled = false
 			}
-			take := min(len(c.queue), localBatchMax)
+			take := min(len(c.queue), localLimit)
 			misses, err := c.tryLocalBatch(ctx, localSources, c.popBatch(take))
 			if err != nil {
 				return err
@@ -131,7 +135,8 @@ func (c *copier) tryLocalBatch(ctx context.Context, localSources []Source, nodes
 		if err != nil {
 			return nil, err
 		}
-		for _, res := range hits {
+		for i, res := range hits {
+			hits[i] = readResult{}
 			if herr := c.handle(ctx, res); herr != nil {
 				return nil, herr
 			}

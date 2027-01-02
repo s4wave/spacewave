@@ -60,6 +60,8 @@ type placeOrder struct {
 	// bytes is the size of the blocks slots hold unplaced and the blocks
 	// riding on their nodes.
 	bytes int
+	// peakBytes is the highest value bytes reached during the copy.
+	peakBytes int
 	// limit bounds bytes.
 	limit int
 	// spilled is set when blocks were placed ahead of an unread one, until a
@@ -124,6 +126,7 @@ func (c *copier) place(n *node, entry *block.PutBatchEntry, size int) {
 	}
 	if entry != nil {
 		o.bytes += size
+		o.peakBytes = max(o.peakBytes, o.bytes)
 		if len(entry.Refs) != 0 {
 			if o.riding == nil {
 				o.riding = make(map[*node]struct{})
