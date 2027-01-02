@@ -97,7 +97,10 @@ func (t *Tx) Set(ctx context.Context, key, value []byte) (err error) {
 		return err
 	}
 
-	return bkt.Put(key, value)
+	// Bolt keeps the value slice until the commit writes it, so give it a copy
+	// the caller cannot change. The copy is never nil, which Get would read as
+	// an absent key.
+	return bkt.Put(key, append([]byte{}, value...))
 }
 
 // ScanPrefix iterates over keys with a prefix.

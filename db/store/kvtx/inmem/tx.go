@@ -137,10 +137,11 @@ func (t *Tx) Delete(ctx context.Context, key []byte) error {
 		return kvtx.ErrDiscarded
 	}
 
-	// Delete only committed keys. A tentative insertion can disappear.
+	// Delete only committed keys. A tentative insertion can disappear. The
+	// committed item owns its key bytes, where the caller may reuse key.
 	item := &valType{key: key}
-	if _, valExists := t.tree.Get(item); valExists {
-		t.deleted.Set(item)
+	if committed, valExists := t.tree.Get(item); valExists {
+		t.deleted.Set(committed)
 	}
 	t.added.Delete(item)
 	return nil
@@ -183,9 +184,10 @@ func (t *Tx) ScanPrefixKeys(ctx context.Context, prefix []byte, cb func(key []by
 	// Include staged insertions and replacements once each.
 	if t.write {
 		t.added.Ascend(pivot, func(item *valType) bool {
-			if bytes.HasPrefix(item.key, prefix) {
-				keys = append(keys, item.key)
+			if !bytes.HasPrefix(item.key, prefix) {
+				return false
 			}
+			keys = append(keys, item.key)
 			return true
 		})
 	}

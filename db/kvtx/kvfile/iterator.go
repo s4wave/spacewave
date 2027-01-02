@@ -155,21 +155,37 @@ func (i *Iterator) Next() bool {
 	return i.Valid()
 }
 
-// Seek moves the iterator to the selected key or the next key after the key if not found.
+// Seek moves the iterator to the first key >= k, or <= k in reverse mode.
 // Pass nil to seek to the beginning (or end if reversed).
 func (i *Iterator) Seek(k []byte) error {
 	// Clear the previous iterator position and handle a seek to the beginning.
 	i.entry, i.val, i.err = nil, nil, nil
 	if len(k) == 0 {
-		i.end = true
+		i.end, i.oob = true, false
 		_ = i.Next()
 		return i.err
 	}
 
-	// search for the key.
+	// Find the key. An absent key's index is where it would be inserted, so
+	// the key before it is the first below k.
+	i.end = false
 	i.entry, i.idx, i.err = i.rdr.SearchIndexEntryWithKey(k)
-	i.oob = i.entry == nil && i.err == nil
-	return nil
+	if i.err != nil {
+		return i.err
+	}
+	if i.entry == nil && i.reverse {
+		i.idx--
+	}
+
+	// Load the entry at the index, unless it is past the keys or the prefix.
+	i.oob = i.idx < 0 || uint64(i.idx) >= i.rdr.Size()
+	if i.entry == nil && !i.oob {
+		i.entry, i.err = i.rdr.ReadIndexEntry(uint64(i.idx)) //nolint:gosec // oob excludes a negative index.
+	}
+	if i.err == nil && !i.oob {
+		i.oob = !bytes.HasPrefix(i.entry.GetKey(), i.prefix)
+	}
+	return i.err
 }
 
 // Close closes the iterator.

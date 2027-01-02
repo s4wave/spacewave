@@ -1,6 +1,8 @@
 package common
 
 import (
+	"context"
+	"database/sql"
 	"os"
 	"time"
 
@@ -103,4 +105,28 @@ func SetDatabaseSync(flush func(*os.File) error) (restore func()) {
 	was := syncDatabaseFile
 	syncDatabaseFile = flush
 	return func() { syncDatabaseFile = was }
+}
+
+// ConnKeep is the keep of pool connections, for tests.
+type ConnKeep = connKeep
+
+// NewConnKeep returns a keep of n connections taken from db as needed.
+func NewConnKeep(db *sql.DB, n int) *ConnKeep {
+	return newConnKeep(db, n)
+}
+
+// Cycle takes a connection, runs between, and puts the connection back.
+func (k *connKeep) Cycle(ctx context.Context, between func()) error {
+	conn, _, err := k.take(ctx)
+	if err != nil {
+		return err
+	}
+	between()
+	k.put(conn)
+	return nil
+}
+
+// Close closes the keep.
+func (k *connKeep) Close() {
+	k.close()
 }

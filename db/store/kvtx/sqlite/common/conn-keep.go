@@ -30,7 +30,7 @@ type connKeep struct {
 	db *sql.DB
 	// slots holds the free slots.
 	slots chan *sql.Conn
-	// mtx guards closed.
+	// mtx guards closed and orders put's send before close's drain.
 	mtx sync.Mutex
 	// closed marks the keep as closed so put closes returned connections.
 	closed bool
@@ -73,11 +73,12 @@ func (k *connKeep) take(ctx context.Context) (*sql.Conn, bool, error) {
 
 // put keeps conn, which is outside any transaction, for the next take.
 func (k *connKeep) put(conn *sql.Conn) {
-	// Close the connection instead once the keep closed.
+	// Close the connection instead once the keep closed. The slot is free, so
+	// the send never waits, and sending under mtx leaves no kept connection
+	// behind a close that has already drained the slots.
 	k.mtx.Lock()
-	closed := k.closed
-	k.mtx.Unlock()
-	if closed {
+	defer k.mtx.Unlock()
+	if k.closed {
 		_ = conn.Close()
 		conn = nil
 	}

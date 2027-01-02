@@ -245,7 +245,9 @@ func (i *Iterator) seekEnd() {
 
 // settle stands the iterator on the next live entry of the two sources at or
 // past their positions, in the iterator's direction. A buffered write hides
-// the stored entry with its key, and a buffered removal hides it entirely.
+// the stored entry with its key, and a buffered removal hides it entirely. It
+// ends at the first key without the prefix, so a scan never walks the removals
+// buffered past its range.
 func (i *Iterator) settle() {
 	i.valid = false
 	for i.err == nil {
@@ -268,6 +270,12 @@ func (i *Iterator) settle() {
 		}
 		i.onWrite, i.shadowed = order >= 0, order == 0
 
+		// End at the first key without the prefix. Keys are visited in order,
+		// so none after it has the prefix.
+		if !bytes.HasPrefix(i.currentKey(), i.prefix) {
+			return
+		}
+
 		// Pass over a removal and the stored entry it hides.
 		if i.onWrite && i.writes.Item().del {
 			if i.shadowed {
@@ -277,9 +285,8 @@ func (i *Iterator) settle() {
 			continue
 		}
 
-		// The entry is current while it has the prefix. Keys are visited
-		// in order, so the first key without it ends the iteration.
-		i.valid = bytes.HasPrefix(i.currentKey(), i.prefix)
+		// Stand on the entry.
+		i.valid = true
 		return
 	}
 }

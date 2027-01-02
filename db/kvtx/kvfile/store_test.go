@@ -113,3 +113,59 @@ func TestKvfile(t *testing.T) {
 	// Discard the completed kvfile read transaction.
 	tx.Discard()
 }
+
+// TestIteratorSeek checks that a seek stands on the nearest key in iteration
+// order, and is past the end where the prefix holds no such key.
+func TestIteratorSeek(t *testing.T) {
+	// Write keys inside and around the prefix "b/".
+	ctx := t.Context()
+	var buf bytes.Buffer
+	keys := [][]byte{[]byte("a"), []byte("b/1"), []byte("b/3"), []byte("c")}
+	err := kvfile.Write(&buf, keys, func(wr io.Writer, key []byte) (uint64, error) {
+		n, err := wr.Write(key)
+		return uint64(n), err //nolint:gosec // A write length is nonnegative.
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rdr, err := kvfile.BuildReader(bytes.NewReader(buf.Bytes()), uint64(buf.Len())) //nolint:gosec // A buffer length is nonnegative.
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := NewKvfileStore(rdr).NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+
+	// Seek in each direction, then step once.
+	for _, tc := range []struct {
+		prefix, seek string
+		reverse      bool
+		want, next   string
+	}{
+		{prefix: "b/", seek: "b/1", want: "b/1", next: "b/3"},
+		{prefix: "b/", seek: "b/2", want: "b/3"},
+		{prefix: "b/", seek: "b/4"},
+		{prefix: "b/", seek: "", want: "b/1", next: "b/3"},
+		{prefix: "b/", seek: "b/2", reverse: true, want: "b/1"},
+		{prefix: "b/", seek: "b/4", reverse: true, want: "b/3", next: "b/1"},
+		{prefix: "b/", seek: "b/0", reverse: true},
+		{prefix: "b/", seek: "", reverse: true, want: "b/3", next: "b/1"},
+		{seek: "b/2", want: "b/3", next: "c"},
+		{seek: "d"},
+		{seek: "d", reverse: true, want: "c", next: "b/3"},
+		{seek: "A", reverse: true},
+	} {
+		it := tx.Iterate(ctx, []byte(tc.prefix), true, tc.reverse)
+		if err := it.Seek([]byte(tc.seek)); err != nil {
+			t.Fatal(err)
+		}
+		got := string(it.Key())
+		it.Next()
+		if next := string(it.Key()); got != tc.want || next != tc.next || it.Err() != nil {
+			t.Errorf("prefix %q seek %q reverse=%v stands on %q then %q (%v), want %q then %q", tc.prefix, tc.seek, tc.reverse, got, next, it.Err(), tc.want, tc.next)
+		}
+		it.Close()
+	}
+}

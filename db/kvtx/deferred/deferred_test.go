@@ -112,6 +112,7 @@ func TestOpsMergedReads(t *testing.T) {
 		}
 		prefix := fmt.Appendf(nil, "%c/", 'a'+rng.IntN(3))
 		checkIterate(t, ctx, ops, prefix, nil, want)
+		checkIterate(t, ctx, ops, prefix, []byte{}, want)
 		checkIterate(t, ctx, ops, prefix, fmt.Appendf(prefix, "%03d", rng.IntN(200)), want)
 	}
 

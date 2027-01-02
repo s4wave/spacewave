@@ -1,6 +1,7 @@
 package store_kvtx
 
 import (
+	"bytes"
 	"context"
 
 	"github.com/s4wave/spacewave/db/kvtx"
@@ -30,12 +31,23 @@ func purge(ctx context.Context, store kvtx.Store) error {
 	}
 	defer t.Discard()
 
-	// Delete every key in the object store within the transaction.
-	err = t.ScanPrefix(ctx, nil, func(key, _ []byte) error {
-		return t.Delete(ctx, key)
+	// List the keys before deleting any. A store's scan may skip keys when the
+	// transaction changes underneath it, which would leave them stored.
+	var keys [][]byte
+	err = t.ScanPrefixKeys(ctx, nil, func(key []byte) error {
+		keys = append(keys, bytes.Clone(key))
+		return nil
 	})
 	if err != nil {
 		return err
+	}
+
+	// Delete every key, all in the one transaction, so a failure leaves the
+	// object store whole.
+	for _, key := range keys {
+		if err := t.Delete(ctx, key); err != nil {
+			return err
+		}
 	}
 
 	return t.Commit(ctx)

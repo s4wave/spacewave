@@ -267,27 +267,35 @@ func (t *Tx) countValue(ctx context.Context, conn *sql.Conn, key []byte, n int) 
 
 // ScanPrefix iterates over keys with a prefix.
 func (t *Tx) ScanPrefix(ctx context.Context, prefix []byte, cb func(key, value []byte) error) error {
+	query, args := t.queries.scan.selectPrefix(prefix)
+	return t.scan(ctx, query, args, func(rows *sql.Rows) (func() error, error) {
+		var key, value []byte
+		err := rows.Scan(&key, &value)
+		return func() error { return cb(key, value) }, err
+	})
+}
+
+// ScanPrefixKeys iterates over keys with a prefix. It loads no values.
+func (t *Tx) ScanPrefixKeys(ctx context.Context, prefix []byte, cb func(key []byte) error) error {
+	query, args := t.queries.scanKeys.selectPrefix(prefix)
+	return t.scan(ctx, query, args, func(rows *sql.Rows) (func() error, error) {
+		var key []byte
+		err := rows.Scan(&key)
+		return func() error { return cb(key) }, err
+	})
+}
+
+// scan runs query and passes each row to read, which copies the row out and
+// returns the delivery to its caller. It takes a turn for each row but not for
+// the delivery, which may read again.
+func (t *Tx) scan(ctx context.Context, query string, args []any, read func(rows *sql.Rows) (func() error, error)) error {
 	// Require an open SQLite transaction before scanning its keys.
 	q, err := t.queryer(ctx)
 	if err != nil {
 		return err
 	}
 
-	// Select the SQLite scan query and bounds for the requested prefix.
-	var query string
-	var args []any
-	if len(prefix) == 0 {
-		query = t.queries.scanAll
-	} else if upperBound, ok := kvtx.PrefixSuccessor(prefix); ok {
-		query = t.queries.scanPrefix
-		args = []any{prefix, upperBound}
-	} else {
-		query = t.queries.scanPrefixUnbounded
-		args = []any{prefix}
-	}
-
-	// Open SQLite scan rows and close them when scanning ends, taking a turn
-	// for each row but not for the callback, which may read again.
+	// Open SQLite scan rows and close them in a turn when scanning ends.
 	if err := t.turns.enter(ctx); err != nil {
 		return err
 	}
@@ -305,18 +313,18 @@ func (t *Tx) ScanPrefix(ctx context.Context, prefix []byte, cb func(key, value [
 		t.turns.leave()
 	}()
 
-	// Deliver each SQLite key and value to the scan callback.
+	// Copy out each SQLite row in a turn, then deliver it outside the turn.
 	for {
 		if !rows.Next() {
 			return rows.Err()
 		}
-		var key, value []byte
-		if err := rows.Scan(&key, &value); err != nil {
+		deliver, err := read(rows)
+		if err != nil {
 			return err
 		}
 		t.turns.leave()
 		inTurn = false
-		if err := cb(key, value); err != nil {
+		if err := deliver(); err != nil {
 			return err
 		}
 		if err := t.turns.enter(ctx); err != nil {
@@ -324,13 +332,6 @@ func (t *Tx) ScanPrefix(ctx context.Context, prefix []byte, cb func(key, value [
 		}
 		inTurn = true
 	}
-}
-
-// ScanPrefixKeys iterates over keys with a prefix.
-func (t *Tx) ScanPrefixKeys(ctx context.Context, prefix []byte, cb func(key []byte) error) error {
-	return t.ScanPrefix(ctx, prefix, func(key, value []byte) error {
-		return cb(key)
-	})
 }
 
 // Iterate returns an iterator with a given key prefix.

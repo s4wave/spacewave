@@ -242,21 +242,27 @@ func (t *TXCache) Delete(ctx context.Context, key []byte) error {
 
 // ScanPrefix iterates over keys with a prefix.
 //
-// To enforce ordering, it builds a set in memory, sorts, then operates.
+// To enforce ordering, it builds a set in memory, sorts, then operates. The
+// scan sees the pending changes as they were when it began, and the callback
+// may change them.
 func (t *TXCache) ScanPrefix(ctx context.Context, prefix []byte, cb func(key, value []byte) error) error {
-	if t.sortScan {
-		return t.scanPrefixSorted(ctx, prefix, cb)
-	}
-	return t.scanPrefixUnsorted(ctx, prefix, cb)
+	return t.scanPrefix(ctx, prefix, false, cb)
 }
 
-// ScanPrefixKeys iterates over keys with a prefix.
-//
-// To enforce ordering, it builds a set in memory, sorts, then operates.
+// ScanPrefixKeys iterates over keys with a prefix, as ScanPrefix does, and
+// loads no values.
 func (t *TXCache) ScanPrefixKeys(ctx context.Context, prefix []byte, cb func(key []byte) error) error {
-	return t.ScanPrefix(ctx, prefix, func(key, value []byte) error {
+	return t.scanPrefix(ctx, prefix, true, func(key, _ []byte) error {
 		return cb(key)
 	})
+}
+
+// scanPrefix scans in the cache's order.
+func (t *TXCache) scanPrefix(ctx context.Context, prefix []byte, keysOnly bool, cb func(key, value []byte) error) error {
+	if t.sortScan {
+		return t.scanPrefixSorted(ctx, prefix, keysOnly, cb)
+	}
+	return t.scanPrefixUnsorted(ctx, prefix, keysOnly, cb)
 }
 
 // Iterate returns an iterator with a given key prefix.

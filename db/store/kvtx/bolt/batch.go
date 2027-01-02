@@ -5,7 +5,9 @@ package store_kvtx_bolt
 import (
 	"bytes"
 	"context"
+	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -134,68 +136,71 @@ func (b *BatchStore) Execute(ctx context.Context) error {
 	return nil
 }
 
-// batchWrite is one buffered write operation. A nil value deletes the key.
-type batchWrite struct {
-	key   []byte
-	value []byte
-}
-
 // batchTx is a virtual write transaction within a batch.
 type batchTx struct {
 	batch  *BatchStore
 	bucket []byte
 	done   bool
-	// writes buffers this transaction's operations in order. They are
-	// applied to the shared BoltDB write tx at Commit, so an abandoned
-	// or discarded transaction never touches shared state and never
-	// blocks other transactions or a flush.
-	writes []batchWrite
+	// writes holds this transaction's last write to each key. A nil value
+	// deletes the key. They are applied to the shared BoltDB write tx at
+	// Commit, so an abandoned or discarded transaction never touches shared
+	// state and never blocks other transactions or a flush.
+	writes map[string][]byte
 }
 
-// finalState returns this transaction's last operation per key.
-func (t *batchTx) finalState() map[string]batchWrite {
-	m := make(map[string]batchWrite, len(t.writes))
-	for _, w := range t.writes {
-		m[string(w.key)] = w
+// write buffers the last write to key. A nil value deletes the key.
+func (t *batchTx) write(key, value []byte) error {
+	// Refuse a write no commit would apply.
+	if len(key) == 0 {
+		return kvtx.ErrEmptyKey
 	}
-	return m
+	if t.done {
+		return kvtx.ErrDiscarded
+	}
+
+	// Replace the key's buffered write.
+	if t.writes == nil {
+		t.writes = make(map[string][]byte)
+	}
+	t.writes[string(key)] = value
+	return nil
 }
 
-// lastWrite returns this transaction's last buffered write to key.
-func (t *batchTx) lastWrite(key []byte) (batchWrite, bool) {
-	for _, w := range slices.Backward(t.writes) {
-		if bytes.Equal(w.key, key) {
-			return w, true
-		}
+// view runs fn on the stored bucket under the batch mutex. The bucket is nil
+// before its first write.
+//
+// A flush ends the shared write transaction while this transaction is open.
+// The batch's writes are then committed, so view reads them from a Bolt read
+// transaction rather than finding an empty store.
+func (t *batchTx) view(fn func(bkt *bdb.Bucket) error) error {
+	// Read the shared write transaction, which holds the unflushed commits.
+	t.batch.mu.Lock()
+	defer t.batch.mu.Unlock()
+	if tx := t.batch.writeTx; tx != nil {
+		return fn(tx.Bucket(t.bucket))
 	}
-	return batchWrite{}, false
-}
 
-// cloneBytes returns a copy of the byte slice.
-func cloneBytes(b []byte) []byte {
-	if b == nil {
-		return nil
+	// Read the flushed file unless the store failed.
+	if err := t.batch.store.flusher.Failed(); err != nil {
+		return err
 	}
-	return slices.Clone(b)
+	return t.batch.store.db.View(func(tx *bdb.Tx) error {
+		return fn(tx.Bucket(t.bucket))
+	})
 }
 
 // Set sets the value of a key.
 func (t *batchTx) Set(ctx context.Context, key, value []byte) error {
-	if len(key) == 0 {
-		return kvtx.ErrEmptyKey
+	if err := t.write(key, append([]byte{}, value...)); err != nil {
+		return err
 	}
 	t.batch.stats.Writes.Add(1)
-	t.writes = append(t.writes, batchWrite{key: cloneBytes(key), value: cloneBytes(value)})
 	return nil
 }
 
 // Delete deletes a key.
 func (t *batchTx) Delete(ctx context.Context, key []byte) error {
-	if len(key) == 0 {
-		return kvtx.ErrEmptyKey
-	}
-	t.writes = append(t.writes, batchWrite{key: cloneBytes(key), value: nil})
-	return nil
+	return t.write(key, nil)
 }
 
 // Get returns values for the key, including this transaction's buffered
@@ -205,30 +210,19 @@ func (t *batchTx) Get(ctx context.Context, key []byte) ([]byte, bool, error) {
 	if len(key) == 0 {
 		return nil, false, kvtx.ErrEmptyKey
 	}
-	if w, ok := t.lastWrite(key); ok {
-		if w.value == nil {
-			return nil, false, nil
+	if value, ok := t.writes[string(key)]; ok {
+		return slices.Clone(value), value != nil, nil
+	}
+
+	// Copy the stored value, which is only valid inside the view.
+	var value []byte
+	err := t.view(func(bkt *bdb.Bucket) error {
+		if bkt != nil {
+			value = slices.Clone(bkt.Get(key))
 		}
-		return slices.Clone(w.value), true, nil
-	}
-
-	// Read the remaining key from the shared Bolt transaction under the batch mutex.
-	t.batch.mu.Lock()
-	defer t.batch.mu.Unlock()
-	if t.batch.writeTx == nil {
-		return nil, false, nil
-	}
-	bkt := t.batch.writeTx.Bucket(t.bucket)
-	if bkt == nil {
-		return nil, false, nil
-	}
-	value := bkt.Get(key)
-	if value == nil {
-		return nil, false, nil
-	}
-
-	// Value is only valid during tx, clone it.
-	return slices.Clone(value), true, nil
+		return nil
+	})
+	return value, value != nil, err
 }
 
 // Exists checks if a key exists, including this transaction's buffered
@@ -241,30 +235,29 @@ func (t *batchTx) Exists(ctx context.Context, key []byte) (bool, error) {
 // Size returns the number of keys in the store, including this
 // transaction's buffered writes.
 func (t *batchTx) Size(ctx context.Context) (uint64, error) {
-	// Collect this transaction's last write for each key.
-	final := t.finalState()
-
-	// Count the stored keys this transaction keeps. Bucket statistics miss
-	// keys written earlier in the shared Bolt transaction, so walk the keys.
-	t.batch.mu.Lock()
-	defer t.batch.mu.Unlock()
+	// Count the stored keys this transaction does not write. Bucket statistics
+	// miss keys written earlier in the shared Bolt transaction, so walk the
+	// keys.
 	var size uint64
-	if t.batch.writeTx != nil {
-		if bkt := t.batch.writeTx.Bucket(t.bucket); bkt != nil {
-			c := bkt.Cursor()
-			for k, _ := c.First(); k != nil; k, _ = c.Next() {
-				w, ok := final[string(k)]
-				if !ok || w.value != nil {
-					size++
-				}
-				delete(final, string(k))
+	err := t.view(func(bkt *bdb.Bucket) error {
+		if bkt == nil {
+			return nil
+		}
+		c := bkt.Cursor()
+		for k, _ := c.First(); k != nil; k, _ = c.Next() {
+			if _, ok := t.writes[string(k)]; !ok {
+				size++
 			}
 		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
 	}
 
-	// Count buffered insertions of keys absent from the stored bucket.
-	for _, w := range final {
-		if w.value != nil {
+	// Count the keys this transaction sets.
+	for _, value := range t.writes {
+		if value != nil {
 			size++
 		}
 	}
@@ -272,47 +265,37 @@ func (t *batchTx) Size(ctx context.Context) (uint64, error) {
 }
 
 // mergedEntries returns the merged view of the bolt bucket and this
-// transaction's buffered writes for the prefix, sorted by key.
-func (t *batchTx) mergedEntries(prefix []byte) ([]kvEntry, error) {
-	// Collect buffered writes for the merged prefix view.
-	final := t.finalState()
-
-	// Merge the Bolt bucket with buffered overrides while holding the batch mutex.
-	t.batch.mu.Lock()
+// transaction's buffered writes for the prefix, sorted by key. Without values
+// it leaves the stored values uncopied.
+func (t *batchTx) mergedEntries(prefix []byte, values bool) ([]kvEntry, error) {
+	// Copy the stored entries this transaction does not write, reading only
+	// the prefix's range.
 	var entries []kvEntry
-	if t.batch.writeTx != nil {
-		bkt := t.batch.writeTx.Bucket(t.bucket)
-		if bkt != nil {
-			err := bkt.ForEach(func(k, v []byte) error {
-				if len(prefix) != 0 && !bytes.HasPrefix(k, prefix) {
-					return nil
-				}
-				if w, ok := final[string(k)]; ok {
-					delete(final, string(k))
-					if w.value == nil {
-						return nil
-					}
-					entries = append(entries, kvEntry{key: slices.Clone(k), value: slices.Clone(w.value)})
-					return nil
-				}
-				entries = append(entries, kvEntry{key: slices.Clone(k), value: slices.Clone(v)})
-				return nil
-			})
-			if err != nil {
-				t.batch.mu.Unlock()
-				return nil, err
+	err := t.view(func(bkt *bdb.Bucket) error {
+		if bkt == nil {
+			return nil
+		}
+		c := bkt.Cursor()
+		for k, v := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, v = c.Next() {
+			if _, ok := t.writes[string(k)]; ok {
+				continue
 			}
+			entry := kvEntry{key: slices.Clone(k)}
+			if values {
+				entry.value = slices.Clone(v)
+			}
+			entries = append(entries, entry)
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	t.batch.mu.Unlock()
 
-	// Include buffered insertions and sort the merged prefix entries.
-	for _, w := range final {
-		if len(prefix) != 0 && !bytes.HasPrefix(w.key, prefix) {
-			continue
-		}
-		if w.value != nil {
-			entries = append(entries, kvEntry(w))
+	// Include the keys this transaction sets, then sort the merged entries.
+	for key, value := range t.writes {
+		if value != nil && strings.HasPrefix(key, string(prefix)) {
+			entries = append(entries, kvEntry{key: []byte(key), value: value})
 		}
 	}
 	slices.SortFunc(entries, func(a, b kvEntry) int {
@@ -323,10 +306,13 @@ func (t *batchTx) mergedEntries(prefix []byte) ([]kvEntry, error) {
 
 // ScanPrefix iterates over keys with a prefix.
 func (t *batchTx) ScanPrefix(ctx context.Context, prefix []byte, cb func(key, value []byte) error) error {
-	entries, err := t.mergedEntries(prefix)
+	// Collect the merged view, so the callback runs outside the batch mutex.
+	entries, err := t.mergedEntries(prefix, true)
 	if err != nil {
 		return err
 	}
+
+	// Deliver each entry in key order.
 	for _, e := range entries {
 		if err := cb(e.key, e.value); err != nil {
 			return err
@@ -337,15 +323,26 @@ func (t *batchTx) ScanPrefix(ctx context.Context, prefix []byte, cb func(key, va
 
 // ScanPrefixKeys iterates over keys only with a prefix.
 func (t *batchTx) ScanPrefixKeys(ctx context.Context, prefix []byte, cb func(key []byte) error) error {
-	return t.ScanPrefix(ctx, prefix, func(key, _ []byte) error {
-		return cb(key)
-	})
+	// Collect the merged keys, so the callback runs outside the batch mutex.
+	entries, err := t.mergedEntries(prefix, false)
+	if err != nil {
+		return err
+	}
+
+	// Deliver each key in order.
+	for _, e := range entries {
+		if err := cb(e.key); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Iterate returns an iterator over the merged view of the bolt bucket
 // and this transaction's buffered writes.
 func (t *batchTx) Iterate(ctx context.Context, prefix []byte, sort, reverse bool) kvtx.Iterator {
-	entries, err := t.mergedEntries(prefix)
+	// Collect the merged view, in iteration order.
+	entries, err := t.mergedEntries(prefix, true)
 	if err != nil {
 		return kvtx.NewErrIterator(err)
 	}
@@ -359,11 +356,11 @@ func (t *batchTx) Iterate(ctx context.Context, prefix []byte, sort, reverse bool
 // to the shared BoltDB write tx. If the batch is full, the underlying
 // BoltDB tx is committed. Otherwise, a periodic flush goroutine ensures
 // the batch is committed within flushInterval even if no more writes
-// arrive.
+// arrive. It returns kvtx.ErrDiscarded after Commit or Discard.
 func (t *batchTx) Commit(ctx context.Context) error {
 	// Finish this batch transaction at most once.
 	if t.done {
-		return nil
+		return kvtx.ErrDiscarded
 	}
 	t.done = true
 
@@ -380,19 +377,21 @@ func (t *batchTx) Commit(ctx context.Context) error {
 		b.pending = 0
 	}
 
-	// Apply this transaction's buffered writes to the shared Bolt bucket.
+	// Apply this transaction's buffered writes to the shared Bolt bucket, in
+	// key order so neighboring keys share Bolt's page lookups.
 	bkt, err := b.writeTx.CreateBucketIfNotExists(t.bucket)
 	if err != nil {
 		return err
 	}
-	for _, w := range t.writes {
-		if w.value == nil {
-			if err := bkt.Delete(w.key); err != nil {
+	for _, key := range slices.Sorted(maps.Keys(t.writes)) {
+		value := t.writes[key]
+		if value == nil {
+			if err := bkt.Delete([]byte(key)); err != nil {
 				return err
 			}
 			continue
 		}
-		if err := bkt.Put(w.key, w.value); err != nil {
+		if err := bkt.Put([]byte(key), value); err != nil {
 			return err
 		}
 	}

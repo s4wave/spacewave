@@ -145,29 +145,36 @@ func (t *Tx) Delete(ctx context.Context, key []byte) error {
 // Can return an error to indicate tx failure.
 // Will return error if called after Discard().
 func (t *Tx) Commit(ctx context.Context) error {
-	var err error
-	if t.commitOnce.CompareAndSwap(false, true) {
-		// execute the command
-		if t.write {
-			defer t.s.writeMtx.Unlock()
-			wc := t.ops.writeConn
-			if wc != nil {
-				_, err = wc.Do("EXEC")
-				_ = wc.Close()
-			}
-			t.cache = nil
-		}
-		_ = t.ops.conn.Close()
+	// Finish the transaction once, releasing its connections and writer turn.
+	if !t.commitOnce.CompareAndSwap(false, true) {
+		return kvtx.ErrDiscarded
 	}
+	defer t.ops.conn.Close()
+	if !t.write {
+		return nil
+	}
+	defer t.s.writeMtx.Unlock()
+	t.cache = nil
+
+	// Execute the queued writes, if there are any.
+	wc := t.ops.writeConn
+	if wc == nil {
+		return nil
+	}
+	_, err := wc.Do("EXEC")
+	_ = wc.Close()
 	return err
 }
 
-// Exists checks if a key exists.
+// Exists checks if a key exists, including this transaction's own writes.
 func (t *Tx) Exists(ctx context.Context, key []byte) (bool, error) {
 	if len(key) == 0 {
 		return false, kvtx.ErrEmptyKey
 	}
-	return redis.Bool(t.ops.conn.Do("EXISTS", key))
+	if t.write && t.cache != nil {
+		return t.cache.Exists(ctx, key)
+	}
+	return (&t.ops).Exists(ctx, key)
 }
 
 // Discard cancels the transaction.

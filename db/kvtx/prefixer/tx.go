@@ -94,9 +94,15 @@ func (t *tx) AtCommit(ctx context.Context, fn func(ctx context.Context, tx kvtx.
 	})
 }
 
-// Size returns the number of keys in the tree.
+// Size returns the number of keys with the prefix. It reads each of them, not
+// the rest of the underlying store.
 func (t *tx) Size(ctx context.Context) (uint64, error) {
-	return t.lower.Size(ctx)
+	var size uint64
+	err := t.lower.ScanPrefixKeys(ctx, t.prefix, func([]byte) error {
+		size++
+		return nil
+	})
+	return size, err
 }
 
 // Set sets the value of a key.

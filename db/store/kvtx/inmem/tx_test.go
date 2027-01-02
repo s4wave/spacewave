@@ -2,6 +2,7 @@ package store_kvtx_inmem
 
 import (
 	"context"
+	"strconv"
 	"testing"
 )
 
@@ -88,5 +89,85 @@ func TestTxSizeCountsVisibleKeys(t *testing.T) {
 	}
 	if size != 0 {
 		t.Fatalf("committed size = %d, want 0", size)
+	}
+}
+
+// TestTxDeleteKeepsKey checks that a caller may reuse its key buffer after
+// Delete. The staged deletion must still remove the key it was given.
+func TestTxDeleteKeepsKey(t *testing.T) {
+	// Commit two keys.
+	ctx := t.Context()
+	store := NewStore()
+	seed, err := store.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer seed.Discard()
+	for _, key := range []string{"a", "b"} {
+		if err := seed.Set(ctx, []byte(key), []byte("value")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := seed.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Delete the first key, then reuse the buffer for the second's name.
+	tx, err := store.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	buf := []byte("a")
+	if err := tx.Delete(ctx, buf); err != nil {
+		t.Fatal(err)
+	}
+	buf[0] = 'b'
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Only the deleted key is gone.
+	rtx, err := store.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rtx.Discard()
+	for key, want := range map[string]bool{"a": false, "b": true} {
+		if found, err := rtx.Exists(ctx, []byte(key)); err != nil || found != want {
+			t.Fatalf("Exists(%s) = %v, %v, want %v", key, found, err, want)
+		}
+	}
+}
+
+// BenchmarkTxScanStagedPrefix scans an empty prefix below n staged keys. The
+// cost must not grow with n.
+func BenchmarkTxScanStagedPrefix(b *testing.B) {
+	for _, n := range []int{1000, 10000} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			// Stage n keys past the prefix.
+			ctx := b.Context()
+			tx, err := NewStore().NewTransaction(ctx, true)
+			if err != nil {
+				b.Fatal(err)
+			}
+			defer tx.Discard()
+			for i := range n {
+				if err := tx.Set(ctx, strconv.AppendInt([]byte("z/"), int64(i), 10), nil); err != nil {
+					b.Fatal(err)
+				}
+			}
+
+			// Scan the prefix.
+			for b.Loop() {
+				err := tx.ScanPrefixKeys(ctx, []byte("a/"), func(key []byte) error {
+					b.Fatalf("scan found %q", key)
+					return nil
+				})
+				if err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }

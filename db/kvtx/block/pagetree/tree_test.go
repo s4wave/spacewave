@@ -158,6 +158,17 @@ func (tt *testTree) read() *Tx {
 	return tx
 }
 
+// write opens a write transaction on the stored Root.
+func (tt *testTree) write() *Tx {
+	tt.tb.Helper()
+	_, cursor := block.NewTransaction(tt.store, nil, tt.ref, nil)
+	tx, err := NewTx(context.Background(), cursor, nil, true, nil)
+	if err != nil {
+		tt.tb.Fatal(err)
+	}
+	return tx
+}
+
 // set stores value at each key in one transaction.
 func (tt *testTree) set(keys [][]byte, value []byte) {
 	tt.tb.Helper()

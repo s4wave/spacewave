@@ -203,16 +203,25 @@ func (h *FibbonaciHeap) Flush(ctx context.Context) (rerr error) {
 		return nil
 	}
 
-	// fast delete: drop the entire entry store & re-write root
+	// List the entries before deleting any, since a store's scan may skip keys
+	// when the transaction changes underneath it.
+	var keys [][]byte
 	err = tx.tx.ScanPrefixKeys(ctx, entryPrefix, func(key []byte) error {
-		return tx.tx.Delete(ctx, key)
+		keys = append(keys, bytes.Clone(key))
+		return nil
 	})
-	if err == nil {
-		tx.root.Min = nil
-		tx.root.MinPriority = 0
-		tx.root.Size = 0
+	if err != nil {
+		return err
 	}
-	return err
+
+	// Drop the entire entry store, then empty the root that finish writes.
+	for _, key := range keys {
+		if err := tx.tx.Delete(ctx, key); err != nil {
+			return err
+		}
+	}
+	tx.root.Reset()
+	return nil
 }
 
 // Delete deletes an element from the heap.
@@ -348,10 +357,10 @@ func (h *FibbonaciHeap) dequeueMinEntry(ctx context.Context, tx *tx) (*Entry, []
 	}
 
 	// Prepare degree-indexed trees and the root traversal for consolidation.
-	treeSlice := make([]*Entry, 0, tx.root.Size)
-	treeSliceKeys := make([][]byte, 0, tx.root.Size)
-	toVisit := make([]*Entry, 0, tx.root.Size)
-	toVisitKeys := make([][]byte, 0, tx.root.Size)
+	var treeSlice []*Entry
+	var treeSliceKeys [][]byte
+	var toVisit []*Entry
+	var toVisitKeys [][]byte
 
 	// Iterate over root node
 	currKey := nmink
@@ -377,20 +386,10 @@ func (h *FibbonaciHeap) dequeueMinEntry(ctx context.Context, tx *tx) (*Entry, []
 
 		for {
 			// ensure that treeSlice and treeSliceKeys are at least curr.Degree+1 length.
-			if deg := int(curr.Degree); len(treeSlice) <= deg {
-				if cap(treeSlice) <= deg {
-					nts := make([]*Entry, deg+1)
-					copy(nts, treeSlice)
-					treeSlice = nts
-					ntsk := make([][]byte, deg+1)
-					copy(ntsk, treeSliceKeys)
-					treeSliceKeys = ntsk
-				} else {
-					treeSlice = treeSlice[:deg+1]
-					treeSliceKeys = treeSliceKeys[:deg+1]
-				}
+			for len(treeSlice) <= int(curr.Degree) {
+				treeSlice = append(treeSlice, nil)
+				treeSliceKeys = append(treeSliceKeys, nil)
 			}
-
 			if treeSlice[curr.Degree] == nil {
 				treeSlice[curr.Degree] = curr
 				treeSliceKeys[curr.Degree] = currKey
@@ -479,7 +478,7 @@ func (h *FibbonaciHeap) dequeueMinEntry(ctx context.Context, tx *tx) (*Entry, []
 // dequeueKeyByID dequeues a key by ID.
 func (h *FibbonaciHeap) dequeueKeyByID(ctx context.Context, tx *tx, key []byte, entry *Entry) error {
 	// set the priority to -inf
-	if err := h.decreaseEntry(ctx, tx, key, entry, -math.MaxFloat64); err != nil {
+	if err := h.decreaseEntry(ctx, tx, key, entry, math.Inf(-1)); err != nil {
 		return err
 	}
 

@@ -8,16 +8,29 @@ import (
 	"github.com/tidwall/btree"
 )
 
-// scanPrefixSorted implements ScanPrefix sorted.
-func (t *TXCache) scanPrefixSorted(ctx context.Context, prefix []byte, cb func(key, value []byte) error) error {
-	// Collect underlying prefix values that the transaction cache leaves visible.
-	type scanVal struct {
-		key   []byte
-		value []byte
+// scanItem is one key a scan delivers, with its value unless the scan reads
+// keys alone.
+type scanItem struct {
+	key, value []byte
+}
+
+// scanUnderlying scans the underlying store's keys with the prefix, with nil
+// values when keysOnly is set. cb must not retain the key or value.
+func (t *TXCache) scanUnderlying(ctx context.Context, prefix []byte, keysOnly bool, cb func(key, value []byte) error) error {
+	if !keysOnly {
+		return t.underlying.ScanPrefix(ctx, prefix, cb)
 	}
+	return t.underlying.ScanPrefixKeys(ctx, prefix, func(key []byte) error {
+		return cb(key, nil)
+	})
+}
+
+// scanPrefixSorted implements ScanPrefix sorted.
+func (t *TXCache) scanPrefixSorted(ctx context.Context, prefix []byte, keysOnly bool, cb func(key, value []byte) error) error {
+	// Collect underlying prefix values that the transaction cache leaves visible.
 	var search cacheItem
-	var vals []scanVal
-	err := t.underlying.ScanPrefix(ctx, prefix, func(key, value []byte) error {
+	var vals []scanItem
+	err := t.scanUnderlying(ctx, prefix, keysOnly, func(key, value []byte) error {
 		// Exclude underlying keys deleted or replaced by pending cache changes.
 		search.key = key
 		if _, removed := t.remove.Get(&search); removed {
@@ -28,7 +41,7 @@ func (t *TXCache) scanPrefixSorted(ctx context.Context, prefix []byte, cb func(k
 		}
 
 		// Retain copies of the visible underlying key and value for sorted delivery.
-		vals = append(vals, scanVal{
+		vals = append(vals, scanItem{
 			key:   bytes.Clone(key),
 			value: bytes.Clone(value),
 		})
@@ -38,58 +51,49 @@ func (t *TXCache) scanPrefixSorted(ctx context.Context, prefix []byte, cb func(k
 		return err
 	}
 
-	// Collect pending cache values within the requested prefix.
+	// Collect pending cache values within the requested prefix. A pending key
+	// is never also removed.
 	t.set.Ascend(&cacheItem{key: prefix}, func(item *cacheItem) bool {
-		// Stop at the end of the prefix and skip pending tombstones.
 		if !bytes.HasPrefix(item.key, prefix) {
 			return false
 		}
-		if _, removed := t.remove.Get(item); removed {
-			return true
-		}
-
-		// Retain the visible pending key and value for sorted delivery.
-		vals = append(vals, scanVal{
-			key:   item.key,
-			value: item.val,
-		})
+		vals = append(vals, scanItem{key: item.key, value: item.val})
 		return true
 	})
 
-	// Deliver the combined transaction values in key order.
-	slices.SortFunc(vals, func(a, b scanVal) int {
+	// Deliver the combined transaction values in key order, dropping each from
+	// the buffer once delivered.
+	slices.SortFunc(vals, func(a, b scanItem) int {
 		return bytes.Compare(a.key, b.key)
 	})
 	for i, val := range vals {
-		// Deliver this transaction value to the prefix callback.
 		if err := cb(val.key, val.value); err != nil {
 			return err
 		}
-
-		// Release this delivered value from the sorted scan buffer.
-		// release memory
-		vals[i] = scanVal{}
+		vals[i] = scanItem{}
 	}
 	return nil
 }
 
 // scanPrefixUnsorted implements ScanPrefix unsorted.
-func (t *TXCache) scanPrefixUnsorted(ctx context.Context, prefix []byte, cb func(key, value []byte) error) error {
-	// Capture the pending transaction trees and track emitted cache keys.
+func (t *TXCache) scanPrefixUnsorted(ctx context.Context, prefix []byte, keysOnly bool, cb func(key, value []byte) error) error {
+	// Snapshot the pending changes, so the callback may write to the cache.
+	// Writing to the live trees inside Ascend would deadlock on their lock.
 	t.mtx.RLock()
-	snapRemove := t.remove
-	snapSet := t.set
+	snapRemove := t.remove.Copy()
+	snapSet := t.set.Copy()
 	t.mtx.RUnlock()
-	seen := btree.NewBTreeG[*cacheItem](func(a, b *cacheItem) bool { return a.Less(b) })
 
-	// Deliver underlying prefix keys with pending deletes and writes applied.
-	err := t.underlying.ScanPrefix(ctx, prefix, func(key, value []byte) error {
+	// Deliver underlying prefix keys with pending deletes and writes applied,
+	// keeping the pending keys delivered.
+	seen := btree.NewBTreeG(cacheItemLess)
+	err := t.scanUnderlying(ctx, prefix, keysOnly, func(key, value []byte) error {
 		searchItem := &cacheItem{key: key}
 		if _, removed := snapRemove.Get(searchItem); removed {
 			return nil
 		}
 		if item, overridden := snapSet.Get(searchItem); overridden {
-			seen.Set(&cacheItem{key: key})
+			seen.Set(item)
 			return cb(key, item.val)
 		}
 		return cb(key, value)
@@ -98,25 +102,17 @@ func (t *TXCache) scanPrefixUnsorted(ctx context.Context, prefix []byte, cb func
 		return err
 	}
 
-	// Deliver pending prefix keys absent from the underlying scan.
+	// Deliver pending prefix keys absent from the underlying scan. A pending
+	// key is never also removed.
 	snapSet.Ascend(&cacheItem{key: prefix}, func(item *cacheItem) bool {
-		// Skip keys outside the prefix, deleted keys, and already emitted keys.
 		if !bytes.HasPrefix(item.key, prefix) {
 			return false
 		}
-		searchItem := &cacheItem{key: item.key}
-		if _, ok := snapRemove.Get(searchItem); ok {
+		if _, ok := seen.Get(item); ok {
 			return true
 		}
-		if _, ok := seen.Get(searchItem); ok {
-			return true
-		}
-
-		// Deliver this pending cache value and stop if the callback fails.
-		if err = cb(item.key, item.val); err != nil {
-			return false
-		}
-		return true
+		err = cb(item.key, item.val)
+		return err == nil
 	})
 	return err
 }

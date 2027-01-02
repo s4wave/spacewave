@@ -35,7 +35,7 @@ func BenchmarkTXCacheScanPrefixSorted(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			count := 0
-			err := cache.scanPrefixSorted(ctx, []byte("pfx/"), func(key, value []byte) error {
+			err := cache.scanPrefixSorted(ctx, []byte("pfx/"), false, func(key, value []byte) error {
 				count++
 				return nil
 			})
@@ -60,7 +60,7 @@ func BenchmarkTXCacheScanPrefixSorted(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			count := 0
-			err := cache.scanPrefixSorted(ctx, []byte("pfx/"), func(key, value []byte) error {
+			err := cache.scanPrefixSorted(ctx, []byte("pfx/"), false, func(key, value []byte) error {
 				count++
 				return nil
 			})

@@ -155,7 +155,7 @@ func (m *mergeIterator) Seek(k []byte) error {
 	}
 
 	// Seek the held writes to the same key, the prefix standing for nil.
-	if k == nil {
+	if len(k) == 0 {
 		k = m.prefix
 	}
 	m.started = true

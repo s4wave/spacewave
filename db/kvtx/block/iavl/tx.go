@@ -81,21 +81,25 @@ func (t *Tx) GetCursor() *block.Cursor {
 
 // Commit commits the transaction to storage.
 // Can return an error to indicate tx failure.
-func (t *Tx) Commit(ctx context.Context) (cerr error) {
-	if t.commitOnce.CompareAndSwap(false, true) {
-		if t.write && t.tx != nil {
-			br, _, err := t.tx.Write(ctx, true)
-			if err != nil {
-				cerr = err
-			} else {
-				t.t.setRootRef(br)
-			}
-		}
-		if t.rel != nil {
-			t.rel()
-		}
+func (t *Tx) Commit(ctx context.Context) error {
+	// Finish the transaction once, releasing the tree after.
+	if !t.commitOnce.CompareAndSwap(false, true) {
+		return kvtx.ErrDiscarded
 	}
-	return
+	if t.rel != nil {
+		defer t.rel()
+	}
+
+	// Write the changed blocks and publish the new root.
+	if !t.write || t.tx == nil {
+		return nil
+	}
+	br, _, err := t.tx.Write(ctx, true)
+	if err != nil {
+		return err
+	}
+	t.t.setRootRef(br)
+	return nil
 }
 
 // Discard cancels the transaction.
@@ -455,9 +459,10 @@ func (t *Tx) setFromRoot(ctx context.Context, key []byte, valueCursor *block.Cur
 		nextRoot = &Node{}
 	}
 
-	// Insert the value and retain the resulting root.
+	// Insert the value and retain the resulting root. The nodes keep the key,
+	// so give them a copy the caller cannot change.
 	var changed bool
-	nextRoot, bcs, changed, err := t.setFromNode(ctx, bcs, nextRoot, key, valueCursor, isBlob)
+	nextRoot, bcs, changed, err := t.setFromNode(ctx, bcs, nextRoot, bytes.Clone(key), valueCursor, isBlob)
 	if !changed || err != nil {
 		return err
 	}

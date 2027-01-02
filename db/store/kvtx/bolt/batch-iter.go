@@ -4,6 +4,7 @@ package store_kvtx_bolt
 
 import (
 	"bytes"
+	"slices"
 
 	"github.com/s4wave/spacewave/db/kvtx"
 )
@@ -14,15 +15,17 @@ type kvEntry struct {
 	value []byte
 }
 
-// sliceIterator iterates over a materialized, sorted set of entries.
+// sliceIterator iterates over a materialized set of entries in iteration
+// order.
 type sliceIterator struct {
+	// entries are sorted by key, descending when reverse is set.
 	entries []kvEntry
 	reverse bool
 	idx     int
 }
 
-// newSliceIterator constructs an iterator over the entries. The entries
-// must already be sorted forward. Reverse iteration walks them backwards.
+// newSliceIterator constructs an iterator over the entries, which must be
+// sorted by key, descending when reverse is set.
 func newSliceIterator(entries []kvEntry, reverse bool) *sliceIterator {
 	return &sliceIterator{entries: entries, reverse: reverse, idx: -1}
 }
@@ -61,18 +64,8 @@ func (i *sliceIterator) ValueCopy(bt []byte) ([]byte, error) {
 
 // Next advances to the next entry and returns Valid.
 func (i *sliceIterator) Next() bool {
-	if !i.Valid() && i.idx != -1 {
-		return false
-	}
-	i.idx++
-	if !i.Valid() && i.idx == 0 && len(i.entries) != 0 {
-		// First Next from a fresh iterator starts at the beginning
-		// (forward) or end (reverse).
-		if i.reverse {
-			i.idx = len(i.entries) - 1
-		} else {
-			i.idx = 0
-		}
+	if i.idx < len(i.entries) {
+		i.idx++
 	}
 	return i.Valid()
 }
@@ -80,39 +73,19 @@ func (i *sliceIterator) Next() bool {
 // Seek moves the iterator to the first key >= k, or <= k in reverse mode.
 // Pass nil to seek to the beginning (or end if reversed).
 func (i *sliceIterator) Seek(k []byte) error {
-	// Resolve empty entry sets and boundary seeks before searching for a key.
-	if len(i.entries) == 0 {
-		i.idx = -1
-		return nil
-	}
+	// Both orders begin at the first entry.
 	if len(k) == 0 {
-		if i.reverse {
-			i.idx = len(i.entries) - 1
-		} else {
-			i.idx = 0
-		}
+		i.idx = 0
 		return nil
 	}
 
-	// Search the sorted entries for the requested directional key boundary.
-	lo, hi := 0, len(i.entries)
-	for lo < hi {
-		mid := int(uint(lo+hi) >> 1)
-		cmp := stringCompare(i.entries[mid].key, k)
-		fwd := cmp >= 0
+	// Find the first entry at or past k in iteration order.
+	i.idx, _ = slices.BinarySearchFunc(i.entries, k, func(e kvEntry, k []byte) int {
 		if i.reverse {
-			fwd = cmp <= 0
+			return bytes.Compare(k, e.key)
 		}
-		if fwd {
-			hi = mid
-		} else {
-			lo = mid + 1
-		}
-	}
-	i.idx = lo
-	if i.reverse && i.idx == len(i.entries) {
-		i.idx = len(i.entries) - 1
-	}
+		return bytes.Compare(e.key, k)
+	})
 	return nil
 }
 
@@ -121,9 +94,6 @@ func (i *sliceIterator) Close() {
 	i.idx = -1
 	i.entries = nil
 }
-
-// stringCompare compares two byte slices lexicographically.
-func stringCompare(a, b []byte) int { return bytes.Compare(a, b) }
 
 // _ is a type assertion.
 var _ kvtx.Iterator = (*sliceIterator)(nil)

@@ -197,8 +197,8 @@ func (t *tx) getParentChild(
 	return
 }
 
-// readState reloads the state from the db.
-// if the state does not exist, writes it.
+// readState reloads the state from the db. A heap never written has no state
+// and reads as empty. finish stores the state of a write.
 func (t *tx) readState(ctx context.Context) error {
 	d, dOk, err := t.tx.Get(ctx, fibRootKey)
 	if err != nil {
@@ -206,9 +206,8 @@ func (t *tx) readState(ctx context.Context) error {
 	}
 
 	if !dOk {
-		return t.writeState(ctx)
+		return nil
 	}
-
 	return t.root.UnmarshalVT(d)
 }
 
