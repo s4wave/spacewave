@@ -34,6 +34,8 @@ type Client struct {
 	// minBackoff, maxBackoff and maxAttempts bound the retries.
 	minBackoff, maxBackoff time.Duration
 	maxAttempts            int
+	// callTimeout is how long one attempt waits for an answer.
+	callTimeout time.Duration
 
 	// mtx guards folders and lookups.
 	mtx sync.Mutex

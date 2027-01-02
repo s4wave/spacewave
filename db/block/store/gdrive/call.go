@@ -21,6 +21,22 @@ const (
 	PacerBurst = 100
 )
 
+// errCallStalled ends an attempt Drive did not answer within the call timeout.
+var errCallStalled = errors.New("google drive did not answer in time")
+
+// callBody is an answer's body that ends its request's context on Close.
+type callBody struct {
+	io.ReadCloser
+	// cancel ends the request's context.
+	cancel context.CancelCauseFunc
+}
+
+// Close closes the body and ends the request.
+func (b *callBody) Close() error {
+	defer b.cancel(nil)
+	return b.ReadCloser.Close()
+}
+
 // pacers holds the pacer of each credential.
 var pacers sync.Map
 
@@ -38,8 +54,10 @@ func pacerFor(credential string) *rate.Limiter {
 }
 
 // send makes one paced attempt at req. It returns a success answer open, and
-// reads and closes an error answer into its typed error. upload marks an
-// upload, whose 403 may be the daily upload limit.
+// reads and closes an error answer into its typed error. An attempt without an
+// answer after the client's call timeout fails as a transport error, which the
+// caller retries. upload marks an upload, whose 403 may be the daily upload
+// limit.
 func (c *Client) send(ctx context.Context, upload bool, req *http.Request) (*http.Response, error) {
 	// Wait for the credential's pacer.
 	if err := c.pacer.Wait(ctx); err != nil {
@@ -56,13 +74,22 @@ func (c *Client) send(ctx context.Context, upload bool, req *http.Request) (*htt
 		}
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
-	resp, err := c.http.Do(req.WithContext(ctx))
+	reqCtx, cancel := context.WithCancelCause(ctx)
+	stalled := time.AfterFunc(c.callTimeout, func() { cancel(errCallStalled) })
+	resp, err := c.http.Do(req.WithContext(reqCtx))
+	stalled.Stop()
 	if err != nil {
 		if ctx.Err() != nil {
+			cancel(nil)
 			return nil, ctx.Err()
 		}
+		if errors.Is(context.Cause(reqCtx), errCallStalled) {
+			err = errCallStalled
+		}
+		cancel(nil)
 		return nil, &transportError{err: err}
 	}
+	resp.Body = &callBody{ReadCloser: resp.Body, cancel: cancel}
 
 	// Pass a success through and turn an error answer into its typed error.
 	if resp.StatusCode < 400 {

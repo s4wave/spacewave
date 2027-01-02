@@ -43,6 +43,10 @@ const (
 	DefaultMaxBackoff = 32 * time.Second
 	// DefaultMaxAttempts is the attempts one operation makes.
 	DefaultMaxAttempts = 10
+	// DefaultCallTimeout is how long one attempt waits for Drive's answer,
+	// counting the request body it sends. A request carries at most one upload
+	// chunk, so a connection that takes this long has stalled.
+	DefaultCallTimeout = 5 * time.Minute
 )
 
 // folderMimeType is the MIME type of a Drive folder.
@@ -97,6 +101,9 @@ type Config struct {
 	// MaxAttempts is the attempts one operation makes. Zero uses
 	// DefaultMaxAttempts.
 	MaxAttempts int
+	// CallTimeout is how long one attempt waits for Drive's answer. Zero uses
+	// DefaultCallTimeout.
+	CallTimeout time.Duration
 }
 
 // NewClient builds a client of the root folder.
@@ -133,6 +140,7 @@ func NewClient(conf Config) (*Client, error) {
 		minBackoff:   cmpOr(conf.MinBackoff, DefaultMinBackoff),
 		maxBackoff:   cmpOr(conf.MaxBackoff, DefaultMaxBackoff),
 		maxAttempts:  cmpOr(conf.MaxAttempts, DefaultMaxAttempts),
+		callTimeout:  cmpOr(conf.CallTimeout, DefaultCallTimeout),
 		folders:      map[string]*folder{"": {id: conf.RootFolderID}},
 		lookups:      make(map[string]*folderLookup),
 	}

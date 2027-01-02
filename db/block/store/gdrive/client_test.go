@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
+	"net/http"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -603,4 +604,46 @@ func TestPacerPerCredential(t *testing.T) {
 	if a.Limit() != rate.Every(100*time.Millisecond) || a.Burst() != 100 {
 		t.Fatalf("pacer limit %v burst %d", a.Limit(), a.Burst())
 	}
+}
+
+// stallOnce is a transport that leaves its first upload unanswered until the
+// request ends, and passes every other request on.
+type stallOnce struct {
+	http.RoundTripper
+	// stalled is set once an upload was left unanswered.
+	stalled atomic.Bool
+}
+
+// RoundTrip sends the request, or stalls the first upload.
+func (s *stallOnce) RoundTrip(req *http.Request) (*http.Response, error) {
+	if strings.Contains(req.URL.Path, "/upload/") && s.stalled.CompareAndSwap(false, true) {
+		<-req.Context().Done()
+		return nil, req.Context().Err()
+	}
+	return s.RoundTripper.RoundTrip(req)
+}
+
+// TestStalledUploadRetries checks that an upload Drive never answers ends at
+// the call timeout and that the retry writes the object once.
+func TestStalledUploadRetries(t *testing.T) {
+	// Stall the first upload of a client with a short call timeout.
+	srv := gdrivetest.New(t)
+	c := newTestClient(t, srv, unit)
+	base := srv.HTTPClient()
+	next := base.Transport
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	stall := &stallOnce{RoundTripper: next}
+	c.http, c.callTimeout = &http.Client{Transport: stall}, 500*time.Millisecond
+
+	// Write an object through the stall.
+	data := randomData(t, 100)
+	if err := c.PutObject(t.Context(), "", "w/a", data, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !stall.stalled.Load() || visible(srv, "w/a") != 1 {
+		t.Fatalf("stalled %v, %d files; want one file after a stall", stall.stalled.Load(), visible(srv, "w/a"))
+	}
+	readBack(t, srv, "w/a", data)
 }
