@@ -69,7 +69,7 @@ require (
 	github.com/jezek/xgb v1.3.1
 	github.com/jlaffaye/ftp v0.2.4
 	github.com/kballard/go-shellquote v0.0.0-20180428030007-95032a82bc51
-	github.com/klauspost/compress v1.20.3
+	github.com/klauspost/compress v1.20.5
 	github.com/libp2p/go-yamux/v5 v5.1.0
 	github.com/manifoldco/promptui v0.9.0
 	github.com/mattn/go-isatty v0.0.24
@@ -80,6 +80,7 @@ require (
 	github.com/pierrec/lz4/v4 v4.2.0
 	github.com/pion/datachannel v1.6.4
 	github.com/pion/dtls/v3 v3.1.14
+	github.com/pion/dtls/v4 v4.0.5
 	github.com/pion/logging v0.2.4
 	github.com/pion/mdns/v2 v2.2.2
 	github.com/pion/sdp/v3 v3.0.20
@@ -92,7 +93,7 @@ require (
 	github.com/prometheus/prometheus v0.317.0
 	github.com/quic-go/quic-go v0.67.0
 	github.com/restic/chunker v0.6.0
-	github.com/s4wave/goscript v0.6.11-0.20261227184559-b6193f224384
+	github.com/s4wave/goscript v0.6.11
 	github.com/s4wave/isojs v0.0.0-20261230082658-fe7b5c4f839b
 	github.com/sasha-s/go-deadlock v0.3.9
 	github.com/satori/go.uuid v1.2.0
@@ -102,6 +103,7 @@ require (
 	github.com/spf13/cast v1.11.0
 	github.com/tetratelabs/wazero v1.12.1-0.20261207235831-403749ff39e0
 	github.com/tidwall/btree v1.8.2
+	github.com/tidwall/btree/v2 v2.0.0
 	github.com/ulikunitz/xz v0.5.18
 	github.com/vmihailenco/msgpack/v5 v5.4.1
 	github.com/whilp/git-urls v1.0.0
