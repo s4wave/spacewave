@@ -170,6 +170,9 @@ func connectError(connectCtx context.Context, err error) error {
 	return err
 }
 
+// maxRelayResponseBytes caps the response body read from a pairing relay.
+const maxRelayResponseBytes = 1 << 20
+
 // ResolveCode consumes a code at the relay and returns the peer that
 // registered it. The relay deletes the code, so a code resolves once.
 func ResolveCode(ctx context.Context, relay Relay, code string) (peer.ID, error) {
@@ -191,10 +194,13 @@ func ResolveCode(ctx context.Context, relay Relay, code string) (peer.ID, error)
 		return "", errors.Errorf("pairing code lookup failed: HTTP %d", resp.StatusCode)
 	}
 
-	// Parse the registering peer from the response.
-	body, err := io.ReadAll(resp.Body)
+	// Read the bounded response body and parse the registering peer.
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxRelayResponseBytes+1))
 	if err != nil {
 		return "", err
+	}
+	if len(body) > maxRelayResponseBytes {
+		return "", errors.New("pairing code response exceeds maximum size")
 	}
 	response := &api.PairingResponse{}
 	if err := response.UnmarshalVT(body); err != nil {

@@ -35,13 +35,23 @@ func (c *Controller) TransitionSession(ctx context.Context, source, destination 
 	err = kvtx.RunTransaction(ctx, true, func(ctx context.Context) (kvtx.Tx, error) {
 		return store.NewTransaction(ctx, true)
 	}, func(ctx context.Context, tx kvtx.Tx) error {
-		// Locate the source and any existing destination Session registration.
+		// Locate the source and any existing destination Session registration,
+		// and check whether either account is being deleted.
 		var old, next *session.SessionListEntry
+		var accountDeleting bool
+		srcProv := source.GetProviderResourceRef()
+		dstProv := destination.GetProviderResourceRef()
 		if err := tx.ScanPrefix(ctx, sessionListPrefix, func(_ []byte, data []byte) error {
 			// Decode each Session registration and match the transition references.
 			entry := &session.SessionListEntry{}
 			if err := entry.UnmarshalVT(data); err != nil {
 				return err
+			}
+			entryProv := entry.GetSessionRef().GetProviderResourceRef()
+			if entry.GetState() != session.SessionListState_SESSION_LIST_STATE_ACTIVE &&
+				((entryProv.GetProviderId() == srcProv.GetProviderId() && entryProv.GetProviderAccountId() == srcProv.GetProviderAccountId()) ||
+					(entryProv.GetProviderId() == dstProv.GetProviderId() && entryProv.GetProviderAccountId() == dstProv.GetProviderAccountId())) {
+				accountDeleting = true
 			}
 			if entry.GetSessionRef().EqualVT(source) {
 				old = entry
@@ -52,6 +62,12 @@ func (c *Controller) TransitionSession(ctx context.Context, source, destination 
 			return nil
 		}); err != nil {
 			return err
+		}
+
+		// Refuse a transition when either account is being deleted, because
+		// keeping the source entry's state would carry deletion onto destination.
+		if accountDeleting {
+			return session.ErrAccountDeleting
 		}
 
 		// Treat an already completed transition as success and reject a missing source.

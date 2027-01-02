@@ -175,7 +175,15 @@ func (e *Engine) prepare(ctx context.Context, active *attempt, stream *stream_pa
 		releaseAll()
 		return nil, err
 	}
-	return &Enrollment{Choice: choice, Offer: offer, Identity: receiver.Identity, Receiver: receiver, Account: account, RemoteLabel: remoteLabel, Release: releaseAll}, nil
+	return &Enrollment{
+		Choice:      choice,
+		Offer:       offer,
+		Identity:    receiver.Identity,
+		Receiver:    receiver,
+		Account:     account,
+		RemoteLabel: remoteLabel,
+		Release:     releaseAll,
+	}, nil
 }
 
 // accountOffer returns offer when it describes an account, or nil for a

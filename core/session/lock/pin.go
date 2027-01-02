@@ -10,19 +10,32 @@ import (
 	"golang.org/x/crypto/scrypt"
 )
 
+// MaxScryptN is the maximum accepted log2 scrypt N parameter for PIN derivation.
+const MaxScryptN uint32 = 20
+
 // pinKDFContext is the blake3 context for PIN key derivation.
 var pinKDFContext = "aperture/alpha 2026-03-16 session-lock pin-kdf v2"
 
 // derivePinKey derives a 32-byte key from a PIN using scrypt+blake3.
 func derivePinKey(config *LockConfig, pin []byte) ([]byte, error) {
-	// Select the configured scrypt cost for the session PIN.
+	// Require valid lock parameters within bounded scrypt cost.
+	if config == nil {
+		return nil, errors.Wrap(ErrDamagedLock, "missing lock config")
+	}
+	if len(config.Salt) == 0 {
+		return nil, errors.Wrap(ErrDamagedLock, "missing lock salt")
+	}
 	n := config.ScryptN
 	if n == 0 {
 		n = 18 // 2^18 = ~0.25s, appropriate for PIN unlock
 	}
+	if n > MaxScryptN {
+		return nil, errors.Wrapf(ErrDamagedLock, "scrypt n %d exceeds maximum %d", n, MaxScryptN)
+	}
 
-	// Pre-hash the PIN with blake3 for context binding.
+	// Pre-hash the PIN with blake3 for context binding and scrub the key on exit.
 	var passKey [32]byte
+	defer scrub.Scrub(passKey[:])
 	blake3.DeriveKey(pinKDFContext, pin, passKey[:])
 
 	// Derive the session encryption key from the bound PIN and salt.

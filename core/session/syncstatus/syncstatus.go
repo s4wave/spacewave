@@ -241,7 +241,7 @@ func buildLocalSyncStatusSnapshot(
 			resp.Transfer.Direction = s4wave_session.SyncActivityDirection_SyncActivityDirection_DOWNLOAD
 		}
 	}
-	if resp.ActivePeerCount == 0 {
+	if resp.ActivePeerCount == 0 && resp.State != s4wave_session.SyncP2PState_SyncP2PState_ERROR {
 		resp.State = s4wave_session.SyncP2PState_SyncP2PState_NO_PEERS
 	}
 	return &s4wave_session.WatchSyncStatusResponse{

@@ -14,8 +14,11 @@ import (
 // AccountAdapter implements account enrollment through the responsible provider.
 // Preparation may reserve local receiving keys but cannot grant account access.
 type AccountAdapter interface {
+	// OfferPairingAccount describes the local account offered to a pairing peer.
 	OfferPairingAccount(context.Context, crypto.PrivKey) (*AccountOffer, error)
+	// PreparePairingReceiver reserves receiving state for an offered account.
 	PreparePairingReceiver(context.Context, *AccountOffer, peer.ID, peer.ID) (*Receiver, error)
+	// EnrollPairingReceiver streams account enrollment checkpoints to the receiver.
 	EnrollPairingReceiver(context.Context, *stream_packet.Session, *Enrollment, crypto.PrivKey, peer.ID, peer.ID) error
 }
 
@@ -33,14 +36,19 @@ type AccountMerger interface {
 type Receiver struct {
 	// Transport returns the enrolled Session connection owner after Receive succeeds.
 	Transport func(context.Context) (*transport.SessionTransport, error)
-	Identity  *Identity
-	Receive   func(context.Context, *stream_packet.Session) error
-	Release   func()
+	// Identity describes the receiving peer identity proved during enrollment.
+	Identity *Identity
+	// Receive consumes provider enrollment checkpoints over the pairing stream.
+	Receive func(context.Context, *stream_packet.Session) error
+	// Release drops preparation handles without discarding completed state.
+	Release func()
 }
 
 // Session supports one pairing operation within its mounted lifetime.
 type Session interface {
+	// GetPairingEngine returns the Session's pairing engine.
 	GetPairingEngine() (*Engine, error)
+	// GetPairingTransport acquires a transport for pairing over the given relay.
 	GetPairingTransport(context.Context, Relay) (*transport.SessionTransport, error)
 }
 

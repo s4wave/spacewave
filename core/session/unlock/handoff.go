@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/aperturerobotics/util/promise"
+	"github.com/aperturerobotics/util/scrub"
 )
 
 // Handoff owns a provider Session tracker's PIN unlock state: the wait a
@@ -20,7 +21,7 @@ import (
 //   - At most one Session is recorded as locked; ClearLocked forgets it only
 //     when it still names the caller, so a stale run cannot clear a newer lock.
 //   - MarkLocked arms a fresh wait, so a key delivered for one run never
-//     satisfies the next.
+//     satisfies the next, and scrubs any unconsumed key bytes held by the old wait.
 //   - At most one pin is held; Pin releases the pin it replaces.
 //   - Pin releases run outside the lock, because a release can drop the last
 //     tracker reference and stop the run that would take it.
@@ -29,6 +30,9 @@ type Handoff[S comparable] struct {
 	mtx sync.Mutex
 	// wait resolves with the PIN-unlocked key for the next tracker run.
 	wait *promise.PromiseContainer[[]byte]
+	// pending tracks the slice currently stored in wait so MarkLocked or a
+	// replacing delivery can scrub it if no caller consumed it.
+	pending []byte
 	// locked is the running Session LockSession locked, or zero.
 	locked S
 	// release drops the pinned self-reference, or is nil.
@@ -47,7 +51,21 @@ func (h *Handoff[S]) Await(ctx context.Context) ([]byte, error) {
 	h.mtx.Lock()
 	wait := h.wait
 	h.mtx.Unlock()
-	return wait.Await(ctx)
+	privPEM, err := wait.Await(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	// Copy the bytes under the lock so concurrent scrub/replacement cannot race
+	// with the caller's ownership.
+	h.mtx.Lock()
+	out := slices.Clone(privPEM)
+	if h.wait == wait {
+		scrub.Scrub(h.pending)
+		h.pending = nil
+	}
+	h.mtx.Unlock()
+	return out, nil
 }
 
 // Offer resolves the current wait with a copy of privPEM, ignoring any locked
@@ -55,7 +73,10 @@ func (h *Handoff[S]) Await(ctx context.Context) ([]byte, error) {
 func (h *Handoff[S]) Offer(privPEM []byte) {
 	// Resolve the wait with a copy the caller may scrub.
 	h.mtx.Lock()
-	h.wait.SetResult(slices.Clone(privPEM), nil)
+	scrub.Scrub(h.pending)
+	copyBuf := slices.Clone(privPEM)
+	h.pending = copyBuf
+	h.wait.SetResult(copyBuf, nil)
 	h.mtx.Unlock()
 }
 
@@ -72,15 +93,20 @@ func (h *Handoff[S]) Deliver(privPEM []byte) (S, bool) {
 	}
 
 	// Resolve the wait of the tracker's next run.
-	h.wait.SetResult(slices.Clone(privPEM), nil)
+	scrub.Scrub(h.pending)
+	copyBuf := slices.Clone(privPEM)
+	h.pending = copyBuf
+	h.wait.SetResult(copyBuf, nil)
 	return none, false
 }
 
 // MarkLocked records s as the running Session LockSession locked and arms a
 // fresh wait for the tracker's next run.
 func (h *Handoff[S]) MarkLocked(s S) {
-	// Swap the wait and record s under one guard.
+	// Swap the wait and record s under one guard, scrubbing any unconsumed key.
 	h.mtx.Lock()
+	scrub.Scrub(h.pending)
+	h.pending = nil
 	h.wait = promise.NewPromiseContainer[[]byte]()
 	h.locked = s
 	h.mtx.Unlock()

@@ -5,7 +5,10 @@ import "github.com/pkg/errors"
 // SameAccount compares logical account identity within the configured provider.
 // Storage participants and Session credentials can differ between replicas.
 func SameAccount(left, right *AccountOffer) bool {
-	return left.GetAccountId() != "" && left.GetAccountId() == right.GetAccountId() && SessionProviderID(left) == SessionProviderID(right) && left.GetProviderEndpoint() == right.GetProviderEndpoint()
+	return left.GetAccountId() != "" &&
+		left.GetAccountId() == right.GetAccountId() &&
+		SessionProviderID(left) == SessionProviderID(right) &&
+		left.GetProviderEndpoint() == right.GetProviderEndpoint()
 }
 
 // ValidateAccounts requires complete, unmodified account descriptions before selection.

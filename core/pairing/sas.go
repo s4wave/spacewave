@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/aperturerobotics/util/scrub"
 	"github.com/pkg/errors"
 	bifrost_crypto "github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
@@ -96,13 +97,14 @@ func DeriveSASEmoji(
 	localPeerID peer.ID,
 	remotePeerID peer.ID,
 ) ([]string, error) {
-	// Convert local Ed25519 private key to X25519.
+	// Convert local Ed25519 private key to X25519 and scrub the scalar on exit.
 	edPriv, ok := localPriv.(*bifrost_crypto.Ed25519PrivateKey)
 	if !ok {
 		return nil, errors.New("local key must be Ed25519")
 	}
 	edPrivStd := edPriv.GetStdKey()
 	curvePriv := extra25519.PrivateKeyToCurve25519(edPrivStd)
+	defer scrub.Scrub(curvePriv[:])
 	ecdhPriv, err := ecdh.X25519().NewPrivateKey(curvePriv[:32])
 	if err != nil {
 		return nil, errors.Wrap(err, "create X25519 private key")
@@ -123,11 +125,12 @@ func DeriveSASEmoji(
 		return nil, errors.Wrap(err, "create X25519 public key")
 	}
 
-	// ECDH shared secret.
+	// Derive the ECDH shared secret and scrub it on exit.
 	shared, err := ecdhPriv.ECDH(ecdhPub)
 	if err != nil {
 		return nil, errors.Wrap(err, "ECDH key agreement")
 	}
+	defer scrub.Scrub(shared)
 
 	// Sort peer IDs lexicographically by raw bytes.
 	peerIDs := []peer.ID{localPeerID, remotePeerID}

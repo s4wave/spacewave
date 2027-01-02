@@ -192,13 +192,32 @@ func WriteFile(stateRoot string, policy *DevicePolicy) error {
 	}
 	data = append(data, '\n')
 
-	// Write the policy file into its state directory.
+	// Ensure the state directory exists and create a sibling temporary file.
 	path := FilePath(stateRoot)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return errors.Wrap(err, "create device policy state directory")
 	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
+	tmp, err := os.CreateTemp(dir, "."+StateFile+"-*.tmp")
+	if err != nil {
+		return errors.Wrap(err, "create temporary device policy")
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+
+	// Flush the full JSON document to disk and atomically replace the policy file.
+	_, err = tmp.Write(data)
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
 		return errors.Wrap(err, "write device policy")
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return errors.Wrap(err, "publish device policy")
 	}
 	return nil
 }

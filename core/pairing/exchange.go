@@ -122,10 +122,9 @@ func (e *Engine) runDirect(ctx context.Context, active *attempt, lnk link.Link) 
 		}
 	}
 
-	// Run the exchange and close the link unless both sides confirmed.
+	// Run the exchange and close the link unless this attempt confirmed.
 	e.runStream(ctx, active, strm, lnk.GetRemotePeer(), lnk)
-	snapshot, _ := e.Snapshot()
-	if snapshot.Status != StatusBothConfirmed {
+	if e.attemptStatus(active) != StatusBothConfirmed {
 		_ = lnk.Close()
 	}
 }

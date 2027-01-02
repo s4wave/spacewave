@@ -111,6 +111,7 @@ func (e *Engine) Context() context.Context { return e.ctx }
 // begin cancels the prior attempt before publishing another operation identity.
 func (e *Engine) begin(offering, offerCurrent bool, label, code string, remote peer.ID, status Status) (context.Context, *attempt) {
 	// Build the attempt's channels and snapshot, then publish it over the prior one.
+	// #nosec G118 -- cancel is stored on active and invoked by Clear or the next begin.
 	ctx, cancel := context.WithCancel(e.ctx)
 	active := &attempt{
 		offering:     offering,
@@ -121,35 +122,43 @@ func (e *Engine) begin(offering, offerCurrent bool, label, code string, remote p
 		choose:       make(chan AccountOutcome, 1),
 		snapshot:     Snapshot{Status: status, Code: code, RemotePeerID: remote, Receiving: !offering},
 	}
-	var previous *attempt
+	var previousCancel context.CancelFunc
+	var previousRelease func()
 	e.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		previous, e.active = e.active, active
+		previous := e.active
+		e.active = active
+		if previous != nil {
+			previousCancel = previous.cancel
+			previousRelease, previous.release = previous.release, nil
+		}
 		broadcast()
 	})
-	releaseAttempt(previous)
+	runAttemptCleanup(previousCancel, previousRelease)
 	return ctx, active
 }
 
 // Clear releases the active exchange and its temporary transport demand.
 func (e *Engine) Clear() {
-	var active *attempt
+	var cancel context.CancelFunc
+	var release func()
 	e.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		active, e.active = e.active, nil
+		active := e.active
+		e.active = nil
+		if active != nil {
+			cancel = active.cancel
+			release, active.release = active.release, nil
+		}
 		broadcast()
 	})
-	releaseAttempt(active)
+	runAttemptCleanup(cancel, release)
 }
 
-func releaseAttempt(active *attempt) {
-	if active == nil {
-		return
+func runAttemptCleanup(cancel context.CancelFunc, release func()) {
+	if cancel != nil {
+		cancel()
 	}
-	if active.cancel != nil {
-		active.cancel()
-	}
-	if active.release != nil {
-		active.release()
-		active.release = nil
+	if release != nil {
+		release()
 	}
 }
 
@@ -176,13 +185,24 @@ func (e *Engine) retain(active *attempt, release func()) bool {
 func (e *Engine) releaseResources(active *attempt) {
 	var release func()
 	e.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		if e.active == active {
+		if active != nil {
 			release, active.release = active.release, nil
 		}
 	})
 	if release != nil {
 		release()
 	}
+}
+
+// attemptStatus returns active's current status under the Engine lock.
+func (e *Engine) attemptStatus(active *attempt) Status {
+	var status Status
+	e.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		if active != nil {
+			status = active.snapshot.Status
+		}
+	})
+	return status
 }
 
 func (e *Engine) update(active *attempt, update func(*attempt)) {
@@ -206,26 +226,34 @@ func (e *Engine) fail(active *attempt, status Status, err error) {
 
 // SetFailed publishes a direct signaling failure, including before a link exists.
 func (e *Engine) SetFailed(message string) {
-	var previous *attempt
+	var previousCancel context.CancelFunc
+	var previousRelease func()
 	e.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		previous = e.active
+		previous := e.active
 		e.active = &attempt{snapshot: Snapshot{Status: StatusFailed, ErrMsg: message}}
+		if previous != nil {
+			previousCancel = previous.cancel
+			previousRelease, previous.release = previous.release, nil
+		}
 		broadcast()
 	})
-	releaseAttempt(previous)
+	runAttemptCleanup(previousCancel, previousRelease)
 }
 
 // ConfirmSAS submits the current screen's bilateral approval decision.
 func (e *Engine) ConfirmSAS(confirmed bool) {
-	var canceled *attempt
+	var cancel context.CancelFunc
+	var release func()
 	e.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		if e.active == nil {
 			return
 		}
 		if !confirmed && e.active.snapshot.Status != StatusVerifyingEmoji && e.active.snapshot.Status != StatusBothConfirmed {
-			canceled = e.active
+			canceled := e.active
 			canceled.snapshot.Status = StatusPairingRejected
 			canceled.snapshot.ErrMsg = "Pairing canceled"
+			cancel = canceled.cancel
+			release, canceled.release = canceled.release, nil
 			broadcast()
 			return
 		}
@@ -237,10 +265,7 @@ func (e *Engine) ConfirmSAS(confirmed bool) {
 		default:
 		}
 	})
-	if canceled != nil {
-		canceled.cancel()
-		e.releaseResources(canceled)
-	}
+	runAttemptCleanup(cancel, release)
 }
 
 // SelectAccount fixes the code-entering client's account proposal before approval.

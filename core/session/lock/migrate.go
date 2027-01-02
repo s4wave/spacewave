@@ -51,6 +51,9 @@ func CopyCredential(ctx context.Context, source, destination object.ObjectStore,
 		}
 		delete(values, string(SuffixPK))
 	} else {
+		if len(values[string(SuffixLocked)]) != 0 || len(values[string(SuffixLockKey)]) != 0 {
+			return errors.Wrap(ErrDamagedLock, "source Session has incomplete PIN protection")
+		}
 		if len(values[string(SuffixPK)]) == 0 {
 			return errors.New("source Session credential is missing")
 		}

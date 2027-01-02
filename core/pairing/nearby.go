@@ -86,10 +86,24 @@ func (e *Engine) StartNearbyAsync(
 		}
 	}
 
-	// Run the bounded pairing beacon in the background and wait for its
-	// unpublish/close on attempt cancellation so Clear guarantees no stale beacon.
+	// Run the bounded pairing beacon in the background and register its join
+	// gate only while active is still current so Clear cannot deadlock waiting
+	// for a goroutine that never started.
 	beaconDone := make(chan struct{})
-	if !e.retain(active, func() { <-beaconDone }) {
+	var retained bool
+	e.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		if e.active == active {
+			previous := active.release
+			active.release = func() {
+				<-beaconDone
+				if previous != nil {
+					previous()
+				}
+			}
+			retained = true
+		}
+	})
+	if !retained {
 		return nil
 	}
 	go e.runNearbyAttempt(attemptCtx, active, driver, role, timeout, beaconDone)
@@ -138,8 +152,7 @@ func (e *Engine) runNearbyAttempt(
 
 	// Run the direct SAS and enrollment exchange, releasing resources on failure.
 	e.runDirect(attemptCtx, active, pl.Link)
-	snapshot, _ := e.Snapshot()
-	if snapshot.Status != StatusBothConfirmed {
+	if e.attemptStatus(active) != StatusBothConfirmed {
 		e.releaseResources(active)
 	}
 }

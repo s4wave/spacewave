@@ -40,18 +40,30 @@ type enrolledLink struct {
 	local, remote peer.ID
 }
 
-func (l *enrolledLink) GetLocalPeer() peer.ID  { return l.local }
+// GetLocalPeer returns the proved local Session peer ID.
+func (l *enrolledLink) GetLocalPeer() peer.ID { return l.local }
+
+// GetRemotePeer returns the proved remote Session peer ID.
 func (l *enrolledLink) GetRemotePeer() peer.ID { return l.remote }
 
-func (l *enrolledLink) GetUUID() uint64                { return l.connection.GetUUID() }
-func (l *enrolledLink) GetTransportUUID() uint64       { return l.connection.GetTransportUUID() }
-func (l *enrolledLink) GetRemoteTransportUUID() uint64 { return l.connection.GetRemoteTransportUUID() }
-func (l *enrolledLink) Close() error                   { return l.connection.Close() }
+// GetUUID returns the underlying link UUID.
+func (l *enrolledLink) GetUUID() uint64 { return l.connection.GetUUID() }
 
+// GetTransportUUID returns the local transport UUID.
+func (l *enrolledLink) GetTransportUUID() uint64 { return l.connection.GetTransportUUID() }
+
+// GetRemoteTransportUUID returns the remote transport UUID.
+func (l *enrolledLink) GetRemoteTransportUUID() uint64 { return l.connection.GetRemoteTransportUUID() }
+
+// Close closes the underlying connection.
+func (l *enrolledLink) Close() error { return l.connection.Close() }
+
+// OpenStream opens a stream on the underlying connection.
 func (l *enrolledLink) OpenStream(opts stream.OpenOpts) (stream.Stream, error) {
 	return l.connection.OpenStream(opts)
 }
 
+// AcceptStream accepts a stream from the underlying connection.
 func (l *enrolledLink) AcceptStream() (stream.Stream, stream.OpenOpts, error) {
 	return l.connection.AcceptStream()
 }
