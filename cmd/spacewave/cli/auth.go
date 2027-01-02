@@ -31,6 +31,8 @@ const (
 	localSessionThresholdShowMessage = "auth threshold is not available for local sessions; local sessions manage entity keypairs directly"
 	// localSessionThresholdSetMessage directs local sessions to their entity keypairs.
 	localSessionThresholdSetMessage = "auth threshold cannot be set for local sessions; local sessions manage entity keypairs directly"
+	// sessionAlreadyUnlockedMessage explains that no PIN lock is set and points to password verification.
+	sessionAlreadyUnlockedMessage = `session is already unlocked (no PIN lock is set); run "spacewave auth method verify" to verify your account password`
 )
 
 // authSessionHandle retains a mounted session for an authentication command.
@@ -110,8 +112,14 @@ type authDeps struct {
 	resolveStatePath func(*cli.Context, string) (string, error)
 	// connectDaemon opens the selected daemon connection.
 	connectDaemon func(context.Context, string) (*sdkClient, error)
+	// connectDaemonWithFallback connects using --socket-path, autostart, or remote daemon flags.
+	connectDaemonWithFallback func(context.Context, *cli.Context, string) (*sdkClient, error)
 	// closeClient releases the daemon connection after the command.
 	closeClient func(*sdkClient)
+	// getSessionMetadata reads pre-mount lock metadata for the selected session.
+	getSessionMetadata func(context.Context, *sdkClient, uint32) (*session_pb.SessionMetadata, bool, error)
+	// unlockSession submits a PIN to unlock a PIN-encrypted session.
+	unlockSession func(context.Context, *sdkClient, uint32, []byte) error
 	// mountSession retains the session used by an authentication command.
 	mountSession func(context.Context, *sdkClient, uint32) (authSessionHandle, error)
 	// accessMethodAccount mounts the account watches used to list authentication methods.
@@ -123,11 +131,18 @@ type authDeps struct {
 // newAuthDeps builds the authentication command dependencies backed by the daemon.
 func newAuthDeps() *authDeps {
 	return &authDeps{
-		withKeyAccount:   withKeyAccount,
-		readSecret:       readSecret,
-		resolveStatePath: resolveStatePathFromContext,
-		connectDaemon:    connectDaemon,
-		closeClient:      func(client *sdkClient) { client.close() },
+		withKeyAccount:            withKeyAccount,
+		readSecret:                readSecret,
+		resolveStatePath:          resolveStatePathFromContext,
+		connectDaemon:             connectDaemon,
+		connectDaemonWithFallback: connectDaemonWithResolvedFallback,
+		closeClient:               func(client *sdkClient) { client.close() },
+		getSessionMetadata: func(ctx context.Context, client *sdkClient, idx uint32) (*session_pb.SessionMetadata, bool, error) {
+			return client.getSessionMetadata(ctx, idx)
+		},
+		unlockSession: func(ctx context.Context, client *sdkClient, idx uint32, pin []byte) error {
+			return client.unlockSession(ctx, idx, pin)
+		},
 		mountSession: func(ctx context.Context, client *sdkClient, idx uint32) (authSessionHandle, error) {
 			sess, err := client.mountSession(ctx, idx)
 			if err != nil {
@@ -145,6 +160,11 @@ func newAuthDeps() *authDeps {
 			return client.accessAccount(ctx, providerID, accountID)
 		},
 	}
+}
+
+// getSessionMetadata returns stored lock and display metadata for one session index.
+func (c *sdkClient) getSessionMetadata(ctx context.Context, idx uint32) (*session_pb.SessionMetadata, bool, error) {
+	return c.root.GetSessionMetadata(ctx, idx)
 }
 
 // newAuthCommand builds the top-level auth command group.
@@ -587,6 +607,7 @@ func (d *authDeps) newAuthMethodCommand() *cli.Command {
 			d.newAuthMethodListCommand(),
 			d.newAuthMethodAddCommand(),
 			d.newAuthMethodRemoveCommand(),
+			d.newAuthMethodVerifyCommand(),
 		},
 	}
 }
@@ -863,6 +884,190 @@ func (d *authDeps) runAuthMethodRemove(c *cli.Context, statePath string, session
 		os.Stdout.WriteString("auth method removed\n")
 		return nil
 	})
+}
+
+// newAuthMethodVerifyCommand builds the auth method verify command.
+func (d *authDeps) newAuthMethodVerifyCommand() *cli.Command {
+	var statePath string
+	var sessionIdx uint
+	var pemFile string
+	return &cli.Command{
+		Name:  "verify",
+		Usage: "verify that a password or PEM key matches a registered auth method",
+		Flags: append(
+			clientFlags(&statePath, &sessionIdx),
+			&cli.StringFlag{
+				Name:        "pem-file",
+				Usage:       "PEM key file to verify instead of prompting for the account password",
+				Destination: &pemFile,
+			},
+		),
+		Action: func(c *cli.Context) error {
+			return d.runAuthMethodVerify(c, statePath, sessionIndex32(sessionIdx), pemFile)
+		},
+	}
+}
+
+// runAuthMethodVerify checks whether a password or PEM key matches a registered account auth method.
+func (d *authDeps) runAuthMethodVerify(c *cli.Context, statePath string, sessionIdx uint32, pemFile string) error {
+	// Resolve the state path from the context or flag.
+	ctx := c.Context
+	resolved, err := d.resolveStatePath(c, statePath)
+	if err != nil {
+		return err
+	}
+
+	// Connect to the daemon with the resolved state path.
+	client, err := d.connectDaemon(ctx, resolved)
+	if err != nil {
+		return err
+	}
+	defer d.closeClient(client)
+
+	// Mount the requested session on the daemon connection.
+	sess, err := d.mountSession(ctx, client, sessionIdx)
+	if err != nil {
+		return err
+	}
+	defer sess.Release()
+
+	// Read the session info to identify the provider and account.
+	info, err := sess.GetSessionInfo(ctx)
+	if err != nil {
+		return errors.Wrap(err, "get session info")
+	}
+	provID := info.GetSessionRef().GetProviderResourceRef().GetProviderId()
+	acctID := info.GetSessionRef().GetProviderResourceRef().GetProviderAccountId()
+
+	// Access the account service and read one snapshot of registered auth methods.
+	acctSvc, acctCleanup, err := d.accessMethodAccount(ctx, client, provID, acctID)
+	if err != nil {
+		return err
+	}
+	defer acctCleanup()
+	strm, err := acctSvc.WatchAuthMethods(ctx, &s4wave_account.WatchAuthMethodsRequest{})
+	if err != nil {
+		return errors.Wrap(err, "watch auth methods")
+	}
+	resp, err := strm.Recv()
+	_ = strm.Close()
+	if err != nil {
+		return errors.Wrap(err, "recv auth methods")
+	}
+
+	// Index registered auth methods by peer ID and require at least one method.
+	methodsByPeer := indexAuthMethodsByPeerID(resp.GetAuthMethods())
+	if len(methodsByPeer) == 0 {
+		return errors.New(`no auth methods registered on this account; run "spacewave auth method add password" to add one`)
+	}
+
+	// Verify the supplied PEM key when --pem-file is provided.
+	if pemFile != "" {
+		matched, err := verifyPemAuthMethod(pemFile, methodsByPeer)
+		if err != nil {
+			return err
+		}
+		os.Stdout.WriteString(formatAuthMethodVerified(matched))
+		return nil
+	}
+
+	// Prompt for the account password and verify its derived keys against registered methods.
+	password, err := d.readSecret("Account password")
+	if err != nil {
+		return err
+	}
+	matched, err := verifyPasswordAuthMethod(acctID, password, methodsByPeer)
+	if err != nil {
+		return err
+	}
+	os.Stdout.WriteString(formatAuthMethodVerified(matched))
+	return nil
+}
+
+// indexAuthMethodsByPeerID maps each registered auth method by its entity peer ID.
+func indexAuthMethodsByPeerID(methods []*spacewave_api.AccountAuthMethod) map[string]*spacewave_api.AccountAuthMethod {
+	byPeer := make(map[string]*spacewave_api.AccountAuthMethod, len(methods))
+	for _, method := range methods {
+		if method == nil {
+			continue
+		}
+		peerID := method.GetPeerId()
+		if peerID == "" {
+			peerID = method.GetKeypair().GetPeerId()
+		}
+		if peerID == "" {
+			continue
+		}
+		byPeer[peerID] = method
+	}
+	return byPeer
+}
+
+// verifyPemAuthMethod parses a PEM private key file and matches its peer ID against registered methods.
+func verifyPemAuthMethod(
+	pemFile string,
+	methodsByPeer map[string]*spacewave_api.AccountAuthMethod,
+) (*spacewave_api.AccountAuthMethod, error) {
+	// Read and parse the private key from the PEM file.
+	pemData, err := os.ReadFile(pemFile)
+	if err != nil {
+		return nil, errors.Wrap(err, "read PEM file")
+	}
+	key, err := keypem.ParsePrivKeyPem(pemData)
+	if err != nil || key == nil {
+		return nil, errors.New("invalid PEM private key")
+	}
+
+	// Derive the peer ID and check for a registered match.
+	id, err := peer.IDFromPrivateKey(key)
+	if err != nil {
+		return nil, errors.Wrap(err, "derive peer ID")
+	}
+	if matched, ok := methodsByPeer[id.String()]; ok {
+		return matched, nil
+	}
+	return nil, errors.New("PEM key does not match any registered auth method on this account")
+}
+
+// verifyPasswordAuthMethod derives candidate password keys for accountID and matches against registered methods.
+func verifyPasswordAuthMethod(
+	accountID string,
+	password string,
+	methodsByPeer map[string]*spacewave_api.AccountAuthMethod,
+) (*spacewave_api.AccountAuthMethod, error) {
+	// Accept any password derivation supported by account recovery.
+	for key, err := range auth_password.KeysWithUsernamePassword(accountID, []byte(password)) {
+		if err != nil {
+			return nil, err
+		}
+		id, err := peer.IDFromPrivateKey(key)
+		if err != nil {
+			return nil, errors.Wrap(err, "derive peer ID")
+		}
+		if matched, ok := methodsByPeer[id.String()]; ok {
+			return matched, nil
+		}
+	}
+	return nil, errors.New("password does not match any registered auth method on this account")
+}
+
+// formatAuthMethodVerified formats the confirmation line printed when a credential matches.
+func formatAuthMethodVerified(method *spacewave_api.AccountAuthMethod) string {
+	// Resolve the display label, falling back to the underlying auth method ID.
+	label := method.GetLabel()
+	if label == "" {
+		label = method.GetKeypair().GetAuthMethod()
+	}
+	if label == "" {
+		label = "entity"
+	}
+
+	// Resolve the peer ID and format the confirmation line.
+	peerID := method.GetPeerId()
+	if peerID == "" {
+		peerID = method.GetKeypair().GetPeerId()
+	}
+	return "verified: matches registered " + label + " auth method (" + peerID + ")\n"
 }
 
 // --- auth passwd ---
@@ -1198,22 +1403,36 @@ func (d *authDeps) runAuthUnlock(c *cli.Context, statePath string, sessionIdx ui
 		return err
 	}
 
-	// Prompt for the unlock PIN.
-	pin, err := readSecret("PIN")
-	if err != nil {
-		return err
-	}
-
 	// Connect to the daemon with the resolved state path.
-	client, err := connectDaemonWithResolvedFallback(ctx, c, resolved)
+	client, err := d.connectDaemonWithFallback(ctx, c, resolved)
 	if err != nil {
 		return err
 	}
-	defer client.close()
+	defer d.closeClient(client)
 
-	// Unlock the session with the PIN.
-	err = client.unlockSession(ctx, sessionIdx, []byte(pin))
+	// Check session lock metadata before prompting for a PIN.
+	meta, notFound, err := d.getSessionMetadata(ctx, client, sessionIdx)
 	if err != nil {
+		return errors.Wrap(err, "get session metadata")
+	}
+	if notFound {
+		return errors.Errorf("no session found at index %d", sessionIdx)
+	}
+	if meta != nil && meta.GetLockMode() != session_pb.SessionLockMode_SESSION_LOCK_MODE_PIN_ENCRYPTED {
+		os.Stdout.WriteString(sessionAlreadyUnlockedMessage + "\n")
+		return nil
+	}
+
+	// Prompt for the unlock PIN and unlock the session.
+	pin, err := d.readSecret("PIN")
+	if err != nil {
+		return err
+	}
+	if err := d.unlockSession(ctx, client, sessionIdx, []byte(pin)); err != nil {
+		if strings.Contains(err.Error(), "session is not PIN-locked") {
+			os.Stdout.WriteString(sessionAlreadyUnlockedMessage + "\n")
+			return nil
+		}
 		return err
 	}
 

@@ -7,16 +7,20 @@ import (
 	"flag"
 	"io"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/aperturerobotics/cli"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
 	auth_password "github.com/s4wave/spacewave/auth/method/password"
+	auth_pem "github.com/s4wave/spacewave/auth/method/pem"
 	s4wave_provider "github.com/s4wave/spacewave/core/provider"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	spacewave_api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	session_pb "github.com/s4wave/spacewave/core/session"
+	"github.com/s4wave/spacewave/net/keypem"
+	"github.com/s4wave/spacewave/net/peer"
 	s4wave_account "github.com/s4wave/spacewave/sdk/account"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 )
@@ -181,6 +185,260 @@ func TestRunAuthThresholdSetLocalSessionMessage(t *testing.T) {
 	}
 }
 
+// TestAuthMethodVerifyPasswordMatchAndMismatch checks password verification
+// against a registered password auth method without mutating daemon state.
+func TestAuthMethodVerifyPasswordMatchAndMismatch(t *testing.T) {
+	// Derive the expected peer ID for the local account password.
+	const accountID = "local-account"
+	const password = "correct-horse-battery-staple"
+	var wantPeerID string
+	for key, err := range auth_password.KeysWithUsernamePassword(accountID, []byte(password)) {
+		if err != nil {
+			t.Fatalf("derive password key: %v", err)
+		}
+		pid, err := peer.IDFromPrivateKey(key)
+		if err != nil {
+			t.Fatalf("peer id from private key: %v", err)
+		}
+		wantPeerID = pid.String()
+		break
+	}
+	if wantPeerID == "" {
+		t.Fatal("no key derived for test password")
+	}
+
+	// Build test dependencies serving the registered password auth method.
+	deps := newTestAuthDeps(t)
+	deps.mountSession = func(ctx context.Context, client *sdkClient, idx uint32) (authSessionHandle, error) {
+		return &fakeAuthSessionHandle{info: localAuthSessionInfo()}, nil
+	}
+	deps.accessMethodAccount = func(ctx context.Context, client *sdkClient, providerID, acctID string) (authAccountService, func(), error) {
+		return &fakeAuthMethodAccountService{
+			t: t,
+			authMethodsResp: &s4wave_account.WatchAuthMethodsResponse{
+				AuthMethods: []*spacewave_api.AccountAuthMethod{
+					{
+						PeerId: wantPeerID,
+						Kind:   spacewave_api.AccountAuthMethodKind_ACCOUNT_AUTH_METHOD_KIND_PASSWORD,
+						Label:  "Password",
+						Keypair: &session_pb.EntityKeypair{
+							PeerId:     wantPeerID,
+							AuthMethod: auth_password.MethodID,
+						},
+					},
+				},
+			},
+		}, func() {}, nil
+	}
+
+	// Verify the matching password reports the registered method label and peer ID.
+	deps.readSecret = func(label string) (string, error) {
+		if label != "Account password" {
+			t.Fatalf("unexpected secret prompt: %q", label)
+		}
+		return password, nil
+	}
+	c := cli.NewContext(nil, emptyFlagSet(t), nil)
+	c.Context = context.Background()
+	out, err := captureStdout(t, func() error {
+		return deps.runAuthMethodVerify(c, ".spacewave", 1, "")
+	})
+	if err != nil {
+		t.Fatalf("run auth method verify (match): %v", err)
+	}
+	assertContains(t, out, "verified: matches registered Password auth method ("+wantPeerID+")")
+
+	// Verify a mismatched password returns a clear mismatch error.
+	deps.readSecret = func(string) (string, error) {
+		return "wrong-password", nil
+	}
+	err = deps.runAuthMethodVerify(c, ".spacewave", 1, "")
+	if err == nil {
+		t.Fatal("expected mismatch error for wrong password")
+	}
+	assertContains(t, err.Error(), "password does not match any registered auth method on this account")
+}
+
+// TestAuthMethodVerifyEmptyMethods directs the user to add a password when
+// no auth methods are registered, without prompting for a secret.
+func TestAuthMethodVerifyEmptyMethods(t *testing.T) {
+	// Stub an account with zero registered auth methods.
+	deps := newTestAuthDeps(t)
+	deps.mountSession = func(ctx context.Context, client *sdkClient, idx uint32) (authSessionHandle, error) {
+		return &fakeAuthSessionHandle{info: localAuthSessionInfo()}, nil
+	}
+	deps.accessMethodAccount = func(ctx context.Context, client *sdkClient, providerID, acctID string) (authAccountService, func(), error) {
+		return &fakeAuthMethodAccountService{
+			t:               t,
+			authMethodsResp: &s4wave_account.WatchAuthMethodsResponse{},
+		}, func() {}, nil
+	}
+	deps.readSecret = func(string) (string, error) {
+		t.Fatal("readSecret should not be called when no auth methods are registered")
+		return "", nil
+	}
+
+	// Run verify and require the add-password guidance error.
+	c := cli.NewContext(nil, emptyFlagSet(t), nil)
+	c.Context = context.Background()
+	err := deps.runAuthMethodVerify(c, ".spacewave", 1, "")
+	if err == nil {
+		t.Fatal("expected error when no auth methods are registered")
+	}
+	assertContains(t, err.Error(), "spacewave auth method add password")
+}
+
+// TestAuthMethodVerifyPemFile checks --pem-file verification for both a
+// registered backup key and an unregistered PEM key.
+func TestAuthMethodVerifyPemFile(t *testing.T) {
+	// Generate two distinct backup PEM files in a temporary directory.
+	dir := t.TempDir()
+	goodPem, _, err := auth_pem.GenerateBackupKey()
+	if err != nil {
+		t.Fatalf("generate good backup key: %v", err)
+	}
+	goodKey, err := keypem.ParsePrivKeyPem(goodPem)
+	if err != nil {
+		t.Fatalf("parse good backup key: %v", err)
+	}
+	goodPeerID, err := peer.IDFromPrivateKey(goodKey)
+	if err != nil {
+		t.Fatalf("peer id from good key: %v", err)
+	}
+	goodPath := filepath.Join(dir, "good.pem")
+	if err := os.WriteFile(goodPath, goodPem, 0o600); err != nil {
+		t.Fatalf("write good pem: %v", err)
+	}
+	otherPem, _, err := auth_pem.GenerateBackupKey()
+	if err != nil {
+		t.Fatalf("generate other backup key: %v", err)
+	}
+	otherPath := filepath.Join(dir, "other.pem")
+	if err := os.WriteFile(otherPath, otherPem, 0o600); err != nil {
+		t.Fatalf("write other pem: %v", err)
+	}
+
+	// Stub the account with only the first PEM key registered.
+	deps := newTestAuthDeps(t)
+	deps.mountSession = func(ctx context.Context, client *sdkClient, idx uint32) (authSessionHandle, error) {
+		return &fakeAuthSessionHandle{info: localAuthSessionInfo()}, nil
+	}
+	deps.accessMethodAccount = func(ctx context.Context, client *sdkClient, providerID, acctID string) (authAccountService, func(), error) {
+		return &fakeAuthMethodAccountService{
+			t: t,
+			authMethodsResp: &s4wave_account.WatchAuthMethodsResponse{
+				AuthMethods: []*spacewave_api.AccountAuthMethod{
+					{
+						PeerId: goodPeerID.String(),
+						Kind:   spacewave_api.AccountAuthMethodKind_ACCOUNT_AUTH_METHOD_KIND_BACKUP_KEY,
+						Label:  "Backup PEM",
+						Keypair: &session_pb.EntityKeypair{
+							PeerId:     goodPeerID.String(),
+							AuthMethod: auth_pem.MethodID,
+						},
+					},
+				},
+			},
+		}, func() {}, nil
+	}
+	deps.readSecret = func(string) (string, error) {
+		t.Fatal("readSecret should not be called when --pem-file is provided")
+		return "", nil
+	}
+
+	// Verify the registered PEM file succeeds and reports its label and peer ID.
+	c := cli.NewContext(nil, emptyFlagSet(t), nil)
+	c.Context = context.Background()
+	out, err := captureStdout(t, func() error {
+		return deps.runAuthMethodVerify(c, ".spacewave", 1, goodPath)
+	})
+	if err != nil {
+		t.Fatalf("run auth method verify (pem match): %v", err)
+	}
+	assertContains(t, out, "verified: matches registered Backup PEM auth method ("+goodPeerID.String()+")")
+
+	// Verify the unregistered PEM file returns a clear mismatch error.
+	err = deps.runAuthMethodVerify(c, ".spacewave", 1, otherPath)
+	if err == nil {
+		t.Fatal("expected mismatch error for unregistered PEM key")
+	}
+	assertContains(t, err.Error(), "PEM key does not match any registered auth method on this account")
+}
+
+// TestAuthUnlockAutoUnlockSkipsPrompt verifies auth unlock prints guidance
+// and exits cleanly without prompting for a PIN when no PIN lock is set.
+func TestAuthUnlockAutoUnlockSkipsPrompt(t *testing.T) {
+	// Stub an auto-unlock session and forbid PIN prompting or unlock RPCs.
+	deps := newTestAuthDeps(t)
+	deps.getSessionMetadata = func(ctx context.Context, client *sdkClient, idx uint32) (*session_pb.SessionMetadata, bool, error) {
+		if idx != 1 {
+			t.Fatalf("unexpected session index: %d", idx)
+		}
+		return &session_pb.SessionMetadata{
+			LockMode: session_pb.SessionLockMode_SESSION_LOCK_MODE_AUTO_UNLOCK,
+		}, false, nil
+	}
+	deps.readSecret = func(string) (string, error) {
+		t.Fatal("readSecret should not be called for an auto-unlock session")
+		return "", nil
+	}
+	deps.unlockSession = func(context.Context, *sdkClient, uint32, []byte) error {
+		t.Fatal("unlockSession should not be called for an auto-unlock session")
+		return nil
+	}
+
+	// Run auth unlock and require the already-unlocked guidance on stdout.
+	c := cli.NewContext(nil, emptyFlagSet(t), nil)
+	c.Context = context.Background()
+	out, err := captureStdout(t, func() error {
+		return deps.runAuthUnlock(c, ".spacewave", 1)
+	})
+	if err != nil {
+		t.Fatalf("run auth unlock (auto-unlock): %v", err)
+	}
+	assertContains(t, out, sessionAlreadyUnlockedMessage)
+}
+
+// TestAuthUnlockPinEncryptedUnlocks verifies auth unlock prompts for the
+// PIN and submits it when the session is PIN-encrypted.
+func TestAuthUnlockPinEncryptedUnlocks(t *testing.T) {
+	// Stub a PIN-encrypted session and record the submitted PIN.
+	deps := newTestAuthDeps(t)
+	deps.getSessionMetadata = func(ctx context.Context, client *sdkClient, idx uint32) (*session_pb.SessionMetadata, bool, error) {
+		return &session_pb.SessionMetadata{
+			LockMode: session_pb.SessionLockMode_SESSION_LOCK_MODE_PIN_ENCRYPTED,
+		}, false, nil
+	}
+	deps.readSecret = func(label string) (string, error) {
+		if label != "PIN" {
+			t.Fatalf("unexpected prompt label: %q", label)
+		}
+		return "2468", nil
+	}
+	var gotPIN string
+	deps.unlockSession = func(ctx context.Context, client *sdkClient, idx uint32, pin []byte) error {
+		if idx != 1 {
+			t.Fatalf("unexpected session index: %d", idx)
+		}
+		gotPIN = string(pin)
+		return nil
+	}
+
+	// Run auth unlock and confirm stdout and the submitted PIN.
+	c := cli.NewContext(nil, emptyFlagSet(t), nil)
+	c.Context = context.Background()
+	out, err := captureStdout(t, func() error {
+		return deps.runAuthUnlock(c, ".spacewave", 1)
+	})
+	if err != nil {
+		t.Fatalf("run auth unlock (pin-encrypted): %v", err)
+	}
+	if gotPIN != "2468" {
+		t.Fatalf("submitted PIN = %q, want %q", gotPIN, "2468")
+	}
+	assertContains(t, out, "session unlocked")
+}
+
 // newTestAuthDeps builds auth dependencies whose daemon access fails the test
 // unless the test replaces it.
 func newTestAuthDeps(t *testing.T) *authDeps {
@@ -201,7 +459,21 @@ func newTestAuthDeps(t *testing.T) *authDeps {
 			}
 			return &sdkClient{}, nil
 		},
+		connectDaemonWithFallback: func(ctx context.Context, _ *cli.Context, statePath string) (*sdkClient, error) {
+			if statePath != "/tmp/state" {
+				t.Errorf("unexpected resolved state path: %s", statePath)
+			}
+			return &sdkClient{}, nil
+		},
 		closeClient: func(*sdkClient) {},
+		getSessionMetadata: func(ctx context.Context, client *sdkClient, idx uint32) (*session_pb.SessionMetadata, bool, error) {
+			t.Error("getSessionMetadata not stubbed")
+			return nil, false, errors.New("getSessionMetadata not stubbed")
+		},
+		unlockSession: func(ctx context.Context, client *sdkClient, idx uint32, pin []byte) error {
+			t.Error("unlockSession not stubbed")
+			return errors.New("unlockSession not stubbed")
+		},
 		mountSession: func(ctx context.Context, client *sdkClient, idx uint32) (authSessionHandle, error) {
 			t.Error("mountSession not stubbed")
 			return nil, errors.New("mountSession not stubbed")
