@@ -9,13 +9,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 
 	"github.com/mxschmitt/playwright-go"
 	"github.com/s4wave/spacewave/bldr/util/gocompiler"
 	bldr_web_bundler_rolldown "github.com/s4wave/spacewave/bldr/web/bundler/rolldown"
+	"github.com/s4wave/spacewave/testbed/reporoot"
 	"github.com/sirupsen/logrus"
 )
 
@@ -25,7 +25,7 @@ var opfsBrowserEngines = []string{"chromium", "webkit"}
 
 func TestOpfsBrowserHarness(t *testing.T) {
 	// Prepare the dist directory with the harness page.
-	root := repositoryRoot(t)
+	root := reporoot.Must(t)
 	distDir := filepath.Join(root, "prototypes", "opfs-browser-harness", ".tmp", "dist")
 	if err := os.RemoveAll(distDir); err != nil {
 		t.Fatal(err)
@@ -184,13 +184,4 @@ func buildBrowserBundle(t *testing.T, root, distDir string) error {
 		return fmt.Errorf("rolldown bundle: %w", err)
 	}
 	return nil
-}
-
-func repositoryRoot(t *testing.T) string {
-	t.Helper()
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
-	}
-	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
 }

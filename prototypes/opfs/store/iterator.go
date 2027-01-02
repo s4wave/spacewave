@@ -10,11 +10,12 @@ import (
 
 // opfsIterator implements kvtx.Iterator over collected directory entries.
 type opfsIterator struct {
-	tx    *opfsTx
-	keys  [][]byte
-	names []string
-	pos   int
-	err   error
+	tx   *opfsTx
+	keys [][]byte
+	// reverse is set when keys are in descending order.
+	reverse bool
+	pos     int
+	err     error
 }
 
 // Err returns any error from the iterator.
@@ -37,10 +38,11 @@ func (it *opfsIterator) Key() []byte {
 
 // Value reads and returns the current value from OPFS.
 func (it *opfsIterator) Value() ([]byte, error) {
+	// Find the current key's file.
 	if !it.Valid() {
 		return nil, it.err
 	}
-	encoded := it.names[it.pos]
+	encoded := encodeKey(it.keys[it.pos])
 	dir, err := it.tx.getShardDir(encoded)
 	if err != nil {
 		it.err = err
@@ -51,6 +53,8 @@ func (it *opfsIterator) Value() ([]byte, error) {
 		it.err = err
 		return nil, err
 	}
+
+	// Read its value.
 	data, err := fh.ReadFile()
 	if err != nil {
 		it.err = err
@@ -83,15 +87,19 @@ func (it *opfsIterator) Next() bool {
 	return it.pos < len(it.keys)
 }
 
-// Seek moves the iterator to the given key or the next key after it.
+// Seek moves the iterator to the given key or the next one in iteration order,
+// which is the next lower key in reverse. An empty key seeks to the first entry.
 func (it *opfsIterator) Seek(k []byte) error {
-	for i, key := range it.keys {
-		if bytes.Compare(key, k) >= 0 {
-			it.pos = i
-			return nil
+	it.pos = 0
+	if len(k) == 0 {
+		return nil
+	}
+	for ; it.pos < len(it.keys); it.pos++ {
+		order := bytes.Compare(it.keys[it.pos], k)
+		if order == 0 || (order < 0) == it.reverse {
+			break
 		}
 	}
-	it.pos = len(it.keys)
 	return nil
 }
 

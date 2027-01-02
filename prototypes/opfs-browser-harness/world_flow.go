@@ -6,7 +6,7 @@ import (
 	"context"
 
 	"github.com/pkg/errors"
-	"github.com/s4wave/spacewave/db/opfs"
+	browser_storage "github.com/s4wave/spacewave/bldr/storage/browser"
 	world "github.com/s4wave/spacewave/db/world"
 )
 
@@ -14,15 +14,14 @@ import (
 // world instance. The returned error is nil only after world state survives
 // the OPFS close and reopen boundary.
 func Run() error {
+	// Start from an empty volume.
 	ctx := context.Background()
-	root, err := opfs.GetRoot()
-	if err != nil {
-		return errors.Wrap(err, "get OPFS root")
-	}
-	if err := opfs.DeleteEntry(root, volumeRoot, true); err != nil && !opfs.IsNotFound(err) {
+	storage := browser_storage.BuildStorage(nil, "")[0]
+	if err := storage.DeleteVolume(ctx, volumeRoot); err != nil {
 		return errors.Wrap(err, "clear harness volume")
 	}
 
+	// Write the world, make it durable and close it.
 	w, err := OpenWorld(ctx)
 	if err != nil {
 		return errors.Wrap(err, "open OPFS world for write")
@@ -37,6 +36,7 @@ func Run() error {
 	}
 	w.Close()
 
+	// Reopen the world and find both objects.
 	w, err = OpenWorld(ctx)
 	if err != nil {
 		return errors.Wrap(err, "reopen OPFS world")
@@ -54,6 +54,8 @@ func Run() error {
 			return errors.Errorf("world object %s missing after reopen", key)
 		}
 	}
+
+	// Find the edge between them.
 	quads, err := w.WS.LookupGraphQuads(ctx, world.NewGraphQuadWithKeys("task/a", "<assigned-to>", "", ""), 0)
 	if err != nil {
 		return errors.Wrap(err, "read world graph")

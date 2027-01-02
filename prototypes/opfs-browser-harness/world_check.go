@@ -13,9 +13,11 @@ func CheckWorld(ctx context.Context, ws world.WorldState) error {
 	// Create two Task objects with a shared bucket reference.
 	objRef := &bucket.ObjectRef{BucketId: "test-bucket"}
 	for _, key := range []string{"task/a", "task/b"} {
-		if _, err := ws.CreateObject(ctx, key, objRef); err != nil {
+		created, err := ws.CreateObject(ctx, key, objRef)
+		if err != nil {
 			return fmt.Errorf("create object %s: %w", key, err)
 		}
+		world.ReleaseObjectState(created)
 	}
 
 	// Link the Task objects with an assignment edge.

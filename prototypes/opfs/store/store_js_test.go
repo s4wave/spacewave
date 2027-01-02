@@ -7,23 +7,39 @@ import (
 	"context"
 	"sort"
 	"strconv"
+	"syscall/js"
 	"testing"
 	"time"
 
 	opfs "github.com/s4wave/spacewave/prototypes/opfs/go-opfs"
 )
 
-func setupTestStore(t *testing.T) (*Store, func()) {
+// testRoot returns the root of the browser's storage, or of an in-memory one
+// outside a browser.
+func testRoot(t *testing.T) *opfs.DirectoryHandle {
 	t.Helper()
-	name := "test-store-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	if js.Global().Get("navigator").Get("storage").IsUndefined() {
+		useMemoryStorage(t)
+	}
 	root, err := opfs.GetRootDirectory()
 	if err != nil {
 		t.Fatal(err)
 	}
+	return root
+}
+
+// setupTestStore opens a store of its own and returns a function that removes it.
+func setupTestStore(t *testing.T) (*Store, func()) {
+	// Create a uniquely named directory for the store.
+	t.Helper()
+	root := testRoot(t)
+	name := "test-store-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	dir, err := root.GetDirectoryHandle(name, true)
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	// Open the store and remove its directory afterwards.
 	s, err := NewStore(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -194,10 +210,7 @@ func TestOPFSStoreExistsSize(t *testing.T) {
 }
 
 func TestHandleCacheRefcount(t *testing.T) {
-	root, err := opfs.GetRootDirectory()
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := testRoot(t)
 	name := "test-cache-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	dir, err := root.GetDirectoryHandle(name, true)
 	if err != nil {

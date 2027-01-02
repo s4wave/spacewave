@@ -4,6 +4,7 @@ package opfsbrowserharness
 
 import (
 	"context"
+	"slices"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	configset_controller "github.com/aperturerobotics/controllerbus/controller/configset/controller"
@@ -44,10 +45,11 @@ type World struct {
 	rels []func()
 }
 
-// Close releases every resource the world holds. The world state must not
-// be used after Close returns.
+// Close stops the engine, then the volume under it, and returns once both have
+// closed, so the volume can be opened again. The world state must not be used
+// after Close returns.
 func (w *World) Close() {
-	for _, rel := range w.rels {
+	for _, rel := range slices.Backward(w.rels) {
 		rel()
 	}
 	w.cancel()
@@ -70,22 +72,27 @@ func OpenWorld(ctx context.Context) (*World, error) {
 		return nil, err
 	}
 
-	// Register the same storage and World factories used by the browser.
+	// Create the bus. Closing it waits for the controllers it still runs.
 	b, sr, err := cbc.NewCoreBus(ctx, le)
 	if err != nil {
 		return fail(err)
 	}
 	w.Bus = b
 	w.StaticResolver = sr
+	w.rels = append(w.rels, func() { _ = b.Close() })
+
+	// Register the node and bucket factories.
 	sr.AddFactory(bucket_setup.NewFactory(b))
 	sr.AddFactory(node_controller.NewFactory(b))
 	sr.AddFactory(lookup_concurrent.NewFactory(b))
-	storage := browser_storage.NewOpfsStorage("")
-	storage.AddFactories(b, sr)
+
+	// Register the same storage and World factories used by the browser.
 	sr.AddFactory(block_store_inmem.NewFactory(b))
 	sr.AddFactory(block_store_overlay.NewFactory(b))
 	sr.AddFactory(boilerplate_controller.NewFactory(b))
 	sr.AddFactory(world_block_engine.NewFactory(b))
+	storage := browser_storage.BuildStorage(b, "")[0]
+	storage.AddFactories(b, sr)
 
 	// Start the config-set controller and retain its directive.
 	_, _, configRef, err := loader.WaitExecControllerRunning(
@@ -157,14 +164,13 @@ func OpenWorld(ctx context.Context) (*World, error) {
 		nil,
 		false,
 	)
-	_, ctrlRef, err := world_block_engine.StartEngineWithConfig(ctx, b, engConf)
+	eng, engRef, err := world.StartEngine(ctx, b, engConf, nil)
 	if err != nil {
 		return fail(errors.Wrap(err, "start world engine"))
 	}
-	w.rels = append(w.rels, ctrlRef.Release)
+	w.rels = append(w.rels, engRef.Stop)
 
 	// Expose the engine through the ordinary transaction owner.
-	busEngine := world.NewBusEngine(ctx, b, "opfs-harness-engine")
-	w.WS = world.NewEngineWorldState(busEngine, true)
+	w.WS = world.NewEngineWorldState(eng, true)
 	return w, nil
 }

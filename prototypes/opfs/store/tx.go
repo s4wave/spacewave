@@ -5,7 +5,7 @@ package store
 import (
 	"bytes"
 	"context"
-	"sort"
+	"slices"
 	"sync/atomic"
 
 	"github.com/s4wave/spacewave/db/kvtx"
@@ -58,28 +58,42 @@ func (t *opfsTx) Size(ctx context.Context) (uint64, error) {
 	return count, nil
 }
 
-// Get returns the value for a key.
-func (t *opfsTx) Get(ctx context.Context, key []byte) ([]byte, bool, error) {
+// openKey returns the file that holds key, or nil when the key is not set.
+func (t *opfsTx) openKey(key []byte) (*opfs.FileHandle, error) {
+	// Reject a finished transaction and an empty key.
 	if t.discarded.Load() {
-		return nil, false, kvtx.ErrDiscarded
+		return nil, kvtx.ErrDiscarded
 	}
 	if len(key) == 0 {
-		return nil, false, kvtx.ErrEmptyKey
+		return nil, kvtx.ErrEmptyKey
 	}
 
+	// A key whose shard or file is missing is not set. Any other error is a
+	// storage failure.
 	encoded := encodeKey(key)
 	dir, err := t.getShardDir(encoded)
-	if err != nil {
-		// Directory not found means key not found.
-		return nil, false, nil
+	if opfs.IsNotFound(err) {
+		return nil, nil
 	}
-
+	if err != nil {
+		return nil, err
+	}
 	fh, err := dir.GetFileHandle(encoded, false)
-	if err != nil {
-		// File not found.
-		return nil, false, nil
+	if opfs.IsNotFound(err) {
+		return nil, nil
+	}
+	return fh, err
+}
+
+// Get returns the value for a key.
+func (t *opfsTx) Get(ctx context.Context, key []byte) ([]byte, bool, error) {
+	// Find the key's file.
+	fh, err := t.openKey(key)
+	if err != nil || fh == nil {
+		return nil, false, err
 	}
 
+	// Read the value.
 	data, err := fh.ReadFile()
 	if err != nil {
 		return nil, false, err
@@ -89,24 +103,8 @@ func (t *opfsTx) Get(ctx context.Context, key []byte) ([]byte, bool, error) {
 
 // Exists checks if a key exists.
 func (t *opfsTx) Exists(ctx context.Context, key []byte) (bool, error) {
-	if t.discarded.Load() {
-		return false, kvtx.ErrDiscarded
-	}
-	if len(key) == 0 {
-		return false, kvtx.ErrEmptyKey
-	}
-
-	encoded := encodeKey(key)
-	dir, err := t.getShardDir(encoded)
-	if err != nil {
-		return false, nil
-	}
-
-	_, err = dir.GetFileHandle(encoded, false)
-	if err != nil {
-		return false, nil
-	}
-	return true, nil
+	fh, err := t.openKey(key)
+	return fh != nil, err
 }
 
 // Set writes a key-value pair.
@@ -172,36 +170,36 @@ func (t *opfsTx) Set(ctx context.Context, key, value []byte) error {
 	return ops.Close()
 }
 
-// Delete removes a key.
+// Delete removes a key. Deleting a key that is not set does nothing.
 func (t *opfsTx) Delete(ctx context.Context, key []byte) error {
-	if t.discarded.Load() {
-		return kvtx.ErrDiscarded
-	}
-	if !t.write {
+	// Find the file, unless the transaction cannot write.
+	if !t.discarded.Load() && !t.write {
 		return kvtx.ErrNotWrite
 	}
-	if len(key) == 0 {
-		return kvtx.ErrEmptyKey
+	fh, err := t.openKey(key)
+	if err != nil || fh == nil {
+		return err
 	}
 
+	// Measure the value, then remove its file.
+	data, err := fh.ReadFile()
+	if err != nil {
+		return err
+	}
 	encoded := encodeKey(key)
 	dir, err := t.getShardDir(encoded)
 	if err != nil {
-		return nil // not found, nothing to delete
+		return err
+	}
+	if err := dir.RemoveEntry(encoded, false); err != nil {
+		return err
 	}
 
-	// Read old size for tally adjustment before removing.
-	fh, fhErr := dir.GetFileHandle(encoded, false)
-	if fhErr == nil {
-		data, readErr := fh.ReadFile()
-		if readErr == nil {
-			t.store.mu.Lock()
-			t.store.tally -= uint64(len(data))
-			t.store.mu.Unlock()
-		}
-	}
-
-	return dir.RemoveEntry(encoded, false)
+	// Count the space only once it is free.
+	t.store.mu.Lock()
+	t.store.tally -= uint64(len(data))
+	t.store.mu.Unlock()
+	return nil
 }
 
 // ScanPrefix iterates over keys with a prefix, calling cb for each.
@@ -242,28 +240,22 @@ func (t *opfsTx) ScanPrefixKeys(ctx context.Context, prefix []byte, cb func(key 
 
 // Iterate returns an iterator over keys with the given prefix.
 func (t *opfsTx) Iterate(ctx context.Context, prefix []byte, doSort, reverse bool) kvtx.Iterator {
+	// List the shards, unless the transaction is finished.
 	if t.discarded.Load() {
 		return kvtx.NewErrIterator(kvtx.ErrDiscarded)
 	}
-
-	// Collect all matching keys.
-	type kv struct {
-		key []byte
-		enc string
-	}
-	var items []kv
-
 	shards, err := t.store.data.Entries()
 	if err != nil {
 		return kvtx.NewErrIterator(err)
 	}
 
+	// Collect the matching keys of every shard.
+	var keys [][]byte
 	for _, shard := range shards {
 		if shard.Kind != "directory" {
 			continue
 		}
-		dir := shard.AsDirectoryHandle()
-		files, err := dir.Entries()
+		files, err := shard.AsDirectoryHandle().Entries()
 		if err != nil {
 			return kvtx.NewErrIterator(err)
 		}
@@ -272,39 +264,20 @@ func (t *opfsTx) Iterate(ctx context.Context, prefix []byte, doSort, reverse boo
 				continue
 			}
 			key, err := decodeKey(f.Name)
-			if err != nil {
-				continue
+			if err == nil && bytes.HasPrefix(key, prefix) {
+				keys = append(keys, key)
 			}
-			if len(prefix) > 0 && !bytes.HasPrefix(key, prefix) {
-				continue
-			}
-			items = append(items, kv{key: key, enc: f.Name})
 		}
 	}
 
+	// Put the keys in iteration order.
 	if doSort {
-		sort.Slice(items, func(i, j int) bool {
-			return bytes.Compare(items[i].key, items[j].key) < 0
-		})
+		slices.SortFunc(keys, bytes.Compare)
 		if reverse {
-			for i, j := 0, len(items)-1; i < j; i, j = i+1, j-1 {
-				items[i], items[j] = items[j], items[i]
-			}
+			slices.Reverse(keys)
 		}
 	}
-
-	keys := make([][]byte, len(items))
-	encodedNames := make([]string, len(items))
-	for i, item := range items {
-		keys[i] = item.key
-		encodedNames[i] = item.enc
-	}
-	return &opfsIterator{
-		tx:    t,
-		keys:  keys,
-		names: encodedNames,
-		pos:   -1,
-	}
+	return &opfsIterator{tx: t, keys: keys, reverse: doSort && reverse, pos: -1}
 }
 
 // Commit commits the transaction.

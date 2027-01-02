@@ -126,66 +126,43 @@ func (a *asyncFileOps) Close() error {
 	return err
 }
 
-// writeViaWritable writes data using FileSystemWritableFileStream.
+// writeViaWritable replaces the file's contents using
+// FileSystemWritableFileStream. The file changes only when the stream closes.
 func (a *asyncFileOps) writeViaWritable(data []byte) error {
-	promise, err := a.fh.jsHandle.Call("createWritable")
-	if err != nil {
-		return err
-	}
-	writable, err := awaitPromise(promise)
+	// Open a stream that replaces the file.
+	writable, err := callAsync(a.fh.jsHandle, "createWritable")
 	if err != nil {
 		return err
 	}
 
-	// Truncate to 0 first to clear old content.
-	truncPromise, err := writable.Call("truncate", 0)
-	if err != nil {
-		closeWritable(writable)
-		return err
-	}
-	_, err = awaitPromise(truncPromise)
-	if err != nil {
-		closeWritable(writable)
+	// Abort a failed write, because closing the stream would commit part of it.
+	if err := writeStream(writable, data); err != nil {
+		_, _ = callAsync(writable, "abort")
 		return err
 	}
 
-	if len(data) > 0 {
-		jsBuf, err := newUint8Array(len(data))
-		if err != nil {
-			closeWritable(writable)
-			return err
-		}
-		_, err = safejs.CopyBytesToJS(jsBuf, data)
-		if err != nil {
-			closeWritable(writable)
-			return err
-		}
-		writePromise, err := writable.Call("write", jsBuf)
-		if err != nil {
-			closeWritable(writable)
-			return err
-		}
-		_, err = awaitPromise(writePromise)
-		if err != nil {
-			closeWritable(writable)
-			return err
-		}
-	}
-
-	closePromise, err := writable.Call("close")
-	if err != nil {
-		return err
-	}
-	_, err = awaitPromise(closePromise)
+	// Commit the new contents.
+	_, err = callAsync(writable, "close")
 	return err
 }
 
-// closeWritable attempts to close a writable stream, ignoring errors.
-func closeWritable(writable safejs.Value) {
-	p, err := writable.Call("close")
-	if err == nil {
-		_, _ = awaitPromise(p)
+// writeStream makes data the whole contents of writable.
+func writeStream(writable safejs.Value, data []byte) error {
+	// Clear the old contents.
+	if _, err := callAsync(writable, "truncate", 0); err != nil || len(data) == 0 {
+		return err
 	}
+
+	// Copy data to JavaScript and write it.
+	jsBuf, err := newUint8Array(len(data))
+	if err != nil {
+		return err
+	}
+	if _, err := safejs.CopyBytesToJS(jsBuf, data); err != nil {
+		return err
+	}
+	_, err = callAsync(writable, "write", jsBuf)
+	return err
 }
 
 // _ is a type assertion.
