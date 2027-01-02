@@ -69,7 +69,7 @@ const states: { name: string; view: SessionSyncStatusView }[] = [
           lastActivityAt: new Date(2026, 11, 10, 17, 11),
         },
         localCopies: [
-          ['Developer', 4608n, 24n],
+          ['developer', 4608n, 24n],
           ['aperture', 1024n, 2n],
           ['calmes', 0n, 0n],
           ['experimentation', 0n, 0n],

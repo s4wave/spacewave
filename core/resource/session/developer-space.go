@@ -11,7 +11,7 @@ import (
 
 // developerSpaceName is the name of the Space created as an account's
 // developer Space.
-const developerSpaceName = "Developer"
+const developerSpaceName = "developer"
 
 // accountSettingsProvider is a provider account that keeps AccountSettings.
 type accountSettingsProvider interface {

@@ -340,9 +340,9 @@ describe('PluginRepositoriesPage', () => {
     expect(mocks.session.ensureDeveloperSpace).toHaveBeenCalledTimes(1)
   })
 
-  it('ignores a Space that is only named Developer', () => {
+  it('ignores a Space that is only named developer', () => {
     mocks.recorded = loaded({})
-    mocks.spaces = spacesNamed(['someone-elses', 'Developer'])
+    mocks.spaces = spacesNamed(['someone-elses', 'developer'])
     render(<PluginRepositoriesPage />)
     expect(
       screen.getByRole('button', { name: 'Create Developer Space' }),

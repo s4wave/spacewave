@@ -42,6 +42,31 @@ func countSpaces(t *testing.T, acc *provider_local.ProviderAccount) int {
 	return n
 }
 
+// spaceDisplayName returns the name of Space id on the account.
+func spaceDisplayName(t *testing.T, acc *provider_local.ProviderAccount, id string) string {
+	// Access the account's SharedObject list.
+	t.Helper()
+	listCtr, release, err := acc.AccessSharedObjectList(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+
+	// Find Space id and decode its SpaceSoMeta name.
+	for _, entry := range listCtr.GetValue().GetSharedObjects() {
+		if entry.GetRef().GetProviderResourceRef().GetId() != id {
+			continue
+		}
+		var meta space.SpaceSoMeta
+		if err := meta.UnmarshalVT(entry.GetMeta().GetBodyMeta()); err != nil {
+			t.Fatal(err)
+		}
+		return meta.GetName()
+	}
+	t.Fatalf("space %q not found on account", id)
+	return ""
+}
+
 // TestEnsureDeveloperSpace checks that an account creates its developer Space
 // on first use, records it in the account settings, and returns the same Space
 // to every later call from any resource of the account.
@@ -57,13 +82,16 @@ func TestEnsureDeveloperSpace(t *testing.T) {
 	first := env.buildSessionResource(ctx, t, sessRef)
 	second := env.buildSessionResource(ctx, t, sessRef)
 
-	// The first use creates the Space.
+	// The first use creates the Space with the lowercase default name.
 	id := ensureDeveloperSpace(ctx, t, first)
 	if id == "" {
 		t.Fatal("expected a developer space id")
 	}
 	if n := countSpaces(t, acc); n != 1 {
 		t.Fatalf("expected 1 space, got %d", n)
+	}
+	if name := spaceDisplayName(t, acc, id); name != "developer" {
+		t.Fatalf("expected developer space name %q, got %q", "developer", name)
 	}
 
 	// The account settings record it.
@@ -146,12 +174,12 @@ func TestWatchDeveloperSpace(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 
-	// Create a Session whose account has an ordinary Space named Developer.
+	// Create a Session whose account has an ordinary Space named developer.
 	env := setupTestEnv(ctx, t)
 	sessRef, _ := env.createSession(ctx, t)
 	acc := env.accessAccount(ctx, t, sessRef)
 	r := env.buildSessionResource(ctx, t, sessRef)
-	env.createSpaceOnAccount(ctx, t, acc, "Developer")
+	env.createSpaceOnAccount(ctx, t, acc, "developer")
 
 	// Watch the developer Space until the test ends.
 	watchCtx, watchCancel := context.WithCancel(ctx)
