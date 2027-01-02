@@ -5143,7 +5143,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/device": {
-          "hash": "03389bb3d8b8d19c866382ac59f6c7adea7008d5c6b369f989cc9d663e879644",
+          "hash": "0d3499e0316350ddb6da5c8383f6ec91389e331575fea79383d9db9693f7d987",
           "generatedFiles": [
             "sdk/device/device.pb.go",
             "sdk/device/device.pb.ts",

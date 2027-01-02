@@ -90,6 +90,20 @@ func TestDeviceAvailabilityFollowsAuthenticatedTransport(t *testing.T) {
 		t.Fatalf("initial snapshot callback result: %v", err)
 	}
 
+	// A Device is online to its own Session, which needs no link to reach it.
+	err = s4wave_device.WatchDeviceAvailability(ctx, tb.Bus, devicePeer, tb.WorldState, objectKey, func(value *s4wave_device.DeviceAvailability) error {
+		if value.GetState() != s4wave_device.DeviceAvailabilityState_DEVICE_AVAILABILITY_STATE_ONLINE {
+			t.Fatalf("own Device state = %v, want ONLINE", value.GetState())
+		}
+		if value.GetLinkPathClass() != s4wave_device.DeviceLinkPathClass_DEVICE_LINK_PATH_CLASS_DIRECT_NEARBY {
+			t.Fatalf("own Device link path class = %v, want DIRECT_NEARBY", value.GetLinkPathClass())
+		}
+		return io.EOF
+	})
+	if err != io.EOF {
+		t.Fatalf("own Device snapshot callback result: %v", err)
+	}
+
 	// Publish availability before the observing transport exists.
 	observer, err := transport.NewSessionTransport(tb.Logger, tb.Bus, observerKey, "", "")
 	if err != nil {

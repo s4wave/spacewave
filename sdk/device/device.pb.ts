@@ -350,7 +350,8 @@ export enum DeviceAvailabilityState {
   OFFLINE = 1,
 
   /**
-   * DEVICE_AVAILABILITY_STATE_ONLINE means the Device has a live authenticated link.
+   * DEVICE_AVAILABILITY_STATE_ONLINE means the Device has a live authenticated link,
+   * or is the observer's own.
    */
   ONLINE = 2,
 }

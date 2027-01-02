@@ -87,8 +87,11 @@ func (p *path[S]) usable(state func(S) paper.State) bool {
 // message returns the path without its status.
 func (p *path[S]) message() *Path {
 	out := &Path{ConnectionObjectKey: p.connection, Device: p.device}
-	if p.err != nil {
+	switch {
+	case p.err != nil:
 		out.Error = p.err.Error()
+	case p.answered && p.endpoint != (s4wave_device.Endpoint{}) && p.status.GetIdentity().GetId() == "":
+		out.Error = paper.ErrNotFound.Error()
 	}
 	return out
 }

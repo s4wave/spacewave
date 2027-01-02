@@ -20,6 +20,9 @@ it. In a script, pass `--share` instead.
 This places a **Printers & Scanners** node on the Device in a Flowgraph of the
 Space. To stop sharing, remove that node.
 
+If a Mac finds nothing, open **System Settings**, **Privacy & Security**,
+**Local Network** and turn on Spacewave.
+
 ## Add a printer or scanner
 
 1. Open the Device and choose **Browse** next to **Printers & Scanners**.
