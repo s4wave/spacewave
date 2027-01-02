@@ -253,8 +253,11 @@ func (c *PluginAssetsController) openPluginUnixFS(
 	c.spaceCacheMtx.RUnlock()
 	if cachedSpaceID != "" {
 		if fsHandle, spaceCleanup, err := c.openFromSpace(
-			ctx, handleCtx, dClient, sess, cachedSpaceID, matchedPrefix, manifestRoot, released,
+			ctx, handleCtx, dClient, sess, cachedSpaceID, matchedPrefix, manifestRoot,
 		); err == nil {
+			if released != nil {
+				fsHandle.AddReleaseCallback(released)
+			}
 			return fsHandle, wrapCleanup(spaceCleanup), nil
 		}
 	}
@@ -279,7 +282,7 @@ func (c *PluginAssetsController) openPluginUnixFS(
 		go func(sid string) {
 			// Probe one Space under probeCtx while binding any winning FSHandle to handleCtx.
 			h, cl, probeErr := c.openFromSpace(
-				probeCtx, handleCtx, dClient, sess, sid, matchedPrefix, manifestRoot, released,
+				probeCtx, handleCtx, dClient, sess, sid, matchedPrefix, manifestRoot,
 			)
 			results <- probeResult{spaceID: sid, handle: h, cleanup: cl, err: probeErr}
 		}(spaceID)
@@ -311,6 +314,9 @@ func (c *PluginAssetsController) openPluginUnixFS(
 		c.spaceCacheMtx.Lock()
 		c.spaceCache[unixfsID] = winner.spaceID
 		c.spaceCacheMtx.Unlock()
+		if released != nil {
+			winner.handle.AddReleaseCallback(released)
+		}
 		return winner.handle, wrapCleanup(winner.cleanup), nil
 	}
 
@@ -336,7 +342,6 @@ func (c *PluginAssetsController) openFromSpace(
 	spaceID string,
 	matchedPrefix string,
 	manifestRoot string,
-	released func(),
 ) (*unixfs.FSHandle, func(), error) {
 	// Mount the Space and look up the manifest ObjectRef (carrying TransformConf).
 	spaceSvc, relSpace, err := s4wave_mount.Space(probeCtx, dClient.Resources(), sess, spaceID)
@@ -451,9 +456,6 @@ func (c *PluginAssetsController) openFromSpace(
 		engine.Release()
 		relSpace()
 		return nil, nil, err
-	}
-	if released != nil {
-		fsHandle.AddReleaseCallback(released)
 	}
 	cleanup := func() {
 		// Release only the per-Space UnixFS handle, block cursor, engine, and Space.
