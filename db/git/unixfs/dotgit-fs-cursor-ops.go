@@ -94,7 +94,10 @@ func (o *DotGitFSCursorOps) GetSize(ctx context.Context) (uint64, error) {
 		return 0, nil
 	}
 
-	// Load the .git file content to measure its size.
+	// Measure a staged file in place, and render a stored one.
+	if size, ok := o.cursor.projection.writeState.size(o.node.path); ok {
+		return uint64(size), nil //nolint:gosec // a length is not negative.
+	}
 	content, err := o.content(ctx)
 	if err != nil {
 		return 0, err
@@ -125,7 +128,12 @@ func (o *DotGitFSCursorOps) ReadAt(ctx context.Context, offset int64, data []byt
 		return 0, unixfs_errors.ErrNotFile
 	}
 	if offset < 0 {
-		return 0, errors.New("negative offset")
+		return 0, unixfs_errors.ErrNegativeOffset
+	}
+
+	// Read a staged file in place.
+	if n, ok, err := o.cursor.projection.writeState.readAt(o.node.path, offset, data); ok {
+		return int64(n), err
 	}
 
 	// Load the .git content and detect reads past its end.
@@ -163,20 +171,26 @@ func (o *DotGitFSCursorOps) WriteAt(ctx context.Context, offset int64, data []by
 		return unixfs_errors.ErrNotFile
 	}
 	if offset < 0 {
-		return errors.New("negative offset")
+		return unixfs_errors.ErrNegativeOffset
 	}
 
-	// Load the .git content before applying the write.
+	// Write a staged file in place. Git streams an object into one in small
+	// writes, so copying the file for each would cost its length squared.
+	if ok, err := o.cursor.projection.writeState.writeAt(o.node.path, offset, data); ok {
+		return err
+	}
+
+	// Load the stored .git content before applying the write.
 	content, err := o.content(ctx)
 	if err != nil {
 		return err
 	}
 
-	// Validate the end of the .git write against offset overflow.
-	end := int(offset) + len(data) //nolint:gosec
-	if int64(end) < offset {
-		return errors.New("write offset overflow")
+	// Refuse a write past the size held in memory.
+	if offset > dotGitMaxStagedSize-int64(len(data)) {
+		return errStagedFileTooLarge
 	}
+	end := int(offset) + len(data)
 
 	// Extend the .git content to accommodate the write.
 	if len(content) < end {
@@ -200,7 +214,15 @@ func (o *DotGitFSCursorOps) Truncate(ctx context.Context, nsize uint64, ts time.
 		return unixfs_errors.ErrNotFile
 	}
 
-	// Load the .git content before resizing it.
+	// Resize a staged file in place.
+	if ok, err := o.cursor.projection.writeState.truncate(o.node.path, nsize); ok {
+		return err
+	}
+	if nsize > dotGitMaxStagedSize {
+		return errStagedFileTooLarge
+	}
+
+	// Load the stored .git content before resizing it.
 	content, err := o.content(ctx)
 	if err != nil {
 		return err
@@ -272,8 +294,8 @@ func (o *DotGitFSCursorOps) ReaddirAll(ctx context.Context, skip uint64, cb func
 			return err
 		}
 		ents = dotGitInfoToDirents(o.cursor.projection.writeState.overlayDirents(o.node.path, dotGitDirentsToInfo(ents)))
-		for i := int(skip); i < len(ents); i++ { //nolint:gosec
-			if err := cb(ents[i]); err != nil {
+		for _, ent := range ents[min(skip, uint64(len(ents))):] {
+			if err := cb(ent); err != nil {
 				return err
 			}
 		}
@@ -286,8 +308,8 @@ func (o *DotGitFSCursorOps) ReaddirAll(ctx context.Context, skip uint64, cb func
 			return err
 		}
 		ents = dotGitInfoToDirents(o.cursor.projection.writeState.overlayDirents(o.node.path, dotGitDirentsToInfo(ents)))
-		for i := int(skip); i < len(ents); i++ { //nolint:gosec
-			if err := cb(ents[i]); err != nil {
+		for _, ent := range ents[min(skip, uint64(len(ents))):] {
+			if err := cb(ent); err != nil {
 				return err
 			}
 		}
@@ -306,8 +328,8 @@ func (o *DotGitFSCursorOps) ReaddirAll(ctx context.Context, skip uint64, cb func
 
 	// Deliver the overlaid .git entries after the requested skip.
 	ents := dotGitInfoToDirents(o.cursor.projection.writeState.overlayDirents(o.node.path, infos))
-	for i := int(skip); i < len(ents); i++ { //nolint:gosec
-		if err := cb(ents[i]); err != nil {
+	for _, ent := range ents[min(skip, uint64(len(ents))):] {
+		if err := cb(ent); err != nil {
 			return err
 		}
 	}

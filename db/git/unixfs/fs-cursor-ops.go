@@ -118,6 +118,8 @@ func (o *GitFSCursorOps) GetSize(ctx context.Context) (uint64, error) {
 	}
 
 	// Load the Git blob to read its stored size.
+	o.cursor.mtx.Lock()
+	defer o.cursor.mtx.Unlock()
 	blob, err := object.GetBlob(o.storer, o.entry.Hash)
 	if err != nil {
 		return 0, err
@@ -154,8 +156,13 @@ func (o *GitFSCursorOps) ReadAt(ctx context.Context, offset int64, data []byte) 
 	if o.entry == nil {
 		return 0, unixfs_errors.ErrNotFile
 	}
+	if offset < 0 {
+		return 0, unixfs_errors.ErrNegativeOffset
+	}
 
 	// Resolve the Git blob for the current file.
+	o.cursor.mtx.Lock()
+	defer o.cursor.mtx.Unlock()
 	blob, err := object.GetBlob(o.storer, o.entry.Hash)
 	if err != nil {
 		return 0, err
@@ -173,11 +180,16 @@ func (o *GitFSCursorOps) ReadAt(ctx context.Context, offset int64, data []byte) 
 	}
 	defer reader.Close()
 
-	// skip to offset
-	if offset > 0 {
-		if _, err := io.CopyN(io.Discard, reader, offset); err != nil {
-			return 0, err
-		}
+	// Move to the offset, reading the bytes before it only from a reader that
+	// cannot seek. Reading a file in order would otherwise cost its length
+	// squared.
+	if seeker, ok := reader.(io.Seeker); ok {
+		_, err = seeker.Seek(offset, io.SeekStart)
+	} else {
+		_, err = io.CopyN(io.Discard, reader, offset)
+	}
+	if err != nil {
+		return 0, err
 	}
 
 	// Read the Git file bytes and normalize a short read to EOF.
@@ -220,13 +232,15 @@ func (o *GitFSCursorOps) Lookup(ctx context.Context, name string) (unixfs.FSCurs
 	}
 
 	// Find the named entry in the Git tree.
+	o.cursor.mtx.Lock()
+	defer o.cursor.mtx.Unlock()
 	entry, err := o.tree.FindEntry(name)
 	if err != nil {
 		return nil, unixfs_errors.ErrNotExist
 	}
 
 	// Open a Git cursor for the resolved entry.
-	cursor, err := newGitFSCursorFromEntry(o.storer, entry)
+	cursor, err := newGitFSCursorFromEntry(o.cursor.mtx, o.storer, entry)
 	if err != nil {
 		return nil, err
 	}
@@ -235,6 +249,7 @@ func (o *GitFSCursorOps) Lookup(ctx context.Context, name string) (unixfs.FSCurs
 
 // ReaddirAll reads all directory entries.
 func (o *GitFSCursorOps) ReaddirAll(ctx context.Context, skip uint64, cb func(ent unixfs.FSCursorDirent) error) error {
+	// Require a live Git directory for the listing.
 	if o.CheckReleased() {
 		return unixfs_errors.ErrReleased
 	}
@@ -242,8 +257,8 @@ func (o *GitFSCursorOps) ReaddirAll(ctx context.Context, skip uint64, cb func(en
 		return unixfs_errors.ErrNotDirectory
 	}
 
-	for i := int(skip); i < len(o.tree.Entries); i++ { //nolint:gosec
-		entry := &o.tree.Entries[i]
+	// Deliver the entries after the skipped ones, none when skip passes the end.
+	for _, entry := range o.tree.Entries[min(skip, uint64(len(o.tree.Entries))):] {
 		d := &gitDirent{
 			name:      entry.Name,
 			isDir:     entry.Mode == filemode.Dir || entry.Mode == filemode.Submodule,
@@ -282,6 +297,8 @@ func (o *GitFSCursorOps) Readlink(ctx context.Context, name string) ([]string, b
 	}
 
 	// Resolve the symlink entry at this cursor or in its directory.
+	o.cursor.mtx.Lock()
+	defer o.cursor.mtx.Unlock()
 	var entry *object.TreeEntry
 	if name == "" {
 		if !o.isSymlink {

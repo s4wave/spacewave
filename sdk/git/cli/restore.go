@@ -191,21 +191,14 @@ func (c *command) restoreChanges(ctx context.Context, h *head, rev string, names
 
 // checkKnown refuses a path that selects no tracked file.
 func (c *command) checkKnown(ctx context.Context, paths pathspec, scan *scanResult) error {
-	for i := range paths {
-		// A path that selects a changed file is fine.
-		item := &paths[i]
-		if item.path == "" || item.pattern != nil || scan.selects(item) {
-			continue
-		}
-
-		// So is one that selects an unchanged file.
-		entries, _, err := c.co.indexEntries(ctx, &s4wave_git.ListIndexEntriesRequest{Paths: []string{item.path}})
-		if err != nil {
-			return err
-		}
-		if len(entries) == 0 {
-			return refusef("pathspec '%s' did not match any file(s) known to git", item.arg)
-		}
+	// Leave out the wildcards, which may select nothing.
+	literals := slices.DeleteFunc(slices.Clone(paths.items), func(item pathItem) bool { return item.pattern != nil })
+	unknown, err := c.unknownItems(ctx, literals, scan)
+	if err != nil {
+		return err
+	}
+	if len(unknown) != 0 {
+		return refusef("pathspec '%s' did not match any file(s) known to git", unknown[0].arg)
 	}
 	return nil
 }

@@ -406,3 +406,43 @@ func TestEvaluateDurabilityAnyOffMacTarget(t *testing.T) {
 		t.Fatalf("referenced receipts = %v, want 1 PEER_BACKFILL receipt", gotMixed.GetReferencedSpaceReceipts())
 	}
 }
+
+// TestSaveMachineProfileIgnoresHostState checks that the operation applies alike
+// on every replica, whatever the replica's own state path, while a direct write
+// still protects this machine's state directory.
+func TestSaveMachineProfileIgnoresHostState(t *testing.T) {
+	// Keep the state of this machine where the profile backs up files.
+	ctx := t.Context()
+	wtb := world_testbed.MustDefault(t, ctx)
+	ws := world.NewEngineWorldState(wtb.Engine, true)
+	home := t.TempDir()
+	t.Setenv("SPACEWAVE_STATE_PATH", filepath.Join(home, "state"))
+	profile := &s4wave_backup.MachineProfile{
+		MachineId: "mac-1",
+		HomeDir:   home,
+		Folders: []*s4wave_backup.FolderRule{{
+			Path:        "state",
+			Disposition: s4wave_backup.FolderDisposition_FOLDER_DISPOSITION_PERSONAL_FILES,
+		}},
+	}
+	key := s4wave_backup.DefaultMachineProfileKey
+	if err := s4wave_backup.WriteMachineProfile(ctx, ws, key, profile); !errors.Is(err, s4wave_backup.ErrForbiddenFolderOverride) {
+		t.Fatalf("local write = %v, want ErrForbiddenFolderOverride", err)
+	}
+
+	// Apply the same profile as an operation from another machine.
+	op := &s4wave_backup.SaveMachineProfileOp{ObjectKey: key, Profile: profile}
+	if _, err := op.ApplyWorldOp(ctx, logrus.NewEntry(logrus.New()), ws, ""); err != nil {
+		t.Fatalf("apply = %v", err)
+	}
+	got, err := s4wave_backup.ReadMachineProfile(ctx, ws, key)
+	if err != nil || !got.EqualVT(profile) {
+		t.Fatalf("profile = %v, %v", got, err)
+	}
+
+	// The operation still refuses the default state directory.
+	profile.Folders[0].Path = ".spacewave/keys"
+	if _, err := op.ApplyWorldOp(ctx, logrus.NewEntry(logrus.New()), ws, ""); !errors.Is(err, s4wave_backup.ErrForbiddenFolderOverride) {
+		t.Fatalf("apply on .spacewave = %v, want ErrForbiddenFolderOverride", err)
+	}
+}

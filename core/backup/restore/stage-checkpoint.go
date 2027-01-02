@@ -7,6 +7,7 @@ type StageCheckpoint struct {
 	Status StageStatus
 	// CompletedItems tracks finished per-item keys inside the stage so an
 	// interrupted stage resumes cleanly without duplicating or re-displacing work.
+	// It is sorted and holds no duplicates.
 	CompletedItems []string
 	// Warnings lists non-fatal warnings emitted during the stage.
 	Warnings []string

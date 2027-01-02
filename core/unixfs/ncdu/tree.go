@@ -110,6 +110,17 @@ func addTotals(node *Node, deltaBytes int64, deltaItems int64) {
 	}
 }
 
+// isWithin reports whether n is top or lies below it. A deleted node has no
+// parent, so neither it nor anything below it is within the scanned tree.
+func (n *Node) isWithin(top *Node) bool {
+	for cur := n; cur != nil; cur = cur.Parent {
+		if cur == top {
+			return true
+		}
+	}
+	return false
+}
+
 // scanTree performs a breadth-first scan starting at root, updating the tree
 // under mu and notifying onUpdate at most every 50ms and upon completion.
 func scanTree(
@@ -153,10 +164,15 @@ func scanTree(
 		if ctx.Err() != nil {
 			return
 		}
+
+		// Take the next directory, skipping one deleted since its parent listed it.
 		dir := queue[0]
 		queue = queue[1:]
-
 		mu.Lock()
+		if !dir.isWithin(root) {
+			mu.Unlock()
+			continue
+		}
 		stats.CurrentPath = dir.Path
 		mu.Unlock()
 
@@ -165,8 +181,13 @@ func scanTree(
 			return
 		}
 
-		// Record listing results, propagate file totals, and enqueue subdirectories.
+		// Record the listing, unless the directory was deleted while it was read:
+		// its totals have left the tree, and a late listing must not fail the scan.
 		mu.Lock()
+		if !dir.isWithin(root) {
+			mu.Unlock()
+			continue
+		}
 		dir.Listed = true
 		stats.DirsScanned++
 		if err != nil {

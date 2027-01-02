@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-git/go-git/v6"
 	"github.com/go-git/go-git/v6/plumbing"
@@ -116,5 +117,38 @@ func TestBoundedDiffPatchTruncatesAtLineBoundary(t *testing.T) {
 	}
 	if totalBytes != uint64(len(patch)) {
 		t.Fatalf("total bytes = %d, want %d", totalBytes, len(patch))
+	}
+}
+
+// TestBoundedDiffPatchKeepsOtherEncodings checks that a cut patch keeps the
+// lines after one that is not UTF-8.
+func TestBoundedDiffPatchKeepsOtherEncodings(t *testing.T) {
+	// Change a Latin-1 file near the start of a large patch.
+	patch := "+caf\xe9\n" + strings.Repeat("+0123456789\n", maxDiffPatchBytes/12+2)
+	got, truncated, _ := boundedDiffPatch(patch)
+	if !truncated || len(got) < maxDiffPatchBytes-12 || got != patch[:len(got)] || !strings.HasSuffix(got, "9\n") {
+		t.Fatalf("patch cut to %d bytes, want about %d", len(got), maxDiffPatchBytes)
+	}
+}
+
+// TestBoundedDiffPatchKeepsCharacters checks that a cut within one huge line
+// falls between two characters.
+func TestBoundedDiffPatchKeepsCharacters(t *testing.T) {
+	for lead := range 5 {
+		// Move the limit through a three-byte character.
+		patch := strings.Repeat("+", lead) + strings.Repeat("€", maxDiffPatchBytes/3+4)
+		got, truncated, _ := boundedDiffPatch(patch)
+		if !truncated || !utf8.ValidString(got) || len(got) > maxDiffPatchBytes || len(got) < maxDiffPatchBytes-3 {
+			t.Fatalf("lead %d: cut to %d bytes, valid %v", lead, len(got), utf8.ValidString(got))
+		}
+	}
+}
+
+// BenchmarkBoundedDiffPatch cuts a patch with a byte that is not UTF-8 after its
+// first line.
+func BenchmarkBoundedDiffPatch(b *testing.B) {
+	patch := "+caf\xe9\n" + strings.Repeat("+0123456789\n", maxDiffPatchBytes/12+2)
+	for b.Loop() {
+		boundedDiffPatch(patch)
 	}
 }

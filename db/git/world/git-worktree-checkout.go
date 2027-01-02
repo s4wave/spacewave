@@ -54,7 +54,7 @@ func (o *GitWorktreeCheckoutOp) ApplyWorldOp(
 	objKey := o.GetObjectKey()
 	repoObjKey := o.GetRepoObjectKey()
 	if objKey == "" || repoObjKey == "" {
-		return false, world.ErrEmptyObjectKey
+		return false, world.NewOpRefusedError(world.ErrEmptyObjectKey)
 	}
 
 	// call git to checkout to the repo

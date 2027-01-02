@@ -588,6 +588,9 @@ func diffRefs(ctx context.Context, repo *git.Repository, refA, refB string) (*ob
 	return patch, nil
 }
 
+// boundedDiffPatch returns patch, or its leading complete lines when it exceeds
+// the response limit, whether it was cut, and its full size. File content that is
+// not UTF-8 stays as it is, as in a patch that fits.
 func boundedDiffPatch(patch string) (string, bool, uint64) {
 	// Preserve patches that fit within the response byte limit.
 	totalBytes := uint64(len(patch))
@@ -595,13 +598,19 @@ func boundedDiffPatch(patch string) (string, bool, uint64) {
 		return patch, false, totalBytes
 	}
 
-	// Truncate large patches at a complete line and valid UTF-8 boundary.
+	// Truncate large patches after a complete line, or, within one huge line,
+	// before the character the limit splits.
 	cut := maxDiffPatchBytes
-	if idx := strings.LastIndexByte(patch[:maxDiffPatchBytes], '\n'); idx > 0 {
+	if idx := strings.LastIndexByte(patch[:cut], '\n'); idx > 0 {
 		cut = idx + 1
-	}
-	for cut > 0 && !utf8.ValidString(patch[:cut]) {
-		cut--
+	} else {
+		start := cut
+		for start > cut-utf8.UTFMax && !utf8.RuneStart(patch[start]) {
+			start--
+		}
+		if utf8.RuneStart(patch[start]) {
+			cut = start
+		}
 	}
 	return patch[:cut], true, totalBytes
 }

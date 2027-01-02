@@ -6,11 +6,39 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
 // pathspec selects files of the checkout. An empty one selects every file.
-type pathspec []pathItem
+//
+// A command can name thousands of files, and matches runs for every file of the
+// checkout, so it looks a name up rather than comparing it with each item.
+type pathspec struct {
+	// items are the arguments, in the order given.
+	items []pathItem
+	// named holds the path of every item. The top is the empty path.
+	named map[string]struct{}
+	// above holds every directory with a named path beneath it.
+	above map[string]struct{}
+	// patterns are the patterns of the wildcard items.
+	patterns []*regexp.Regexp
+}
+
+// newPathspec returns the pathspec of the items.
+func newPathspec(items []pathItem) pathspec {
+	spec := pathspec{items: items, named: make(map[string]struct{}, len(items)), above: make(map[string]struct{})}
+	for _, item := range items {
+		spec.named[item.path] = struct{}{}
+		for dir := range parents(item.path) {
+			spec.above[dir] = struct{}{}
+		}
+		if item.pattern != nil {
+			spec.patterns = append(spec.patterns, item.pattern)
+		}
+	}
+	return spec
+}
 
 // pathItem is one argument of a pathspec.
 type pathItem struct {
@@ -25,15 +53,15 @@ type pathItem struct {
 
 // parsePaths parses the path arguments of a command.
 func (c *command) parsePaths(args []string) (pathspec, error) {
-	var spec pathspec
+	items := make([]pathItem, 0, len(args))
 	for _, arg := range args {
 		// Resolve the argument against the working directory or the top.
 		if arg == "" {
-			return nil, fatalf("empty string is not a valid pathspec")
+			return pathspec{}, fatalf("empty string is not a valid pathspec")
 		}
 		name, fromTop := strings.CutPrefix(arg, ":/")
 		if !fromTop && strings.HasPrefix(arg, ":") {
-			return nil, unsupportedError("pathspec " + arg)
+			return pathspec{}, unsupportedError("pathspec " + arg)
 		}
 		switch {
 		case fromTop:
@@ -41,7 +69,7 @@ func (c *command) parsePaths(args []string) (pathspec, error) {
 		case filepath.IsAbs(name):
 			rel, err := filepath.Rel(c.co.root, filepath.Clean(name))
 			if err != nil {
-				return nil, err
+				return pathspec{}, err
 			}
 			name = filepath.ToSlash(rel)
 		default:
@@ -50,7 +78,7 @@ func (c *command) parsePaths(args []string) (pathspec, error) {
 
 		// Refuse a path outside the checkout.
 		if name == ".." || strings.HasPrefix(name, "../") {
-			return nil, fatalf("%s: '%s' is outside repository at '%s'", arg, arg, c.co.root)
+			return pathspec{}, fatalf("%s: '%s' is outside repository at '%s'", arg, arg, c.co.root)
 		}
 		if name == "." {
 			name = ""
@@ -59,9 +87,9 @@ func (c *command) parsePaths(args []string) (pathspec, error) {
 		if strings.ContainsAny(name, "*?[") {
 			item.pattern = wildcard(name)
 		}
-		spec = append(spec, item)
+		items = append(items, item)
 	}
-	return spec, nil
+	return newPathspec(items), nil
 }
 
 // wildcard compiles a wildcard whose * also matches slashes, as in a Git
@@ -107,22 +135,25 @@ func wildcard(pattern string) *regexp.Regexp {
 	return re
 }
 
-// matches reports whether the item selects a file.
-func (i *pathItem) matches(name string) bool {
-	if i.path == "" || name == i.path || strings.HasPrefix(name, i.path+"/") {
-		return true
-	}
-	return i.pattern != nil && i.pattern.MatchString(name)
-}
-
 // matches reports whether the pathspec selects a file.
 func (p pathspec) matches(name string) bool {
-	for i := range p {
-		if p[i].matches(name) {
+	// An empty pathspec, or one that names the top, selects every file.
+	if _, top := p.named[""]; top || len(p.items) == 0 {
+		return true
+	}
+
+	// Look for the file, or a directory it is in, among the named paths.
+	if _, ok := p.named[name]; ok {
+		return true
+	}
+	for dir := range parents(name) {
+		if _, ok := p.named[dir]; ok {
 			return true
 		}
 	}
-	return len(p) == 0
+
+	// Try the wildcards.
+	return slices.ContainsFunc(p.patterns, func(re *regexp.Regexp) bool { return re.MatchString(name) })
 }
 
 // entersDir reports whether the pathspec can select a file beneath a directory.
@@ -132,23 +163,19 @@ func (p pathspec) entersDir(dir string) bool {
 
 // insideDir reports whether an item names something beneath a directory.
 func (p pathspec) insideDir(dir string) bool {
-	for i := range p {
-		if p[i].pattern != nil || strings.HasPrefix(p[i].path, dir+"/") {
-			return true
-		}
-	}
-	return false
+	_, ok := p.above[dir]
+	return ok || len(p.patterns) != 0
 }
 
 // literals returns the paths that contain every selected file, or nil when the
 // pathspec can select files anywhere.
 func (p pathspec) literals() []string {
-	names := make([]string, 0, len(p))
-	for i := range p {
-		if p[i].path == "" || p[i].pattern != nil {
+	names := make([]string, 0, len(p.items))
+	for i := range p.items {
+		if p.items[i].path == "" || p.items[i].pattern != nil {
 			return nil
 		}
-		names = append(names, p[i].path)
+		names = append(names, p.items[i].path)
 	}
 	return names
 }

@@ -26,6 +26,7 @@ require (
 	filippo.io/age v1.3.2
 	filippo.io/edwards25519 v1.2.0
 	github.com/Microsoft/go-winio v0.6.4
+	github.com/andybalholm/brotli v1.3.0
 	github.com/aperturerobotics/bbolt v0.0.0-20261226130815-ffe075ad7677 // master
 	github.com/aperturerobotics/bldr-saucer v0.4.4
 	github.com/aperturerobotics/cayley v0.15.1-0.20261220062423-0cee07c54bf8

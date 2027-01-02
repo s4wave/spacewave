@@ -150,3 +150,93 @@ func TestFormatHelpers(t *testing.T) {
 		t.Fatalf("FormatBar(0.5, 10) = %q", got)
 	}
 }
+
+// gatedReader holds each listing of a directory until the test lets it pass.
+type gatedReader struct {
+	*memReader
+	// dir is the directory whose listings are held.
+	dir string
+	// reached receives a value when a listing of dir starts.
+	reached chan struct{}
+	// pass lets one listing of dir continue.
+	pass chan struct{}
+}
+
+// ReadDir lists a directory. It waits for pass even when canceled, as a slow
+// read does.
+func (r *gatedReader) ReadDir(ctx context.Context, relPath string) ([]DirEntry, error) {
+	if relPath == r.dir {
+		r.reached <- struct{}{}
+		<-r.pass
+	}
+	return r.memReader.ReadDir(ctx, relPath)
+}
+
+// newGatedModel returns a model of a 100 byte file and a directory "big" of
+// 1000 bytes, whose listing waits for the test.
+func newGatedModel(t *testing.T) (*Model, *gatedReader) {
+	reader := &gatedReader{
+		memReader: &memReader{dirs: map[string][]DirEntry{
+			"":        {{Name: "big", IsDir: true}, {Name: "file", Size: 100}},
+			"big":     {{Name: "a", Size: 400}, {Name: "sub", IsDir: true}},
+			"big/sub": {{Name: "b", Size: 600}},
+		}},
+		dir:     "big",
+		reached: make(chan struct{}, 4),
+		pass:    make(chan struct{}, 4),
+	}
+	m := NewModel(t.Context(), "test", "", reader, nil)
+	t.Cleanup(m.Close)
+	return m, reader
+}
+
+// TestRescanKeepsScanningState checks that a canceled scan which ends late does
+// not mark the scan that replaced it as finished.
+func TestRescanKeepsScanningState(t *testing.T) {
+	// Replace a scan while it lists a directory.
+	m, reader := newGatedModel(t)
+	m.StartScan()
+	<-reader.reached
+	m.StartScan()
+	<-reader.reached
+
+	// Let one scan go on, which is the canceled one or the new one.
+	reader.pass <- struct{}{}
+	for range 100 {
+		time.Sleep(time.Millisecond)
+		snap := m.Snapshot()
+		if !snap.Stats.Scanning && snap.Stats.TotalBytes != 1100 {
+			t.Fatalf("scan reported finished with %d bytes", snap.Stats.TotalBytes)
+		}
+	}
+
+	// The new scan finishes with every byte.
+	reader.pass <- struct{}{}
+	if snap := waitScanDone(t, m); snap.Stats.TotalBytes != 1100 {
+		t.Fatalf("total = %d bytes, want 1100", snap.Stats.TotalBytes)
+	}
+}
+
+// TestDeleteWhileScanning checks that a directory deleted during its scan adds
+// nothing to the totals afterwards, and that the view leaves it.
+func TestDeleteWhileScanning(t *testing.T) {
+	// Hold the scan at the directory and delete it there.
+	m, reader := newGatedModel(t)
+	m.StartScan()
+	<-reader.reached
+	m.mu.Lock()
+	m.pendingDelete = m.root.Children[0]
+	m.current = m.pendingDelete
+	m.mu.Unlock()
+	m.ConfirmDelete(t.Context())
+
+	// Finish the scan. Only the file remains, in the parent directory.
+	reader.pass <- struct{}{}
+	snap := waitScanDone(t, m)
+	if snap.Stats.TotalBytes != 100 || snap.Stats.TotalItems != 1 || snap.Stats.Errors != 0 {
+		t.Fatalf("totals = %d bytes, %d items, %d errors, want 100, 1, 0", snap.Stats.TotalBytes, snap.Stats.TotalItems, snap.Stats.Errors)
+	}
+	if snap.DirTotalBytes != 100 || len(snap.Rows) != 1 {
+		t.Fatalf("view = %d bytes, %d rows, want the parent", snap.DirTotalBytes, len(snap.Rows))
+	}
+}

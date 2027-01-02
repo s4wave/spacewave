@@ -5,12 +5,14 @@ package git_cli_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/go-git/go-git/v6"
@@ -65,6 +67,8 @@ type sandbox struct {
 	socket string
 	// env are the environment variables of the commands.
 	env []string
+	// calls counts the RPCs the commands have made.
+	calls atomic.Int64
 }
 
 // newSandbox serves a worktree of the files and checks it out.
@@ -93,7 +97,11 @@ func newSandbox(t *testing.T, files map[string]string) *sandbox {
 		t.Fatal(err)
 	}
 	rpc := s4wave_git_world.NewWorktreeRPC(s.Logger, s.Bus, s.Engine, s.WS, git_testbed.WorktreeKey)
-	server := guestbridge_host.NewSpaceServer(guestbridge.NewSpaceScope("space-1", nil, rpc.Call))
+	server := guestbridge_host.NewSpaceServer(guestbridge.NewSpaceScope("space-1", nil,
+		func(ctx context.Context, serviceID, methodID string, payload []byte) ([]byte, error) {
+			s.calls.Add(1)
+			return rpc.Call(ctx, serviceID, methodID, payload)
+		}))
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -315,6 +323,38 @@ func TestAddErrors(t *testing.T) {
 	s.refuses(1, "not supported in a Spacewave checkout", "commit", "--amend", "-m", "x")
 	s.refuses(1, "git merge is not supported", "merge", "x")
 	s.refuses(1, "no other git is installed", "blame", "README.md")
+}
+
+// TestManyPathsShareCalls names many unchanged files, as a shell does for a
+// wildcard, and checks that the calls do not grow with them.
+func TestManyPathsShareCalls(t *testing.T) {
+	// Commit the files.
+	files := make(map[string]string)
+	var names []string
+	for i := range 200 {
+		name := fmt.Sprintf("dir%d/file%d.txt", i%7, i)
+		files[name] = "content\n"
+		names = append(names, name)
+	}
+	s := newSandbox(t, files)
+
+	// Count the calls of each command for one path and for all of them.
+	for _, command := range [][]string{{"add"}, {"restore"}} {
+		start := s.calls.Load()
+		s.git(slices.Concat(command, names[:1])...)
+		one := s.calls.Load() - start
+		s.git(slices.Concat(command, names)...)
+		if all := s.calls.Load() - start - one; all > one+1 {
+			t.Errorf("git %s: %d calls for %d paths, %d for one", command[0], all, len(names), one)
+		}
+	}
+
+	// Name the first missing path among the others.
+	s.refuses(128, "pathspec 'missing-1' did not match any files", slices.Concat([]string{"add"}, names, []string{"missing-1", "missing-2"})...)
+	s.refuses(1, "pathspec 'missing-1' did not match any file(s) known to git",
+		slices.Concat([]string{"restore"}, names, []string{"missing-1", "missing-2"})...)
+	s.refuses(128, "pathspec '*.none' did not match any files", "add", "dir1", "*.none")
+	s.git("add", "dir1", "dir2/*.txt", ":/")
 }
 
 // TestReplaceFileWithDirectory stages a file that becomes a directory and a

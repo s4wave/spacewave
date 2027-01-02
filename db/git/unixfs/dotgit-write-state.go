@@ -1,16 +1,33 @@
 package unixfs_git
 
 import (
+	"io"
+	"math"
 	"slices"
 	"strings"
 	"sync"
 
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/unixfs"
 )
 
+// errStagedFileTooLarge reports a staged .git file grown past
+// dotGitMaxStagedSize.
+var errStagedFileTooLarge = errors.New("staged .git file is too large")
+
+// dotGitMaxStagedSize bounds one staged .git file, which is held in memory. A
+// write or truncation past it fails instead of allocating what the caller named.
+const dotGitMaxStagedSize = math.MaxInt32
+
+// dotGitWriteState holds the temporary .git files and directories Git writes
+// before it moves each one to its final name.
 type dotGitWriteState struct {
-	mtx   sync.Mutex
-	dirs  map[string]struct{}
+	// mtx guards the fields below.
+	mtx sync.Mutex
+	// dirs holds the key of each staged directory.
+	dirs map[string]struct{}
+	// files holds the content of each staged file. No caller shares a backing
+	// array with it, so a write changes it in place.
 	files map[string][]byte
 }
 
@@ -21,6 +38,110 @@ func newDotGitWriteState() *dotGitWriteState {
 	}
 }
 
+// size returns the length of a staged file, and false if path is not staged.
+func (s *dotGitWriteState) size(path []string) (int, bool) {
+	// Use a missing result when no .git write state exists.
+	if s == nil {
+		return 0, false
+	}
+
+	// Measure the staged file without copying it.
+	s.mtx.Lock()
+	defer s.mtx.Unlock()
+	data, ok := s.files[dotGitWriteStateKey(path)]
+	return len(data), ok
+}
+
+// readAt copies the staged file's bytes at offset into data, and returns false
+// if path is not staged. It returns io.EOF with a read that ends early.
+func (s *dotGitWriteState) readAt(path []string, offset int64, data []byte) (int, bool, error) {
+	// Use a missing result when no .git write state exists.
+	if s == nil {
+		return 0, false, nil
+	}
+
+	// Copy the requested range alone.
+	s.mtx.Lock()
+	defer s.mtx.Unlock()
+	content, ok := s.files[dotGitWriteStateKey(path)]
+	if !ok {
+		return 0, false, nil
+	}
+	n := copy(data, content[min(offset, int64(len(content))):])
+	if n < len(data) || offset >= int64(len(content)) {
+		return n, true, io.EOF
+	}
+	return n, true, nil
+}
+
+// writeAt writes data into the staged file at offset, which is not negative,
+// zero filling any gap, and returns false if path is not staged. Appending in
+// small writes costs the bytes written, not the file's length per write.
+func (s *dotGitWriteState) writeAt(path []string, offset int64, data []byte) (bool, error) {
+	// Use a missing result when no .git write state exists.
+	if s == nil {
+		return false, nil
+	}
+
+	// Find the staged file and refuse a write past the size bound.
+	s.mtx.Lock()
+	defer s.mtx.Unlock()
+	key := dotGitWriteStateKey(path)
+	content, ok := s.files[key]
+	if !ok {
+		return false, nil
+	}
+	if offset > dotGitMaxStagedSize-int64(len(data)) {
+		return true, errStagedFileTooLarge
+	}
+
+	// Extend the file to the write's end and copy the bytes into place.
+	content = resizeStaged(content, max(len(content), int(offset)+len(data)))
+	copy(content[offset:], data)
+	s.files[key] = content
+	return true, nil
+}
+
+// truncate sets the staged file's length, zero filling an extension, and
+// returns false if path is not staged.
+func (s *dotGitWriteState) truncate(path []string, size uint64) (bool, error) {
+	// Use a missing result when no .git write state exists.
+	if s == nil {
+		return false, nil
+	}
+
+	// Find the staged file, refuse a length past the bound, and resize it.
+	s.mtx.Lock()
+	defer s.mtx.Unlock()
+	key := dotGitWriteStateKey(path)
+	content, ok := s.files[key]
+	if !ok {
+		return false, nil
+	}
+	if size > dotGitMaxStagedSize {
+		return true, errStagedFileTooLarge
+	}
+	s.files[key] = resizeStaged(content, int(size)) //nolint:gosec // bounded above.
+	return true, nil
+}
+
+// resizeStaged returns content with length size, zero filling an extension. It
+// grows the backing array geometrically, and clears reused capacity, which a
+// truncation may have left holding old bytes.
+func resizeStaged(content []byte, size int) []byte {
+	// Keep the capacity of a truncated file.
+	if size <= len(content) {
+		return content[:size]
+	}
+
+	// Extend it with zeros.
+	old := len(content)
+	content = slices.Grow(content, size-old)[:size]
+	clear(content[old:])
+	return content
+}
+
+// get returns a copy of a staged file, and false if path is not staged.
 func (s *dotGitWriteState) get(path []string) ([]byte, bool) {
 	// Use a missing result when no .git write state exists.
 	if s == nil {

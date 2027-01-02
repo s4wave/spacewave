@@ -89,7 +89,10 @@ func LoadCheckpoint(filePath string) (*Checkpoint, error) {
 func (c *Checkpoint) Save(filePath string, now time.Time) error {
 	// Update timestamp and serialize deterministic JSON via fastjson.
 	c.UpdatedUnixMs = now.UTC().UnixMilli()
-	data := c.MarshalJSON()
+	data, err := c.MarshalJSON()
+	if err != nil {
+		return errors.Wrap(err, "encode restore checkpoint")
+	}
 	data = append(data, '\n')
 
 	// Write to a sibling temporary file, fsync, and atomically rename into place.
@@ -150,17 +153,16 @@ func (c *Checkpoint) IsStageDone(id StageID) bool {
 
 // IsItemCompleted reports whether itemKey is already recorded complete in id.
 func (c *Checkpoint) IsItemCompleted(id StageID, itemKey string) bool {
-	return slices.Contains(c.Stage(id).CompletedItems, itemKey)
+	_, found := slices.BinarySearch(c.Stage(id).CompletedItems, itemKey)
+	return found
 }
 
 // MarkItemCompleted records itemKey as complete in id without duplicates.
 func (c *Checkpoint) MarkItemCompleted(id StageID, itemKey string) {
 	st := c.Stage(id)
-	if slices.Contains(st.CompletedItems, itemKey) {
-		return
+	if i, found := slices.BinarySearch(st.CompletedItems, itemKey); !found {
+		st.CompletedItems = slices.Insert(st.CompletedItems, i, itemKey)
 	}
-	st.CompletedItems = append(st.CompletedItems, itemKey)
-	slices.Sort(st.CompletedItems)
 }
 
 // CompletedStages returns the ordered list of stages currently marked done.
@@ -175,7 +177,7 @@ func (c *Checkpoint) CompletedStages() []StageID {
 }
 
 // MarshalJSON encodes c into JSON using fastjson with zero reflection.
-func (c *Checkpoint) MarshalJSON() []byte {
+func (c *Checkpoint) MarshalJSON() ([]byte, error) {
 	// Populate the root JSON object with top-level checkpoint metadata.
 	var arena fastjson.Arena
 	root := arena.NewObject()
@@ -205,7 +207,7 @@ func (c *Checkpoint) MarshalJSON() []byte {
 		stagesObj.Set(string(id), stObj)
 	}
 	root.Set("stages", stagesObj)
-	return root.MarshalTo(nil)
+	return root.MarshalTo(nil), nil
 }
 
 // UnmarshalJSON decodes JSON bytes into c using fastjson with zero reflection.
@@ -255,6 +257,7 @@ func (c *Checkpoint) UnmarshalJSON(data []byte) error {
 				DisplacedFiles: displacedFilesFromJSON(stVal.GetArray("displaced_files")),
 				Error:          string(stVal.GetStringBytes("error")),
 			}
+			slices.Sort(c.Stages[id].CompletedItems)
 		}
 	} else {
 		for _, id := range AllStages() {

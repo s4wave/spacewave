@@ -23,8 +23,15 @@ func NewMachineProfileBlock() block.Block {
 }
 
 // Validate checks that the MachineProfile is well formed and does not
-// override the unconditional exclusion on ~/.spacewave/.
+// override the unconditional exclusion on ~/.spacewave/ or on this machine's
+// SPACEWAVE_STATE_PATH.
 func (p *MachineProfile) Validate() error {
+	return p.validate(forbiddenRelativePaths(p.GetHomeDir()))
+}
+
+// validate checks that the MachineProfile is well formed and keeps each of the
+// home-relative forbidden paths excluded and locked.
+func (p *MachineProfile) validate(forbiddenRel []string) error {
 	// Require a non-nil profile with a machine identifier.
 	if p == nil {
 		return ErrProfileRequired
@@ -32,9 +39,6 @@ func (p *MachineProfile) Validate() error {
 	if strings.TrimSpace(p.GetMachineId()) == "" {
 		return errors.New("machine profile machine_id is required")
 	}
-
-	// Compute forbidden home-relative paths (~/.spacewave and SPACEWAVE_STATE_PATH).
-	forbiddenRel := forbiddenRelativePaths(p.GetHomeDir())
 
 	// Validate each folder rule and guard against duplicate paths or
 	// Spacewave state directory overrides.
@@ -92,7 +96,12 @@ func CreateMachineProfile(ctx context.Context, ws world.WorldState, key string, 
 	if err := profile.Validate(); err != nil {
 		return err
 	}
+	return createMachineProfile(ctx, ws, key, profile)
+}
 
+// createMachineProfile creates the MachineProfile World object of a validated
+// profile.
+func createMachineProfile(ctx context.Context, ws world.WorldState, key string, profile *MachineProfile) error {
 	// Create the World object holding the MachineProfile root block.
 	obj, _, err := world.CreateWorldObject(ctx, ws, key, func(bcs *block.Cursor) error {
 		bcs.SetBlock(profile, true)
@@ -143,7 +152,12 @@ func WriteMachineProfile(ctx context.Context, ws world.WorldState, key string, p
 	if err := profile.Validate(); err != nil {
 		return err
 	}
+	return writeMachineProfile(ctx, ws, key, profile)
+}
 
+// writeMachineProfile creates or updates the MachineProfile World object of a
+// validated profile. It reads only its arguments, so it is safe in an operation.
+func writeMachineProfile(ctx context.Context, ws world.WorldState, key string, profile *MachineProfile) error {
 	// Create the object when it does not yet exist.
 	obj, found, err := ws.GetObject(ctx, key)
 	if err != nil || !found {
@@ -151,7 +165,7 @@ func WriteMachineProfile(ctx context.Context, ws world.WorldState, key string, p
 		if err != nil {
 			return err
 		}
-		return CreateMachineProfile(ctx, ws, key, profile)
+		return createMachineProfile(ctx, ws, key, profile)
 	}
 	defer world.ReleaseObjectState(obj)
 
@@ -166,13 +180,19 @@ func WriteMachineProfile(ctx context.Context, ws world.WorldState, key string, p
 	return world_types.SetObjectType(ctx, ws, key, MachineProfileTypeID)
 }
 
+// defaultForbiddenPaths returns the home-relative paths every MachineProfile
+// keeps excluded and locked, whichever machine reads it.
+func defaultForbiddenPaths() []string {
+	return []string{".spacewave"}
+}
+
 // forbiddenRelativePaths returns clean slash-separated home-relative paths
 // that MachineProfile must keep excluded and locked: ".spacewave" and, when
 // SPACEWAVE_STATE_PATH lies inside homeDir, its raw and symlink-resolved
 // relative forms.
 func forbiddenRelativePaths(homeDir string) []string {
 	// Always include the default .spacewave directory.
-	roots := []string{".spacewave"}
+	roots := defaultForbiddenPaths()
 	statePath := strings.TrimSpace(os.Getenv("SPACEWAVE_STATE_PATH"))
 	if statePath == "" {
 		return roots

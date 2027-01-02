@@ -3,6 +3,7 @@ package unixfs_git
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 
 	"github.com/go-git/go-git/v6/plumbing/filemode"
@@ -15,31 +16,43 @@ import (
 // GitFSCursor implements unixfs.FSCursor backed by a go-git tree.
 type GitFSCursor struct {
 	isReleased atomic.Bool
-	storer     storer.EncodedObjectStorer
-	tree       *object.Tree      // current directory tree (nil for files/symlinks)
-	entry      *object.TreeEntry // tree entry for this node (nil for root)
-	name       string
+	// mtx serializes use of storer and the trees read from it. Every cursor
+	// under one root shares it: a Git store and a tree's name index are not
+	// safe for concurrent use, while an FSHandle serves concurrent requests.
+	mtx    *sync.Mutex
+	storer storer.EncodedObjectStorer
+	tree   *object.Tree      // current directory tree (nil for files/symlinks)
+	entry  *object.TreeEntry // tree entry for this node (nil for root)
+	name   string
 }
 
 // NewGitFSCursor creates a new git-backed FSCursor for a directory.
 // storer is the object storer for resolving hashes to objects.
 // tree is the git tree object for this directory.
 // name is the directory name (empty string for root).
+// The cursor serializes its use of storer, which the caller must not use
+// elsewhere until the cursor is released.
 func NewGitFSCursor(storer storer.EncodedObjectStorer, tree *object.Tree, name string) *GitFSCursor {
 	return &GitFSCursor{
+		mtx:    new(sync.Mutex),
 		storer: storer,
 		tree:   tree,
 		name:   name,
 	}
 }
 
-// newGitFSCursorFromEntry creates a cursor from a tree entry.
-func newGitFSCursorFromEntry(s storer.EncodedObjectStorer, entry *object.TreeEntry) (*GitFSCursor, error) {
+// newGitFSCursorFromEntry creates a cursor from a tree entry. The caller holds
+// mtx, which guards s.
+func newGitFSCursorFromEntry(mtx *sync.Mutex, s storer.EncodedObjectStorer, entry *object.TreeEntry) (*GitFSCursor, error) {
+	// Build the cursor of a file or symlink from its entry alone.
 	c := &GitFSCursor{
+		mtx:    mtx,
 		storer: s,
 		entry:  entry,
 		name:   entry.Name,
 	}
+
+	// Load the tree of a directory.
 	if entry.Mode == filemode.Dir || entry.Mode == filemode.Submodule {
 		tree, err := object.GetTree(s, entry.Hash)
 		if err != nil {

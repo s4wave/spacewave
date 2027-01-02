@@ -8,12 +8,14 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// Validate checks SaveMachineProfileOp fields before World application.
+// Validate checks SaveMachineProfileOp fields before World application. Every
+// replica must reach the same answer, so it applies none of the checks that read
+// this machine's environment; WriteMachineProfile does for the local profile.
 func (o *SaveMachineProfileOp) Validate() error {
 	if o.GetObjectKey() == "" {
 		return world.ErrEmptyObjectKey
 	}
-	return o.GetProfile().Validate()
+	return o.GetProfile().validate(defaultForbiddenPaths())
 }
 
 // ApplyWorldOp creates or updates the MachineProfile World object.
@@ -21,7 +23,7 @@ func (o *SaveMachineProfileOp) ApplyWorldOp(ctx context.Context, _ *logrus.Entry
 	if err := o.Validate(); err != nil {
 		return false, err
 	}
-	return false, WriteMachineProfile(ctx, ws, o.GetObjectKey(), o.GetProfile())
+	return false, writeMachineProfile(ctx, ws, o.GetObjectKey(), o.GetProfile())
 }
 
 // Validate checks CreateBackupSnapshotOp fields before World application.

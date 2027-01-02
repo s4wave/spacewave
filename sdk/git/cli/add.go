@@ -88,29 +88,15 @@ func (c *command) orRefuse(err error) error {
 
 // checkAdded refuses a path that names nothing, or only an ignored file.
 func (c *command) checkAdded(ctx context.Context, paths pathspec, scan *scanResult) error {
-	// Check each path on its own.
+	// Find the paths that select no file Git knows.
+	unknown, err := c.unknownItems(ctx, paths.items, scan)
+	if err != nil {
+		return err
+	}
+
+	// Tell an ignored file and an empty directory from a missing one.
 	var ignored []string
-	for i := range paths {
-		// A path that selects a changed file is fine.
-		item := &paths[i]
-		if item.path == "" || scan.selects(item) {
-			continue
-		}
-
-		// So is one that selects an unchanged file.
-		req := &s4wave_git.ListIndexEntriesRequest{}
-		if item.pattern == nil {
-			req.Paths = []string{item.path}
-		}
-		entries, _, err := c.co.indexEntries(ctx, req)
-		if err != nil {
-			return err
-		}
-		if slices.ContainsFunc(entries, func(ent *s4wave_git.IndexEntry) bool { return item.matches(ent.GetPath()) }) {
-			continue
-		}
-
-		// Tell an ignored file and an empty directory from a missing one.
+	for _, item := range unknown {
 		info, err := os.Lstat(c.abs(item.arg))
 		if err != nil {
 			return fatalf("pathspec '%s' did not match any files", item.arg)
@@ -128,11 +114,72 @@ func (c *command) checkAdded(ctx context.Context, paths pathspec, scan *scanResu
 	return nil
 }
 
-// selects reports whether a path selects a file that the scan found.
-func (r *scanResult) selects(item *pathItem) bool {
-	return slices.ContainsFunc(r.untracked, item.matches) ||
-		slices.ContainsFunc(r.changes, func(change workChange) bool { return item.matches(change.staged.GetPath()) }) ||
-		slices.ContainsFunc(r.unmerged, item.matches)
+// unknownItems returns the items that select neither a file the scan found nor
+// one in the index, in their order.
+func (c *command) unknownItems(ctx context.Context, items []pathItem, scan *scanResult) ([]pathItem, error) {
+	// Most items select a file that the scan found.
+	found := newFileSet(scan.names())
+	unknown := slices.DeleteFunc(slices.Clone(items), found.selectedBy)
+	if len(unknown) == 0 {
+		return nil, nil
+	}
+
+	// Look the others up in the index together, because each call reads all of
+	// it. A wildcard can select any entry.
+	var names []string
+	indexed := newPathspec(unknown).literals()
+	requests := [][]string{nil}
+	if indexed != nil {
+		requests = slices.Collect(slices.Chunk(indexed, maxPathsPerCall))
+	}
+	for _, batch := range requests {
+		entries, _, err := c.co.indexEntries(ctx, &s4wave_git.ListIndexEntriesRequest{Paths: batch})
+		if err != nil {
+			return nil, err
+		}
+		for _, ent := range entries {
+			names = append(names, ent.GetPath())
+		}
+	}
+	return slices.DeleteFunc(unknown, newFileSet(names).selectedBy), nil
+}
+
+// names returns the path of every file the scan found.
+func (r *scanResult) names() []string {
+	names := slices.Concat(r.untracked, r.unmerged)
+	for _, change := range r.changes {
+		names = append(names, change.staged.GetPath())
+	}
+	return names
+}
+
+// fileSet answers which pathspec items select one of a set of files.
+type fileSet struct {
+	// names are the paths of the files.
+	names []string
+	// paths holds the files and every directory above them.
+	paths map[string]struct{}
+}
+
+// newFileSet returns the set of the files at the paths.
+func newFileSet(names []string) *fileSet {
+	set := &fileSet{names: names, paths: make(map[string]struct{}, len(names))}
+	for _, name := range names {
+		set.paths[name] = struct{}{}
+		for dir := range parents(name) {
+			set.paths[dir] = struct{}{}
+		}
+	}
+	return set
+}
+
+// selectedBy reports whether an item selects one of the files. The top always
+// counts as selecting one.
+func (s *fileSet) selectedBy(item pathItem) bool {
+	if _, ok := s.paths[item.path]; ok || item.path == "" {
+		return true
+	}
+	return item.pattern != nil && slices.ContainsFunc(s.names, item.pattern.MatchString)
 }
 
 // stageChanges are the index entries to bring up to date with the files.

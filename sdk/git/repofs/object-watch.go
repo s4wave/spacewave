@@ -102,10 +102,12 @@ func (w *objectWatch) AddDotGitChangeCb(cb func()) func() {
 			var err error
 			_, rev, err = w.obj.GetRootRef(w.ctx)
 			if err != nil {
-				w.mtx.Lock()
-				delete(w.cbs, id)
-				w.mtx.Unlock()
-				cb()
+				// Nothing will watch for the callbacks that joined meanwhile either, so
+				// invalidate and drop them all.
+				cbs := w.takeChangeCbs()
+				for _, cb := range cbs {
+					cb()
+				}
 				return func() {}
 			}
 		}
@@ -114,12 +116,13 @@ func (w *objectWatch) AddDotGitChangeCb(cb func()) func() {
 
 	// The final unsubscribe stops revision tracking.
 	return func() {
-		// Remove this subscriber and detect when it was the final one.
+		// Remove this subscriber, and stop the watch with the final one. Stopping
+		// under the lock keeps it from ending the watch of a callback that
+		// registers next.
 		w.mtx.Lock()
+		defer w.mtx.Unlock()
 		delete(w.cbs, id)
-		stopWatch := len(w.cbs) == 0
-		w.mtx.Unlock()
-		if stopWatch {
+		if len(w.cbs) == 0 {
 			w.routine.SetRoutine(nil)
 		}
 	}
@@ -148,16 +151,33 @@ func (w *objectWatch) callChangeCbs() {
 	// Snapshot callbacks in registration order. Map order can notify a child
 	// while its cached parent still exposes the previous repository snapshot.
 	w.mtx.Lock()
-	cbs := make([]func(), 0, len(w.cbs))
-	for _, id := range slices.Sorted(maps.Keys(w.cbs)) {
-		cbs = append(cbs, w.cbs[id])
-	}
+	cbs := w.sortedCbs()
 	w.mtx.Unlock()
 
 	// Callbacks may unsubscribe or close the watch, so run outside the lock.
 	for _, cb := range cbs {
 		cb()
 	}
+}
+
+// takeChangeCbs removes every callback and returns them in registration order.
+func (w *objectWatch) takeChangeCbs() []func() {
+	// Empty the set under the lock, so a later callback starts a watch.
+	w.mtx.Lock()
+	defer w.mtx.Unlock()
+	cbs := w.sortedCbs()
+	clear(w.cbs)
+	return cbs
+}
+
+// sortedCbs returns the callbacks in registration order. The caller holds mtx.
+func (w *objectWatch) sortedCbs() []func() {
+	// Registration assigns ascending ids.
+	cbs := make([]func(), 0, len(w.cbs))
+	for _, id := range slices.Sorted(maps.Keys(w.cbs)) {
+		cbs = append(cbs, w.cbs[id])
+	}
+	return cbs
 }
 
 // _ is a type assertion

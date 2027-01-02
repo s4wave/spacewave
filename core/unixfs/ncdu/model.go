@@ -137,7 +137,7 @@ type Model struct {
 	sortAsc       bool
 	graphMode     GraphMode
 	cursor        int
-	stats         ScanStats
+	stats         *ScanStats
 	notice        string
 	pendingDelete *Node
 	scanCancel    context.CancelFunc
@@ -167,6 +167,7 @@ func NewModel(ctx context.Context, title, rootPrefix string, reader DirReader, o
 		sortKey:    SortSize,
 		sortAsc:    false,
 		graphMode:  GraphBarAndPercent,
+		stats:      &ScanStats{},
 		baseCtx:    ctx,
 	}
 }
@@ -195,11 +196,12 @@ func (m *Model) StartScan() {
 	m.notice = ""
 
 	// Mark the scan active and release the lock before launching the worker.
-	m.stats = ScanStats{Scanning: true, CurrentPath: root.Path}
+	m.stats = &ScanStats{Scanning: true, CurrentPath: root.Path}
+	stats := m.stats
 	m.mu.Unlock()
 
 	// Run the breadth-first scanner asynchronously.
-	go scanTree(scanCtx, m.reader, &m.mu, root, &m.stats, m.onUpdate)
+	go scanTree(scanCtx, m.reader, &m.mu, root, stats, m.onUpdate)
 }
 
 // Close stops any active background scan.
@@ -448,6 +450,16 @@ func (m *Model) ConfirmDelete(ctx context.Context) {
 			deltaItems++
 		}
 		addTotals(parent, -int64(target.TotalSize), -deltaItems) //nolint:gosec // size fits int64.
+
+		// Leave the deleted directory if the view entered it meanwhile, then detach
+		// it, so a running scan adds nothing more to its former ancestors.
+		if m.current.isWithin(target) {
+			m.current = parent
+			m.cursor = 0
+		}
+		target.Parent = nil
+
+		// Republish the totals and keep the cursor on a row.
 		m.stats.TotalBytes = m.root.TotalSize
 		m.stats.TotalItems = m.root.ItemCount
 		if count := m.rowCountLocked(); m.cursor >= count && count > 0 {
@@ -557,7 +569,7 @@ func (m *Model) Snapshot() Snapshot {
 		SortKey:       m.sortKey,
 		SortAsc:       m.sortAsc,
 		GraphMode:     m.graphMode,
-		Stats:         m.stats,
+		Stats:         *m.stats,
 		DirTotalBytes: m.current.TotalSize,
 		DirTotalItems: m.current.ItemCount,
 		Rows:          rows,

@@ -8,6 +8,7 @@ import (
 	stderrors "errors"
 	"os"
 	"os/exec"
+	"time"
 )
 
 // CommandRunner executes external host commands for macOS backup adapters.
@@ -17,6 +18,10 @@ type CommandRunner interface {
 	// LookPath resolves an executable name on PATH.
 	LookPath(file string) (string, error)
 }
+
+// commandOutputDelay is how long a finished or canceled command may keep its
+// output pipes open through processes it started.
+const commandOutputDelay = time.Second
 
 // ExecCommandRunner executes host commands through os/exec.
 type ExecCommandRunner struct{}
@@ -28,8 +33,11 @@ func NewExecCommandRunner() *ExecCommandRunner {
 
 // Run executes req as an OS subprocess bound to ctx.
 func (r *ExecCommandRunner) Run(ctx context.Context, req CommandRequest) (CommandResult, error) {
-	// Build the subprocess command with explicit environment and I/O buffers.
+	// Build the subprocess command with explicit environment and I/O buffers. A
+	// process the command left behind holds its output open, so stop waiting for
+	// that output soon after the command itself ends.
 	cmd := exec.CommandContext(ctx, req.Name, req.Args...) //nolint:gosec // callers invoke fixed macOS backup tools.
+	cmd.WaitDelay = commandOutputDelay
 	if len(req.Env) > 0 {
 		cmd.Env = append(os.Environ(), req.Env...)
 	}
@@ -43,8 +51,13 @@ func (r *ExecCommandRunner) Run(ctx context.Context, req CommandRequest) (Comman
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
-	// Execute the command and collect captured streams and exit status.
+	// Execute the command and collect captured streams and exit status. The
+	// output of a command that succeeded is complete even when another process
+	// still holds its pipes.
 	err := cmd.Run()
+	if stderrors.Is(err, exec.ErrWaitDelay) {
+		err = nil
+	}
 	res := CommandResult{
 		Stdout: stdout.Bytes(),
 		Stderr: stderr.Bytes(),
