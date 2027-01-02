@@ -46,7 +46,8 @@ type TypedData struct {
 
 // typeBlock decodes stored, the verified block ref, as typ. A block whose store
 // lists its refs keeps them, with any its bytes name and the list lacks, since a
-// recorded list may lack a child. It gains the held-only refs decoded from its
+// recorded list may lack a child, and without the Git object IDs listed that its
+// bytes do not name as refs. It gains the held-only refs decoded from its
 // bytes, and its children gain their types. A block whose refs are unknown takes
 // the decoded refs, or stays a hole when its type cannot decode it.
 func typeBlock(ctx context.Context, typer Typer, typ any, ref *block.BlockRef, stored *block.StoredBlock) (*block.StoredBlock, map[block.RefKey]any, string, error) {
@@ -101,12 +102,16 @@ func applyDecoded(stored *block.StoredBlock, dec *Decoded, typed bool) (*block.S
 	}
 	if stored.RefsSource.Recorded() {
 		// Add the held refs only the bytes name, which a pack keeps none of,
-		// and the refs the list lacks.
-		lacks := lackedRefs(stored.Refs, refs)
-		if len(dec.Held) != 0 || len(lacks) != 0 {
+		// and the refs the list lacks. Drop the Git object IDs it should not
+		// have.
+		listed := dropGitObjectIDs(stored.Refs, refs)
+		lacks := lackedRefs(listed, refs)
+		if len(dec.Held) != 0 || len(lacks) != 0 || len(listed) != len(stored.Refs) {
 			full := *stored
-			full.HeldRefs = dec.Held
-			full.Refs = slices.Concat(stored.Refs, lacks)
+			if len(dec.Held) != 0 {
+				full.HeldRefs = dec.Held
+			}
+			full.Refs = slices.Concat(listed, lacks)
 			stored = &full
 		}
 		return stored, kids, ""
@@ -114,6 +119,26 @@ func applyDecoded(stored *block.StoredBlock, dec *Decoded, typed bool) (*block.S
 
 	// Take the decoded refs in place of the unknown ones.
 	return &block.StoredBlock{Data: stored.Data, Refs: refs, HeldRefs: dec.Held, RefsSource: block.RefsAsserted}, kids, ""
+}
+
+// dropGitObjectIDs returns the listed refs without the Git object IDs that named,
+// the refs decoded from the block's bytes, lacks. An old scan took any SHA-1 hash
+// in the bytes for a child. It returns listed itself when it drops none.
+func dropGitObjectIDs(listed, named []*block.BlockRef) []*block.BlockRef {
+	// Most lists hold none, so look before copying.
+	if !slices.ContainsFunc(listed, (*block.BlockRef).IsGitObjectID) {
+		return listed
+	}
+
+	// Keep every other ref, and each ID the bytes name as a ref.
+	refs := make(map[block.RefKey]struct{}, len(named))
+	for _, ref := range named {
+		refs[ref.Key()] = struct{}{}
+	}
+	return slices.DeleteFunc(slices.Clone(listed), func(ref *block.BlockRef) bool {
+		_, ok := refs[ref.Key()]
+		return !ok && ref.IsGitObjectID()
+	})
 }
 
 // lackedRefs returns the refs of want that have lacks.

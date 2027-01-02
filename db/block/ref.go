@@ -168,6 +168,14 @@ func (b *BlockRef) GetEmpty() bool {
 	return len(b.GetHash().GetHash()) == 0 || b.GetHash().GetHashType() == 0
 }
 
+// IsGitObjectID reports whether the ref has the form of a Git object ID, a
+// SHA-1 hash. Spacewave stores no block under SHA-1 unless a caller asks for
+// it, but a scan before the scanner dropped SHA-1 recorded Git object IDs in the
+// child lists of blocks. The form alone does not show that no block is stored.
+func (b *BlockRef) IsGitObjectID() bool {
+	return b.GetHash().GetHashType() == hash.HashType_HashType_SHA1
+}
+
 // EqualsRef checks if two refs name the same block. A ref's identity is its
 // hash, so two refs that differ only in their transform id are equal.
 func (b *BlockRef) EqualsRef(oref *BlockRef) bool {

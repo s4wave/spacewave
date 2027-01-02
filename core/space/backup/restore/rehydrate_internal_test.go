@@ -231,6 +231,11 @@ func (s *stubStoredBlockStore) GetStoredBlock(_ context.Context, ref *block.Bloc
 	return s.entries[ref.Key()], nil
 }
 
+// GetBlockExists reports whether an entry is configured for ref.
+func (s *stubStoredBlockStore) GetBlockExists(_ context.Context, ref *block.BlockRef) (bool, error) {
+	return s.entries[ref.Key()] != nil, nil
+}
+
 // TestCopyUntypedBlockClosurePreservesRefsAndHeldRefs verifies that
 // copyUntypedBlockClosure copies walk children and passes Refs and HeldRefs
 // separately to dstStore.PutBlock without concatenating HeldRefs into Refs.
@@ -289,6 +294,42 @@ func TestCopyUntypedBlockClosurePreservesRefsAndHeldRefs(t *testing.T) {
 	}
 	if !gotOpts.GetRefsKnown() {
 		t.Fatal("parent PutOpts.RefsKnown = false, want true")
+	}
+}
+
+// TestCopyUntypedBlockClosureDropsGitObjectIDs checks that a restore drops a
+// Git object ID the backup holds no block for, and restores a block it does
+// hold under a SHA-1 ref.
+func TestCopyUntypedBlockClosureDropsGitObjectIDs(t *testing.T) {
+	// List an absent Git object ID and a stored SHA-1 block under one parent.
+	ctx := t.Context()
+	gitID := block.NewBlockRef(hash.NewHash(hash.HashType_HashType_SHA1, make([]byte, 20)))
+	storedData := []byte("stored under sha-1")
+	storedRef, err := block.BuildBlockRef(storedData, &block.PutOpts{HashType: hash.HashType_HashType_SHA1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parentData := []byte("parent")
+	parentRef, err := block.BuildBlockRef(parentData, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := &stubStoredBlockStore{
+		StoreOps: newTestInmemBlockStore(t),
+		entries: map[block.RefKey]*block.StoredBlock{
+			storedRef.Key(): {Data: storedData, RefsSource: block.RefsAsserted},
+			parentRef.Key(): {Data: parentData, Refs: []*block.BlockRef{gitID, storedRef}, RefsSource: block.RefsAsserted},
+		},
+	}
+
+	// Restore the parent and read back the child list it was written with.
+	dst := &capturingBlockStore{StoreOps: newTestInmemBlockStore(t), puts: make(map[block.RefKey]*block.PutOpts)}
+	if err := copyUntypedBlockClosure(ctx, src, dst, parentRef, make(map[block.RefKey]struct{})); err != nil {
+		t.Fatal(err)
+	}
+	refs := dst.puts[parentRef.Key()].GetRefs()
+	if len(refs) != 1 || !refs[0].EqualsRef(storedRef) || dst.puts[storedRef.Key()] == nil {
+		t.Fatalf("restored refs = %v, want only the stored block", refs)
 	}
 }
 

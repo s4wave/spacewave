@@ -646,7 +646,10 @@ func reencryptNodeRefs(
 // copyUntypedBlockClosure copies an untyped object's complete block closure
 // bottom-up from srcPack into dstStore using the refs recorded in each pack
 // entry, preserving Refs and HeldRefs separately and refusing blocks whose
-// outgoing references are unknown.
+// outgoing references are unknown. It drops the Git object IDs an old scan
+// recorded as refs: a backup publishes only with every true child in its packs,
+// so a SHA-1 ref they lack names no block. A pack keeps such an ID when an
+// earlier pass wrote the block with its old list.
 func copyUntypedBlockClosure(
 	ctx context.Context,
 	srcStore block.StoreOps,
@@ -680,15 +683,26 @@ func copyUntypedBlockClosure(
 	}
 
 	// Store children before parents so every referenced block exists in dstStore.
+	refs := make([]*block.BlockRef, 0, len(stored.Refs))
 	for _, child := range stored.Refs {
+		if child.IsGitObjectID() {
+			found, err := srcStore.GetBlockExists(ctx, child)
+			if err != nil {
+				return errors.Wrapf(err, "look up git object id %s", child.MarshalString())
+			}
+			if !found {
+				continue
+			}
+		}
 		if err := copyUntypedBlockClosure(ctx, srcStore, dstStore, child, seen); err != nil {
 			return err
 		}
+		refs = append(refs, child)
 	}
 	putOpts := &block.PutOpts{
 		ForceBlockRef: ref.Clone(),
 		HashType:      ref.GetHash().GetHashType(),
-		Refs:          stored.Refs,
+		Refs:          refs,
 		HeldRefs:      stored.HeldRefs,
 		RefsKnown:     true,
 	}

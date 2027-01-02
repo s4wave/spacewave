@@ -188,7 +188,7 @@ func (f *fetcher) decode(ctx context.Context, r *fetchRead, i int, stored *block
 	if dec == nil {
 		row.leaf = len(stored.Refs) == 0
 		r.undecoded = append(r.undecoded, row)
-	} else if served.RefsSource.Recorded() && len(stored.Refs) > len(served.Refs) {
+	} else if served.RefsSource.Recorded() && len(lackedRefs(served.Refs, stored.Refs)) != 0 {
 		r.short++
 	}
 
