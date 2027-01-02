@@ -149,10 +149,11 @@ func TestHostedSpaceLoadsWorldManifests(t *testing.T) {
 	}
 	h.loads.waitManifests(ctx, t, pluginReadinessPluginID, artifactKeys([]*bldr_manifest.ManifestRef{first}))
 
-	// Allowing the newer revision replaces the load.
+	// Allowing the newer revision replaces the load, with the older one behind it.
 	h.setApproval(ctx, t, second, s4wave_plugin_approval.PluginApprovalState_PluginApprovalState_ALLOWED)
-	h.loads.waitStarts(ctx, t, pluginReadinessPluginID, artifactKeys([]*bldr_manifest.ManifestRef{second}), 1)
-	h.loads.waitManifests(ctx, t, pluginReadinessPluginID, artifactKeys([]*bldr_manifest.ManifestRef{second}))
+	both := artifactKeys([]*bldr_manifest.ManifestRef{second, first})
+	h.loads.waitStarts(ctx, t, pluginReadinessPluginID, both, 1)
+	h.loads.waitManifests(ctx, t, pluginReadinessPluginID, both)
 	h.loads.wait(ctx, t, []string{"absent", pluginReadinessPluginID})
 	if starts := h.loads.getStarts("absent"); starts != 1 {
 		t.Fatalf("absent loads started = %d, want 1", starts)

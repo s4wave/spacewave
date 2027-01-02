@@ -1493,6 +1493,29 @@ func FilterCollectedManifestsByFirst(manifestList []*CollectedManifest) []*Colle
 	return manifestList
 }
 
+// FilterCollectedManifestsByPreviousRev filters a list of collected manifests to the build before the latest for each manifest ID and platform ID combination.
+// The resulting slice has zero or one manifest per combination: the highest revision below the one FilterCollectedManifestsByLatestRev selects, in the same order.
+func FilterCollectedManifestsByPreviousRev(manifestList []*CollectedManifest) []*CollectedManifest {
+	// Index the latest revision of each manifest ID and platform ID.
+	latest := make(map[[2]string]uint64)
+	combination := func(m *CollectedManifest) [2]string {
+		meta := m.Manifest.GetMeta()
+		return [2]string{meta.GetManifestId(), meta.GetPlatformId()}
+	}
+	for _, m := range FilterCollectedManifestsByLatestRev(manifestList) {
+		latest[combination(m)] = m.GetRev()
+	}
+
+	// Select the latest of the older ones.
+	var older []*CollectedManifest
+	for _, m := range manifestList {
+		if m.GetRev() < latest[combination(m)] {
+			older = append(older, m)
+		}
+	}
+	return FilterCollectedManifestsByLatestRev(older)
+}
+
 // FilterCollectedManifestsByLatestRev filters a list of collected manifests to the latest revision for each manifest ID and platform ID combination.
 // The resulting slice will have zero or one manifest per ManifestID+PlatformID combination with the highest revision.
 // The resulting slice will be sorted by ManifestID, then by Rev (descending), then by PlatformID.

@@ -201,3 +201,44 @@ func (h *hostedSpace) countApprovals(ctx context.Context, t *testing.T) int {
 	}
 	return n
 }
+
+// TestUnpinnedPluginFallsBackToApprovedBuild checks that a hosted Space that
+// starts loading an unpinned plugin while its latest build waits for approval
+// loads the approved build before it, and the latest once it is approved.
+func TestUnpinnedPluginFallsBackToApprovedBuild(t *testing.T) {
+	// Store two builds of a plugin the Space does not load yet, and approve
+	// only the older one.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	h := startHostedSpaceWith(ctx, t, []string{"absent"}, true)
+	approved := h.storePinnedBuild(ctx, t, 1)
+	latest := h.storePinnedBuild(ctx, t, 2)
+	h.setApproval(ctx, t, approved, s4wave_plugin_approval.PluginApprovalState_PluginApprovalState_ALLOWED)
+
+	// List it without a pin, as a cold start finds it. The Space loads the
+	// approved build and reports that the latest waits.
+	h.setSettings(ctx, t, &space_world.SpaceSettings{PluginIds: []string{"absent", pluginReadinessPluginID}})
+	for {
+		installs, changed := h.space.GetUnadmittedInstallsAndWaitCh()
+		if inst := installs[pluginReadinessPluginID]; inst != nil && inst.hasAdmitted {
+			if len(inst.Manifests) != 1 || manifestRoot(inst.Manifests[0]) != manifestRoot(latest) {
+				t.Fatalf("builds waiting for approval = %v, want the latest", inst.Manifests)
+			}
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("the Space never ran a fallback for the waiting build")
+		case <-changed:
+		}
+	}
+	h.loads.waitManifests(ctx, t, pluginReadinessPluginID, artifactKeys([]*bldr_manifest.ManifestRef{approved}))
+	latestKeys := artifactKeys([]*bldr_manifest.ManifestRef{latest})
+	if starts := h.loads.getStartsOf(pluginReadinessPluginID, latestKeys); starts != 0 {
+		t.Fatalf("unapproved build started %d times", starts)
+	}
+
+	// Approving the latest offers both, the latest first.
+	h.setApproval(ctx, t, latest, s4wave_plugin_approval.PluginApprovalState_PluginApprovalState_ALLOWED)
+	h.loads.waitManifests(ctx, t, pluginReadinessPluginID, artifactKeys([]*bldr_manifest.ManifestRef{latest, approved}))
+}
