@@ -17,12 +17,10 @@ type racingAddResourceClient struct {
 
 func (r *racingAddResourceClient) AddResource(_ srpc.Invoker, releaseFn func()) (uint32, error) {
 	started := make(chan struct{})
-	r.wg.Add(1)
-	go func() {
-		defer r.wg.Done()
+	r.wg.Go(func() {
 		close(started)
 		releaseFn()
-	}()
+	})
 	<-started
 	return 42, nil
 }

@@ -31,9 +31,7 @@ func TestWaitConnWakesAllConcurrentWaiters(t *testing.T) {
 	results := make(chan srpc.MuxedConn, waiters)
 	var wg sync.WaitGroup
 	for range waiters {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 			defer cancel()
 			conn, err := smc.WaitConn(ctx)
@@ -42,7 +40,7 @@ func TestWaitConnWakesAllConcurrentWaiters(t *testing.T) {
 				return
 			}
 			results <- conn
-		}()
+		})
 	}
 
 	// Give waiters a moment to enter WaitConn, then publish one connection.

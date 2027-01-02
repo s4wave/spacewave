@@ -20,16 +20,14 @@ func TestListenerCloseConcurrentWithPendingDialsNoPanic(t *testing.T) {
 
 		var wg sync.WaitGroup
 		for range 8 {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				dialCtx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 				defer cancel()
 				conn, derr := Dial(dialCtx, addr, pid)
 				if derr == nil && conn != nil {
 					_ = conn.Close()
 				}
-			}()
+			})
 		}
 		// Close while dials are completing TLS handshake and opening streams.
 		time.Sleep(5 * time.Millisecond)

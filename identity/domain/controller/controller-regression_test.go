@@ -55,9 +55,7 @@ func TestDomainControllerConcurrentGetAndRestart(t *testing.T) {
 	stopGetters := make(chan struct{})
 	var wg sync.WaitGroup
 	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for {
 				select {
 				case <-stopGetters:
@@ -68,7 +66,7 @@ func TestDomainControllerConcurrentGetAndRestart(t *testing.T) {
 				_, _ = ctrl.GetDomain(getCtx)
 				getCancel()
 			}
-		}()
+		})
 	}
 
 	// Cycle Execute 25 times; the channel-based base implementation can wedge on restart.

@@ -32,24 +32,20 @@ func TestEngineConcurrentClearAndRetainNoRace(t *testing.T) {
 	e := &Engine{ctx: t.Context()}
 	var wg sync.WaitGroup
 	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for range 100 {
 				_, active := e.begin(true, true, "", "ABCDEFGH", "", StatusCodeGenerated)
 				e.retain(active, func() {})
 				e.releaseResources(active)
 			}
-		}()
+		})
 	}
 	for range 2 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for range 100 {
 				e.Clear()
 			}
-		}()
+		})
 	}
 	wg.Wait()
 }
