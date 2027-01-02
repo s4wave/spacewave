@@ -78,6 +78,8 @@ func (h *HTTPHandler) serveAttempt(rw http.ResponseWriter, req *http.Request) (r
 			(errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 			err = errors.Wrap(context.Cause(resolveCtx), errHTTPHandlerResolveTimeout.Error())
 		}
+		rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		rw.Header().Set("X-Content-Type-Options", "nosniff")
 		rw.WriteHeader(500)
 		_, _ = rw.Write([]byte(err.Error())) //nolint:gosec // internal error, not user-controlled
 		return false
@@ -89,6 +91,8 @@ func (h *HTTPHandler) serveAttempt(rw http.ResponseWriter, req *http.Request) (r
 
 	// Return not-found when no handler is currently available.
 	if access == nil {
+		rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		rw.Header().Set("X-Content-Type-Options", "nosniff")
 		rw.WriteHeader(404)
 		_, _ = rw.Write([]byte("404 not found"))
 		return false

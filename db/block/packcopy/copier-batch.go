@@ -2,7 +2,7 @@ package packcopy
 
 import (
 	"context"
-	"fmt"
+	"reflect"
 	"sync"
 
 	"github.com/pkg/errors"
@@ -418,7 +418,7 @@ func classifyRead(ctx context.Context, src Source, ref *block.BlockRef, stored *
 	}
 	if err != nil {
 		if readErrorsLogged.Add(1) <= maxReadErrorsLogged {
-			logrus.WithError(err).WithField("source", fmt.Sprintf("%T", src)).WithField("ref", ref.MarshalString()).Warn("block read failed")
+			logrus.WithError(err).WithField("source", sourceTypeName(src)).WithField("ref", ref.MarshalString()).Warn("block read failed")
 		}
 		return nil, ReasonError, nil
 	}
@@ -431,4 +431,12 @@ func classifyRead(ctx context.Context, src Source, ref *block.BlockRef, stored *
 		return nil, ReasonCorrupt, nil
 	}
 	return stored, "", nil
+}
+
+// sourceTypeName returns src's concrete type name without formatting its value.
+func sourceTypeName(src Source) string {
+	if t := reflect.TypeOf(src); t != nil {
+		return t.String()
+	}
+	return "<nil>"
 }

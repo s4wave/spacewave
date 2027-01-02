@@ -2,6 +2,7 @@ package bifrost_http
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -149,5 +150,42 @@ func TestHTTPHandlerTimesOutWaitingForReplacement(t *testing.T) {
 	body := w.Body.String()
 	if !strings.Contains(body, errHTTPHandlerResolveTimeout.Error()) {
 		t.Fatalf("expected timeout error body, got %q", body)
+	}
+}
+
+// TestHTTPHandlerErrorResponsesPreventMIMESniffing verifies that 500 and 404
+// responses emitted by HTTPHandler declare text/plain and nosniff so browsers
+// cannot sniff error text as HTML.
+func TestHTTPHandlerErrorResponsesPreventMIMESniffing(t *testing.T) {
+	// Verify a 500 resolution error sets plain-text and nosniff headers.
+	errHandler := NewHTTPHandler(t.Context(), func(context.Context, func()) (http.Handler, func(), error) {
+		return nil, nil, errors.New("<script>alert(1)</script>")
+	})
+	errRec := httptest.NewRecorder()
+	errHandler.ServeHTTP(errRec, httptest.NewRequest("GET", "/err", nil))
+	if errRec.Code != 500 {
+		t.Fatalf("status = %d, want 500", errRec.Code)
+	}
+	if got := errRec.Header().Get("Content-Type"); got != "text/plain; charset=utf-8" {
+		t.Fatalf("500 Content-Type = %q, want text/plain; charset=utf-8", got)
+	}
+	if got := errRec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Fatalf("500 X-Content-Type-Options = %q, want nosniff", got)
+	}
+
+	// Verify a 404 missing-handler response sets plain-text and nosniff headers.
+	nilHandler := NewHTTPHandler(t.Context(), func(context.Context, func()) (http.Handler, func(), error) {
+		return nil, func() {}, nil
+	})
+	nilRec := httptest.NewRecorder()
+	nilHandler.ServeHTTP(nilRec, httptest.NewRequest("GET", "/missing", nil))
+	if nilRec.Code != 404 {
+		t.Fatalf("status = %d, want 404", nilRec.Code)
+	}
+	if got := nilRec.Header().Get("Content-Type"); got != "text/plain; charset=utf-8" {
+		t.Fatalf("404 Content-Type = %q, want text/plain; charset=utf-8", got)
+	}
+	if got := nilRec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Fatalf("404 X-Content-Type-Options = %q, want nosniff", got)
 	}
 }

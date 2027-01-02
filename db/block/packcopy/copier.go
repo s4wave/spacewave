@@ -14,7 +14,6 @@ package packcopy
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"slices"
 	"sync"
@@ -23,7 +22,6 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/packfile"
-	"github.com/sirupsen/logrus"
 )
 
 // DefaultReads is the number of block reads a copy keeps in flight when the
@@ -386,37 +384,8 @@ func (c *copier) readTyped(ctx context.Context, src Source, n *node) (*block.Sto
 // caller to type. An error stops the walk: the run is over, or the read
 // went over the budget. Any other failure is that store's.
 func readFrom(ctx context.Context, src Source, ref *block.BlockRef) (*block.StoredBlock, string, error) {
-	// Read the block, separating a stop from a failed read.
 	stored, err := src.GetStoredBlock(ctx, ref)
-	if ctx.Err() != nil {
-		return nil, "", context.Cause(ctx)
-	}
-	if errors.Is(err, ErrBudget) || errors.Is(err, ErrSlowDown) {
-		return nil, "", err
-	}
-	if block.IsNotAvailable(err) {
-		return nil, ReasonMissing, nil
-	}
-	if errors.Is(err, block.ErrBlockCorrupt) {
-		return nil, ReasonCorrupt, nil
-	}
-	if err != nil {
-		if readErrorsLogged.Add(1) <= maxReadErrorsLogged {
-			logrus.WithError(err).WithField("source", fmt.Sprintf("%T", src)).WithField("ref", ref.MarshalString()).Warn("block read failed")
-		}
-		return nil, ReasonError, nil
-	}
-	if stored == nil {
-		return nil, ReasonMissing, nil
-	}
-
-	// Check the bytes, then the refs the walk follows. A Source need not
-	// verify its reads: FrameStore serves frames from a file as written, so
-	// the walk checks here what every source serves.
-	if err := ref.VerifyData(stored.Data, false); err != nil {
-		return nil, ReasonCorrupt, nil
-	}
-	return stored, "", nil
+	return classifyRead(ctx, src, ref, stored, err)
 }
 
 // maxReadErrorsLogged bounds the failed reads one run logs.

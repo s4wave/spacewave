@@ -169,10 +169,10 @@ func protobufFieldNumber(sf reflect.StructField) (protowire.Number, bool) {
 	_, rest, _ := strings.Cut(tag, ",")
 	numStr, _, _ := strings.Cut(rest, ",")
 	num, err := strconv.ParseUint(numStr, 10, 32)
-	if err != nil || num == 0 {
+	if err != nil || num < uint64(protowire.MinValidNumber) || num > uint64(protowire.MaxValidNumber) {
 		return 0, false
 	}
-	return protowire.Number(num), true //nolint:gosec // a parsed field number.
+	return protowire.Number(num), true
 }
 
 // holdsMessages reports whether values of type t can contain a message, so

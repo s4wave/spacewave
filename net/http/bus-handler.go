@@ -44,14 +44,17 @@ func (h *BusHandler) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 
 	// Return resolution errors to the caller.
 	if err != nil {
+		rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		rw.Header().Set("X-Content-Type-Options", "nosniff")
 		rw.WriteHeader(500)
-
 		_, _ = rw.Write([]byte(err.Error())) //nolint:gosec // internal error, not user-controlled
 		return
 	}
 
 	// Return not-found when no handler reference is available.
 	if handlerRef == nil {
+		rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		rw.Header().Set("X-Content-Type-Options", "nosniff")
 		rw.WriteHeader(404)
 		_, _ = rw.Write([]byte("404 not found"))
 		return

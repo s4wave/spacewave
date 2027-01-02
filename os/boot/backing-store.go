@@ -230,7 +230,7 @@ func expandBackingPartition(devPath string) error {
 	// Only operate on partitioned block devices (raw disks like /dev/vda have no partition file).
 	devName := filepath.Base(devPath)
 	sysPart := filepath.Join("/sys/class/block", devName)
-	partNum, ok, err := readSysUint64(filepath.Join(sysPart, "partition"))
+	partNum, ok, err := readSysMBRPartition(filepath.Join(sysPart, "partition"))
 	if err != nil || !ok {
 		return err
 	}
@@ -263,7 +263,7 @@ func expandBackingPartition(devPath string) error {
 	if _, err := disk.ReadAt(mbr, 0); err != nil {
 		return err
 	}
-	newSectors, changed, err := expandMBRPartition(mbr, int(partNum), startSector, diskSectors) //nolint:gosec // MBR partition number is 1..4
+	newSectors, changed, err := expandMBRPartition(mbr, int(partNum), startSector, diskSectors)
 	if err != nil || !changed {
 		return err
 	}
@@ -278,7 +278,7 @@ func expandBackingPartition(devPath string) error {
 	part := blkpgPartition{
 		start:  int64(startSector * mbrSectorSize), //nolint:gosec // bounded by MBR disk size
 		length: int64(newSectors * mbrSectorSize),  //nolint:gosec // bounded by MBR disk size
-		pno:    int32(partNum),                     //nolint:gosec // MBR partition number is 1..4
+		pno:    partNum,
 	}
 	arg := blkpgIoctlArg{
 		op:      blkPGResizePartition,
@@ -291,6 +291,19 @@ func expandBackingPartition(devPath string) error {
 	}
 	println("SPACEWAVE_OS_PART_EXPANDED device=" + devPath + " sectors=" + strconv.FormatUint(newSectors, 10))
 	return nil
+}
+
+// readSysMBRPartition reads a primary MBR partition number (1..4) from a sysfs
+// partition attribute, returning ok=false when absent or outside 1..4.
+func readSysMBRPartition(path string) (int32, bool, error) {
+	partNum, ok, err := readSysUint64(path)
+	if err != nil || !ok {
+		return 0, false, err
+	}
+	if partNum < 1 || partNum > mbrMaxPartitions {
+		return 0, false, nil
+	}
+	return int32(partNum), true, nil
 }
 
 // readSysUint64 reads a decimal integer sysfs attribute, returning ok=false when absent.

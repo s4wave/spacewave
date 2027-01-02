@@ -8,6 +8,7 @@ package paper_pdf
 import (
 	"bytes"
 	"io"
+	"math"
 	"strconv"
 
 	"github.com/pkg/errors"
@@ -92,14 +93,26 @@ func Read(data []byte) ([]*Page, error) {
 			break
 		}
 		attributes, body, found := bytes.Cut(picture, []byte(">>stream\n"))
-		size := attribute(attributes, "/Length ")
-		if !found || size > uint64(len(body)) {
+		size, ok := attribute(attributes, "/Length ")
+		if !found || !ok || size > uint64(len(body)) {
+			return nil, errors.New("the PDF is damaged")
+		}
+		width, ok := attributeUint32(attributes, "/Width ")
+		if !ok {
+			return nil, errors.New("the PDF is damaged")
+		}
+		height, ok := attributeUint32(attributes, "/Height ")
+		if !ok {
+			return nil, errors.New("the PDF is damaged")
+		}
+		resolution, ok := attributeUint32(attributes, "/Resolution ")
+		if !ok {
 			return nil, errors.New("the PDF is damaged")
 		}
 		info := &paper_scanner.Page{
-			Width:      uint32(attribute(attributes, "/Width ")),      //nolint:gosec // written from uint32.
-			Height:     uint32(attribute(attributes, "/Height ")),     //nolint:gosec // written from uint32.
-			Resolution: uint32(attribute(attributes, "/Resolution ")), //nolint:gosec // written from uint32.
+			Width:      width,
+			Height:     height,
+			Resolution: resolution,
 			DataSize:   size,
 		}
 		if bytes.Contains(attributes, []byte("/DeviceRGB")) {
@@ -179,14 +192,29 @@ func number(value uint32) string {
 	return strconv.FormatUint(uint64(value), 10)
 }
 
-// attribute returns the number after name in a dictionary, or 0.
-func attribute(attributes []byte, name string) uint64 {
+// attributeUint32 returns the uint32 value after name in a dictionary.
+func attributeUint32(attributes []byte, name string) (uint32, bool) {
+	value, ok := attribute(attributes, name)
+	if !ok || value > math.MaxUint32 {
+		return 0, false
+	}
+	return uint32(value), true
+}
+
+// attribute returns the unsigned integer after name in a dictionary.
+func attribute(attributes []byte, name string) (uint64, bool) {
 	// Read the digits up to the next separator.
-	_, rest, _ := bytes.Cut(attributes, []byte(name))
+	_, rest, found := bytes.Cut(attributes, []byte(name))
+	if !found {
+		return 0, false
+	}
 	end := bytes.IndexFunc(rest, func(r rune) bool { return r < '0' || r > '9' })
 	if end < 0 {
 		end = len(rest)
 	}
-	value, _ := strconv.ParseUint(string(rest[:end]), 10, 64)
-	return value
+	value, err := strconv.ParseUint(string(rest[:end]), 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return value, true
 }

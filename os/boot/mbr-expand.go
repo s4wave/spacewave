@@ -13,6 +13,8 @@ const (
 	mbrTableOffset = 446
 	// mbrEntrySize is the byte size of one MBR partition table entry.
 	mbrEntrySize = 16
+	// mbrMaxPartitions is the number of primary partition entries in an MBR.
+	mbrMaxPartitions = 4
 	// mbrPartTypeGPTProtective identifies a GPT protective MBR.
 	mbrPartTypeGPTProtective = 0xEE
 	// minExpandSlackSectors avoids rewriting the MBR for sub-MiB alignment slack.
@@ -30,12 +32,12 @@ func expandMBRPartition(mbr []byte, partNum int, startSector, diskSectors uint64
 	if mbr[510] != 0x55 || mbr[511] != 0xAA {
 		return 0, false, nil
 	}
-	if partNum < 1 || partNum > 4 {
+	if partNum < 1 || partNum > mbrMaxPartitions {
 		return 0, false, nil
 	}
 
 	// Refuse GPT protective MBRs and verify no partition follows partNum.
-	for i := range 4 {
+	for i := range mbrMaxPartitions {
 		off := mbrTableOffset + i*mbrEntrySize
 		pType := mbr[off+4]
 		if pType == mbrPartTypeGPTProtective {

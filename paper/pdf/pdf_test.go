@@ -67,3 +67,41 @@ func TestReadForeign(t *testing.T) {
 		t.Fatalf("err = %v, want a damaged document", err)
 	}
 }
+
+// TestReadRejectsOverflowAndMissingAttributes verifies that Read rejects
+// image dictionary attributes that exceed uint32 or are missing instead of
+// truncating them.
+func TestReadRejectsOverflowAndMissingAttributes(t *testing.T) {
+	// Write a valid single-page PDF to mutate in each test case.
+	var valid bytes.Buffer
+	page := &Page{
+		Info: &paper_scanner.Page{Width: 2550, Height: 3300, Resolution: 300, DataSize: 3},
+		JPEG: []byte{0xff, 0xd8, 0xff},
+	}
+	if err := Write(&valid, []*Page{page}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Mutate each numeric attribute to overflow uint32, overflow uint64, or go missing.
+	cases := []struct {
+		name string
+		old  string
+		rep  string
+	}{
+		{name: "width-uint32-overflow", old: "/Width 2550", rep: "/Width 4294967297"},
+		{name: "height-uint32-overflow", old: "/Height 3300", rep: "/Height 4294967297"},
+		{name: "resolution-uint32-overflow", old: "/Resolution 300", rep: "/Resolution 4294967297"},
+		{name: "width-uint64-overflow", old: "/Width 2550", rep: "/Width 99999999999999999999999"},
+		{name: "resolution-missing", old: "/Resolution 300", rep: ""},
+		{name: "length-missing", old: "/Length 3", rep: ""},
+	}
+	for _, tc := range cases {
+		mutated := bytes.Replace(valid.Bytes(), []byte(tc.old), []byte(tc.rep), 1)
+		if bytes.Equal(mutated, valid.Bytes()) {
+			t.Fatalf("%s: test fixture did not contain %q", tc.name, tc.old)
+		}
+		if _, err := Read(mutated); err == nil {
+			t.Fatalf("%s: Read succeeded on damaged attribute, want error", tc.name)
+		}
+	}
+}
