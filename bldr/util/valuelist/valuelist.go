@@ -53,9 +53,15 @@ func WatchDirective[T any, R WatchDirectiveResponse[T]](
 	send func(msg R) error,
 	errCh <-chan error,
 ) error {
-	// Create the broadcast and an initial send queue.
+	// Create the broadcast and an indexed send queue so coalescing updates by
+	// value ID stays O(1) instead of scanning the queue on every write.
+	type queuedMsg struct {
+		msg   R
+		valid bool
+	}
 	var bcast broadcast.Broadcast
-	var sendQueue []R
+	var sendQueue []queuedMsg
+	posByValueID := make(map[uint32]int)
 
 	// Snapshot the initial wait channel under the broadcast lock.
 	var waitCh <-chan struct{}
@@ -63,17 +69,17 @@ func WatchDirective[T any, R WatchDirectiveResponse[T]](
 		waitCh = getWaitCh()
 	})
 
-	// Queue send messages, replacing any queued message with the same value ID.
+	// Queue send messages, tombstoning any queued message with the same value ID.
 	queueSend := func(msg R) {
 		bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-			for i := 0; i < len(sendQueue); i++ {
-				// remove any queued message referring to the same value id
-				smsg := sendQueue[i]
-				if smsg.GetValueId() == msg.GetValueId() {
-					sendQueue = append(sendQueue[:i], sendQueue[i+1:]...)
-				}
+			// Invalidate any earlier queued update for this value ID, then append.
+			id := msg.GetValueId()
+			if prevIdx, ok := posByValueID[id]; ok {
+				var zero R
+				sendQueue[prevIdx] = queuedMsg{msg: zero, valid: false}
 			}
-			sendQueue = append(sendQueue, msg)
+			posByValueID[id] = len(sendQueue)
+			sendQueue = append(sendQueue, queuedMsg{msg: msg, valid: true})
 			broadcast()
 		})
 	}
@@ -135,14 +141,18 @@ func WatchDirective[T any, R WatchDirectiveResponse[T]](
 		case <-waitCh:
 		}
 
-		var writeQueue []R
+		var writeQueue []queuedMsg
 		bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
 			writeQueue = sendQueue
 			sendQueue = nil
+			clear(posByValueID)
 			waitCh = getWaitCh()
 		})
-		for _, msg := range writeQueue {
-			if err := send(msg); err != nil {
+		for _, entry := range writeQueue {
+			if !entry.valid {
+				continue
+			}
+			if err := send(entry.msg); err != nil {
 				return err
 			}
 		}

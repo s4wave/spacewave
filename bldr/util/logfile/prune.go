@@ -43,6 +43,9 @@ func PruneOldLogs(dir string, maxAge time.Duration, keep int, now time.Time) (in
 		}
 		info, err := entry.Info()
 		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -69,6 +72,9 @@ func PruneOldLogs(dir string, maxAge time.Duration, keep int, now time.Time) (in
 			continue
 		}
 		if err := os.Remove(path); err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
 			if firstErr == nil {
 				firstErr = err
 			}

@@ -34,6 +34,7 @@ func (w *WritableFS) Open(name string) (fs.File, error) {
 	}
 	ff, ffOk := f.(IoFSFile)
 	if !ffOk {
+		_ = f.Close()
 		return nil, errors.New("io/fs: file must implement io.Seeker")
 	}
 	return NewWritableFile(ff), nil

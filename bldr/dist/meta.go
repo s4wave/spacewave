@@ -19,6 +19,11 @@ const (
 	EntrypointRoleBrowser = "browser"
 	// EntrypointRoleCLI identifies the managed CLI entrypoint.
 	EntrypointRoleCLI = "cli"
+
+	// maxDistMetaB58Len bounds the base58 string length before O(n^2) decoding.
+	maxDistMetaB58Len = 64 * 1024
+	// maxDistMetaDecodedBytes bounds the S2-decompressed DistMeta payload size.
+	maxDistMetaDecodedBytes = 1 << 20
 )
 
 // NewDistMeta constructs a new DistMeta.
@@ -56,16 +61,30 @@ func NewDistEntrypointMeta(
 // UnmarshalDistMetaB58 unmarshals a b58 dist meta.
 // The dist meta uses s2 compression.
 func UnmarshalDistMetaB58(str string) (*DistMeta, error) {
-	// Decode the base58 string, decompress it, and unmarshal the proto.
-	m := &DistMeta{}
+	// Reject oversized base58 strings before O(n^2) decoding.
+	if len(str) > maxDistMetaB58Len {
+		return nil, errors.Errorf("dist meta base58 length %d exceeds limit %d", len(str), maxDistMetaB58Len)
+	}
 	data, err := b58.Decode(str)
 	if err != nil {
 		return nil, err
 	}
+
+	// Bound S2 decompression against memory exhaustion before decoding.
+	decodedLen, err := s2.DecodedLen(data)
+	if err != nil {
+		return nil, err
+	}
+	if decodedLen > maxDistMetaDecodedBytes {
+		return nil, errors.Errorf("dist meta decoded size %d exceeds limit %d", decodedLen, maxDistMetaDecodedBytes)
+	}
+
+	// Decompress and unmarshal the protobuf payload.
 	data, err = s2.Decode(nil, data)
 	if err != nil {
 		return nil, err
 	}
+	m := &DistMeta{}
 	if err := m.UnmarshalVT(data); err != nil {
 		return nil, err
 	}

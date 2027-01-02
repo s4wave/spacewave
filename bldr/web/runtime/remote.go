@@ -292,33 +292,24 @@ func (r *Remote) WebDocumentOpenStream(
 	closeHandler srpc.CloseHandler,
 	webDocumentID string,
 ) (srpc.PacketWriter, error) {
-	// Wait for the document RPC stream to become available.
-	var writer srpc.PacketWriter
-	err := r.cstate.Wait(ctx, func(ctx context.Context, val *Remote) (bool, error) {
-		// Wait for the Remote to receive its initial status.
+	// Wait for the web document to exist without holding cstate's lock across RPC I/O.
+	if err := r.cstate.Wait(ctx, func(ctx context.Context, val *Remote) (bool, error) {
 		if !r.ready {
 			return false, nil
 		}
-
-		// wait for web document to exist
 		_, doc := r.lookupRemoteWebDocument(webDocumentID)
-		if doc == nil {
-			return false, nil
-		}
+		return doc != nil, nil
+	}); err != nil {
+		return nil, err
+	}
 
-		// request a stream with the web document
-		rw, err := rpcstream.OpenRpcStream(ctx, r.webRuntime.WebDocumentRpc, webDocumentID, false)
-		if err != nil {
-			return false, err
-		}
-
-		// Connect document packet delivery and expose the stream writer.
-		go rpcstream.ReadPump(rw, msgHandler, closeHandler)
-		writer = rpcstream.NewRpcStreamWriter(rw)
-		return true, nil
-	})
-
-	return writer, err
+	// Open the document RPC stream outside the state lock.
+	rw, err := rpcstream.OpenRpcStream(ctx, r.webRuntime.WebDocumentRpc, webDocumentID, false)
+	if err != nil {
+		return nil, err
+	}
+	go rpcstream.ReadPump(rw, msgHandler, closeHandler)
+	return rpcstream.NewRpcStreamWriter(rw), nil
 }
 
 // GetWebWorkerOpenStream returns a OpenStreamFunc for the given WebWorker ID.
@@ -339,27 +330,18 @@ func (r *Remote) WebWorkerOpenStream(
 	closeHandler srpc.CloseHandler,
 	webWorkerID string,
 ) (srpc.PacketWriter, error) {
-	// Wait for the worker RPC stream to become available.
-	var writer srpc.PacketWriter
-	err := r.cstate.Wait(ctx, func(ctx context.Context, val *Remote) (bool, error) {
-		// Wait for the Remote to receive its initial status.
-		if !r.ready {
-			return false, nil
-		}
+	// Wait for the runtime to become ready without holding cstate's lock across RPC I/O.
+	if err := r.WaitReady(ctx); err != nil {
+		return nil, err
+	}
 
-		// request a stream with the web worker
-		rw, err := rpcstream.OpenRpcStream(ctx, r.webRuntime.WebWorkerRpc, webWorkerID, false)
-		if err != nil {
-			return false, err
-		}
-
-		// Connect worker packet delivery and expose the stream writer.
-		go rpcstream.ReadPump(rw, msgHandler, closeHandler)
-		writer = rpcstream.NewRpcStreamWriter(rw)
-		return true, nil
-	})
-
-	return writer, err
+	// Open the worker RPC stream outside the state lock.
+	rw, err := rpcstream.OpenRpcStream(ctx, r.webRuntime.WebWorkerRpc, webWorkerID, false)
+	if err != nil {
+		return nil, err
+	}
+	go rpcstream.ReadPump(rw, msgHandler, closeHandler)
+	return rpcstream.NewRpcStreamWriter(rw), nil
 }
 
 // GetServiceWorkerHost returns the Invoker serving requests for the ServiceWorker.
@@ -383,6 +365,9 @@ func (r *Remote) monitorWebDocuments(ctx context.Context, le *logrus.Entry) erro
 	if err != nil {
 		return err
 	}
+	defer func() {
+		_ = stream.Close()
+	}()
 
 	// Apply each runtime status update to the Remote document set.
 	var firstRx bool
@@ -441,11 +426,14 @@ func (r *Remote) handleWebDocumentStatuses(ctx context.Context, snapshot bool, s
 	}
 
 	// Mark the remote as ready after a snapshot or initial status list
-	// arrives.
-	r.ready = true
+	// arrives, and report dirty so WaitReady wakes even on an empty snapshot.
+	var dirty bool
+	if !r.ready {
+		r.ready = true
+		dirty = true
+	}
 
 	// notSeenDocs contains web documents /not/ seen in the status list.
-	var dirty bool
 	notSeenDocs := r.buildRemoteWebDocumentsMap()
 	for _, status := range statuses {
 		// Require a document identifier before applying its status.
@@ -603,10 +591,10 @@ func (r *Remote) removeRemoteWebDocumentAtIdx(idx int) *RemoteWebDocument {
 		return nil
 	}
 
-	// Remove the document from the Remote set and record its removal.
+	// Remove the document from the Remote set and zero the cleared tail slot.
 	doc := r.remoteWebDocuments[idx]
 	id := doc.id
-	r.remoteWebDocuments = append(r.remoteWebDocuments[:idx], r.remoteWebDocuments[idx+1:]...)
+	r.remoteWebDocuments = slices.Delete(r.remoteWebDocuments, idx, idx+1)
 	r.le.
 		WithField("document-id", id).
 		WithField("document-count", len(r.remoteWebDocuments)).

@@ -3,6 +3,8 @@ package web_fetch
 import (
 	"bytes"
 	"io"
+
+	"github.com/pkg/errors"
 )
 
 // FetchBodyReader implements io.Reader with a FetchStream.
@@ -43,6 +45,9 @@ func (r *FetchBodyReader) Read(p []byte) (int, error) {
 			return 0, err
 		}
 		reqData := pkt.GetRequestData()
+		if reqData == nil {
+			return 0, errors.New("unexpected non-data packet in fetch request body")
+		}
 		if reqData.GetDone() {
 			r.done = true
 		}

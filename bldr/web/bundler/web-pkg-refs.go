@@ -67,22 +67,56 @@ func (sl WebPkgRefConfigSlice) AppendWebPkgRefConfig(addConf *WebPkgRefConfig) (
 // package roots call MergeWebPkgRefConfigImports instead of rebuilding the
 // merge policy locally.
 func MergeWebPkgRefConfigImports(refs web_pkg.WebPkgRefSlice, configs []*WebPkgRefConfig) web_pkg.WebPkgRefSlice {
+	// Return early when either side has nothing to merge.
 	if len(refs) == 0 || len(configs) == 0 {
 		return refs
 	}
 
-	for _, conf := range CompactWebPkgRefConfigs(slices.Clone(configs)) {
+	// Clone config entries before compacting so caller-owned configs are not
+	// mutated in place.
+	cloned := make([]*WebPkgRefConfig, len(configs))
+	for i, c := range configs {
+		if c != nil {
+			cloned[i] = c.CloneVT()
+		}
+	}
+
+	// Index existing refs by package ID once so merging stays linear in refs+configs.
+	refByID := make(map[string]*web_pkg.WebPkgRef, len(refs))
+	for _, ref := range refs {
+		if ref != nil && ref.GetWebPkgId() != "" {
+			refByID[ref.GetWebPkgId()] = ref
+		}
+	}
+
+	// Merge compacted config imports into each matching package reference.
+	for _, conf := range CompactWebPkgRefConfigs(cloned) {
 		if conf.GetId() == "" || conf.GetExclude() || len(conf.GetImports()) == 0 {
 			continue
 		}
 
-		ref, _ := web_pkg.FindWebPkgRef(refs, conf.GetId())
+		ref := refByID[conf.GetId()]
 		if ref == nil {
 			continue
 		}
 
+		seen := make(map[string]struct{}, len(ref.Imports)+len(conf.GetImports()))
+		for _, imp := range ref.Imports {
+			seen[imp] = struct{}{}
+		}
+		var added bool
 		for _, imp := range conf.GetImports() {
-			refs, _ = refs.AppendWebPkgRef(conf.GetId(), ref.GetWebPkgRoot(), imp)
+			if imp == "" {
+				continue
+			}
+			if _, ok := seen[imp]; !ok {
+				seen[imp] = struct{}{}
+				ref.Imports = append(ref.Imports, imp)
+				added = true
+			}
+		}
+		if added {
+			slices.Sort(ref.Imports)
 		}
 	}
 
@@ -129,53 +163,50 @@ func CompactWebPkgRefConfigs(refs []*WebPkgRefConfig) []*WebPkgRefConfig {
 		return refs
 	}
 
-	// Sort by ID first to process duplicates together
+	// Sort by ID first to process duplicates together.
 	SortWebPkgRefConfigs(refs)
 
-	// Iterate through the sorted slice, merging duplicates
+	// Iterate through each run of identical IDs once, deduplicating imports
+	// across the whole group before sorting once per unique package ID.
 	writeIdx := 0
-	for readIdx := range refs {
-		// Skip empty IDs
+	for readIdx := 0; readIdx < len(refs); {
 		if refs[readIdx].GetId() == "" {
+			readIdx++
 			continue
 		}
 
-		// If the current element is first or has a different ID than
-		// the previous element
-		if writeIdx == 0 || refs[writeIdx-1].GetId() != refs[readIdx].GetId() {
-			// If the read and write positions differ, copy the
-			// current element
-			if writeIdx != readIdx {
-				refs[writeIdx] = refs[readIdx]
-			}
-			writeIdx++
-		} else {
-			// Same ID as previous element, merge with it
-			prev := refs[writeIdx-1]
-			curr := refs[readIdx]
+		groupEnd := readIdx + 1
+		id := refs[readIdx].GetId()
+		for groupEnd < len(refs) && refs[groupEnd].GetId() == id {
+			groupEnd++
+		}
 
-			// Merge exclude flag
-			if curr.GetExclude() {
-				prev.Exclude = true
-			}
-
-			// Merge imports
+		prev := refs[readIdx]
+		if groupEnd > readIdx+1 {
 			seen := make(map[string]struct{}, len(prev.Imports))
 			for _, imp := range prev.Imports {
 				seen[imp] = struct{}{}
 			}
-			for _, imp := range curr.GetImports() {
-				if _, ok := seen[imp]; !ok {
-					seen[imp] = struct{}{}
-					prev.Imports = append(prev.Imports, imp)
+			for j := readIdx + 1; j < groupEnd; j++ {
+				curr := refs[j]
+				if curr.GetExclude() {
+					prev.Exclude = true
+				}
+				for _, imp := range curr.GetImports() {
+					if _, ok := seen[imp]; !ok {
+						seen[imp] = struct{}{}
+						prev.Imports = append(prev.Imports, imp)
+					}
 				}
 			}
-
-			// Sort imports for consistency
 			slices.Sort(prev.Imports)
 		}
+		refs[writeIdx] = prev
+		writeIdx++
+		readIdx = groupEnd
 	}
+	clear(refs[writeIdx:])
 
-	// Return the compacted slice
+	// Return the compacted slice.
 	return refs[:writeIdx]
 }

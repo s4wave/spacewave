@@ -1,6 +1,7 @@
 package logfile
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -69,9 +70,14 @@ func ResolveRetention(env, raw string) (dur time.Duration, warn string) {
 			" is not a non-negative integer; using default retention"
 	}
 
-	// Keep the default retention for non-positive durations.
+	// Keep the default retention for non-positive durations and cap huge
+	// day counts so multiplying by 24h cannot overflow int64 to negative.
 	if days <= 0 {
 		return DefaultRetention, ""
+	}
+	const maxRetentionDays = int(math.MaxInt64 / (24 * time.Hour))
+	if days > maxRetentionDays {
+		return time.Duration(maxRetentionDays) * 24 * time.Hour, ""
 	}
 
 	return time.Duration(days) * 24 * time.Hour, ""

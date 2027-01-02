@@ -74,10 +74,14 @@ func (s *requestBodySender) run(ctx context.Context) {
 		}
 		n, err := s.body.Read(buf)
 		if err != nil && err != io.EOF {
+			// Check context cancellation before s.stopped so a body reader that
+			// wakes from cancellation ahead of AfterFunc records cancellation
+			// instead of a spurious body read error.
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				s.sendErr = ctxErr
+				return
+			}
 			if s.stopped.Load() {
-				if ctxErr := ctx.Err(); ctxErr != nil {
-					s.sendErr = ctxErr
-				}
 				return
 			}
 			// Abort the stream on a local body read failure so both peers exit.

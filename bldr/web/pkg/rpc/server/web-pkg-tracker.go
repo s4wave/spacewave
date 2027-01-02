@@ -50,7 +50,7 @@ func (t *webPkgTracker) execute(ctx context.Context) error {
 
 	// Set the srvPromise value to nil if the directive becomes idle.
 	errCh := make(chan error, 1)
-	di.AddIdleCallback(func(isIdle bool, errs []error) {
+	defer di.AddIdleCallback(func(isIdle bool, errs []error) {
 		if !isIdle {
 			return
 		}
@@ -64,8 +64,11 @@ func (t *webPkgTracker) execute(ctx context.Context) error {
 			}
 		}
 
-		errCh <- nil
-	})
+		select {
+		case errCh <- nil:
+		default:
+		}
+	})()
 
 	// Update the package server promise as lookup values and idle state arrive.
 	var val web_pkg.WebPkg

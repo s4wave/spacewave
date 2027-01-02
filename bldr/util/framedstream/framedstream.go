@@ -15,6 +15,10 @@ import (
 // MaxMessageSize is the max message size in bytes.
 var MaxMessageSize uint32 = 10 * 1024 * 1024 // 10MB
 
+// maxRetainedReadBufCap bounds the read buffer capacity kept across frames so
+// one large frame does not pin a multi-megabyte backing array after draining.
+const maxRetainedReadBufCap = 64 * 1024
+
 // Stream wraps an io.ReadWriteCloser to implement rpcstream.RpcStream.
 // Uses LittleEndian uint32 length-prefix framing for messages.
 type Stream struct {
@@ -100,9 +104,13 @@ func (s *Stream) writeFramedData(data []byte) error {
 	s.writeMtx.Lock()
 	defer s.writeMtx.Unlock()
 
-	// Reject lengths the four-byte frame prefix cannot encode.
+	// Reject lengths the four-byte frame prefix cannot encode or a receiver
+	// will refuse before writing the header.
 	if uint64(len(data)) > uint64(^uint32(0)) {
 		return errors.New("data size exceeds maximum uint32 value")
+	}
+	if uint64(len(data)) > uint64(MaxMessageSize) {
+		return io.ErrShortBuffer
 	}
 
 	// Write the payload length as a little-endian frame prefix.
@@ -142,7 +150,13 @@ func (s *Stream) readFramedData() ([]byte, error) {
 		return nil, err
 	}
 
-	return s.readBuf.Next(int(msgLen)), nil
+	// Release oversized backing storage once the read buffer drains.
+	frame := s.readBuf.Next(int(msgLen))
+	if s.readBuf.Len() == 0 && s.readBuf.Cap() > maxRetainedReadBufCap {
+		frame = bytes.Clone(frame)
+		s.readBuf = bytes.Buffer{}
+	}
+	return frame, nil
 }
 
 // readUntil reads from the underlying connection until the buffer has at least n bytes.

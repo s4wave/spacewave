@@ -65,6 +65,9 @@ func HandleFetch(
 		return err
 	}
 	reqInfo := reqFirstPkt.GetRequestInfo()
+	if reqInfo == nil {
+		return errors.New("expected request info as first packet")
+	}
 
 	// streaming request body (if necessary)
 	var fetchBodyReader io.Reader

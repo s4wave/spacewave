@@ -13,9 +13,12 @@ import (
 func BuildViteBundleMeta(bundles []*ViteBundleMeta) ([]*ViteBundleMeta, error) {
 	// bundleMap is the map of bundle-id to bundle-def
 
-	// Collect and merge the bundle declarations by ID.
+	// Collect and merge the bundle declarations by ID without mutating caller inputs.
 	bundleMap := make(map[string]*ViteBundleMeta)
 	for _, bundle := range bundles {
+		if bundle == nil {
+			continue
+		}
 		bundleID := bundle.GetId()
 		if bundleID == "" {
 			bundleID = "default"
@@ -35,7 +38,7 @@ func BuildViteBundleMeta(bundles []*ViteBundleMeta) ([]*ViteBundleMeta, error) {
 				existingBundle.PublicPath = bundle.GetPublicPath()
 			}
 		} else {
-			bundleMap[bundleID] = bundle
+			bundleMap[bundleID] = bundle.CloneVT()
 		}
 	}
 

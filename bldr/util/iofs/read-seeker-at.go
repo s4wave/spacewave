@@ -96,13 +96,18 @@ func (r *ReadSeekerAt) ReadAt(p []byte, off int64) (n int, err error) {
 		}
 	}()
 
-	// Seek to the requested offset and read the full buffer.
+	// Seek to the requested offset and read the full buffer per io.ReaderAt.
 	_, err = r.rs.Seek(off, io.SeekStart)
 	if err != nil {
 		return 0, err
 	}
 
-	return r.rs.Read(p)
+	// Read the full slice and translate ErrUnexpectedEOF to EOF per io.ReaderAt.
+	n, err = io.ReadFull(r.rs, p)
+	if err == io.ErrUnexpectedEOF {
+		err = io.EOF
+	}
+	return n, err
 }
 
 // _ is a type assertion

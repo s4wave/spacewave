@@ -46,14 +46,15 @@ func (l *installLock) Unlock() error {
 		return nil
 	}
 
-	// Release the flock, then close and clear the lock file.
-	if err := unix.Flock(int(l.file.Fd()), unix.LOCK_UN); err != nil {
-		return err
-	}
+	// Release the flock, then close and clear the lock file even if unlock fails.
+	unlockErr := unix.Flock(int(l.file.Fd()), unix.LOCK_UN)
 	l.held = false
-	err := l.file.Close()
+	closeErr := l.file.Close()
 	l.file = nil
-	return err
+	if unlockErr != nil {
+		return unlockErr
+	}
+	return closeErr
 }
 
 // isReadOnlyCacheError reports whether err indicates a read-only filesystem or

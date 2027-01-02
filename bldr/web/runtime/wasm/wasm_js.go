@@ -283,8 +283,10 @@ type serialPacketDataHandler struct {
 	mtx sync.Mutex
 	// notify wakes the drain goroutine; buffered capacity one.
 	notify chan struct{}
-	// queue holds packets awaiting the serialized handler.
+	// queue holds packets awaiting the serialized handler starting at head.
 	queue []serialPacketData
+	// head is the index of the next unread packet in queue.
+	head int
 	// closed rejects new packets while the remaining queue drains.
 	closed bool
 	// closeErr is the error passed to closeHandler.
@@ -354,18 +356,23 @@ func (h *serialPacketDataHandler) Close(err error) {
 
 // Fail finishes the stream immediately, acknowledging queued packets with err.
 func (h *serialPacketDataHandler) Fail(err error) {
+	// Skip when already closed with no queued packets remaining.
 	h.mtx.Lock()
-	if h.closed && len(h.queue) == 0 {
+	if h.closed && h.head >= len(h.queue) {
 		h.mtx.Unlock()
 		return
 	}
+
+	// Mark the handler closed, detach pending packets, and wake the drain loop.
 	h.closed = true
 	h.closeErr = err
-	pending := h.queue
+	pending := h.queue[h.head:]
 	h.queue = nil
+	h.head = 0
 	h.scheduleLocked()
 	h.mtx.Unlock()
 
+	// Notify queued acknowledgements and run final teardown outside the mutex.
 	for _, item := range pending {
 		if item.handled != nil {
 			item.handled(err)
@@ -391,18 +398,31 @@ func (h *serialPacketDataHandler) finish(err error) {
 // run drains queued packets in delivery order until the stream closes.
 func (h *serialPacketDataHandler) run() {
 	for {
+		// Wait until a packet is queued or the stream closes.
 		h.mtx.Lock()
-		for len(h.queue) == 0 && !h.closed {
+		for h.head >= len(h.queue) && !h.closed {
 			h.mtx.Unlock()
 			<-h.notify
 			h.mtx.Lock()
 		}
-		if len(h.queue) != 0 {
-			item := h.queue[0]
-			copy(h.queue, h.queue[1:])
-			h.queue[len(h.queue)-1] = serialPacketData{}
-			h.queue = h.queue[:len(h.queue)-1]
+
+		// Pop the head packet in O(1) amortized time and release the mutex.
+		if h.head < len(h.queue) {
+			item := h.queue[h.head]
+			h.queue[h.head] = serialPacketData{}
+			h.head++
+			if h.head == len(h.queue) {
+				h.queue = h.queue[:0]
+				h.head = 0
+			} else if h.head >= cap(h.queue)/2 {
+				n := copy(h.queue, h.queue[h.head:])
+				clear(h.queue[n:])
+				h.queue = h.queue[:n]
+				h.head = 0
+			}
 			h.mtx.Unlock()
+
+			// Deliver the popped packet and report any failure to the stream.
 			if err := h.msgHandler(item.data); err != nil {
 				if item.handled != nil {
 					item.handled(err)
@@ -415,9 +435,10 @@ func (h *serialPacketDataHandler) run() {
 			}
 			continue
 		}
+
+		// Finish the drained closed stream outside the mutex.
 		err := h.closeErr
 		h.mtx.Unlock()
-
 		h.finish(err)
 		return
 	}

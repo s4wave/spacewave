@@ -18,6 +18,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/go-git/go-billy/v6"
 	"github.com/pkg/errors"
@@ -132,26 +133,41 @@ func NormalizeRelativePath(raw string) (string, error) {
 // sanitizeLogs bounds log entry count, level vocabulary, and message lengths.
 func sanitizeLogs(logs []*SandboxBuildLog, limits BundleLimits) []*SandboxBuildLog {
 	// Cap entry count and message length while normalizing level names.
-	if len(logs) == 0 {
+	count := min(len(logs), limits.MaxLogEntries)
+	if count <= 0 {
 		return nil
 	}
-	count := min(len(logs), limits.MaxLogEntries)
 	out := make([]*SandboxBuildLog, 0, count)
-	for i := range count {
-		entry := logs[i]
+	for _, entry := range logs[:count] {
 		if entry == nil {
 			continue
 		}
-		msg := entry.GetMessage()
-		if len(msg) > limits.MaxLogMessageBytes {
-			msg = msg[:limits.MaxLogMessageBytes]
-		}
+		msg := truncateUTF8(entry.GetMessage(), limits.MaxLogMessageBytes)
 		out = append(out, &SandboxBuildLog{
 			Level:   normalizeLogLevel(entry.GetLevel()),
 			Message: msg,
 		})
 	}
 	return out
+}
+
+// truncateUTF8 truncates s to at most maxBytes without splitting a multi-byte
+// UTF-8 rune.
+func truncateUTF8(s string, maxBytes int) string {
+	// Handle empty limits and strings already within the byte cap.
+	if maxBytes <= 0 {
+		return ""
+	}
+	if len(s) <= maxBytes {
+		return s
+	}
+
+	// Step back to the last valid UTF-8 rune start at or before maxBytes.
+	n := maxBytes
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // normalizeLogLevel maps arbitrary log levels to the canonical four-level set.

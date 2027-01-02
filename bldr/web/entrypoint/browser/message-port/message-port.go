@@ -26,8 +26,10 @@ type MessagePort struct {
 
 	// trig wakes a reader when a message or read closure arrives.
 	trig chan struct{}
-	// msgs retains received packets until ReadMessage consumes them.
+	// msgs retains received packets starting at head until ReadMessage consumes them.
 	msgs [][]byte
+	// head is the index of the next unread packet in msgs.
+	head int
 	// readClosed and writeClosed track the independent stream directions.
 	readClosed  bool
 	writeClosed bool
@@ -82,24 +84,34 @@ func NewMessagePort(chObj js.Value) *MessagePort {
 // ReadMessage reads a single incoming packet from the stream.
 func (s *MessagePort) ReadMessage(ctx context.Context) ([]byte, error) {
 	for {
-		if len(s.msgs) != 0 {
-			nextMsg := s.msgs[0]
-			copy(s.msgs, s.msgs[1:])
-			s.msgs[len(s.msgs)-1] = nil
-			s.msgs = s.msgs[:len(s.msgs)-1]
+		// Dequeue the next buffered message in O(1) amortized time.
+		if s.head < len(s.msgs) {
+			nextMsg := s.msgs[s.head]
+			s.msgs[s.head] = nil
+			s.head++
+			if s.head == len(s.msgs) {
+				s.msgs = s.msgs[:0]
+				s.head = 0
+			} else if s.head >= cap(s.msgs)/2 {
+				n := copy(s.msgs, s.msgs[s.head:])
+				clear(s.msgs[n:])
+				s.msgs = s.msgs[:n]
+				s.head = 0
+			}
 			return nextMsg, nil
 		}
 
+		// Return EOF once the remote write side closed and the queue is empty.
 		if s.readClosed {
 			return nil, io.EOF
 		}
 
+		// Wait for either the next message or caller cancellation.
 		trig := s.trig
 		if trig == nil {
 			trig = make(chan struct{})
 			s.trig = trig
 		}
-
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()

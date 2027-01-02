@@ -166,7 +166,7 @@ func (r *ReloadReporter) Report(event *ReloadEvent, attachedPages int) {
 			expected: attachedPages,
 		}
 		batch.timer = time.AfterFunc(r.mergeWindow, func() {
-			r.flush(key)
+			r.flush(key, batch)
 		})
 		r.pending[key] = batch
 	} else {
@@ -205,13 +205,16 @@ func (r *ReloadReporter) Close() {
 	}
 }
 
-// flush emits one timed-out batch if it has not already been flushed.
-func (r *ReloadReporter) flush(key reloadMergeKey) {
-	// Remove the pending batch under the lock so it emits at most once.
+// flush emits one timed-out batch if that exact batch is still pending.
+func (r *ReloadReporter) flush(key reloadMergeKey, expected *pendingReloadBatch) {
+	// Remove the pending batch under the lock only when it matches expected,
+	// so a late timer from an earlier batch cannot evict a replacement batch.
 	r.mu.Lock()
 	batch, ok := r.pending[key]
-	if ok {
+	if ok && batch == expected {
 		delete(r.pending, key)
+	} else {
+		ok = false
 	}
 	r.mu.Unlock()
 

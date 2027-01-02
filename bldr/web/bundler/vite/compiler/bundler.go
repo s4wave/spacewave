@@ -346,7 +346,7 @@ func BuildViteBundle(
 	for _, configPath := range viteConfigPaths {
 		var err error
 		configPath, err = filepath.Rel(codeRootPath, filepath.Join(codeRootPath, configPath))
-		if err == nil && strings.HasPrefix(configPath, "../") {
+		if err == nil && !filepath.IsLocal(configPath) {
 			err = errors.New("config path must be within code dir")
 		}
 		if err != nil {

@@ -81,8 +81,10 @@ func ParseNativePlatform(str string) (*NativePlatform, error) {
 			}
 			if pt.GOARM == nil {
 				pt.GOARM = goarm
-			} else if goarm == nil || *pt.GOARM != *goarm {
-				return nil, errors.Errorf("conflicting values: %v and %v", *pt.GOARM, *goarm)
+			} else if goarm == nil {
+				return nil, errors.Errorf("conflicting GOARM values: %d and armv8", *pt.GOARM)
+			} else if *pt.GOARM != *goarm {
+				return nil, errors.Errorf("conflicting values: %d and %d", *pt.GOARM, *goarm)
 			}
 			continue
 		}
@@ -125,6 +127,11 @@ func ParseNativePlatform(str string) (*NativePlatform, error) {
 				if val < 5 || val > 7 {
 					return nil, errors.Errorf("invalid GOARM version: %d", val)
 				}
+				if pt.GOARM != nil && *pt.GOARM != val {
+					return nil, errors.Errorf("conflicting values: %d and %d", *pt.GOARM, val)
+				}
+				pt.GOARM = &val
+				continue
 			}
 		}
 		return nil, errors.Errorf("unexpected platform id component: %s", component)

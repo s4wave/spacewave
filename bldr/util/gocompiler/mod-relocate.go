@@ -2,7 +2,6 @@ package gocompiler
 
 import (
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 
@@ -23,13 +22,13 @@ func RelocateGoModFile(
 	prevGoModPath := modf.Syntax.Name
 
 	// has no effect if the path is already absolute.
-	modPathAbs, err := filepath.Abs(path.Dir(prevGoModPath))
+	modPathAbs, err := filepath.Abs(filepath.Dir(prevGoModPath))
 	if err != nil {
 		return err
 	}
 
 	// Resolve the destination directory for the relocated module.
-	nextGoModDir := path.Dir(nextModPath)
+	nextGoModDir := filepath.Dir(nextModPath)
 	codegenModDir, err := filepath.Abs(nextGoModDir)
 	if err != nil {
 		return err
@@ -80,9 +79,13 @@ func RelocateGoModFile(
 
 // ensureStartsWithDotSlash returns the string with a ./ or ../ prefix.
 func ensureStartsWithDotSlash(p string) string {
-	// Ensure the path starts with ./ or ../ by checking for '.'.
-	if !strings.HasPrefix(p, dotSlash[:1]) {
-		p = dotSlash + p
+	// Require an explicit relative segment (".", "..", "./...", "../...") so
+	// dot-prefixed directory names such as ".bldr/foo" are not misread as
+	// Go module paths.
+	if p == "." || p == ".." ||
+		strings.HasPrefix(p, "./") || strings.HasPrefix(p, "../") ||
+		strings.HasPrefix(p, dotSlash) || strings.HasPrefix(p, ".."+string(os.PathSeparator)) {
+		return p
 	}
-	return p
+	return dotSlash + p
 }

@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -324,35 +323,30 @@ func compileGoScript(ctx context.Context, le *logrus.Entry, opts GoScriptCompile
 
 // MarshalGoScriptInitPlan encodes a PackageInitPlan as JSON without reflection.
 func MarshalGoScriptInitPlan(plan *goscript_compiler.PackageInitPlan) []byte {
-	// Write the groups array using fastjson-compatible deterministic JSON.
-	var b strings.Builder
-	b.WriteString(`{"groups":[`)
-	for i, group := range plan.Groups {
-		if i > 0 {
-			b.WriteByte(',')
-		}
-		b.WriteString(`{"id":`)
-		b.WriteString(strconv.Quote(group.ID))
-		b.WriteString(`,"depth":`)
-		b.WriteString(strconv.Itoa(group.Depth))
-		b.WriteString(`,"packages":[`)
-		for j, pkg := range group.Packages {
-			if j > 0 {
-				b.WriteByte(',')
+	// Encode the groups array through fastjson so every string is valid RFC 8259 JSON.
+	var arena fastjson.Arena
+	root := arena.NewObject()
+	groupsArr := arena.NewArray()
+	if plan != nil {
+		for i, group := range plan.Groups {
+			gObj := arena.NewObject()
+			gObj.Set("id", arena.NewString(group.ID))
+			gObj.Set("depth", arena.NewNumberInt(group.Depth))
+			pkgsArr := arena.NewArray()
+			for j, pkg := range group.Packages {
+				pkgsArr.SetArrayItem(j, arena.NewString(pkg))
 			}
-			b.WriteString(strconv.Quote(pkg))
-		}
-		b.WriteString(`],"dependencies":[`)
-		for j, dep := range group.Dependencies {
-			if j > 0 {
-				b.WriteByte(',')
+			gObj.Set("packages", pkgsArr)
+			depsArr := arena.NewArray()
+			for j, dep := range group.Dependencies {
+				depsArr.SetArrayItem(j, arena.NewString(dep))
 			}
-			b.WriteString(strconv.Quote(dep))
+			gObj.Set("dependencies", depsArr)
+			groupsArr.SetArrayItem(i, gObj)
 		}
-		b.WriteString(`]}`)
 	}
-	b.WriteString(`]}`)
-	return []byte(b.String())
+	root.Set("groups", groupsArr)
+	return root.MarshalTo(nil)
 }
 
 // UnmarshalGoScriptInitPlan decodes a PackageInitPlan JSON payload via fastjson.

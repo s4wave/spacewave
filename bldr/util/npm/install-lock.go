@@ -32,6 +32,7 @@ func (l *installLock) Lock(ctx context.Context) error {
 	for {
 		locked, err := l.tryLock()
 		if err != nil {
+			l.closeFile()
 			return err
 		}
 		if locked {
@@ -39,10 +40,26 @@ func (l *installLock) Lock(ctx context.Context) error {
 		}
 		select {
 		case <-ctx.Done():
+			l.closeFile()
 			return ctx.Err()
 		//gostyle:timer external
 		case <-time.After(delay):
 		}
 		delay = min(delay*2, maxDelay)
 	}
+}
+
+// closeFile closes any unheld lock file descriptor opened during a failed or
+// canceled acquisition attempt.
+func (l *installLock) closeFile() {
+	// Guard the lock descriptor and skip when held or already closed.
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.held || l.file == nil {
+		return
+	}
+
+	// Close and clear the unheld descriptor.
+	_ = l.file.Close()
+	l.file = nil
 }

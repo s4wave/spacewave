@@ -3,6 +3,7 @@ package web_document
 import (
 	"context"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 
@@ -412,30 +413,24 @@ func (r *Remote) WebViewOpenStream(
 	closeHandler srpc.CloseHandler,
 	webViewID string,
 ) (srpc.PacketWriter, error) {
-	var writer srpc.PacketWriter
-	err := r.cstate.Wait(ctx, func(ctx context.Context, val *Remote) (bool, error) {
-
-		// Check the condition before continuing.
+	// Wait for the web view to exist without holding cstate's lock across RPC I/O.
+	if err := r.cstate.Wait(ctx, func(ctx context.Context, val *Remote) (bool, error) {
 		if !r.ready {
 			return false, nil
 		}
-
-		// wait for web document to exist
 		_, doc := r.lookupRemoteWebView(webViewID)
-		if doc == nil {
-			return false, nil
-		}
+		return doc != nil, nil
+	}); err != nil {
+		return nil, err
+	}
 
-		// request a stream with the web document
-		rw, err := rpcstream.OpenRpcStream(ctx, r.webDocument.WebViewRpc, webViewID, false)
-		if err != nil {
-			return false, err
-		}
-		go rpcstream.ReadPump(rw, msgHandler, closeHandler)
-		writer = rpcstream.NewRpcStreamWriter(rw)
-		return true, nil
-	})
-	return writer, err
+	// Open the RPC stream outside the state lock.
+	rw, err := rpcstream.OpenRpcStream(ctx, r.webDocument.WebViewRpc, webViewID, false)
+	if err != nil {
+		return nil, err
+	}
+	go rpcstream.ReadPump(rw, msgHandler, closeHandler)
+	return rpcstream.NewRpcStreamWriter(rw), nil
 }
 
 // watchWebDocumentStatus is started by Execute and manages monitoring web views.
@@ -449,6 +444,9 @@ func (r *Remote) watchWebDocumentStatus(ctx context.Context, le *logrus.Entry) e
 	if err != nil {
 		return err
 	}
+	defer func() {
+		_ = stream.Close()
+	}()
 
 	// Perform the action.
 	var firstRx bool
@@ -746,10 +744,10 @@ func (r *Remote) removeRemoteWebView(id string) *remoteWebView {
 		return nil
 	}
 
-	// remove idx from the remoteWebViews slice
+	// remove idx from the remoteWebViews slice and zero the cleared tail slot.
 	r.le.WithField("view-id", id).Debug("removed remote web view")
 	rwv.cancel()
-	r.remoteWebViews = r.remoteWebViews[:idx+copy(r.remoteWebViews[idx:], r.remoteWebViews[idx+1:])]
+	r.remoteWebViews = slices.Delete(r.remoteWebViews, idx, idx+1)
 	return rwv
 }
 
@@ -862,9 +860,9 @@ func (r *Remote) removeRemoteWebWorker(id string) *remoteWebWorker {
 		return nil
 	}
 
-	// remove idx from the remoteWebWorkers slice
+	// remove idx from the remoteWebWorkers slice and zero the cleared tail slot.
 	r.le.WithField("worker-id", id).Debug("removed remote web worker")
-	r.remoteWebWorkers = r.remoteWebWorkers[:idx+copy(r.remoteWebWorkers[idx:], r.remoteWebWorkers[idx+1:])]
+	r.remoteWebWorkers = slices.Delete(r.remoteWebWorkers, idx, idx+1)
 	return rwv
 }
 

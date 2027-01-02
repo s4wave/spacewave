@@ -11,6 +11,7 @@ import (
 var (
 	baseMagic   = []byte{0x4, 0x2, 0x0}
 	secondMagic = [8]byte{0x4c, 0x47, 0x4c, 0x48, 0x4d, 0x0, 0x4, 0x2}
+	ecmaTable   = crc64.MakeTable(crc64.ECMA)
 )
 
 func xor(data []byte) []byte {
@@ -22,7 +23,7 @@ func xor(data []byte) []byte {
 }
 
 func checksum(data []byte) []byte {
-	sum := crc64.Checksum(data, crc64.MakeTable(crc64.ECMA))
+	sum := crc64.Checksum(data, ecmaTable)
 	return binary.LittleEndian.AppendUint64(nil, sum)
 }
 
@@ -33,7 +34,7 @@ func wrapChecksum(data []byte) []byte {
 	out := make([]byte, len(data)+8)
 	copy(out, data)
 	sum := out[len(data):]
-	binary.LittleEndian.PutUint64(sum, crc64.Checksum(data, crc64.MakeTable(crc64.ECMA)))
+	binary.LittleEndian.PutUint64(sum, crc64.Checksum(data, ecmaTable))
 	xorInPlace(sum)
 
 	// Mask the whole buffer.
@@ -87,14 +88,12 @@ func DecodePackedMessage(message string) ([]byte, bool) {
 
 // FindPackedMessages finds any packed messages in the given body of text.
 func FindPackedMessages(text string) (packedMsgs [][]byte, packedMsgsSrc []string) {
-	msgs := strings.Fields(text)
-	out := make([][]byte, 0, len(msgs))
-	for _, msg := range msgs {
+	for msg := range strings.FieldsSeq(text) {
 		dec, ok := DecodePackedMessage(msg)
 		if ok {
-			out = append(out, dec)
+			packedMsgs = append(packedMsgs, dec)
 			packedMsgsSrc = append(packedMsgsSrc, msg)
 		}
 	}
-	return out, packedMsgsSrc
+	return packedMsgs, packedMsgsSrc
 }

@@ -10,6 +10,24 @@ import (
 
 // BuildEsbuildOutputMetas builds output metadata from the meta file.
 func BuildEsbuildOutputMetas(metaFile *bldr_esbuild_build.EsbuildMetafile, entrypoints []*EsbuildBundleEntrypoint) []*EsbuildOutputMeta {
+	// Return nil when the metafile is absent or contains no outputs.
+	if metaFile == nil || len(metaFile.Outputs) == 0 {
+		return nil
+	}
+
+	// Index entrypoints by input path once so output matching stays O(1) per output.
+	entrypointByPath := make(map[string]*EsbuildBundleEntrypoint, len(entrypoints))
+	for _, entrypoint := range entrypoints {
+		if entrypoint == nil {
+			continue
+		}
+		inputPath := entrypoint.GetInputPath()
+		if _, exists := entrypointByPath[inputPath]; !exists {
+			entrypointByPath[inputPath] = entrypoint
+		}
+	}
+
+	// Project each output and its optional CSS bundle into sorted metadata.
 	metas := make([]*EsbuildOutputMeta, 0, len(metaFile.Outputs))
 	files := make([]string, 0, 2)
 	for outputPath, outputFile := range metaFile.Outputs {
@@ -24,17 +42,9 @@ func BuildEsbuildOutputMetas(metaFile *bldr_esbuild_build.EsbuildMetafile, entry
 		}
 
 		// match the outputPath to an entrypoint, if any.
-		outputFileEntrypoint := outputFile.EntryPoint
 		var matchedEntrypoint *EsbuildBundleEntrypoint
-		if outputFileEntrypoint != "" {
-			for _, entrypoint := range entrypoints {
-				if outputFileEntrypoint != entrypoint.GetInputPath() {
-					continue
-				}
-
-				matchedEntrypoint = entrypoint
-				break
-			}
+		if outputFile.EntryPoint != "" {
+			matchedEntrypoint = entrypointByPath[outputFile.EntryPoint]
 		}
 
 		// add an output entry for each output path

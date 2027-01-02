@@ -2,6 +2,7 @@ package desktop_tray
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/aperturerobotics/starpc/srpc"
 )
@@ -11,7 +12,7 @@ type DesktopTrayEntryResource struct {
 	mux srpc.Invoker
 
 	tray       *DesktopTray
-	resourceID uint32
+	resourceID atomic.Uint32
 }
 
 // NewDesktopTrayEntryResource creates a new DesktopTrayEntryResource.
@@ -33,12 +34,12 @@ func (r *DesktopTrayEntryResource) GetMux() srpc.Invoker {
 
 // GetResourceID returns the owning resource id.
 func (r *DesktopTrayEntryResource) GetResourceID() uint32 {
-	return r.resourceID
+	return r.resourceID.Load()
 }
 
 // SetResourceID sets the owning resource id.
 func (r *DesktopTrayEntryResource) SetResourceID(resourceID uint32) {
-	r.resourceID = resourceID
+	r.resourceID.Store(resourceID)
 }
 
 // SetDesktopTrayEntry replaces the registered entry.
@@ -54,7 +55,7 @@ func (r *DesktopTrayEntryResource) SetDesktopTrayEntry(
 	if entry.GetId() == "" {
 		return nil, ErrDesktopTrayEntryIdRequired
 	}
-	err := r.tray.setEntry(r.resourceID, entry)
+	err := r.tray.setEntry(r.resourceID.Load(), entry)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +67,7 @@ func (r *DesktopTrayEntryResource) SetDesktopTrayEntryActive(
 	ctx context.Context,
 	req *SetDesktopTrayEntryActiveRequest,
 ) (*SetDesktopTrayEntryActiveResponse, error) {
-	err := r.tray.setActive(r.resourceID, req.GetActive())
+	err := r.tray.setActive(r.resourceID.Load(), req.GetActive())
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +79,7 @@ func (r *DesktopTrayEntryResource) SetDesktopTrayEntryEnabled(
 	ctx context.Context,
 	req *SetDesktopTrayEntryEnabledRequest,
 ) (*SetDesktopTrayEntryEnabledResponse, error) {
-	err := r.tray.setEnabled(r.resourceID, req.GetEnabled())
+	err := r.tray.setEnabled(r.resourceID.Load(), req.GetEnabled())
 	if err != nil {
 		return nil, err
 	}

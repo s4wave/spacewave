@@ -77,6 +77,7 @@ func (r *desktopTrayReconciler) apply(ctx context.Context, state *DesktopTraySta
 		}
 		if current.usesAttachedActionHandler() != entryUsesAttachedHandler(entry) {
 			r.releaseEntry(ctx, current)
+			delete(r.entries, id)
 			registered, err := r.register(ctx, entry)
 			if err != nil {
 				return err

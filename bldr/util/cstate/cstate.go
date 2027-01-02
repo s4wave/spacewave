@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 
 	"github.com/aperturerobotics/util/csync"
 )
@@ -13,8 +14,11 @@ import (
 //
 // Allows a single operation to execute at a time.
 type CState[T any] struct {
-	// wake wakes the execution loop, optionally setting dirty=true.
-	wake chan bool
+	// wake wakes the execution loop.
+	wake chan struct{}
+	// wakeDirty records whether any Wake(true) occurred since the last drain so
+	// a pending Wake(false) cannot drop a concurrent Wake(true).
+	wakeDirty atomic.Bool
 	// opQueue is pushed with pending operations.
 	// used whenever mtx needs to be locked.
 	opQueue chan *queuedOp[T]
@@ -30,12 +34,15 @@ type CState[T any] struct {
 type watcher[T any] struct {
 	ctx     context.Context
 	changed func(ctx context.Context, state T)
+	// idx tracks this watcher's slot in CState.watchers under CState.mtx, or -1
+	// once removed.
+	idx int
 }
 
 // NewCState constructs a CState with an object.
 func NewCState[T any](obj T) *CState[T] {
 	return &CState[T]{
-		wake:    make(chan bool, 1),
+		wake:    make(chan struct{}, 1),
 		opQueue: make(chan *queuedOp[T], 1),
 		obj:     obj,
 	}
@@ -102,8 +109,11 @@ func (c *CState[T]) Wait(
 
 // Wake wakes the execution loop.
 func (c *CState[T]) Wake(setDirty bool) {
+	if setDirty {
+		c.wakeDirty.Store(true)
+	}
 	select {
-	case c.wake <- setDirty:
+	case c.wake <- struct{}{}:
 	default:
 	}
 }
@@ -135,10 +145,11 @@ func (c *CState[T]) AddWatcher(
 	}
 	defer unlock()
 
-	// Register the watcher and prepare its idempotent removal callback.
+	// Register the watcher and prepare its O(1) idempotent removal callback.
 	wt := &watcher[T]{
 		ctx:     ctx,
 		changed: cb,
+		idx:     len(c.watchers),
 	}
 	var removeOnce sync.Once
 	c.watchers = append(c.watchers, wt)
@@ -150,16 +161,29 @@ func (c *CState[T]) AddWatcher(
 		removeOnce.Do(func() {
 			unlock, _ := c.mtx.Lock(context.Background())
 			defer unlock()
-			for i, exw := range c.watchers {
-				if exw == wt {
-					c.watchers[i] = c.watchers[len(c.watchers)-1]
-					c.watchers[len(c.watchers)-1] = nil
-					c.watchers = c.watchers[:len(c.watchers)-1]
-					break
-				}
-			}
+			c.removeWatcherLocked(wt)
 		})
 	}, nil
+}
+
+// removeWatcherLocked removes wt from c.watchers in O(1) time under c.mtx.
+func (c *CState[T]) removeWatcherLocked(wt *watcher[T]) {
+	// Skip watchers that were already removed from the slice.
+	i := wt.idx
+	if i < 0 || i >= len(c.watchers) || c.watchers[i] != wt {
+		return
+	}
+
+	// Swap the tail watcher into i and clear the vacated slot.
+	last := len(c.watchers) - 1
+	if i != last {
+		moved := c.watchers[last]
+		c.watchers[i] = moved
+		moved.idx = i
+	}
+	c.watchers[last] = nil
+	c.watchers = c.watchers[:last]
+	wt.idx = -1
 }
 
 // Apply queues & applies the given operation.
@@ -198,13 +222,13 @@ func (c *CState[T]) Execute(ctx context.Context, errCh <-chan error) error {
 			return err
 		}
 
-		// flush wake queue
+		// Drain any pending wake signal and dirty bit.
 		select {
-		case setDirty := <-c.wake:
-			if setDirty {
-				dirty = true
-			}
+		case <-c.wake:
 		default:
+		}
+		if c.wakeDirty.Swap(false) {
+			dirty = true
 		}
 
 		processOp := func(op *queuedOp[T]) (dirty bool, err error) {
@@ -242,15 +266,14 @@ func (c *CState[T]) Execute(ctx context.Context, errCh <-chan error) error {
 				wtCtx := wt.ctx
 				select {
 				case <-wtCtx.Done():
-					c.watchers[i] = c.watchers[len(c.watchers)-1]
-					c.watchers[len(c.watchers)-1] = nil
-					c.watchers = c.watchers[:len(c.watchers)-1]
+					c.removeWatcherLocked(wt)
 					i--
 					continue WatcherLoop
 				default:
 				}
 				wt.changed(wtCtx, c.obj)
 			}
+			dirty = false
 		}
 
 		// Unlock mtx.
@@ -261,7 +284,8 @@ func (c *CState[T]) Execute(ctx context.Context, errCh <-chan error) error {
 			return context.Canceled
 		case err := <-errCh:
 			return err
-		case dirty = <-c.wake:
+		case <-c.wake:
+			dirty = c.wakeDirty.Swap(false)
 		}
 	}
 }

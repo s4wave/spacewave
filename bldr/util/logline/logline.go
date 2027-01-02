@@ -27,26 +27,72 @@ func New(le *logrus.Entry, fallback logrus.Level) *Writer {
 	return &Writer{le: le, fallback: fallback}
 }
 
+// maxPartialBytes caps an unterminated line buffered by Writer so newline-free
+// output cannot grow memory without bound.
+const maxPartialBytes = 64 * 1024
+
 // Write logs every complete line in p and keeps the rest for the next write.
 func (w *Writer) Write(p []byte) (int, error) {
+	// Finish any buffered partial line before scanning complete lines in p.
 	w.mu.Lock()
 	defer w.mu.Unlock()
-
-	w.buf = append(w.buf, p...)
-	for {
-		idx := bytes.IndexByte(w.buf, '\n')
-		if idx < 0 {
+	rest := p
+	if len(w.buf) != 0 {
+		line, after, found := bytes.Cut(rest, []byte{'\n'})
+		if !found {
+			w.hold(line)
 			return len(p), nil
 		}
-		w.logLine(string(bytes.TrimRight(w.buf[:idx], "\r")))
-		w.buf = w.buf[idx+1:]
+		if len(w.buf)+len(line) <= maxPartialBytes {
+			w.buf = append(w.buf, line...)
+			w.logLine(string(bytes.TrimRight(w.buf, "\r")))
+			w.buf = w.buf[:0]
+		} else {
+			w.hold(line)
+			if len(w.buf) != 0 {
+				w.logLine(string(bytes.TrimRight(w.buf, "\r")))
+				w.buf = w.buf[:0]
+			}
+		}
+		rest = after
+	}
+
+	// Log every complete line in rest and buffer any unterminated tail.
+	for len(rest) != 0 {
+		line, after, found := bytes.Cut(rest, []byte{'\n'})
+		if !found {
+			w.hold(line)
+			return len(p), nil
+		}
+		w.logLine(string(bytes.TrimRight(line, "\r")))
+		rest = after
+	}
+	return len(p), nil
+}
+
+// hold buffers an unterminated fragment and logs chunks once full.
+func (w *Writer) hold(part []byte) {
+	for len(part) != 0 {
+		space := maxPartialBytes - len(w.buf)
+		if space <= 0 {
+			w.logLine(string(bytes.TrimRight(w.buf, "\r")))
+			w.buf = w.buf[:0]
+			space = maxPartialBytes
+		}
+		take := min(len(part), space)
+		w.buf = append(w.buf, part[:take]...)
+		part = part[take:]
+		if len(w.buf) >= maxPartialBytes {
+			w.logLine(string(bytes.TrimRight(w.buf, "\r")))
+			w.buf = w.buf[:0]
+		}
 	}
 }
 
 // logLine logs one line at the level the line specifies, or at the fallback
 // level.
 func (w *Writer) logLine(line string) {
-	if line == "" {
+	if line == "" || w.le == nil || w.le.Logger == nil {
 		return
 	}
 	level, rest := w.fallback, line

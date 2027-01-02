@@ -4,6 +4,7 @@ package bldr_util_filehash
 
 import (
 	"encoding/base32"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,21 +18,22 @@ import (
 // characters of the base32-encoded hash. The hashing approach is similar to
 // the approach used in dist/compiler/bundle.go.
 func HashFileWithBlake3(filePath string) (string, error) {
-	// Read the source file before computing its content hash.
-	fileData, err := os.ReadFile(filePath)
+	// Stream the source file through blake3 without loading the entire file into RAM.
+	f, err := os.Open(filePath)
 	if err != nil {
 		return "", errors.Wrap(err, "failed to read file for hashing")
 	}
+	defer f.Close()
 
-	// Create a hash
+	// Hash the open file stream incrementally.
 	hasher := blake3.New()
-	_, err = hasher.Write(fileData)
-	if err != nil {
+	if _, err := io.Copy(hasher, f); err != nil {
 		return "", errors.Wrap(err, "failed to hash file")
 	}
 
 	// Get the hash and encode it
-	hash := hasher.Sum(nil)
+	var sum [32]byte
+	hash := hasher.Sum(sum[:0])
 	hashStr := base32.StdEncoding.EncodeToString(hash)[:8]
 	return hashStr, nil
 }

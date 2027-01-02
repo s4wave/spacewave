@@ -16,6 +16,9 @@ var (
 
 // PlatformToGoEnv builds the Go environment variables for the desired platform.
 func PlatformToGoEnv(plat bldr_platform.Platform) ([]string, error) {
+	if plat == nil {
+		return nil, errors.Wrap(ErrUnsupportedPlatform, "platform is nil")
+	}
 	var vars []string
 	switch p := plat.(type) {
 	case *bldr_platform.NativePlatform:

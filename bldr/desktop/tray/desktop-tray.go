@@ -1,8 +1,9 @@
 package desktop_tray
 
 import (
+	"cmp"
 	"context"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/aperturerobotics/starpc/srpc"
@@ -24,6 +25,9 @@ type DesktopTray struct {
 
 	bcast         broadcast.Broadcast
 	registrations map[uint32]*desktopTrayRegistration
+	// byEntryID indexes active registrations by entry ID under bcast for O(1)
+	// duplicate checks and action lookup.
+	byEntryID map[string]uint32
 }
 
 // NewDesktopTray creates a new DesktopTray.
@@ -31,6 +35,7 @@ func NewDesktopTray() *DesktopTray {
 	// Construct the tray and register its RPC service on a new mux.
 	r := &DesktopTray{
 		registrations: make(map[uint32]*desktopTrayRegistration),
+		byEntryID:     make(map[string]uint32),
 	}
 	mux := srpc.NewMux()
 	_ = SRPCRegisterDesktopTrayResourceService(mux, r)
@@ -85,11 +90,18 @@ func (r *DesktopTray) RegisterDesktopTrayEntry(
 	var resourceID uint32
 	resourceID, err = client.AddResourceValue(entryResource.GetMux(), entryResource, func() {
 		r.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+			// Remove the registration and its entry-ID index on resource release.
 			released = true
-			if _, ok := r.registrations[resourceID]; !ok {
+			existing, ok := r.registrations[resourceID]
+			if !ok {
 				return
 			}
 			delete(r.registrations, resourceID)
+			if existing != nil && existing.entry != nil {
+				if ownerID, indexed := r.byEntryID[existing.entry.GetId()]; indexed && ownerID == resourceID {
+					delete(r.byEntryID, existing.entry.GetId())
+				}
+			}
 			broadcast()
 		})
 	})
@@ -103,6 +115,7 @@ func (r *DesktopTray) RegisterDesktopTrayEntry(
 	var releasedBeforeRegistration bool
 	duplicate = false
 	r.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		// Store the registration unless release or a duplicate ID raced ahead.
 		if released {
 			releasedBeforeRegistration = true
 			return
@@ -112,6 +125,7 @@ func (r *DesktopTray) RegisterDesktopTrayEntry(
 			return
 		}
 		r.registrations[resourceID] = reg
+		r.byEntryID[reg.entry.GetId()] = resourceID
 		broadcast()
 	})
 	if duplicate {
@@ -170,25 +184,30 @@ func (r *DesktopTray) InvokeDesktopTrayEntry(
 		return nil, ErrDesktopTrayEntryIdRequired
 	}
 
-	// Find the registration with the requested entry id.
-	var reg *desktopTrayRegistration
+	// Snapshot the registration and clone its entry under bcast so concurrent
+	// setEntry/setActive/setEnabled calls cannot race on reg.entry.
+	var entry *DesktopTrayEntry
+	var attachedActionResourceID uint32
+	var client resource_server.ResourceClientContext
 	r.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		for _, candidate := range r.registrations {
-			if candidate == nil || candidate.entry == nil {
-				continue
-			}
-			if candidate.entry.GetId() == entryID {
-				reg = candidate
-				return
-			}
+		// Look up the registration by entry ID and copy its fields under lock.
+		resourceID, ok := r.byEntryID[entryID]
+		if !ok {
+			return
 		}
+		candidate := r.registrations[resourceID]
+		if candidate == nil || candidate.entry == nil {
+			return
+		}
+		entry = candidate.entry.CloneVT()
+		attachedActionResourceID = candidate.attachedActionResourceID
+		client = candidate.client
 	})
-	if reg == nil {
+	if entry == nil {
 		return nil, ErrDesktopTrayEntryNotFound
 	}
 
 	// Reject an entry that is not an enabled attached-handler action.
-	entry := reg.entry.CloneVT()
 	if entry.GetKind() != DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_ACTION || !entry.GetEnabled() {
 		return nil, ErrDesktopTrayEntryNotInvokable
 	}
@@ -196,16 +215,16 @@ func (r *DesktopTray) InvokeDesktopTrayEntry(
 	if action == nil || action.GetKind() != DesktopTrayActionKind_DESKTOP_TRAY_ACTION_KIND_ATTACHED_HANDLER {
 		return nil, ErrDesktopTrayEntryNotInvokable
 	}
-	if reg.attachedActionResourceID == 0 {
+	if attachedActionResourceID == 0 {
 		return nil, ErrDesktopTrayActionHandlerRequired
 	}
 
 	// Forward the action to the attached handler resource.
-	client, err := reg.client.GetAttachedResource(reg.attachedActionResourceID)
+	attachedClient, err := client.GetAttachedResource(attachedActionResourceID)
 	if err != nil {
 		return nil, err
 	}
-	handler := NewSRPCDesktopTrayActionHandlerServiceClient(client)
+	handler := NewSRPCDesktopTrayActionHandlerServiceClient(attachedClient)
 	_, err = handler.HandleDesktopTrayAction(ctx, &HandleDesktopTrayActionRequest{
 		EntryId: entry.GetId(),
 		Action:  action,
@@ -231,7 +250,13 @@ func (r *DesktopTray) setEntry(resourceID uint32, entry *DesktopTrayEntry) error
 			duplicate = true
 			return
 		}
+		if reg.entry != nil && reg.entry.GetId() != entry.GetId() {
+			if ownerID, ok := r.byEntryID[reg.entry.GetId()]; ok && ownerID == resourceID {
+				delete(r.byEntryID, reg.entry.GetId())
+			}
+		}
 		reg.entry = entry.CloneVT()
+		r.byEntryID[reg.entry.GetId()] = resourceID
 		found = true
 		broadcast()
 	})
@@ -300,28 +325,24 @@ func (r *DesktopTray) snapshotLocked() *DesktopTrayState {
 		regs = append(regs, reg)
 	}
 
-	// Order entries by path, group, order, id, then resource id.
-	sort.Slice(regs, func(i, j int) bool {
-		// Compare the entries by their joined path first.
-		left := regs[i].entry
-		right := regs[j].entry
-		leftPath := strings.Join(left.GetPath(), "\x00")
-		rightPath := strings.Join(right.GetPath(), "\x00")
-		if leftPath != rightPath {
-			return leftPath < rightPath
+	// Order entries by path segments, group, order, id, then resource id.
+	slices.SortFunc(regs, func(a, b *desktopTrayRegistration) int {
+		// Compare path segments, then break ties by group, order, id, and resource id.
+		left := a.entry
+		right := b.entry
+		if c := slices.Compare(left.GetPath(), right.GetPath()); c != 0 {
+			return c
 		}
-
-		// Break ties by group, order, id, then resource id.
-		if left.GetGroup() != right.GetGroup() {
-			return left.GetGroup() < right.GetGroup()
+		if c := cmp.Compare(left.GetGroup(), right.GetGroup()); c != 0 {
+			return c
 		}
-		if left.GetOrder() != right.GetOrder() {
-			return left.GetOrder() < right.GetOrder()
+		if c := cmp.Compare(left.GetOrder(), right.GetOrder()); c != 0 {
+			return c
 		}
-		if left.GetId() != right.GetId() {
-			return left.GetId() < right.GetId()
+		if c := cmp.Compare(left.GetId(), right.GetId()); c != 0 {
+			return c
 		}
-		return regs[i].resourceID < regs[j].resourceID
+		return cmp.Compare(a.resourceID, b.resourceID)
 	})
 
 	// Clone the entries and fold them into the tray icon state.
@@ -350,16 +371,9 @@ func desktopTrayTitleStatusText(label string) string {
 }
 
 func (r *DesktopTray) hasEntryIDLocked(entryID string, exceptResourceID uint32) bool {
-	// Report whether another registration already uses the entry id.
-	for resourceID, reg := range r.registrations {
-		if resourceID == exceptResourceID || reg == nil || reg.entry == nil {
-			continue
-		}
-		if reg.entry.GetId() == entryID {
-			return true
-		}
-	}
-	return false
+	// Report whether another registration already uses the entry id in O(1).
+	ownerID, ok := r.byEntryID[entryID]
+	return ok && ownerID != exceptResourceID
 }
 
 // _ is a type assertion

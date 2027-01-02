@@ -180,12 +180,20 @@ func ReadAndValidateBundle(
 
 // listTopLevelNames lists and validates every entry name directly under /out.
 func listTopLevelNames(ctx context.Context, rootOps unixfs.FSCursorOps) ([]string, error) {
-	// Read and validate every top-level entry name under /out.
+	// Read and validate every top-level entry name under /out, rejecting
+	// unexpected entries immediately so an untrusted directory cannot grow
+	// unboundedly before validation.
 	var names []string
 	err := rootOps.ReaddirAll(ctx, 0, func(ent unixfs.FSCursorDirent) error {
+		// Reject malformed or unexpected top-level names immediately.
 		name := ent.GetName()
 		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\\x00") {
 			return errors.Wrapf(ErrUnsafePath, "invalid top-level name %q", name)
+		}
+		switch name {
+		case BundleFileName, LogFileName, DistDirName, AssetsDirName:
+		default:
+			return errors.Wrapf(ErrUnexpectedOutput, "unexpected entry %q", name)
 		}
 		names = append(names, name)
 		return nil
@@ -345,11 +353,16 @@ func walkCursorDir(
 	if depth > budget.limits.MaxPathDepth {
 		return errors.Wrapf(ErrLimitExceeded, "path depth exceeds %d at %q", budget.limits.MaxPathDepth, prefix)
 	}
+	maxEntries := budget.limits.MaxArtifactFiles + budget.limits.MaxArtifactDirs
 	var names []string
 	err := dirOps.ReaddirAll(ctx, 0, func(ent unixfs.FSCursorDirent) error {
+		// Reject unsafe names and enforce the entry count cap during listing.
 		name := ent.GetName()
 		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\\x00") {
 			return errors.Wrapf(ErrUnsafePath, "invalid entry name %q", name)
+		}
+		if len(names) >= maxEntries {
+			return errors.Wrapf(ErrLimitExceeded, "directory entry count exceeds %d at %q", maxEntries, prefix)
 		}
 		names = append(names, name)
 		return nil

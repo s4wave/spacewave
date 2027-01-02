@@ -64,6 +64,11 @@ func Default() (*Cache, error) {
 // one, it runs build, records the step, and returns its value. Steps with the
 // same key run one at a time, so a second waits and replays the first.
 func (c *Cache) Do(le *logrus.Entry, key []byte, outputRoot string, build func() (*Step, error)) ([]byte, error) {
+	// Require a non-empty cache key before deriving its directory.
+	if len(key) == 0 {
+		return nil, errors.New("build cache key cannot be empty")
+	}
+
 	// Serialize the steps that share this key.
 	keyDir := c.keyDir(key)
 	lock, err := LockFile(filepath.Join(keyDir, lockFile))
@@ -182,8 +187,12 @@ func storeEntry(keyDir, outputRoot string, step *Step, files *fileHasher) error 
 	}
 	defer os.RemoveAll(tempDir)
 	for _, output := range step.Outputs {
-		src := filepath.Join(outputRoot, filepath.FromSlash(output))
-		if err := copyFile(src, filepath.Join(tempDir, outputsDir, filepath.FromSlash(output))); err != nil {
+		rel := filepath.FromSlash(output)
+		if !filepath.IsLocal(rel) {
+			return errors.Errorf("build cache output %q escapes the output root", output)
+		}
+		src := filepath.Join(outputRoot, rel)
+		if err := copyFile(src, filepath.Join(tempDir, outputsDir, rel)); err != nil {
 			return err
 		}
 	}
