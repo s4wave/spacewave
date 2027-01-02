@@ -285,6 +285,7 @@ func (c *Controller) ensureManifestStore(ctx context.Context) error {
 		// a missing store reads as empty.
 		engine := world.NewBusEngine(ctx, c.bus, c.conf.GetEngineId())
 		_, err := bldr_manifest_world.CreateManifestStoreInEngine(ctx, engine, c.objKey)
+		engine.ClearContext()
 		if errors.Is(err, tx.ErrNotWrite) {
 			err = nil
 		}

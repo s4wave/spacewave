@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"maps"
 	"path"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -38,8 +37,8 @@ type Modules struct {
 	archives map[string]map[string][]byte
 	// remaining bounds uncompressed package bytes across the whole build.
 	remaining int64
-	// external contains host-provided package IDs.
-	external []string
+	// external indexes host-provided package IDs for O(1) lookup.
+	external map[string]struct{}
 	// virtualFiles holds synthesized source files overlaid over source without disk writes.
 	virtualFiles map[string][]byte
 	// carried maps bare carried import specifiers (e.g. "spacewave/app", "zod") to embedded JS bytes.
@@ -115,11 +114,17 @@ func NewModulesWithOptions(
 		}
 	}
 
+	// Index host-provided external package IDs for O(1) lookup during resolution.
+	externalSet := make(map[string]struct{}, len(external))
+	for _, id := range external {
+		externalSet[id] = struct{}{}
+	}
+
 	// Retain caller inputs while keeping expansion and provenance local to the build.
 	return &Modules{
 		ctx: ctx, source: source, dependencies: dependencies,
 		packages: pins, archives: make(map[string]map[string][]byte),
-		remaining: maxExpandedSize, external: slices.Clone(external),
+		remaining: maxExpandedSize, external: externalSet,
 		virtualFiles: virtualFiles, carried: carried,
 		inputs: inputs,
 	}
@@ -155,8 +160,9 @@ func (m *Modules) Plugin() api.Plugin {
 
 			// Import the host's shared modules by the names its import map binds.
 			id, _, _ := web_pkg.CheckStripWebPkgIdPrefix(args.Path)
-			isExternal := slices.Contains(m.external, args.Path) || slices.Contains(m.external, id)
-			if args.Kind != api.ResolveEntryPoint && isExternal {
+			_, exactExternal := m.external[args.Path]
+			_, pkgExternal := m.external[id]
+			if args.Kind != api.ResolveEntryPoint && (exactExternal || pkgExternal) {
 				if args.Kind == api.ResolveJSRequireCall {
 					return api.OnResolveResult{Path: args.Path, Namespace: "shared"}, nil
 				}

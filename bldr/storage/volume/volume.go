@@ -108,8 +108,8 @@ func ExecVolumeController(ctx context.Context, b bus.Bus, conf *Config) (volume.
 // BuildVolumeControllerConfig would and calls its DeleteVolume. A volume
 // that is already gone is no error. The volume must not be open.
 func DeleteVolume(ctx context.Context, b bus.Bus, conf *Config) error {
-	// Select the storage that builds the volume.
-	_, st, err := BuildVolumeControllerConfig(ctx, nil, b, conf)
+	// Select the storage that handles the volume without creating backing state.
+	st, err := selectStorageForDelete(ctx, b, conf)
 	if err != nil {
 		return err
 	}
@@ -119,4 +119,69 @@ func DeleteVolume(ctx context.Context, b bus.Bus, conf *Config) error {
 		return err
 	}
 	return nil
+}
+
+// selectStorageForDelete selects the storage for conf without invoking
+// BuildVolumeConfig on storages implementing storage.VolumeMatcher.
+func selectStorageForDelete(ctx context.Context, b bus.Bus, conf *Config) (storage.Storage, error) {
+	selected, _, _, ref, err := bus.ExecOneOffWithXfrmTyped(
+		ctx,
+		b,
+		storage.NewLookupStorage(conf.GetStorageId()),
+		nil,
+		nil,
+		func(val directive.TypedAttachedValue[storage.LookupStorageValue]) (storage.Storage, bool, error) {
+			// Check storages implementing VolumeMatcher without creating backing state.
+			st := val.GetValue()
+			if matcher, ok := unwrapVolumeMatcher(st); ok {
+				handles, err := matcher.CanHandleVolume(conf.GetStorageVolumeId())
+				if err != nil {
+					return nil, false, err
+				}
+				if !handles {
+					return nil, false, nil
+				}
+				return st, true, nil
+			}
+
+			// Fall back to BuildVolumeConfig for storages that do not create state on probe.
+			volConf, err := st.BuildVolumeConfig(conf.GetStorageVolumeId(), conf.GetVolumeConfig())
+			if err != nil {
+				return nil, false, err
+			}
+			if volConf == nil {
+				return nil, false, nil
+			}
+			return st, true, nil
+		},
+	)
+	if ref != nil {
+		ref.Release()
+	}
+	if err != nil {
+		return nil, err
+	}
+	return selected, nil
+}
+
+// unwrapVolumeMatcher unwraps storage wrappers to locate an optional VolumeMatcher.
+func unwrapVolumeMatcher(st storage.Storage) (storage.VolumeMatcher, bool) {
+	type storageUnwrapper interface {
+		Unwrap() storage.Storage
+	}
+	for st != nil {
+		if matcher, ok := st.(storage.VolumeMatcher); ok {
+			return matcher, true
+		}
+		wrapper, ok := st.(storageUnwrapper)
+		if !ok {
+			return nil, false
+		}
+		next := wrapper.Unwrap()
+		if next == st {
+			return nil, false
+		}
+		st = next
+	}
+	return nil, false
 }

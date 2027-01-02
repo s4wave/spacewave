@@ -138,7 +138,11 @@ func NewSpaceAppCompiler(
 	opts *ModulesOptions,
 ) (builder.Controller, error) {
 	// Reuse the repository module layout and attach the Space app module options.
-	ctrl, err := NewRepositoryCompiler(ctx, le, b, source, dependencies, plugin, maxExpandedSize, opts.Carried[EntrypointSpecifier])
+	var carriedEntrypoint []byte
+	if opts != nil {
+		carriedEntrypoint = opts.Carried[EntrypointSpecifier]
+	}
+	ctrl, err := NewRepositoryCompiler(ctx, le, b, source, dependencies, plugin, maxExpandedSize, carriedEntrypoint)
 	if err != nil {
 		return nil, err
 	}
@@ -229,13 +233,16 @@ func (c *Compiler) BuildManifest(ctx context.Context, args *builder.BuildManifes
 		}
 	}
 
-	// Commit the output blocks through the same manifest API as other build targets.
+	// Open a write transaction on the build World engine.
 	engine := world.NewBusEngine(ctx, c.bus, conf.GetEngineId())
+	defer engine.ClearContext()
 	tx, err := engine.NewTransaction(ctx, true)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Discard()
+
+	// Commit the output blocks through the same manifest API as other build targets.
 	built, ref, err := conf.CommitManifest(ctx, c.le, tx, meta, "plugin.mjs", dist, assets)
 	if err != nil {
 		return nil, err

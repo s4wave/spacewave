@@ -161,10 +161,15 @@ func (f *clientForwardingInvoker) InvokeMethod(serviceID, methodID string, strm 
 		return err
 	}
 
-	// Return when the client fails or the server's relay finishes.
+	// Return when the client fails or the server's relay finishes. On client
+	// failure, close the outgoing stream and wait for the server-to-client
+	// relay to exit so strm.MsgSend cannot race with the caller's terminal
+	// completion frame.
 	select {
 	case writeErr := <-clientDone:
 		if writeErr != nil {
+			_ = outgoingStream.Close()
+			<-serverDone
 			return true, writeErr
 		}
 		return true, normalizeDone(<-serverDone)

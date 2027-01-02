@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -518,15 +519,16 @@ func (rt *pluginRuntime) installGlobals() {
 		return vm.Ok(vm.NumValue(0))
 	}))
 	v.Define(osID, v.Atoms.Intern("read"), rt.sess.RegisterNative("os.read", func(m *vm.Vm, _ vm.Value, args []vm.Value) vm.Res {
-		// Validate descriptor and destination ArrayBuffer slice.
-		if len(args) < 4 || args[0].Kind != vm.KindNum || args[1].Kind != vm.KindObj {
+		// Validate descriptor and destination ArrayBuffer slice without integer overflow.
+		if len(args) < 4 || args[0].Kind != vm.KindNum || args[1].Kind != vm.KindObj || math.IsNaN(args[0].Num) || math.IsInf(args[0].Num, 0) {
 			return vm.Ok(vm.NumValue(-22))
 		}
-		fd, off, length := int(args[0].Num), int(args[2].Num), int(args[3].Num)
 		bufSlice := arrayBufferSlice(m, args[1].Obj())
-		if bufSlice == nil || off < 0 || length < 0 || off+length > len(bufSlice) {
+		off, length, ok := parseBufferSliceBounds(args[2], args[3], len(bufSlice))
+		if bufSlice == nil || !ok {
 			return vm.Ok(vm.NumValue(-22))
 		}
+		fd := int(args[0].Num)
 
 		// Serve stdin bytes or cryptographically random bytes.
 		switch fd {
@@ -536,6 +538,9 @@ func (rt *pluginRuntime) installGlobals() {
 			}
 			n := copy(bufSlice[off:off+length], rt.stdinPending)
 			rt.stdinPending = rt.stdinPending[n:]
+			if len(rt.stdinPending) == 0 {
+				rt.stdinPending = nil
+			}
 			return vm.Ok(vm.NumValue(float64(n)))
 		case fdUrandom:
 			n, err := rand.Read(bufSlice[off : off+length])
@@ -548,15 +553,16 @@ func (rt *pluginRuntime) installGlobals() {
 		}
 	}))
 	v.Define(osID, v.Atoms.Intern("write"), rt.sess.RegisterNative("os.write", func(m *vm.Vm, _ vm.Value, args []vm.Value) vm.Res {
-		// Validate descriptor and source ArrayBuffer slice.
-		if len(args) < 4 || args[0].Kind != vm.KindNum || args[1].Kind != vm.KindObj {
+		// Validate descriptor and source ArrayBuffer slice without integer overflow.
+		if len(args) < 4 || args[0].Kind != vm.KindNum || args[1].Kind != vm.KindObj || math.IsNaN(args[0].Num) || math.IsInf(args[0].Num, 0) {
 			return vm.Ok(vm.NumValue(-22))
 		}
-		fd, off, length := int(args[0].Num), int(args[2].Num), int(args[3].Num)
 		bufSlice := arrayBufferSlice(m, args[1].Obj())
-		if bufSlice == nil || off < 0 || length < 0 || off+length > len(bufSlice) {
+		off, length, ok := parseBufferSliceBounds(args[2], args[3], len(bufSlice))
+		if bufSlice == nil || !ok {
 			return vm.Ok(vm.NumValue(-22))
 		}
+		fd := int(args[0].Num)
 
 		// Write outgoing yamux bytes to /dev/out only.
 		if fd != fdDevOut {
@@ -582,21 +588,15 @@ func (rt *pluginRuntime) installGlobals() {
 	// Register the timer and interval natives.
 	scheduleTimer := func(interval bool) vm.Value {
 		return rt.sess.RegisterNative("os.setTimer", func(m *vm.Vm, _ vm.Value, args []vm.Value) vm.Res {
-			// Compute timer duration from optional millisecond argument.
+			// Compute timer duration from optional millisecond argument, clamping
+			// overflow and non-finite delays so large timers never wrap negative.
 			if len(args) < 1 {
 				return vm.Ok(vm.NumValue(0))
 			}
 			if !m.IsCallable(args[0]) {
 				return vm.ErrRes(m.TypeError("timer callback must be callable"))
 			}
-			delayMs := 0.0
-			if len(args) >= 2 && args[1].Kind == vm.KindNum && args[1].Num > 0 {
-				delayMs = args[1].Num
-			}
-			dur := time.Duration(delayMs * float64(time.Millisecond))
-			if interval && dur <= 0 {
-				dur = time.Millisecond
-			}
+			dur := parseTimerDuration(args, interval)
 
 			// Queue the timer for the event loop, which runs it when it is due.
 			timer := &pluginTimer{fn: args[0], due: time.Now().Add(dur)}
@@ -781,6 +781,55 @@ func (l *lastLineWriter) lastLine() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.line
+}
+
+// maxIsoJsTimerDuration caps timer delays well below int64 nanosecond overflow
+// so huge or infinite JS delays never wrap negative and fire immediately.
+const maxIsoJsTimerDuration = 100 * 365 * 24 * time.Hour
+
+// parseBufferSliceBounds validates non-negative, finite ArrayBuffer offset and
+// length arguments against bufLen without signed integer overflow.
+func parseBufferSliceBounds(offVal, lenVal vm.Value, bufLen int) (int, int, bool) {
+	// Reject non-numeric, NaN, and infinite JS numbers before converting to int.
+	if offVal.Kind != vm.KindNum || lenVal.Kind != vm.KindNum {
+		return 0, 0, false
+	}
+	if math.IsNaN(offVal.Num) || math.IsInf(offVal.Num, 0) || math.IsNaN(lenVal.Num) || math.IsInf(lenVal.Num, 0) {
+		return 0, 0, false
+	}
+
+	// Enforce range bounds in float64 and int without adding off + length.
+	maxLen := float64(bufLen)
+	if offVal.Num < 0 || lenVal.Num < 0 || offVal.Num > maxLen || lenVal.Num > maxLen {
+		return 0, 0, false
+	}
+	off := int(offVal.Num)
+	length := int(lenVal.Num)
+	if off < 0 || length < 0 || off > bufLen || length > bufLen-off {
+		return 0, 0, false
+	}
+	return off, length, true
+}
+
+// parseTimerDuration converts an optional JS millisecond delay into a bounded
+// time.Duration, clamping overflow and +Inf to maxIsoJsTimerDuration.
+func parseTimerDuration(args []vm.Value, interval bool) time.Duration {
+	var dur time.Duration
+	if len(args) >= 2 && args[1].Kind == vm.KindNum {
+		delayMs := args[1].Num
+		maxDelayMs := float64(maxIsoJsTimerDuration / time.Millisecond)
+		if !math.IsNaN(delayMs) && delayMs > 0 {
+			if math.IsInf(delayMs, 1) || delayMs >= maxDelayMs {
+				dur = maxIsoJsTimerDuration
+			} else {
+				dur = time.Duration(delayMs * float64(time.Millisecond))
+			}
+		}
+	}
+	if interval && dur <= 0 {
+		dur = time.Millisecond
+	}
+	return dur
 }
 
 var _ plugin_host.PluginHost = (*IsoJsHost)(nil)

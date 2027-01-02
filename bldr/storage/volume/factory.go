@@ -6,6 +6,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/aperturerobotics/controllerbus/controller"
+	"github.com/pkg/errors"
 )
 
 // Factory constructs the volume.
@@ -42,7 +43,10 @@ func (t *Factory) Construct(
 ) (controller.Controller, error) {
 	// Read the logger and assert the volume configuration.
 	le := opts.GetLogger()
-	cc := conf.(*Config)
+	cc, ok := conf.(*Config)
+	if !ok {
+		return nil, errors.Errorf("unexpected storage volume config type %T", conf)
+	}
 
 	// Construct the volume controller.
 	volCtrl, _, err := BuildVolumeController(ctx, le, t.bus, cc)

@@ -55,6 +55,14 @@ func (s *Storage) VolumeKey(id string) (string, error) {
 	return s.prefix + "/volumes/" + base64.RawURLEncoding.EncodeToString([]byte(id)), nil
 }
 
+// CanHandleVolume validates id without creating World objects.
+func (s *Storage) CanHandleVolume(id string) (bool, error) {
+	if _, err := s.VolumeKey(id); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // BuildVolumeConfig creates or reopens a typed Volume and its owned KV backing.
 func (s *Storage) BuildVolumeConfig(id string, base *volume_controller.Config) (config.Config, error) {
 	// Resolve the volume's object key and ensure its backing exists.
@@ -170,4 +178,7 @@ func (s *Storage) DeleteVolume(ctx context.Context, id string) error {
 	return tx.Commit(ctx)
 }
 
-var _ storage.Storage = (*Storage)(nil)
+var (
+	_ storage.Storage       = (*Storage)(nil)
+	_ storage.VolumeMatcher = (*Storage)(nil)
+)

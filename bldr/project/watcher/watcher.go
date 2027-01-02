@@ -197,9 +197,15 @@ func (c *Controller) loadProjectControllerConfig(ctx context.Context) (*bldr_pro
 		starPath := ResolveStarlarkPath(configPath)
 		sourcePath := filepath.Dir(configPath)
 
-		// Load bldr.yaml if it exists.
+		// Load bldr.yaml if it exists, surfacing any non-ENOENT error on either file.
 		yamlData, yamlErr := os.ReadFile(configPath)
+		if yamlErr != nil && !os.IsNotExist(yamlErr) {
+			return nil, errors.Wrapf(yamlErr, "read %s", configPath)
+		}
 		_, starErr := os.Stat(starPath)
+		if starErr != nil && !os.IsNotExist(starErr) {
+			return nil, errors.Wrapf(starErr, "stat %s", starPath)
+		}
 		if yamlErr != nil && starErr != nil {
 			// Neither file exists.
 			return nil, yamlErr

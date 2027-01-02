@@ -5,6 +5,7 @@ package bldr_project_validate_check
 import (
 	"context"
 	"io/fs"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -72,15 +73,19 @@ func ValidateProject(ctx context.Context, fsys fs.FS) (*bldr_project.ProjectConf
 type checker struct {
 	// v holds the Validation result under construction.
 	v *validate.Validation
+	// seenReasons indexes recorded refusal reasons for O(1) deduplication.
+	seenReasons map[string]struct{}
 }
 
 // refuse records a refusal, once per distinct reason.
 func (c *checker) refuse(kind validate.RefusalKind, reason string) {
-	for _, r := range c.v.Refusals {
-		if r.GetReason() == reason {
-			return
-		}
+	if c.seenReasons == nil {
+		c.seenReasons = make(map[string]struct{})
 	}
+	if _, ok := c.seenReasons[reason]; ok {
+		return
+	}
+	c.seenReasons[reason] = struct{}{}
 	c.v.Refusals = append(c.v.Refusals, &validate.Refusal{Kind: kind, Reason: reason})
 }
 
@@ -217,10 +222,10 @@ func (c *checker) checkJsConfig(name string, conf *bldr_plugin_compiler_js.Confi
 		c.refuse(validate.RefusalKind_REFUSAL_KIND_CONFIG, "Plugin "+name+" starts controllers on the plugin host.")
 	}
 
-	// Apply the same rules to every override.
+	// Apply the same rules to every override in deterministic key order.
 	for _, overrides := range []map[string]*bldr_plugin_compiler_js.Config{conf.GetBuildTypes(), conf.GetPlatformTypes()} {
-		for _, override := range overrides {
-			c.checkJsConfig(name, override)
+		for _, key := range slices.Sorted(maps.Keys(overrides)) {
+			c.checkJsConfig(name, overrides[key])
 		}
 	}
 }

@@ -71,6 +71,8 @@ type evaluator struct {
 
 // moduleEntry caches the result of loading a module.
 type moduleEntry struct {
+	// loading is true while the module is executing on the active load stack.
+	loading bool
 	globals starlark.StringDict
 	err     error
 }
@@ -122,13 +124,16 @@ func evaluate(ctx context.Context, readFile func(name string) ([]byte, error), l
 		return nil, errors.Wrap(err, "read starlark file")
 	}
 
-	// Create the project evaluator and its module cache.
+	// Create the project evaluator and mark the root file as loading so a
+	// direct or indirect load of the root file returns a cycle error.
 	eval := &evaluator{
 		config:      &bldr_project.ProjectConfig{},
 		loadedFiles: []string{name},
 		readFile:    readFile,
 		lookupVar:   lookupVar,
-		moduleCache: make(map[string]*moduleEntry),
+		moduleCache: map[string]*moduleEntry{
+			name: {loading: true},
+		},
 	}
 
 	// Expose project registration and configuration constructors to Starlark.

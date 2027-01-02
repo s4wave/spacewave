@@ -4,6 +4,8 @@ package bldr_project_validate_check
 
 import (
 	"io/fs"
+	"maps"
+	"slices"
 
 	"github.com/aperturerobotics/fastjson"
 	"github.com/pkg/errors"
@@ -107,8 +109,9 @@ func (c *checker) checkLock(data []byte, direct map[string]bool) {
 		})
 	}
 
-	// Refuse a manifest dependency absent from the lock's top-level package keys.
-	for name := range direct {
+	// Refuse a manifest dependency absent from the lock's top-level package keys
+	// in deterministic name order.
+	for _, name := range slices.Sorted(maps.Keys(direct)) {
 		if !pinned[name] {
 			c.refuse(validate.RefusalKind_REFUSAL_KIND_UNPINNED_DEPENDENCY, "bun.lock does not pin the direct dependency "+name+".")
 		}

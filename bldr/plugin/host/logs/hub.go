@@ -177,12 +177,15 @@ func (h *Hub) buildStateLocked(filter *StructuredLogFilter, rng *StructuredLogRa
 	}
 
 	// Apply the range limit from the head or tail.
-	limit := int(rng.GetLimit())
-	if rng.GetTail() && limit > 0 && len(matches) > limit {
-		skipped += uint64(len(matches) - limit) //nolint:gosec // both values are non-negative lengths after the positive limit and len check.
-		matches = matches[len(matches)-limit:]
-	} else if !rng.GetTail() && limit > 0 && len(matches) > limit {
-		matches = matches[:limit]
+	limit := uint64(rng.GetLimit())
+	if limit > 0 && uint64(len(matches)) > limit {
+		n := int(limit) //nolint:gosec // limit < uint64(len(matches)) <= math.MaxInt.
+		if rng.GetTail() {
+			skipped += uint64(len(matches) - n) //nolint:gosec // both values are non-negative lengths after the positive limit and len check.
+			matches = matches[len(matches)-n:]
+		} else {
+			matches = matches[:n]
+		}
 	}
 
 	// Clone the matched events into the returned state.

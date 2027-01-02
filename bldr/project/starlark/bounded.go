@@ -63,12 +63,15 @@ func EvaluateFSBounded(ctx context.Context, fsys fs.FS, name string, memoryBytes
 	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
+		_ = in.Close()
 		return nil, err
 	}
 
 	// Start the child with the memory limit in force.
 	release, err := startBounded(cmd, memoryBytes)
 	if err != nil {
+		_ = in.Close()
+		_ = out.Close()
 		return nil, errors.Wrap(err, "start the evaluation process")
 	}
 	defer release()

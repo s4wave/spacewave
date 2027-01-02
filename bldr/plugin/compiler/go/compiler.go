@@ -219,6 +219,7 @@ func (c *Controller) BuildManifest(
 
 	// Build the output world engine for this manifest build.
 	buildWorld := world.NewBusEngine(ctx, c.GetBus(), builderConf.GetEngineId())
+	defer buildWorld.ClearContext()
 
 	// Attach the build identity fields to the controller logger.
 	le := c.GetLogger().

@@ -28,8 +28,11 @@ func (e *evaluator) load(thread *starlark.Thread, module string) (starlark.Strin
 		return nil, err
 	}
 
-	// Check the module cache.
+	// Check the module cache and reject cyclic load() graphs.
 	if entry, ok := e.moduleCache[resolved]; ok {
+		if entry.loading {
+			return nil, errors.Errorf("load %q: cycle in load graph", module)
+		}
 		return entry.globals, entry.err
 	}
 
@@ -51,9 +54,14 @@ func (e *evaluator) load(thread *starlark.Thread, module string) (starlark.Strin
 		Recursion:       true,
 	}
 
-	// Evaluate the loaded module and cache its globals and error.
+	// Record an in-progress sentinel before executing so cyclic load() returns
+	// an error instead of recursing until stack overflow.
+	entry := &moduleEntry{loading: true}
+	e.moduleCache[resolved] = entry
 	globals, err := starlark.ExecFileOptions(opts, thread, resolved, data, thread.Local("predeclared").(starlark.StringDict))
-	e.moduleCache[resolved] = &moduleEntry{globals: globals, err: err}
+	entry.loading = false
+	entry.globals = globals
+	entry.err = err
 	return globals, err
 }
 

@@ -322,13 +322,24 @@ func dedupeNonEmptyStrings(values []string) []string {
 // Returns the loaded config and a list of files that were loaded (for watch
 // tracking).
 func LoadExtendedProjectConfig(sourcePath, modulePath string) (*ProjectConfig, []string, error) {
-	// Reject an empty module path.
+	// Reject an empty or escaping module path so extends stays under vendor/.
 	if modulePath == "" {
 		return nil, nil, errors.New("extends: empty module path")
 	}
+	vendorRoot := filepath.Join(sourcePath, "vendor")
+	vendorPath := filepath.Join(vendorRoot, filepath.FromSlash(modulePath))
+	rel, err := filepath.Rel(vendorRoot, vendorPath)
+	if err != nil ||
+		filepath.IsAbs(modulePath) ||
+		strings.HasPrefix(modulePath, "/") ||
+		strings.HasPrefix(modulePath, "\\") ||
+		rel == "." ||
+		rel == ".." ||
+		strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return nil, nil, errors.Errorf("extends: invalid module path %q", modulePath)
+	}
 
 	// Read and unmarshal the vendored bldr.yaml config.
-	vendorPath := filepath.Join(sourcePath, "vendor", modulePath)
 	configPath := filepath.Join(vendorPath, "bldr.yaml")
 	data, err := os.ReadFile(configPath)
 	if err != nil {

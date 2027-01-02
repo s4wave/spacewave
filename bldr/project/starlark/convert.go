@@ -3,11 +3,16 @@
 package bldr_project_starlark
 
 import (
+	"math"
 	"strconv"
 
 	"github.com/pkg/errors"
 	"go.starlark.net/starlark"
 )
+
+// maxJSONDepth bounds nested lists, tuples, and dicts when encoding Starlark
+// values to JSON so cyclic values fail cleanly instead of overflowing the stack.
+const maxJSONDepth = 64
 
 // valueToJSON converts a Starlark value to JSON bytes.
 // Supports: string, int, float, bool, None, list, tuple, dict.
@@ -15,7 +20,7 @@ func valueToJSON(val starlark.Value) ([]byte, error) {
 	// Append the JSON representation of the value.
 	var buf []byte
 	var err error
-	buf, err = appendJSON(buf, val)
+	buf, err = appendJSON(buf, val, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -23,7 +28,10 @@ func valueToJSON(val starlark.Value) ([]byte, error) {
 }
 
 // appendJSON appends the JSON representation of a Starlark value to buf.
-func appendJSON(buf []byte, val starlark.Value) ([]byte, error) {
+func appendJSON(buf []byte, val starlark.Value, depth int) ([]byte, error) {
+	if depth > maxJSONDepth {
+		return nil, errors.New("value exceeds maximum JSON nesting depth")
+	}
 	switch v := val.(type) {
 	case starlark.NoneType:
 		return append(buf, "null"...), nil
@@ -43,7 +51,11 @@ func appendJSON(buf []byte, val starlark.Value) ([]byte, error) {
 		}
 		return nil, errors.New("integer value out of range")
 	case starlark.Float:
-		return strconv.AppendFloat(buf, float64(v), 'g', -1, 64), nil
+		f := float64(v)
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return nil, errors.New("cannot convert non-finite float to JSON")
+		}
+		return strconv.AppendFloat(buf, f, 'g', -1, 64), nil
 	case starlark.String:
 		return appendJSONString(buf, string(v)), nil
 	case *starlark.List:
@@ -53,7 +65,7 @@ func appendJSON(buf []byte, val starlark.Value) ([]byte, error) {
 				buf = append(buf, ',')
 			}
 			var err error
-			buf, err = appendJSON(buf, v.Index(i))
+			buf, err = appendJSON(buf, v.Index(i), depth+1)
 			if err != nil {
 				return nil, err
 			}
@@ -66,7 +78,7 @@ func appendJSON(buf []byte, val starlark.Value) ([]byte, error) {
 				buf = append(buf, ',')
 			}
 			var err error
-			buf, err = appendJSON(buf, item)
+			buf, err = appendJSON(buf, item, depth+1)
 			if err != nil {
 				return nil, err
 			}
@@ -86,7 +98,7 @@ func appendJSON(buf []byte, val starlark.Value) ([]byte, error) {
 			buf = appendJSONString(buf, string(key))
 			buf = append(buf, ':')
 			var err error
-			buf, err = appendJSON(buf, item[1])
+			buf, err = appendJSON(buf, item[1], depth+1)
 			if err != nil {
 				return nil, err
 			}

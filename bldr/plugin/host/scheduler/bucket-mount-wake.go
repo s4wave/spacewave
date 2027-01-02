@@ -42,17 +42,17 @@ func (w *bucketMountWake) watch(ctx context.Context, candidates []*bldr_manifest
 		if _, ok := w.watched[bucketID]; ok {
 			continue
 		}
-		w.watched[bucketID] = struct{}{}
 
 		// The resolver adds a value only once the bucket config is known.
 		_, ref, err := w.b.AddDirective(
-			ctx,
+			w.ctx,
 			bucket_lookup.NewBuildBucketLookup(bucketID),
 			directive.NewCallbackHandler(func(directive.AttachedValue) { w.wake() }, nil, nil),
 		)
 		if err != nil {
 			return err
 		}
+		w.watched[bucketID] = struct{}{}
 		context.AfterFunc(w.ctx, ref.Release)
 	}
 	return nil

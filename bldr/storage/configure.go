@@ -34,6 +34,11 @@ type configuredStorage struct {
 	configure ConfigureVolumeFunc
 }
 
+// Unwrap returns the wrapped Storage.
+func (s *configuredStorage) Unwrap() Storage {
+	return s.Storage
+}
+
 // BuildVolumeConfig builds the config for the Volume id and configures it.
 func (s *configuredStorage) BuildVolumeConfig(id string, baseVolCtrlConf *volume_controller.Config) (config.Config, error) {
 	conf, err := s.Storage.BuildVolumeConfig(id, baseVolCtrlConf)

@@ -93,15 +93,10 @@ func BuildDefAssetHrefs(
 			return nil, errors.Errorf("failed to find corresponding ast.File for package: %s", pkgImportPath)
 		}
 		for pkgVar, assetArgs := range pkgVars {
-			destPath := filepath.Join(outAssetsPath, assetArgs.AssetPath)
-			if !strings.HasPrefix(destPath, outAssetsPath) {
-				return nil, errors.Errorf("path must be child of current dir: %s", assetArgs.AssetPath)
-			}
-			destPathRel, err := filepath.Rel(outAssetsPath, destPath)
+			_, destPathRel, err := resolveWithinDir(outAssetsPath, assetArgs.AssetPath)
 			if err != nil {
 				return nil, err
 			}
-			destPathRel = filepath.ToSlash(destPathRel)
 
 			defs = append(defs, vardef.NewPluginVar(
 				pkgImportPath,
@@ -114,4 +109,25 @@ func BuildDefAssetHrefs(
 	}
 
 	return defs, nil
+}
+
+// resolveWithinDir joins relPath beneath baseDir and rejects any absolute path
+// or traversal outside baseDir, including sibling prefixes like ../assets-evil.
+func resolveWithinDir(baseDir, relPath string) (string, string, error) {
+	// Reject absolute paths before joining against baseDir.
+	if filepath.IsAbs(relPath) {
+		return "", "", errors.Errorf("path must be child of current dir: %s", relPath)
+	}
+
+	// Verify the cleaned target stays within baseDir via relative path check.
+	baseClean := filepath.Clean(baseDir)
+	joined := filepath.Join(baseClean, relPath)
+	rel, err := filepath.Rel(baseClean, joined)
+	if err != nil {
+		return "", "", err
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", "", errors.Errorf("path must be child of current dir: %s", relPath)
+	}
+	return joined, filepath.ToSlash(rel), nil
 }

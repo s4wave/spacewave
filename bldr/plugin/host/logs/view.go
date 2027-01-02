@@ -178,13 +178,14 @@ func (v *View) appendFollowEventLocked(event *StructuredLogEvent) bool {
 
 	// Apply the follow limit from the head or tail.
 	events := append(v.state.GetEvents(), event.CloneVT())
-	limit := int(v.rangeSnapshot.GetLimit())
-	if limit > 0 && len(events) > limit {
+	limit := uint64(v.rangeSnapshot.GetLimit())
+	if limit > 0 && uint64(len(events)) > limit {
 		if !v.rangeSnapshot.GetTail() {
 			return false
 		}
-		dropped := len(events) - limit
+		dropped := len(events) - int(limit)          //nolint:gosec // limit < uint64(len(events)) <= math.MaxInt.
 		v.state.DroppedEventCount += uint64(dropped) //nolint:gosec // dropped is the non-negative length removed from the bounded event slice.
+		clear(events[:dropped])
 		events = events[dropped:]
 	}
 

@@ -99,6 +99,11 @@ func NewResolver(
 
 // Resolve resolves the values, emitting them to the handler.
 func (r *listAvailablePluginsResolver) Resolve(ctx context.Context, handler directive.ResolverHandler) error {
+	// Return early when the caller has already canceled.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	// Emit an empty list when no plugin IDs are declared.
 	if len(r.pluginIDs) == 0 {
 		handler.AddValue(&AvailablePluginList{})
@@ -108,6 +113,9 @@ func (r *listAvailablePluginsResolver) Resolve(ctx context.Context, handler dire
 	// Build an AvailablePlugin for each declared plugin ID.
 	plugins := make([]*AvailablePlugin, 0, len(r.pluginIDs))
 	for _, pid := range r.pluginIDs {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		loaded := checkPluginLoaded(ctx, r.b, pid)
 		info := fetchManifestInfo(ctx, r.b, pid)
 		plugins = append(plugins, &AvailablePlugin{
@@ -115,6 +123,11 @@ func (r *listAvailablePluginsResolver) Resolve(ctx context.Context, handler dire
 			Loaded:       loaded,
 			ManifestInfo: info,
 		})
+	}
+
+	// Do not publish a partial list if the context canceled during the last lookup.
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 
 	// Emit the assembled plugin list.

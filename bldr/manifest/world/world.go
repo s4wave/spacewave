@@ -981,12 +981,14 @@ func CollectManifests(
 			continue
 		}
 
-		// sort by rev descending
-		manifestList := append(manifestMap[manifestID], collected)
+		manifestMap[manifestID] = append(manifestMap[manifestID], collected)
+	}
+
+	// Sort each manifest list once by revision descending.
+	for _, manifestList := range manifestMap {
 		slices.SortStableFunc(manifestList, func(a, b *CollectedManifest) int {
 			return cmp.Compare(b.GetRev(), a.GetRev())
 		})
-		manifestMap[manifestID] = manifestList
 	}
 
 	return manifestMap, manifestErrors, nil
@@ -1082,13 +1084,9 @@ func CollectStartupManifestsForManifestIDs(
 	objKeys ...string,
 ) (map[string][]*CollectedManifest, []error, error) {
 	// Dedupe and sort the requested manifest ids.
-	manifestIDs = slices.Clone(manifestIDs)
-	for i := 0; i < len(manifestIDs); i++ {
-		if manifestIDs[i] == "" {
-			manifestIDs = slices.Delete(manifestIDs, i, i+1)
-			i--
-		}
-	}
+	manifestIDs = slices.DeleteFunc(slices.Clone(manifestIDs), func(id string) bool {
+		return id == ""
+	})
 	slices.Sort(manifestIDs)
 	manifestIDs = slices.Compact(manifestIDs)
 	if len(manifestIDs) == 0 {
@@ -1177,16 +1175,18 @@ func collectStartupManifests(
 			continue
 		}
 
-		// Sort each manifest list by rev descending.
-		manifestList := append(manifestMap[manifestID], &CollectedManifest{
+		manifestMap[manifestID] = append(manifestMap[manifestID], &CollectedManifest{
 			Manifest:    manifest,
 			ManifestRef: manifestRef,
 			ManifestKey: candidate.objectKey,
 		})
+	}
+
+	// Sort each manifest list once by revision descending.
+	for _, manifestList := range manifestMap {
 		slices.SortStableFunc(manifestList, func(a, b *CollectedManifest) int {
 			return cmp.Compare(b.GetRev(), a.GetRev())
 		})
-		manifestMap[manifestID] = manifestList
 	}
 
 	return manifestMap, manifestErrors, nil
@@ -1438,15 +1438,10 @@ func FilterCollectedManifestsMapByPlatformID(cmanifests map[string][]*CollectedM
 
 	// Drop each manifest whose platform id is not allowed.
 	for k, manifestList := range cmanifests {
-		for i := 0; i < len(manifestList); i++ {
-			v := manifestList[i]
-			vPlatformID := v.Manifest.GetMeta().GetPlatformId()
-			if _, ok := filterPlatformIDs[vPlatformID]; !ok {
-				manifestList = slices.Delete(manifestList, i, i+1)
-				i--
-			}
-		}
-		cmanifests[k] = manifestList
+		cmanifests[k] = slices.DeleteFunc(manifestList, func(v *CollectedManifest) bool {
+			_, ok := filterPlatformIDs[v.Manifest.GetMeta().GetPlatformId()]
+			return !ok
+		})
 	}
 }
 
@@ -1460,15 +1455,10 @@ func FilterCollectedManifestsByPlatformID(manifestList []*CollectedManifest, pla
 	}
 
 	// Drop each manifest whose platform id is not allowed.
-	for i := 0; i < len(manifestList); i++ {
-		v := manifestList[i]
-		vPlatformID := v.Manifest.GetMeta().GetPlatformId()
-		if _, ok := filterPlatformIDs[vPlatformID]; !ok {
-			manifestList = slices.Delete(manifestList, i, i+1)
-			i--
-		}
-	}
-	return manifestList
+	return slices.DeleteFunc(manifestList, func(v *CollectedManifest) bool {
+		_, ok := filterPlatformIDs[v.Manifest.GetMeta().GetPlatformId()]
+		return !ok
+	})
 }
 
 // FilterCollectedManifestsByFirst filters a list of collected manifests to the
@@ -1480,17 +1470,14 @@ func FilterCollectedManifestsByPlatformID(manifestList []*CollectedManifest, pla
 func FilterCollectedManifestsByFirst(manifestList []*CollectedManifest) []*CollectedManifest {
 	// Keep the first manifest per platform id in sort order.
 	seenPlatformIDs := make(map[string]struct{})
-	for i := 0; i < len(manifestList); i++ {
-		v := manifestList[i]
+	return slices.DeleteFunc(manifestList, func(v *CollectedManifest) bool {
 		vPlatformID := v.Manifest.GetMeta().GetPlatformId()
 		if _, ok := seenPlatformIDs[vPlatformID]; ok {
-			manifestList = slices.Delete(manifestList, i, i+1)
-			i--
-		} else {
-			seenPlatformIDs[vPlatformID] = struct{}{}
+			return true
 		}
-	}
-	return manifestList
+		seenPlatformIDs[vPlatformID] = struct{}{}
+		return false
+	})
 }
 
 // FilterCollectedManifestsByPreviousRev filters a list of collected manifests to the build before the latest for each manifest ID and platform ID combination.
@@ -1577,15 +1564,9 @@ func FilterCollectedManifestsByLatestRev(manifestList []*CollectedManifest) []*C
 // Maintains the sort order.
 func FilterCollectedManifestsByBuildType(manifestList []*CollectedManifest, buildType bldr_manifest.BuildType) []*CollectedManifest {
 	// Drop each manifest whose build type does not match.
-	for i := 0; i < len(manifestList); i++ {
-		v := manifestList[i]
-		vBuildType := v.Manifest.GetMeta().GetBuildType()
-		if vBuildType != string(buildType) {
-			manifestList = slices.Delete(manifestList, i, i+1)
-			i--
-		}
-	}
-	return manifestList
+	return slices.DeleteFunc(manifestList, func(v *CollectedManifest) bool {
+		return v.Manifest.GetMeta().GetBuildType() != string(buildType)
+	})
 }
 
 // FilterCollectedManifestsByBuildTypes filters a list of collected manifests by build types.
@@ -1618,14 +1599,9 @@ func FilterCollectedManifestsByMinRev(manifestList []*CollectedManifest, minRev 
 	}
 
 	// Drop each manifest below the minimum revision.
-	for i := 0; i < len(manifestList); i++ {
-		v := manifestList[i]
-		if v.GetRev() < minRev {
-			manifestList = slices.Delete(manifestList, i, i+1)
-			i--
-		}
-	}
-	return manifestList
+	return slices.DeleteFunc(manifestList, func(v *CollectedManifest) bool {
+		return v.GetRev() < minRev
+	})
 }
 
 // CollectManifestsForManifestID collects the list of Manifest for a specific manifest ID.

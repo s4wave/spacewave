@@ -4,6 +4,7 @@ package devtool
 
 import (
 	"sync"
+	"unicode/utf8"
 
 	bldr_sandbox "github.com/s4wave/spacewave/bldr/sandbox"
 	"github.com/sirupsen/logrus"
@@ -43,13 +44,19 @@ func (h *sandboxLogHook) Levels() []logrus.Level {
 
 // Fire records one logrus entry within the configured count and length bounds.
 func (h *sandboxLogHook) Fire(entry *logrus.Entry) error {
-	// Guard against nil entries and enforce the entry count ceiling.
+	// Guard against nil entries and truncate on a UTF-8 rune boundary.
 	if entry == nil {
 		return nil
 	}
 	msg := entry.Message
-	if len(msg) > h.maxMessageBytes {
-		msg = msg[:h.maxMessageBytes]
+	if h.maxMessageBytes <= 0 {
+		msg = ""
+	} else if len(msg) > h.maxMessageBytes {
+		cut := h.maxMessageBytes
+		for cut > 0 && !utf8.RuneStart(msg[cut]) {
+			cut--
+		}
+		msg = msg[:cut]
 	}
 
 	// Append the bounded entry under the mutex.

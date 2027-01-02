@@ -136,9 +136,10 @@ func aggregateChildren(parent *TaskNode) []*aggregatedChild {
 			Count:    g.count,
 		}
 		if g.count == 1 {
-			// Use original node for recursive rendering.
-			ac.Node = g.nodes[0]
-			ac.Node.Name = name // use stripped name
+			// Copy the single node so display adjustments do not mutate the caller's tree.
+			nodeCopy := *g.nodes[0]
+			nodeCopy.Name = name
+			ac.Node = &nodeCopy
 		} else {
 			// Compute aggregate stats.
 			sorted := slices.Sorted(slices.Values(g.durations))
@@ -160,8 +161,11 @@ func writeAggregatedNode(w io.Writer, ac *aggregatedChild, prefix string, isLast
 		connector = "'- "
 	}
 
-	// Compute the share of the parent.
-	pct := float64(ac.Duration) / float64(parent.Duration) * 100
+	// Compute the share of the parent, guarding against zero-duration parents.
+	var pct float64
+	if parent.Duration > 0 {
+		pct = float64(ac.Duration) / float64(parent.Duration) * 100
+	}
 
 	// A single instance renders with its own children.
 	if ac.Count == 1 && ac.Node != nil {

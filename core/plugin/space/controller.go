@@ -533,8 +533,16 @@ func (c *Controller) runWorldWatchLoop(ctx context.Context, engineID string) err
 		}
 	})
 
-	// Wake the watch loop when the resolver set changes.
+	// Wake the watch loop when the resolver set changes, and join the
+	// watcher goroutine when ExecuteBusWatchLoop returns.
+	loopCtx, cancelLoop := context.WithCancel(ctx)
+	resolverWatchDone := make(chan struct{})
+	defer func() {
+		cancelLoop()
+		<-resolverWatchDone
+	}()
 	go func() {
+		defer close(resolverWatchDone)
 		// Wait for each resolver-set change and wake the loop.
 		for {
 			var ch <-chan struct{}
@@ -542,7 +550,7 @@ func (c *Controller) runWorldWatchLoop(ctx context.Context, engineID string) err
 				ch = getWaitCh()
 			})
 			select {
-			case <-ctx.Done():
+			case <-loopCtx.Done():
 				return
 			case <-ch:
 				le.Debug("resolver set changed, waking watch loop")
@@ -551,7 +559,7 @@ func (c *Controller) runWorldWatchLoop(ctx context.Context, engineID string) err
 		}
 	}()
 
-	return world_control.ExecuteBusWatchLoop(ctx, c.GetBus(), engineID, false, watchLoop)
+	return world_control.ExecuteBusWatchLoop(loopCtx, c.GetBus(), engineID, false, watchLoop)
 }
 
 // reconcilePlugins reads SpaceSettings from the world and reconciles LoadPlugin

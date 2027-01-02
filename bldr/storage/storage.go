@@ -24,3 +24,12 @@ type Storage interface {
 	// The volume must be closed before calling this.
 	DeleteVolume(ctx context.Context, id string) error
 }
+
+// VolumeMatcher is an optional interface for a Storage whose BuildVolumeConfig
+// creates persistent backing state. DeleteVolume calls CanHandleVolume to
+// select the storage without creating an absent volume.
+type VolumeMatcher interface {
+	// CanHandleVolume reports whether this storage handles id without creating
+	// backing state.
+	CanHandleVolume(id string) (bool, error)
+}

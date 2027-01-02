@@ -255,6 +255,7 @@ func (c *Controller) BuildManifest(
 
 	// build output world engine
 	buildWorld := world.NewBusEngine(ctx, c.GetBus(), builderConf.GetEngineId())
+	defer buildWorld.ClearContext()
 
 	// The JS plugin compiler owns the dist and assets trees and rebuilds both
 	// from this build's sub-manifests. Stale hashed plugin entrypoints can

@@ -107,7 +107,10 @@ func copyFile(src, dst string) error {
 	// Otherwise open the source and create the copy.
 	in, err := os.Open(src)
 	if err != nil {
-		return errors.Errorf("devtool database not found at %s", src)
+		if os.IsNotExist(err) {
+			return errors.Errorf("devtool database not found at %s", src)
+		}
+		return errors.Wrapf(err, "open devtool database at %s", src)
 	}
 	defer in.Close()
 	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
@@ -130,7 +133,10 @@ func OpenVolumeFile(ctx context.Context, le *logrus.Entry, path string, create b
 	// Require the file unless creating it.
 	if !create {
 		if _, err := os.Stat(path); err != nil {
-			return nil, errors.Errorf("devtool database not found at %s", path)
+			if os.IsNotExist(err) {
+				return nil, errors.Errorf("devtool database not found at %s", path)
+			}
+			return nil, errors.Wrapf(err, "stat devtool database at %s", path)
 		}
 	}
 
@@ -183,6 +189,7 @@ func OpenWorld(ctx context.Context, le *logrus.Entry, vol volume.Volume, create 
 	cursor.SetRootRef(head.Root)
 	eng, err := world_block.NewEngine(ctx, le, cursor, world.NewSchema(bldr_manifest_world.WorldTypes).LookupOp, authority, false)
 	if err != nil {
+		cursor.Release()
 		return nil, errors.Wrap(err, "build world engine")
 	}
 

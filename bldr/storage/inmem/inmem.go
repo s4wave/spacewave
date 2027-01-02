@@ -36,6 +36,11 @@ type inmemVolume struct {
 	// lease admits one open volume at a time, as a file lock does for
 	// on-disk storage.
 	lease csync.Mutex
+	// refs counts callers waiting on or holding lease (guarded by s.mtx).
+	refs int
+	// opened records whether lease was ever granted while live in s.volumes
+	// (guarded by s.mtx).
+	opened bool
 }
 
 // NewInmemStorage constructs in-memory storage registered as storageID.
@@ -96,21 +101,56 @@ func (s *InmemStorage) HasVolume(id string) bool {
 // openVolume leases the store for the volume id, creating it when absent and
 // waiting while another volume holds it. The returned release ends the lease.
 func (s *InmemStorage) openVolume(ctx context.Context, id string) (store_kvtx.Store, func(), error) {
-	// Find or create the volume entry under the store lock.
-	s.mtx.Lock()
-	vol := s.volumes[id]
-	if vol == nil {
-		vol = &inmemVolume{store: kvtx_inmem.NewStore()}
-		s.volumes[id] = vol
-	}
-	s.mtx.Unlock()
+	for {
+		// Reject already-canceled callers before creating a volume entry.
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
 
-	// Lease the volume so concurrent openers serialize on its store.
-	release, err := vol.lease.Lock(ctx)
-	if err != nil {
-		return nil, nil, err
+		// Find or create the volume entry under the store lock.
+		s.mtx.Lock()
+		vol := s.volumes[id]
+		if vol == nil {
+			vol = &inmemVolume{store: kvtx_inmem.NewStore()}
+			s.volumes[id] = vol
+		}
+		vol.refs++
+		s.mtx.Unlock()
+
+		// Lease the volume so concurrent openers serialize on its store.
+		release, err := vol.lease.Lock(ctx)
+		if err != nil {
+			s.mtx.Lock()
+			vol.refs--
+			if !vol.opened && vol.refs == 0 && s.volumes[id] == vol {
+				delete(s.volumes, id)
+			}
+			s.mtx.Unlock()
+			return nil, nil, err
+		}
+
+		// Re-verify the entry is still current in case DeleteVolume ran while
+		// this caller waited on the lease.
+		s.mtx.Lock()
+		stillLive := s.volumes[id] == vol
+		if stillLive {
+			vol.opened = true
+		} else {
+			vol.refs--
+		}
+		s.mtx.Unlock()
+		if !stillLive {
+			release()
+			continue
+		}
+
+		return vol.store, func() {
+			s.mtx.Lock()
+			vol.refs--
+			s.mtx.Unlock()
+			release()
+		}, nil
 	}
-	return vol.store, release, nil
 }
 
 // _ is a type assertion

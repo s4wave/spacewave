@@ -29,10 +29,11 @@ func Missing(have, ids []string) []string {
 		present[pid] = struct{}{}
 	}
 
-	// Keep each ID not yet present.
+	// Keep each distinct ID not yet present.
 	var missing []string
 	for _, pid := range ids {
 		if _, ok := present[pid]; !ok {
+			present[pid] = struct{}{}
 			missing = append(missing, pid)
 		}
 	}

@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 
 	cf "github.com/aperturerobotics/util/fsutil"
 	"github.com/pkg/errors"
@@ -102,20 +101,15 @@ func BuildDefAssets(
 			return nil, nil, errors.Errorf("failed to find corresponding ast.File for package: %s", pkgImportPath)
 		}
 		for pkgVar, assetArgs := range pkgVars {
-			destPath := filepath.Join(outAssetsPath, assetArgs.ToPath)
-			if !strings.HasPrefix(destPath, outAssetsPath) {
-				return nil, nil, errors.Errorf("path must be child of current dir: %s", assetArgs.ToPath)
-			}
-			destPathRel, err := filepath.Rel(outAssetsPath, destPath)
+			destPath, destPathRel, err := resolveWithinDir(outAssetsPath, assetArgs.ToPath)
 			if err != nil {
 				return nil, nil, err
 			}
-			destPathRel = filepath.ToSlash(destPathRel)
 
 			pkgCodePath := filepath.Dir(fset.File(pkgCodeFiles[0].Pos()).Name())
-			srcPath := filepath.Join(pkgCodePath, assetArgs.FromPath)
-			if !strings.HasPrefix(srcPath, pkgCodePath) {
-				return nil, nil, errors.Errorf("path must be child of current dir: %s", assetArgs.FromPath)
+			srcPath, _, err := resolveWithinDir(pkgCodePath, assetArgs.FromPath)
+			if err != nil {
+				return nil, nil, err
 			}
 
 			st, err := os.Stat(srcPath)

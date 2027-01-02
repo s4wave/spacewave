@@ -6,13 +6,21 @@ import (
 	"github.com/aperturerobotics/util/broadcast"
 )
 
+// pluginStatus records the observed running and registration state of one
+// desired plugin.
+type pluginStatus struct {
+	// running reports whether the plugin is currently running.
+	running bool
+	// terminal reports whether initial capability registration reached a terminal state.
+	terminal bool
+}
+
 // State tracks demanded Space plugins, their running state, and whether each
 // initial capability-registration pass reached a terminal state.
 type State struct {
 	bcast      broadcast.Broadcast
 	desired    []string
-	running    map[string]bool
-	terminal   map[string]bool
+	states     map[string]pluginStatus
 	reconciled bool
 }
 
@@ -37,7 +45,7 @@ func (s *State) HasPendingAndWaitCh() (bool, <-chan struct{}) {
 		pending = !s.reconciled
 		if !pending {
 			for _, id := range s.desired {
-				if !s.terminal[id] {
+				if !s.states[id].terminal {
 					pending = true
 					break
 				}
@@ -57,27 +65,18 @@ func (s *State) Reconcile(ids []string) {
 		s.reconciled = true
 		s.desired = slices.Clone(ids)
 
-		// Index desired IDs so stale running and terminal state can be removed.
-		desired := make(map[string]struct{}, len(ids))
+		// Rebuild the status index for desired IDs while preserving retained state.
+		nextStates := make(map[string]pluginStatus, len(ids))
 		for _, id := range ids {
-			desired[id] = struct{}{}
+			nextStates[id] = s.states[id]
 		}
-
-		// Remove running plugin states no longer present in the desired set.
-		for id := range s.running {
-			if _, ok := desired[id]; !ok {
-				delete(s.running, id)
+		for id := range s.states {
+			if _, ok := nextStates[id]; !ok {
 				changed = true
+				break
 			}
 		}
-
-		// Remove registration results no longer present in the desired set.
-		for id := range s.terminal {
-			if _, ok := desired[id]; !ok {
-				delete(s.terminal, id)
-				changed = true
-			}
-		}
+		s.states = nextStates
 
 		// Wake readiness waiters after any observable reconciliation change.
 		if changed {
@@ -94,20 +93,15 @@ func (s *State) SetPluginState(id string, running, terminal bool) {
 	}
 	s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		// Ignore plugin reports for IDs outside the desired set.
-		if !slices.Contains(s.desired, id) {
+		prev, ok := s.states[id]
+		if !ok {
 			return
 		}
-		if s.running == nil {
-			s.running = make(map[string]bool)
-		}
-		if s.terminal == nil {
-			s.terminal = make(map[string]bool)
-		}
-		if s.running[id] == running && s.terminal[id] == terminal {
+		next := pluginStatus{running: running, terminal: terminal}
+		if prev == next {
 			return
 		}
-		s.running[id] = running
-		s.terminal[id] = terminal
+		s.states[id] = next
 		broadcast()
 	})
 }
@@ -116,12 +110,11 @@ func (s *State) SetPluginState(id string, running, terminal bool) {
 func (s *State) Reset() {
 	s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		// Skip reset when the desired and observed plugin state is already empty.
-		if !s.reconciled && len(s.desired) == 0 && len(s.running) == 0 && len(s.terminal) == 0 {
+		if !s.reconciled && len(s.desired) == 0 && len(s.states) == 0 {
 			return
 		}
 		s.desired = nil
-		s.running = nil
-		s.terminal = nil
+		s.states = nil
 		s.reconciled = false
 		broadcast()
 	})
@@ -130,7 +123,8 @@ func (s *State) Reset() {
 func (s *State) runningIDsLocked() []string {
 	ids := make([]string, 0, len(s.desired))
 	for _, id := range s.desired {
-		if s.running[id] && s.terminal[id] {
+		st := s.states[id]
+		if st.running && st.terminal {
 			ids = append(ids, id)
 		}
 	}
