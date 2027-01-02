@@ -2,8 +2,10 @@ package valuelist
 
 import (
 	"context"
+	"runtime"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
@@ -66,6 +68,121 @@ func (r *benchResp) SetValueId(id uint32) { r.id = id }
 func (r *benchResp) SetIdle(idle uint32)  { r.idle = idle }
 func (r *benchResp) SetRemoved(rem bool)  { r.removed = rem }
 func (r *benchResp) SetValue(val int)     { r.val = val }
+
+// idleToggleController exposes its ResolverHandler so tests can drive
+// repeated idle toggles for ValueId 0 while send() is stalled.
+type idleToggleController struct {
+	handlerCh chan directive.ResolverHandler
+}
+
+func (c *idleToggleController) GetControllerInfo() *controller.Info {
+	return controller.NewInfo("idle-toggle", controller.MustParseVersion("0.0.1"), "test")
+}
+func (c *idleToggleController) Execute(context.Context) error { return nil }
+func (c *idleToggleController) Close() error                  { return nil }
+func (c *idleToggleController) HandleDirective(_ context.Context, di directive.Instance) ([]directive.Resolver, error) {
+	if _, ok := di.GetDirective().(*benchBurstDirective); !ok {
+		return nil, nil
+	}
+	return directive.R(directive.NewFuncResolver(func(ctx context.Context, h directive.ResolverHandler) error {
+		_, _ = h.AddValue(1)
+		select {
+		case c.handlerCh <- h:
+		default:
+		}
+		<-ctx.Done()
+		return context.Canceled
+	}), nil)
+}
+
+func TestWatchDirectiveRepeatedSameIDUpdatesStayBoundedUnderBlockedSend(t *testing.T) {
+	// Start a bus and controller whose resolver emits one value so send() blocks.
+	log := logrus.New()
+	log.SetLevel(logrus.ErrorLevel)
+	le := logrus.NewEntry(log)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	cb, _, err := core.NewCoreBus(ctx, le)
+	if err != nil {
+		t.Fatalf("NewCoreBus: %v", err)
+	}
+	defer cb.Close()
+
+	ctrl := &idleToggleController{handlerCh: make(chan directive.ResolverHandler, 1)}
+	rel, err := cb.AddController(ctx, ctrl, nil)
+	if err != nil {
+		t.Fatalf("AddController: %v", err)
+	}
+	defer rel()
+
+	// Stall send() on the first message so all subsequent idle toggles accumulate in sendQueue.
+	sendEntered := make(chan struct{}, 1)
+	unblockSend := make(chan struct{})
+	watchDone := make(chan error, 1)
+	go func() {
+		watchDone <- WatchDirective[int, *benchResp](
+			ctx,
+			cb,
+			&benchBurstDirective{n: 1},
+			func() *benchResp { return &benchResp{} },
+			func(msg *benchResp) error {
+				select {
+				case sendEntered <- struct{}{}:
+				default:
+				}
+				<-unblockSend
+				return context.Canceled
+			},
+			nil,
+		)
+	}()
+
+	// Wait for send() to stall and grab the resolver handler.
+	var h directive.ResolverHandler
+	select {
+	case h = <-ctrl.handlerCh:
+	case <-time.After(2 * time.Second):
+		close(unblockSend)
+		t.Fatal("timed out waiting for resolver handler")
+	}
+	select {
+	case <-sendEntered:
+	case <-time.After(2 * time.Second):
+		close(unblockSend)
+		t.Fatal("timed out waiting for send() to stall")
+	}
+
+	// Snapshot live heap, then toggle idle 150,000 times for ValueId 0 while send() is stalled.
+	runtime.GC()
+	runtime.GC()
+	var before runtime.MemStats
+	runtime.ReadMemStats(&before)
+
+	const toggles = 150_000
+	for i := range toggles {
+		h.MarkIdle(i%2 == 0)
+	}
+
+	// Confirm live retained heap stays far below the ~2.4 MiB an uncompacted
+	// 150,000-entry tombstone slice retains.
+	runtime.GC()
+	runtime.GC()
+	var after runtime.MemStats
+	runtime.ReadMemStats(&after)
+
+	close(unblockSend)
+	<-watchDone
+
+	var retained int64
+	if after.HeapAlloc > before.HeapAlloc {
+		retained = int64(after.HeapAlloc - before.HeapAlloc)
+	}
+	const maxRetainedBytes = 512 * 1024
+	if retained > maxRetainedBytes {
+		t.Fatalf("sendQueue retained %d bytes across %d same-ID updates under blocked send, want <= %d", retained, toggles, maxRetainedBytes)
+	}
+}
 
 func BenchmarkWatchDirectiveQueueCoalesceScale(b *testing.B) {
 	for _, n := range []int{200, 2000} {

@@ -69,7 +69,9 @@ func WatchDirective[T any, R WatchDirectiveResponse[T]](
 		waitCh = getWaitCh()
 	})
 
-	// Queue send messages, tombstoning any queued message with the same value ID.
+	// Queue send messages, tombstoning any queued message with the same value ID
+	// and compacting when tombstones dominate so a stalled send cannot grow
+	// sendQueue past O(distinct IDs).
 	queueSend := func(msg R) {
 		bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
 			// Invalidate any earlier queued update for this value ID, then append.
@@ -80,6 +82,21 @@ func WatchDirective[T any, R WatchDirectiveResponse[T]](
 			}
 			posByValueID[id] = len(sendQueue)
 			sendQueue = append(sendQueue, queuedMsg{msg: msg, valid: true})
+
+			// Compact live entries in place when tombstones exceed live entries.
+			if len(sendQueue) >= 64 && len(sendQueue) > 2*len(posByValueID) {
+				writeIdx := 0
+				for _, entry := range sendQueue {
+					if !entry.valid {
+						continue
+					}
+					sendQueue[writeIdx] = entry
+					posByValueID[entry.msg.GetValueId()] = writeIdx
+					writeIdx++
+				}
+				clear(sendQueue[writeIdx:])
+				sendQueue = sendQueue[:writeIdx]
+			}
 			broadcast()
 		})
 	}

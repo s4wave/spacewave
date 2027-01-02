@@ -45,24 +45,30 @@ func (l *installLock) tryLock() (bool, error) {
 }
 
 func (l *installLock) Unlock() error {
+	// Serialize unlock attempts and ignore a lock that is not held.
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if !l.held || l.file == nil {
 		return nil
 	}
-	err := windows.UnlockFileEx(
+
+	// Release the file lock, then close and clear the lock file even if unlock fails.
+	unlockErr := windows.UnlockFileEx(
 		windows.Handle(l.file.Fd()),
 		0,
 		1,
 		0,
 		&windows.Overlapped{},
 	)
-	if err != nil && !errors.Is(err, windows.Errno(0)) {
-		return err
+	if errors.Is(unlockErr, windows.Errno(0)) {
+		unlockErr = nil
 	}
 	l.held = false
 	closeErr := l.file.Close()
 	l.file = nil
+	if unlockErr != nil {
+		return unlockErr
+	}
 	return closeErr
 }
 
