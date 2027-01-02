@@ -4,34 +4,33 @@ package session_unlock
 
 import (
 	"context"
-	"slices"
-	"sync"
 
-	"github.com/aperturerobotics/util/promise"
+	"github.com/aperturerobotics/util/broadcast"
 	"github.com/aperturerobotics/util/scrub"
 )
 
-// Handoff owns a provider Session tracker's PIN unlock state: the wait a
-// locked tracker run blocks on, the running Session that LockSession locked,
+// Handoff owns a provider Session tracker's PIN unlock state: the pending key
+// a locked tracker run blocks on, the running Session that LockSession locked,
 // and the self-reference that keeps an unlocked Session mounted.
 //
 // S is the provider's running Session pointer; its zero value means none.
 //
 // Invariants:
+//   - Secret bytes live exclusively in pending under bcast's lock. Await claims
+//     ownership atomically by setting pending to nil, so concurrent Offer,
+//     Deliver, MarkLocked, or a second Await can never alias or scrub a claimed
+//     buffer.
 //   - At most one Session is recorded as locked; ClearLocked forgets it only
 //     when it still names the caller, so a stale run cannot clear a newer lock.
-//   - MarkLocked arms a fresh wait, so a key delivered for one run never
-//     satisfies the next, and scrubs any unconsumed key bytes held by the old wait.
+//   - MarkLocked scrubs and clears any unconsumed pending key so a key
+//     delivered for one run never satisfies the next.
 //   - At most one pin is held; Pin releases the pin it replaces.
 //   - Pin releases run outside the lock, because a release can drop the last
 //     tracker reference and stop the run that would take it.
 type Handoff[S comparable] struct {
-	// mtx guards every field below.
-	mtx sync.Mutex
-	// wait resolves with the PIN-unlocked key for the next tracker run.
-	wait *promise.PromiseContainer[[]byte]
-	// pending tracks the slice currently stored in wait so MarkLocked or a
-	// replacing delivery can scrub it if no caller consumed it.
+	// bcast guards every field below and wakes Await when pending becomes ready.
+	bcast broadcast.Broadcast
+	// pending holds the single unconsumed PIN-unlocked key buffer, or nil.
 	pending []byte
 	// locked is the running Session LockSession locked, or zero.
 	locked S
@@ -39,98 +38,108 @@ type Handoff[S comparable] struct {
 	release func()
 }
 
-// NewHandoff constructs a Handoff with an armed wait and no pin.
+// NewHandoff constructs a Handoff with no pending key and no pin.
 func NewHandoff[S comparable]() *Handoff[S] {
-	return &Handoff[S]{wait: promise.NewPromiseContainer[[]byte]()}
+	return &Handoff[S]{}
 }
 
-// Await blocks until a key is delivered to the current wait or ctx ends.
+// Await blocks until a key is delivered to this handoff or ctx ends.
 // The caller owns the returned bytes and should scrub them.
 func (h *Handoff[S]) Await(ctx context.Context) ([]byte, error) {
-	// Read the wait under the lock, then block outside it.
-	h.mtx.Lock()
-	wait := h.wait
-	h.mtx.Unlock()
-	privPEM, err := wait.Await(ctx)
-	if err != nil {
-		return nil, err
+	// Claim the pending key atomically under the lock or wait for the next signal.
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		var out []byte
+		var waitCh <-chan struct{}
+		h.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
+			if h.pending != nil {
+				out = h.pending
+				h.pending = nil
+				return
+			}
+			waitCh = getWaitCh()
+		})
+		if out != nil {
+			return out, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-waitCh:
+		}
 	}
-
-	// Copy the bytes under the lock so concurrent scrub/replacement cannot race
-	// with the caller's ownership.
-	h.mtx.Lock()
-	out := slices.Clone(privPEM)
-	if h.wait == wait {
-		scrub.Scrub(h.pending)
-		h.pending = nil
-	}
-	h.mtx.Unlock()
-	return out, nil
 }
 
-// Offer resolves the current wait with a copy of privPEM, ignoring any locked
-// Session. Use it to seed a tracker that has never run.
+// Offer stores a copy of privPEM as the pending key and wakes waiters,
+// ignoring any locked Session. Use it to seed a tracker that has never run.
 func (h *Handoff[S]) Offer(privPEM []byte) {
-	// Resolve the wait with a copy the caller may scrub.
-	h.mtx.Lock()
-	scrub.Scrub(h.pending)
-	copyBuf := slices.Clone(privPEM)
-	h.pending = copyBuf
-	h.wait.SetResult(copyBuf, nil)
-	h.mtx.Unlock()
+	// Replace any unconsumed key with an owned copy and notify waiters.
+	copyBuf := make([]byte, len(privPEM))
+	copy(copyBuf, privPEM)
+	h.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		scrub.Scrub(h.pending)
+		h.pending = copyBuf
+		broadcast()
+	})
 }
 
 // Deliver hands a PIN-unlocked key to the tracker run waiting for it, or
 // returns the running locked Session, which must install the key itself
-// because it no longer awaits the wait.
+// because it no longer awaits the handoff.
 func (h *Handoff[S]) Deliver(privPEM []byte) (S, bool) {
-	// Prefer the running locked Session.
-	h.mtx.Lock()
-	defer h.mtx.Unlock()
-	var none S
-	if h.locked != none {
-		return h.locked, true
-	}
-
-	// Resolve the wait of the tracker's next run.
-	scrub.Scrub(h.pending)
-	copyBuf := slices.Clone(privPEM)
-	h.pending = copyBuf
-	h.wait.SetResult(copyBuf, nil)
-	return none, false
+	// Prefer the running locked Session; otherwise store an owned copy and wake waiters.
+	var target S
+	var hasLocked bool
+	h.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		// Route to the locked Session when one is running; otherwise wake waiters.
+		var none S
+		if h.locked != none {
+			target = h.locked
+			hasLocked = true
+			return
+		}
+		scrub.Scrub(h.pending)
+		copyBuf := make([]byte, len(privPEM))
+		copy(copyBuf, privPEM)
+		h.pending = copyBuf
+		broadcast()
+	})
+	return target, hasLocked
 }
 
-// MarkLocked records s as the running Session LockSession locked and arms a
-// fresh wait for the tracker's next run.
+// MarkLocked records s as the running Session LockSession locked and clears
+// any unconsumed pending key for the previous run.
 func (h *Handoff[S]) MarkLocked(s S) {
-	// Swap the wait and record s under one guard, scrubbing any unconsumed key.
-	h.mtx.Lock()
-	scrub.Scrub(h.pending)
-	h.pending = nil
-	h.wait = promise.NewPromiseContainer[[]byte]()
-	h.locked = s
-	h.mtx.Unlock()
+	// Record s and scrub any unconsumed key under one guard.
+	h.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		scrub.Scrub(h.pending)
+		h.pending = nil
+		h.locked = s
+	})
 }
 
 // ClearLocked forgets s as the locked Session once it unlocks or stops.
 func (h *Handoff[S]) ClearLocked(s S) {
 	// Clear the record only if it still names s.
-	h.mtx.Lock()
-	if h.locked == s {
-		var none S
-		h.locked = none
-	}
-	h.mtx.Unlock()
+	h.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		if h.locked == s {
+			var none S
+			h.locked = none
+		}
+	})
 }
 
 // Pin installs release as the pinned self-reference and releases the one it
 // replaces.
 func (h *Handoff[S]) Pin(release func()) {
 	// Swap the pin under the lock and release the old one outside it.
-	h.mtx.Lock()
-	previous := h.release
-	h.release = release
-	h.mtx.Unlock()
+	var previous func()
+	h.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		previous = h.release
+		h.release = release
+	})
 	if previous != nil {
 		previous()
 	}
@@ -139,10 +148,11 @@ func (h *Handoff[S]) Pin(release func()) {
 // Unpin releases the pinned self-reference, if any.
 func (h *Handoff[S]) Unpin() {
 	// Detach the pin under the lock and release it outside.
-	h.mtx.Lock()
-	release := h.release
-	h.release = nil
-	h.mtx.Unlock()
+	var release func()
+	h.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		release = h.release
+		h.release = nil
+	})
 	if release != nil {
 		release()
 	}

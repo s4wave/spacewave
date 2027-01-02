@@ -1,8 +1,8 @@
 package provider_spacewave
 
 import (
-	"bytes"
 	"context"
+	"crypto/subtle"
 	"sync"
 
 	"github.com/aperturerobotics/util/scrub"
@@ -123,9 +123,19 @@ func (c *SessionCredential) GetKemPrivKey() crypto.KemPrivKey {
 
 // Equals compares serialized keys without nesting two credential fences.
 func (c *SessionCredential) Equals(other crypto.Key) bool {
+	// Reject nil, mismatched key types, and non-private keys without touching
+	// borrowed public-key buffers.
+	if other == nil || c.Type() != other.Type() {
+		return false
+	}
+	otherPriv, ok := other.(crypto.PrivKey)
+	if !ok {
+		return false
+	}
+
 	// Require matching PQ bundle identities when either key carries a bundle.
 	var otherBundle *peer.PeerKeyBundle
-	if bpk, ok := other.(peer.BundlePrivKey); ok {
+	if bpk, ok := otherPriv.(peer.BundlePrivKey); ok {
 		otherBundle = bpk.GetKeyBundle()
 	}
 	if (c.bundle != nil || otherBundle != nil) && !c.bundle.EqualVT(otherBundle) {
@@ -133,17 +143,17 @@ func (c *SessionCredential) Equals(other crypto.Key) bool {
 	}
 
 	// Snapshot each key separately so comparison cannot deadlock with revocation.
+	// Do not scrub b because crypto.Key.Raw does not promise an owned copy.
 	a, err := c.Raw()
 	if err != nil {
 		return false
 	}
 	defer scrub.Scrub(a)
-	b, err := other.Raw()
+	b, err := otherPriv.Raw()
 	if err != nil {
 		return false
 	}
-	defer scrub.Scrub(b)
-	return c.Type() == other.Type() && bytes.Equal(a, b)
+	return subtle.ConstantTimeCompare(a, b) == 1
 }
 
 // fencedKemPrivKey gates KEM decapsulation and raw serialization through its
@@ -192,6 +202,7 @@ func (k *fencedKemPrivKey) Decapsulate(ciphertext []byte) ([]byte, error) {
 // Equals reports whether k and other hold identical live KEM keys.
 func (k *fencedKemPrivKey) Equals(other crypto.KemPrivKey) bool {
 	// Snapshot raw bytes separately so comparison cannot deadlock with revocation.
+	// Do not scrub b because crypto.KemPrivKey.Raw does not promise an owned copy.
 	if other == nil || k.Type() != other.Type() {
 		return false
 	}
@@ -204,8 +215,7 @@ func (k *fencedKemPrivKey) Equals(other crypto.KemPrivKey) bool {
 	if err != nil {
 		return false
 	}
-	defer scrub.Scrub(b)
-	return bytes.Equal(a, b)
+	return subtle.ConstantTimeCompare(a, b) == 1
 }
 
 // revoke cancels this generation and waits only for local key operations.

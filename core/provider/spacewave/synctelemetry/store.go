@@ -22,13 +22,15 @@ type StatsChangedProvider interface {
 
 // Store owns sync telemetry state keyed by block store id.
 type Store struct {
-	bcast  broadcast.Broadcast
-	states map[string]*state
+	bcast        broadcast.Broadcast
+	states       map[string]*state
+	nextRegToken uint64
 }
 
 type state struct {
 	id         string
 	fetchStats FetchStatsProvider
+	regToken   uint64
 
 	pendingUploadBytes       int64
 	pendingUploadCount       int
@@ -93,8 +95,8 @@ func (s *Store) RegisterStore(bstoreID string, fetchStats FetchStatsProvider) fu
 		return func() {}
 	}
 
-	// Attach the fetch stats provider to the store entry and notify watchers.
-	var regEntry *state
+	// Attach the fetch stats provider with a monotonic token and notify watchers.
+	var token uint64
 	s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		// Find or add the store's entry and attach its fetch stats.
 		if s.states == nil {
@@ -105,29 +107,36 @@ func (s *Store) RegisterStore(bstoreID string, fetchStats FetchStatsProvider) fu
 			entry = &state{id: bstoreID}
 			s.states[bstoreID] = entry
 		}
+		s.nextRegToken++
+		token = s.nextRegToken
 		entry.fetchStats = fetchStats
-		regEntry = entry
+		entry.regToken = token
 		broadcast()
 	})
 	if notifier, ok := fetchStats.(StatsChangedProvider); ok {
 		notifier.SetStatsChangedCallback(s.broadcast)
 	}
 	return func() {
-		if notifier, ok := fetchStats.(StatsChangedProvider); ok {
-			notifier.SetStatsChangedCallback(nil)
-		}
+		// Drop only the registration whose token still owns this store slot.
+		owned := false
 		s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-			// Drop only the registration that still owns this store slot.
+			// Verify the store slot still belongs to this registration token.
 			if s.states == nil {
 				return
 			}
 			cur := s.states[bstoreID]
-			if cur != regEntry || cur.fetchStats != fetchStats {
+			if cur == nil || cur.regToken != token {
 				return
 			}
 			delete(s.states, bstoreID)
+			owned = true
 			broadcast()
 		})
+		if owned {
+			if notifier, ok := fetchStats.(StatsChangedProvider); ok {
+				notifier.SetStatsChangedCallback(nil)
+			}
+		}
 	}
 }
 
