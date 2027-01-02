@@ -158,22 +158,20 @@ func restoreHeld[T any](delivered []T, runs []*SOSyncHeldRun, held []T) ([]T, er
 	capBound := len(delivered) + len(held)
 	for _, run := range runs {
 		count := int(run.GetCount())
-		if count > 0 {
-			total += count
-			if total >= capBound {
-				total = capBound
-				break
-			}
+		if count >= capBound-total {
+			total = capBound
+			break
 		}
+		total += max(count, 0)
 	}
 
 	// Fill the gap before each run from the delivered records, then the run
-	// from the held list.
+	// from the held list. A 32-bit int turns a large field negative.
 	out := make([]T, 0, total)
 	for _, run := range runs {
 		index, offer, count := int(run.GetIndex()), int(run.GetOffer()), int(run.GetCount())
 		gap := index - len(out)
-		if count == 0 || gap < 0 || gap > len(delivered) || offer+count > len(held) {
+		if count <= 0 || gap < 0 || gap > len(delivered) || offer < 0 || offer > len(held) || count > len(held)-offer {
 			return nil, errHeldRecord
 		}
 		out = append(out, delivered[:gap]...)
@@ -188,11 +186,12 @@ func restoreHeld[T any](delivered []T, runs []*SOSyncHeldRun, held []T) ([]T, er
 // encode past maxMessageSize, which bounds a whole state. Otherwise a small
 // snapshot that repeats a run would rebuild a list of any size.
 func restoreRecords[T interface{ SizeVT() int }](delivered []T, runs []*SOSyncHeldRun, held []T) ([]T, error) {
-	// Add up the placed records, stopping at the bound.
+	// Add up the placed records, stopping at the bound. A 32-bit int turns a
+	// large field negative.
 	size := 0
 	for _, run := range runs {
 		offer, count := int(run.GetOffer()), int(run.GetCount())
-		if offer+count > len(held) {
+		if offer < 0 || count < 0 || offer > len(held) || count > len(held)-offer {
 			return nil, errHeldRecord
 		}
 		for _, record := range held[offer : offer+count] {

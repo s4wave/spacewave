@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"math"
 	"net"
 	"slices"
 	"strconv"
@@ -558,7 +559,8 @@ func TestCatchupSendsOnlyMissingRecords(t *testing.T) {
 	}
 
 	// A forged restore fails: a run past the held list, one overlapping the
-	// last run, an empty run, or the right count from the wrong held op.
+	// last run, an empty run, a field past a 32-bit int, or the right count
+	// from the wrong held op.
 	held := []*sobject.SOOperation{{Inner: []byte("a")}, {Inner: []byte("b")}}
 	delivered := []*sobject.SOOperation{{Inner: []byte("c")}}
 	for _, runs := range [][]*SOSyncHeldRun{
@@ -566,9 +568,17 @@ func TestCatchupSendsOnlyMissingRecords(t *testing.T) {
 		{{Index: 0, Offer: 0, Count: 1}, {Index: 0, Offer: 1, Count: 1}},
 		{{Index: 0, Offer: 0, Count: 0}},
 		{{Index: 3, Offer: 0, Count: 1}},
+		{{Index: 1 << 31, Offer: 0, Count: 1}},
+		{{Index: 0, Offer: 1 << 31, Count: 1}},
+		{{Index: 0, Offer: 0, Count: 1 << 31}},
+		{{Index: 0, Offer: 1, Count: math.MaxInt32}},
+		{{Index: 0, Offer: math.MaxUint32, Count: 1}},
 	} {
 		if _, err := restoreHeld(delivered, runs, held); !errors.Is(err, errHeldRecord) {
-			t.Fatalf("forged runs %v: want errHeldRecord, got %v", runs, err)
+			t.Fatalf("restoreHeld of forged runs %v: want errHeldRecord, got %v", runs, err)
+		}
+		if _, err := restoreRecords(delivered, runs, held); !errors.Is(err, errHeldRecord) {
+			t.Fatalf("restoreRecords of forged runs %v: want errHeldRecord, got %v", runs, err)
 		}
 	}
 	records := []*sobject.SOOperation{held[0], delivered[0], held[1]}

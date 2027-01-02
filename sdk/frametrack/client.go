@@ -153,8 +153,10 @@ func (c *Client) Play(
 		defer openTimer.Stop()
 		wasOpened := false
 		err := subscribe(relayCtx, relayPeer, relayProto, func(control stream.Stream) error {
-			// A timer that already fired has ended this subscription.
+			// A timer that already fired ends this subscription. Its cancelRelay
+			// may not have run yet, so cancel here or the cause could be nil.
 			if !openTimer.Stop() {
+				cancelRelay()
 				return context.Cause(relayCtx)
 			}
 			wasOpened = true
