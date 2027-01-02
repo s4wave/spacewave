@@ -2,6 +2,7 @@ package s4wave_timeline
 
 import (
 	"math"
+	"sort"
 	"strings"
 
 	"github.com/pkg/errors"
@@ -53,12 +54,13 @@ func (d *DmxLane) Validate() error {
 		return errors.Errorf("dmx lane universe %d out of range 1-%d", d.GetUniverse(), MaxDMXUniverse)
 	}
 
-	// Require the coarse slot, and the fine slot when set, inside the universe.
-	last := d.GetAddress()
+	// Require the coarse slot, and the fine slot after it when set, inside the
+	// universe.
+	last := uint32(DMXUniverseSize)
 	if d.GetFine() {
-		last++
+		last--
 	}
-	if d.GetAddress() == 0 || last > DMXUniverseSize {
+	if d.GetAddress() == 0 || d.GetAddress() > last {
 		return errors.Errorf("dmx lane address %d out of range 1-%d", d.GetAddress(), DMXUniverseSize)
 	}
 	return nil
@@ -120,12 +122,9 @@ func (c *ControlClip) Evaluate(offsetNs uint64) (float64, bool) {
 		return last.GetValue(), true
 	}
 
-	// Find the bracketing keyframe pair around offsetNs.
-	idx := 0
-	for idx+1 < len(kfs) && kfs[idx+1].GetOffsetNs() <= offsetNs {
-		idx++
-	}
-	k0, k1 := kfs[idx], kfs[idx+1]
+	// Find the bracketing keyframe pair: k1 is the first keyframe after offsetNs.
+	next := sort.Search(len(kfs), func(i int) bool { return kfs[i].GetOffsetNs() > offsetNs })
+	k0, k1 := kfs[next-1], kfs[next]
 
 	// Interpolate according to the leaving keyframe's mode.
 	u := float64(offsetNs-k0.GetOffsetNs()) / float64(k1.GetOffsetNs()-k0.GetOffsetNs())
@@ -151,15 +150,11 @@ func EvaluateControlTrack(trk *Track, timeNs uint64) []ControlSample {
 	// Evaluate each control clip whose span covers timeNs.
 	var out []ControlSample
 	for _, clip := range trk.GetClips() {
-		ctrl := clip.GetControl()
-		start := clip.GetStartNs()
-		if ctrl == nil || timeNs < start || timeNs > start+clip.GetDurationNs() {
-			continue
-		}
-		val, ok := ctrl.Evaluate(timeNs - start)
+		val, ok := evaluateControlClipAt(clip, timeNs)
 		if !ok {
 			continue
 		}
+		ctrl := clip.GetControl()
 		out = append(out, ControlSample{
 			ClipID:  clip.GetId(),
 			Channel: ctrl.GetChannel(),
@@ -168,6 +163,16 @@ func EvaluateControlTrack(trk *Track, timeNs uint64) []ControlSample {
 		})
 	}
 	return out
+}
+
+// evaluateControlClipAt returns clip's curve value at timeNs. It returns false
+// for another clip kind, outside the clip's span, and without keyframes.
+func evaluateControlClipAt(clip *Clip, timeNs uint64) (float64, bool) {
+	ctrl, start := clip.GetControl(), clip.GetStartNs()
+	if ctrl == nil || timeNs < start || timeNs-start > clip.GetDurationNs() {
+		return 0, false
+	}
+	return ctrl.Evaluate(timeNs - start)
 }
 
 // Validate checks that every ColorRGB component is finite and in [0, 1].

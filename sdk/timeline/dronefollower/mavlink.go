@@ -471,4 +471,7 @@ func (p *PX4Controller) Telemetry() TelemetryState {
 }
 
 // _ is a type assertion.
-var _ FlightController = (*PX4Controller)(nil)
+var (
+	_ FlightController = (*PX4Controller)(nil)
+	_ observedPoseSink = (*PX4Controller)(nil)
+)

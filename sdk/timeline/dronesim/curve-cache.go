@@ -45,6 +45,7 @@ func CompileOnboardCurveCache(trk *s4wave_timeline.Track) (*OnboardCurveCache, e
 	}
 
 	// Flatten each spatial clip and its keyframes into contiguous value slices.
+	// Keep the track's clip order, which picks the clip where two overlap.
 	clips := make([]CachedClip, 0, len(trk.GetClips()))
 	totalKFs := 0
 	for _, clip := range trk.GetClips() {
@@ -70,10 +71,6 @@ func CompileOnboardCurveCache(trk *s4wave_timeline.Track) (*OnboardCurveCache, e
 		totalKFs += len(kfs)
 	}
 
-	// Sort clips chronologically by StartNs for fast lookup.
-	slices.SortFunc(clips, func(a, b CachedClip) int {
-		return cmp.Compare(a.StartNs, b.StartNs)
-	})
 	return &OnboardCurveCache{
 		trackID:       trk.GetId(),
 		frameKey:      trk.GetTargetObjectKey(),
@@ -150,7 +147,7 @@ func compileKeyframes(kfs []*s4wave_timeline.MotionKeyframe3D) []CachedKeyframe 
 			Interpolation: kf.GetInterpolation(),
 		})
 	}
-	slices.SortFunc(out, func(a, b CachedKeyframe) int {
+	slices.SortStableFunc(out, func(a, b CachedKeyframe) int {
 		return cmp.Compare(a.OffsetNs, b.OffsetNs)
 	})
 	return out

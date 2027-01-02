@@ -9,7 +9,7 @@ type OnboardCurveCache struct {
 	trackID string
 	// frameKey is the default target SpatialFrame key.
 	frameKey string
-	// clips are the pre-decoded spatial clips sorted by StartNs.
+	// clips are the pre-decoded spatial clips in track order.
 	clips []CachedClip
 	// keyframeCount is the total number of cached keyframes across all clips.
 	keyframeCount int

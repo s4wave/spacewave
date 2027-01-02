@@ -6,6 +6,7 @@ package s4wave_timeline_safety
 
 import (
 	"math"
+	"sort"
 
 	s4wave_scene "github.com/s4wave/spacewave/sdk/scene"
 	s4wave_posetrack "github.com/s4wave/spacewave/sdk/scene/posetrack"
@@ -171,23 +172,12 @@ func EvaluateCurve(curve *s4wave_timeline.MotionCurve3D, offsetNs uint64) (Vec3,
 		return keyframePose(last), keyframeQuat(last), true
 	}
 
-	// Find the bracketing keyframe pair [k0, k1] containing offsetNs.
-	idx := 0
-	for idx+1 < len(kfs) && kfs[idx+1].GetOffsetNs() <= offsetNs {
-		idx++
-	}
-	k0 := kfs[idx]
-	if idx+1 >= len(kfs) {
-		return keyframePose(k0), keyframeQuat(k0), true
-	}
-	k1 := kfs[idx+1]
+	// Find the bracketing keyframe pair: k1 is the first keyframe after offsetNs.
+	next := sort.Search(len(kfs), func(i int) bool { return kfs[i].GetOffsetNs() > offsetNs })
+	k0, k1 := kfs[next-1], kfs[next]
 
 	// Interpolate position and orientation according to k0's interpolation mode.
-	dt := k1.GetOffsetNs() - k0.GetOffsetNs()
-	if dt == 0 {
-		return keyframePose(k1), keyframeQuat(k1), true
-	}
-	u := float64(offsetNs-k0.GetOffsetNs()) / float64(dt)
+	u := float64(offsetNs-k0.GetOffsetNs()) / float64(k1.GetOffsetNs()-k0.GetOffsetNs())
 	p0, p1 := keyframePose(k0), keyframePose(k1)
 	q0, q1 := keyframeQuat(k0), keyframeQuat(k1)
 	switch k0.GetInterpolation() {
@@ -233,7 +223,7 @@ func EvaluateTrack(trk *s4wave_timeline.Track, timeNs uint64) (PoseSample, bool)
 // live, or a frame with no live pose, evaluates the authored curve.
 func EvaluateTrackLive(trk *s4wave_timeline.Track, timeNs uint64, live LivePositionFunc) (PoseSample, bool) {
 	// Skip non-spatial or muted tracks.
-	if trk.SizeVT() == 0 || trk.GetMuted() || trk.GetKind() != s4wave_timeline.TrackKind_TRACK_KIND_SPATIAL {
+	if trk.GetMuted() || trk.GetKind() != s4wave_timeline.TrackKind_TRACK_KIND_SPATIAL {
 		return PoseSample{}, false
 	}
 
@@ -243,7 +233,7 @@ func EvaluateTrackLive(trk *s4wave_timeline.Track, timeNs uint64, live LivePosit
 		start := clip.GetStartNs()
 		end := start + clip.GetDurationNs()
 		sc := clip.GetSpatial()
-		if sc.SizeVT() == 0 || timeNs < start {
+		if sc == nil || timeNs < start {
 			continue
 		}
 		if timeNs > end {

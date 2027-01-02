@@ -5,6 +5,7 @@
 package s4wave_timeline_dronesim
 
 import (
+	"math"
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/config"
@@ -78,7 +79,7 @@ func (c *Config) TickInterval() time.Duration {
 	if ms == 0 {
 		ms = DefaultTickIntervalMs
 	}
-	return time.Duration(ms) * time.Millisecond
+	return time.Duration(min(ms, uint64(math.MaxInt64/time.Millisecond))) * time.Millisecond
 }
 
 // WatchdogTimeout returns the interlock watchdog timeout, capped at 250 ms.

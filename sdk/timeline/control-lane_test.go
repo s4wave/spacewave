@@ -1,6 +1,7 @@
 package s4wave_timeline
 
 import (
+	"math"
 	"testing"
 
 	"gotest.tools/v3/assert"
@@ -35,6 +36,7 @@ func TestControlLaneValidate(t *testing.T) {
 		{Target: &ControlLane_Dmx{Dmx: &DmxLane{Universe: 0, Address: 1}}},
 		{Target: &ControlLane_Dmx{Dmx: &DmxLane{Universe: 64000, Address: 1}}},
 		{Target: &ControlLane_Dmx{Dmx: &DmxLane{Universe: 1, Address: 512, Fine: true}}},
+		{Target: &ControlLane_Dmx{Dmx: &DmxLane{Universe: 1, Address: math.MaxUint32, Fine: true}}},
 		{Target: &ControlLane_Midi{Midi: &MidiLane{Channel: 0, Kind: MidiMessageKind_MIDI_MESSAGE_KIND_NOTE}}},
 		{Target: &ControlLane_Midi{Midi: &MidiLane{Channel: 1}}},
 		{Target: &ControlLane_Midi{Midi: &MidiLane{Channel: 1, Kind: MidiMessageKind_MIDI_MESSAGE_KIND_NOTE, Number: 128}}},

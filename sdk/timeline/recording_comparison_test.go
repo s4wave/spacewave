@@ -3,6 +3,7 @@ package s4wave_timeline
 import (
 	"errors"
 	"math"
+	"strconv"
 	"testing"
 	"time"
 
@@ -376,5 +377,38 @@ func TestEvaluateRecordingAtGapAndOfflineEditConflictRecovery(t *testing.T) {
 	finalTL, err := ReadTimeline(ctx, ws, "timeline/offline")
 	if err != nil || finalTL.GetTracks()[0].GetName() != "Dimmer A2" {
 		t.Fatalf("expected resolved edit A2, got %+v err=%v", finalTL, err)
+	}
+}
+
+// BenchmarkCompareTrackRecording compares a recording with an authored curve of
+// n keyframes and n samples. Its time grows with n, not with its square.
+func BenchmarkCompareTrackRecording(b *testing.B) {
+	for _, n := range []int{1_000, 10_000} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			// Author one keyframe and one sample per millisecond.
+			keyframes := make([]*ControlKeyframe, n)
+			samples := make([]*RecordingSample, n)
+			for i := range n {
+				keyframes[i] = &ControlKeyframe{OffsetNs: uint64(i) * 1e6, Value: float64(i % 2)}
+				samples[i] = &RecordingSample{OffsetNs: int64(i) * 1e6, Value: 0.5, Present: true}
+			}
+			track := &Track{
+				Id:   "ctl",
+				Kind: TrackKind_TRACK_KIND_CONTROL,
+				Clips: []*Clip{{
+					Id:         "c1",
+					DurationNs: uint64(n) * 1e6,
+					Body:       &Clip_Control{Control: &ControlClip{Channel: "dimmer", Keyframes: keyframes}},
+				}},
+				RecordingRef: &TrackRecordingRef{SourceKey: "recording", Channel: "dimmer", Samples: samples},
+			}
+
+			// Compare the whole recording in each iteration.
+			for b.Loop() {
+				if comp := CompareTrackRecording(track); !comp.HasMaxDiff {
+					b.Fatal("the comparison found no difference")
+				}
+			}
+		})
 	}
 }

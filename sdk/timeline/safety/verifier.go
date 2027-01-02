@@ -14,6 +14,10 @@ import (
 // DefaultSampleStepNs is the default static verification sampling step (50 ms).
 const DefaultSampleStepNs uint64 = 50_000_000
 
+// maxGridSamples caps the uniform verification grid, which covers over nine
+// days at DefaultSampleStepNs.
+const maxGridSamples = 1 << 24
+
 // kinematicEpsilon avoids false positives from floating-point rounding at exact
 // boundary limits.
 const kinematicEpsilon = 1e-6
@@ -126,7 +130,7 @@ func (h HumanKeepOut) positionAt(timeNs uint64) (Vec3, bool) {
 	}
 
 	// Evaluate a dynamic MotionCurve3D trajectory when present.
-	if h.Trajectory.SizeVT() != 0 {
+	if len(h.Trajectory.GetKeyframes()) != 0 {
 		if timeNs < h.StartNs {
 			return Vec3{}, false
 		}
@@ -138,8 +142,8 @@ func (h HumanKeepOut) positionAt(timeNs uint64) (Vec3, bool) {
 		return pos, ok
 	}
 
-	// Fall back to a static 3D position.
-	if h.Position.SizeVT() != 0 {
+	// Fall back to a static 3D position, which may be the origin.
+	if h.Position != nil {
 		return Vec3FromProto(h.Position), true
 	}
 	return Vec3{}, false
@@ -189,17 +193,29 @@ func VerifyTimeline(tl *s4wave_timeline.Timeline, opts VerifyOptions) *Verificat
 	if len(tracks) == 0 {
 		return report
 	}
-	times := buildSampleTimestamps(tracks, opts.SampleStepNs)
+	times, err := buildSampleTimestamps(tracks, opts.SampleStepNs)
+	if err != nil {
+		report.Passed = false
+		report.Violations = append(report.Violations, Violation{
+			Kind:    ViolationKindInvalidBounds,
+			Message: err.Error(),
+		})
+		return report
+	}
 	report.SamplesChecked = len(times)
 
 	// Sweep all sample timestamps and retain the worst violation per entity.
 	worst := make(map[violationKey]Violation)
 	kinematics := make([]trackKinematicState, len(tracks))
+	sweeps := make([]*trackSweep, len(tracks))
+	for i, trk := range tracks {
+		sweeps[i] = newTrackSweep(trk)
+	}
 	active := make([]evaluatedTrackSample, 0, len(tracks))
 	for _, t := range times {
 		active = active[:0]
 		for i, trk := range tracks {
-			sample, ok := EvaluateTrack(trk, t)
+			sample, ok := sweeps[i].at(t)
 			if !ok {
 				kinematics[i].hasPrev = false
 				kinematics[i].hasPrevVel = false
@@ -276,7 +292,8 @@ func activeSpatialTracks(tl *s4wave_timeline.Timeline) []*s4wave_timeline.Track 
 
 // buildSampleTimestamps constructs the sorted, deduplicated union of uniform
 // grid samples, clip boundaries, and exact keyframe timestamps across tracks.
-func buildSampleTimestamps(tracks []*s4wave_timeline.Track, stepNs uint64) []uint64 {
+// It fails when the grid needs more than maxGridSamples samples.
+func buildSampleTimestamps(tracks []*s4wave_timeline.Track, stepNs uint64) ([]uint64, error) {
 	// Determine the sampling step and overall [minStart, maxEnd] span.
 	if stepNs == 0 {
 		stepNs = DefaultSampleStepNs
@@ -306,6 +323,12 @@ func buildSampleTimestamps(tracks []*s4wave_timeline.Track, stepNs uint64) []uin
 
 	// Add uniform grid samples across [minStart, maxEnd] to catch curve overshoot.
 	if minStart <= maxEnd {
+		if (maxEnd-minStart)/stepNs >= maxGridSamples {
+			return nil, errors.Errorf(
+				"timeline span %dns needs more than %d samples at step %dns",
+				maxEnd-minStart, maxGridSamples, stepNs,
+			)
+		}
 		for t := minStart; t <= maxEnd; {
 			times = append(times, t)
 			if maxEnd-t < stepNs {
@@ -317,17 +340,14 @@ func buildSampleTimestamps(tracks []*s4wave_timeline.Track, stepNs uint64) []uin
 
 	// Sort and deduplicate all timestamps.
 	slices.Sort(times)
-	return slices.Compact(times)
+	return slices.Compact(times), nil
 }
 
 // checkGeofence checks whether sample.Position lies inside the 3D keep-in AABB.
 func checkGeofence(worst map[violationKey]Violation, trackID string, timeNs uint64, sample PoseSample, bounds *s4wave_timeline.SafetyBounds) {
-	// Skip geofence check when no AABB is configured.
-	if bounds.SizeVT() == 0 {
-		return
-	}
+	// Skip the geofence check when a box corner is unset.
 	minP, maxP := bounds.GetMinPosition(), bounds.GetMaxPosition()
-	if minP.SizeVT() == 0 || maxP.SizeVT() == 0 {
+	if minP == nil || maxP == nil {
 		return
 	}
 

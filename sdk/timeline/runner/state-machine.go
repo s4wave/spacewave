@@ -352,20 +352,10 @@ func (r *TimelineRun) Simulate() error {
 // without transitioning state to ARMED, so RunService can arm external outputs
 // before exposing ARMED.
 func (r *TimelineRun) VerifyArm() error {
-	// Guard against latched ESTOP and states other than STOPPED.
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.estopLatched {
-		return ErrEStopLatched
-	}
-	if r.state != TimelineRunState_TIMELINE_RUN_STATE_STOPPED {
-		return errors.Wrapf(ErrInvalidTransition, "cannot arm from %s", r.state.String())
-	}
-
-	// Run static SafetyBounds verification and record the report without mutating state.
-	report := s4wave_timeline_safety.VerifyTimeline(r.timeline, r.safetyOpts)
-	r.lastReport = report
-	return report.Err()
+	opts := r.safetyOpts
+	r.mu.Unlock()
+	return r.verifyArm(opts)
 }
 
 // Arm statically verifies SafetyBounds on the Timeline and transitions
@@ -382,26 +372,64 @@ func (r *TimelineRun) Arm() error {
 // STOPPED -> ARMED only when zero geofence, separation, keep-out, or kinematic
 // violations are present.
 func (r *TimelineRun) ArmWithOptions(opts s4wave_timeline_safety.VerifyOptions) error {
-	// Guard against latched ESTOP and states other than STOPPED.
+	if err := r.verifyArm(opts); err != nil {
+		return err
+	}
+	return r.armVerified()
+}
+
+// verifyArm checks that the run can arm and verifies its Timeline with opts. The
+// verification samples the whole Timeline, so it runs outside r.mu.
+func (r *TimelineRun) verifyArm(opts s4wave_timeline_safety.VerifyOptions) error {
+	// Pin the Timeline, which is replaced but never changed in place.
+	r.mu.Lock()
+	err := r.checkArmLocked()
+	timeline := r.timeline
+	r.mu.Unlock()
+	if err != nil {
+		return err
+	}
+
+	// Verify it, then record the report and the Timeline that passed.
+	report := s4wave_timeline_safety.VerifyTimeline(timeline, opts)
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.lastReport = report
+	r.verifiedTimeline = nil
+	if report.Passed {
+		r.verifiedTimeline = timeline
+	}
+	return report.Err()
+}
+
+// armVerified transitions STOPPED -> ARMED when the current Timeline is the one
+// that verifyArm passed.
+func (r *TimelineRun) armVerified() error {
+	// Refuse a run that changed after its verification.
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.checkArmLocked(); err != nil {
+		return err
+	}
+	if r.verifiedTimeline != r.timeline {
+		return errors.Wrap(ErrInvalidTransition, "cannot arm a timeline changed after its safety verification")
+	}
+
+	// Reset playhead and enter ARMED.
+	r.resetPlayheadLocked()
+	r.state = TimelineRunState_TIMELINE_RUN_STATE_ARMED
+	return nil
+}
+
+// checkArmLocked refuses arming under a latched ESTOP and from any state other
+// than STOPPED. The caller holds r.mu.
+func (r *TimelineRun) checkArmLocked() error {
 	if r.estopLatched {
 		return ErrEStopLatched
 	}
 	if r.state != TimelineRunState_TIMELINE_RUN_STATE_STOPPED {
 		return errors.Wrapf(ErrInvalidTransition, "cannot arm from %s", r.state.String())
 	}
-
-	// Run static SafetyBounds verification before allowing STOPPED -> ARMED.
-	report := s4wave_timeline_safety.VerifyTimeline(r.timeline, opts)
-	r.lastReport = report
-	if err := report.Err(); err != nil {
-		return err
-	}
-
-	// Reset playhead and enter ARMED.
-	r.resetPlayheadLocked()
-	r.state = TimelineRunState_TIMELINE_RUN_STATE_ARMED
 	return nil
 }
 

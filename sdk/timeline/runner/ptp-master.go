@@ -3,8 +3,6 @@ package s4wave_timeline_runner
 import (
 	"context"
 	"net"
-
-	"github.com/pkg/errors"
 )
 
 // PTPMasterConfig configures an IEEE 1588v2 two-step PTP master clock.
@@ -83,8 +81,9 @@ func (m *PTPMaster) SendSync(
 	return seq, t1, nil
 }
 
-// HandleDelayReqOnce reads one Delay_Req packet from transport's event channel
-// and replies with a Delay_Resp carrying the master receive timestamp t4.
+// HandleDelayReqOnce reads one packet from transport's event channel and answers
+// a Delay_Req with a Delay_Resp carrying the master receive timestamp t4. It
+// drops a datagram that is not a PTP packet, since any host can send one.
 func (m *PTPMaster) HandleDelayReqOnce(
 	ctx context.Context,
 	transport PTPTransport,
@@ -98,7 +97,7 @@ func (m *PTPMaster) HandleDelayReqOnce(
 	}
 	req, err := DecodePTPPacket(buf[:n])
 	if err != nil {
-		return err
+		return nil
 	}
 	if req.Type != PTPMessageDelayReq || req.Domain != m.domain {
 		return nil
@@ -136,15 +135,11 @@ func (m *PTPMaster) ServeDelayRequests(
 	transport PTPTransport,
 	replyGeneralDst net.Addr,
 ) error {
-	// Process Delay_Req messages in a loop until cancellation or transport error.
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if err := m.HandleDelayReqOnce(ctx, transport, replyGeneralDst); err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				return err
-			}
 			return err
 		}
 	}

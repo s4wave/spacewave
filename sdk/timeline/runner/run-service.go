@@ -1175,7 +1175,7 @@ func (s *RunService) handleArmCommand(ctx context.Context, req *SendCommandReque
 	safeCtx := context.WithoutCancel(ctx)
 	s.advanceDeadlinesOp(safeCtx)
 
-	// Validate lease, readiness, target outputs, and SafetyBounds without exposing ARMED.
+	// Validate lease, readiness, and target outputs.
 	var refused string
 	var targets []string
 	var snap *RunSnapshot
@@ -1193,20 +1193,26 @@ func (s *RunService) handleArmCommand(ctx context.Context, req *SendCommandReque
 			return
 		}
 
-		// Resolve named arm targets and verify static SafetyBounds without mutating state.
+		// Resolve the named arm targets.
 		resolved, targetErr := s.resolveArmTargetsLocked(req.GetOutputIds())
 		if targetErr != nil {
 			refused = targetErr.Error()
 			snap = s.snapshotLocked(now)
 			return
 		}
-		if verifyErr := s.run.VerifyArm(); verifyErr != nil {
-			refused = verifyErr.Error()
-			snap = s.snapshotLocked(now)
-			return
-		}
 		targets = slices.Clone(resolved)
 	})
+
+	// Verify static SafetyBounds outside s.bcast, so watchers keep reading while it
+	// samples the whole timeline. s.opMtx keeps the run unchanged meanwhile.
+	if refused == "" {
+		if verifyErr := s.run.VerifyArm(); verifyErr != nil {
+			refused = verifyErr.Error()
+			s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+				snap = s.snapshotLocked(s.now())
+			})
+		}
+	}
 	if refused != "" {
 		return &SendCommandResponse{
 			Accepted:      false,
@@ -1237,14 +1243,40 @@ func (s *RunService) handleArmCommand(ctx context.Context, req *SendCommandReque
 		armedSoFar = append(armedSoFar, id)
 	}
 
+	// Every named output armed cleanly; now transition STOPPED -> ARMED.
+	var cp *RunCheckpoint
+	if armErr == nil {
+		s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+			// Transition the verified timeline into ARMED and clear replay mode.
+			if armErr = s.run.armVerified(); armErr != nil {
+				return
+			}
+			s.replayMode = false
+			s.loopCount = 0
+
+			// Clear simulation hold state and reset the playhead at zero.
+			s.clearSimHoldLocked()
+			s.playheadBaseNs = 0
+			s.playheadRunning = false
+
+			// Commit safety verification flags, named armed targets, and checkpoint.
+			s.boundsLoaded = true
+			s.safetyVerified = true
+			s.armedOutputIDs = slices.Clone(targets)
+			cp = s.checkpointLocked(s.now())
+		})
+	}
+
 	// Roll back already-armed outputs using an uncancellable context on failure.
 	if armErr != nil {
 		outcomes := make([]outputStopOutcome, 0, len(armedSoFar)+1)
-		outcomes = append(outcomes, outputStopOutcome{
-			outputID:  failedID,
-			confirmed: false,
-			detail:    "Arm failed: " + armErr.Error(),
-		})
+		if failedID != "" {
+			outcomes = append(outcomes, outputStopOutcome{
+				outputID:  failedID,
+				confirmed: false,
+				detail:    "Arm failed: " + armErr.Error(),
+			})
+		}
 		for _, id := range armedSoFar {
 			handler := s.outputHandlers[id]
 			res, stopErr := handler.StopOutput(safeCtx, OutputCommand{
@@ -1288,26 +1320,7 @@ func (s *RunService) handleArmCommand(ctx context.Context, req *SendCommandReque
 		}, nil
 	}
 
-	// Every named output armed cleanly; now transition STOPPED -> ARMED and checkpoint.
-	var cp *RunCheckpoint
-	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		// Transition the state machine into ARMED and clear replay mode.
-		now := s.now()
-		_ = s.run.Arm()
-		s.replayMode = false
-		s.loopCount = 0
-
-		// Clear simulation hold state and reset the playhead at zero.
-		s.clearSimHoldLocked()
-		s.playheadBaseNs = 0
-		s.playheadRunning = false
-
-		// Commit safety verification flags, named armed targets, and checkpoint.
-		s.boundsLoaded = true
-		s.safetyVerified = true
-		s.armedOutputIDs = slices.Clone(targets)
-		cp = s.checkpointLocked(now)
-	})
+	// Persist the armed checkpoint, then broadcast it.
 	s.saveCheckpointOp(safeCtx, cp)
 	s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		s.revision++

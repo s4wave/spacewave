@@ -55,6 +55,13 @@ type FlightController interface {
 	Telemetry() TelemetryState
 }
 
+// observedPoseSink is a FlightController whose link carries no telemetry, so the
+// Follower gives it the localization poses that Telemetry reports.
+type observedPoseSink interface {
+	// UpdateObservedPose records a pose observed by external localization.
+	UpdateObservedPose(pos s4wave_timeline_safety.Vec3, yawRad float64, speedMps float64, floorAltM float64)
+}
+
 // DriverFactory constructs a FlightController for a specific DriverKind.
 // Future backends (such as ROS 2) register their own DriverFactory without
 // modifying Follower or SafetyInterlock.

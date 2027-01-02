@@ -2,9 +2,11 @@ package s4wave_timeline_dronesim
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 	"io"
 	"math"
+	"net/url"
 	"path/filepath"
 	"time"
 
@@ -376,10 +378,12 @@ func buildSimDrone(
 		}
 	}
 
-	// Construct the device-local SafetyInterlock with optional local disk persistence.
+	// Construct the device-local SafetyInterlock with optional local disk
+	// persistence. The drone ID is an authored track ID, so escape it to one name
+	// inside the directory.
 	persistPath := ""
 	if cfg.BoundsPersistDir != "" {
-		persistPath = filepath.Join(cfg.BoundsPersistDir, droneID+".bounds.pb")
+		persistPath = filepath.Join(cfg.BoundsPersistDir, url.PathEscape(droneID)+".bounds.pb")
 	}
 	interlock, err := s4wave_timeline_safety.NewSafetyInterlock(s4wave_timeline_safety.InterlockConfig{
 		AgentID:          droneID,
@@ -437,13 +441,15 @@ func (s *Swarm) ApplyClockSample(sample s4wave_timeline_runner.ClockSyncSample) 
 		return nil
 	}
 
-	// Apply ARMED, RUNNING, SIMULATING, HOLDING, or STOPPED state to every drone.
+	// Apply ARMED, RUNNING, SIMULATING, HOLDING, or STOPPED state to every drone,
+	// so a drone that refuses the sample does not starve the others' watchdogs.
+	var errs []error
 	for _, d := range s.drones {
 		if err := s.applySampleToDrone(d, sample); err != nil {
-			return err
+			errs = append(errs, errors.Wrapf(err, "drone %s", d.ID))
 		}
 	}
-	return nil
+	return stderrors.Join(errs...)
 }
 
 // applySampleToDrone forwards one clock sample to a single drone's interlock.
@@ -643,14 +649,16 @@ func (s *Swarm) LoadCurveCaches() (int, error) {
 // ApplyClockBroadcast delivers one compact clock-only broadcast frame to every
 // drone in the swarm so each drone evaluates its onboard curve cache locally.
 func (s *Swarm) ApplyClockBroadcast(frame ClockBroadcastFrame) error {
-	// Update the swarm's last known timeline playhead and propagate the frame.
+	// Update the swarm's last known timeline playhead and propagate the frame to
+	// every drone, including those after one that refuses it.
 	s.lastTimelineNs.Store(frame.TimelineNs)
+	var errs []error
 	for _, d := range s.drones {
 		if err := d.ApplyClockBroadcast(frame); err != nil {
-			return err
+			errs = append(errs, errors.Wrapf(err, "drone %s", d.ID))
 		}
 	}
-	return nil
+	return stderrors.Join(errs...)
 }
 
 // MinPairwiseSeparation computes the minimum Euclidean distance in meters

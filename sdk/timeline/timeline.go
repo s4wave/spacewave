@@ -272,6 +272,9 @@ func (s *Segment) Validate() error {
 	if s.GetDurationNs() == 0 {
 		return errors.Errorf("segment %q: duration must be positive", s.GetId())
 	}
+	if err := validateSpan(s.GetStartNs(), s.GetDurationNs()); err != nil {
+		return errors.Wrapf(err, "segment %q", s.GetId())
+	}
 
 	// Require a known non-zero gate mode.
 	if _, ok := SegmentGateMode_name[int32(s.GetGateMode())]; !ok || s.GetGateMode() == SegmentGateMode_SEGMENT_GATE_MODE_UNKNOWN {
@@ -362,6 +365,9 @@ func (c *Clip) ValidateForTrackKind(kind TrackKind) error {
 	}
 	if len(c.GetId()) == 0 {
 		return errors.New("clip id is empty")
+	}
+	if err := validateSpan(c.GetStartNs(), c.GetDurationNs()); err != nil {
+		return errors.Wrapf(err, "clip %q", c.GetId())
 	}
 
 	// Match the clip body variant against the enclosing track kind.
@@ -507,7 +513,7 @@ func (b *SafetyBounds) Validate() error {
 	if err := validateFiniteVec3(maxP); err != nil {
 		return errors.Wrap(err, "safety bounds max_position")
 	}
-	if minP.SizeVT() != 0 && maxP.SizeVT() != 0 {
+	if minP != nil && maxP != nil {
 		if minP.GetX() > maxP.GetX() || minP.GetY() > maxP.GetY() || minP.GetZ() > maxP.GetZ() {
 			return errors.New("safety bounds min_position exceeds max_position")
 		}
@@ -526,15 +532,13 @@ func (b *SafetyBounds) Validate() error {
 	return nil
 }
 
-// ContainsPosition reports whether pos lies inside the SafetyBounds AABB.
-// When neither min nor max position is configured, all finite positions pass.
+// ContainsPosition reports whether pos lies inside the SafetyBounds AABB. Any
+// position passes while the box lacks a corner. A corner at the origin is set:
+// it encodes to zero bytes, so only a nil corner is unset.
 func (b *SafetyBounds) ContainsPosition(pos *s4wave_scene.Vec3) bool {
-	// Allow any position when bounds or box corners are unset.
-	if b.SizeVT() == 0 {
-		return true
-	}
+	// Allow any position when a box corner is unset.
 	minP, maxP := b.GetMinPosition(), b.GetMaxPosition()
-	if minP.SizeVT() == 0 || maxP.SizeVT() == 0 {
+	if minP == nil || maxP == nil {
 		return true
 	}
 
@@ -556,6 +560,15 @@ func (m *BeatMarker) Validate() error {
 	}
 	if bpm := m.GetBpm(); math.IsNaN(bpm) || math.IsInf(bpm, 0) || bpm <= 0 {
 		return errors.Errorf("beat marker bpm %v must be finite and positive", bpm)
+	}
+	return nil
+}
+
+// validateSpan checks that a span ends within the signed nanosecond clock the
+// runner schedules on, so its end neither wraps nor lands before its start.
+func validateSpan(startNs, durationNs uint64) error {
+	if startNs > math.MaxInt64 || durationNs > math.MaxInt64-startNs {
+		return errors.Errorf("start %d plus duration %d exceeds the timeline clock", startNs, durationNs)
 	}
 	return nil
 }

@@ -223,6 +223,24 @@ func TestTimelineValidationRejectsInvalid(t *testing.T) {
 	assert.Assert(t, goodBounds.ContainsPosition(&s4wave_scene.Vec3{X: 0, Y: 1, Z: 0}))
 	assert.Assert(t, !goodBounds.ContainsPosition(&s4wave_scene.Vec3{X: 2, Y: 1, Z: 0}))
 
+	// Enforce a box with a corner at the origin, which encodes to no bytes.
+	originBounds := &SafetyBounds{
+		MinPosition: &s4wave_scene.Vec3{},
+		MaxPosition: &s4wave_scene.Vec3{X: 1, Y: 2, Z: 1},
+	}
+	assert.NilError(t, originBounds.Validate())
+	assert.Assert(t, !originBounds.ContainsPosition(&s4wave_scene.Vec3{X: -5, Y: 1, Z: 0}))
+	originBounds.MaxPosition = &s4wave_scene.Vec3{X: -1, Y: -2, Z: -1}
+	assert.Assert(t, originBounds.Validate() != nil)
+
+	// Reject a clip and a segment whose end passes the signed nanosecond clock.
+	for _, start := range []uint64{math.MaxInt64, math.MaxUint64} {
+		clip := &Clip{Id: "c1", StartNs: start, DurationNs: 2, Body: &Clip_Signal{Signal: &SignalClip{CueId: "cue/x"}}}
+		assert.ErrorContains(t, clip.ValidateForTrackKind(TrackKind_TRACK_KIND_SIGNAL), "timeline clock")
+		seg := &Segment{Id: "s1", Name: "s1", StartNs: start, DurationNs: 2, GateMode: SegmentGateMode_SEGMENT_GATE_MODE_AUTO}
+		assert.ErrorContains(t, seg.Validate(), "timeline clock")
+	}
+
 	// Reject beat markers with zero bar or non-positive BPM.
 	assert.Assert(t, (&BeatMarker{Bar: 0, Beat: 1, Bpm: 120}).Validate() != nil)
 	assert.Assert(t, (&BeatMarker{Bar: 1, Beat: 1, Bpm: 0}).Validate() != nil)

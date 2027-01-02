@@ -182,7 +182,8 @@ func (f *Follower) PoseTimeout() time.Duration {
 }
 
 // Arm arms the SafetyInterlock and FlightController. Refuses if ESTOP is
-// latched on the SafetyInterlock.
+// latched on the SafetyInterlock. When the FlightController fails to arm, the
+// interlock returns to idle, so the next active clock sample arms again.
 func (f *Follower) Arm(ctx context.Context) error {
 	// Gate arming on the device-local SafetyInterlock first.
 	if err := f.interlock.Arm(); err != nil {
@@ -192,7 +193,20 @@ func (f *Follower) Arm(ctx context.Context) error {
 		f.lastPoseNs.Store(f.nowFunc())
 	}
 	f.emergencySent.Store(false)
-	return f.fc.Arm(ctx)
+
+	// Arm the flight controller, leaving an ESTOP latched meanwhile in place.
+	if err := f.fc.Arm(ctx); err != nil {
+		_ = f.interlock.Disarm()
+		return err
+	}
+
+	// Land again when an ESTOP latched before the arm command reached the vehicle.
+	if f.interlock.EStopLatched() {
+		f.emergencySent.Store(false)
+		f.ensureEmergencyLand(ctx)
+		return s4wave_timeline_safety.ErrInterlockEStopLatched
+	}
+	return nil
 }
 
 // Disarm disarms the SafetyInterlock and FlightController when not latched.
@@ -263,10 +277,14 @@ func (f *Follower) HandleLocalizationPose(pose *s4wave_posetrack.Pose) bool {
 	orient := s4wave_timeline_safety.QuatFromProto(pose.GetTransform().GetOrientation())
 	speed := f.estimateObservedSpeed(pos, now)
 
-	// Store the fresh observation atomically and report telemetry to SafetyInterlock.
+	// Store the fresh observation atomically and report telemetry to
+	// SafetyInterlock and to a controller that has no telemetry of its own.
 	f.lastObs.Store(&obsPoseSample{pos: pos, orient: orient, observedNs: now})
 	f.lastPoseNs.Store(now)
 	f.interlock.UpdateTelemetry(pos, speed)
+	if sink, ok := f.fc.(observedPoseSink); ok {
+		sink.UpdateObservedPose(pos, YawFromQuat(orient), speed, f.interlock.SafeLandAltitudeM())
+	}
 	return true
 }
 
@@ -398,13 +416,19 @@ func (f *Follower) evaluatePoseWatchdog(ctx context.Context, nowNs int64) {
 	}
 }
 
-// ensureEmergencyLand invokes fc.EmergencyLand once per safe-land entry.
+// ensureEmergencyLand sends fc.EmergencyLand once per safe-land entry. After a
+// failed send the next control step sends it again.
 func (f *Follower) ensureEmergencyLand(ctx context.Context) {
+	// Claim the command for this safe-land entry.
 	if !f.emergencySent.CompareAndSwap(false, true) {
 		return
 	}
+
+	// Send it past a canceled caller, and release the claim when it fails.
 	landCtx := context.WithoutCancel(ctx)
-	_ = f.fc.EmergencyLand(landCtx, f.interlock.SafeLandAltitudeM(), f.interlock.SafeLandSpeedMps())
+	if err := f.fc.EmergencyLand(landCtx, f.interlock.SafeLandAltitudeM(), f.interlock.SafeLandSpeedMps()); err != nil {
+		f.emergencySent.Store(false)
+	}
 }
 
 // Run runs the full drone-follower loop: probing clockRW on track/clock,
@@ -455,10 +479,11 @@ func (f *Follower) runClockProbeLoop(ctx context.Context, rw io.ReadWriter, prob
 	defer f.clockConnected.Store(false)
 	var seq uint64
 	probeOnce := func() bool {
-		// Probe timeline-runner over track/clock and apply the resulting sample.
+		// Probe timeline-runner over track/clock and apply the resulting sample,
+		// unless the follower stopped while the probe waited.
 		seq++
 		sample, err := s4wave_timeline_runner.ProbeClockSync(rw, seq, f.nowFunc)
-		if err != nil {
+		if err != nil || ctx.Err() != nil {
 			return false
 		}
 		_ = f.ApplyClockSample(ctx, sample)

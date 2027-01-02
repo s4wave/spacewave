@@ -1,13 +1,14 @@
 package s4wave_timeline_safety
 
 import (
+	"sync"
 	"sync/atomic"
 	"time"
 )
 
-// SafetyInterlock enforces device-local safety bounds, lock-free atomic
-// setpoint handoff, sub-second watchdog safe-land fallback, and latched ESTOP
-// recovery.
+// SafetyInterlock enforces device-local safety bounds, atomic setpoint handoff,
+// sub-second watchdog safe-land fallback, and latched ESTOP recovery. Readers
+// take no lock.
 type SafetyInterlock struct {
 	agentID          string
 	watchdogTimeout  time.Duration
@@ -15,6 +16,11 @@ type SafetyInterlock struct {
 	safeLandSpeedMps float64
 	persistPath      string
 	nowFunc          func() int64
+
+	// transitionMtx orders the writers of mode, estopLatched and activeSetpoint,
+	// so a setpoint checked before an ESTOP cannot replace its safe-land
+	// setpoint, and clearing one ESTOP cannot drop another.
+	transitionMtx sync.Mutex
 
 	mode              atomic.Int32
 	estopLatched      atomic.Bool

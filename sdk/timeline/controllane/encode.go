@@ -73,18 +73,27 @@ func EncodeMIDI(lane *s4wave_timeline.MidiLane, value float64) []byte {
 }
 
 // EncodeOSC encodes value as an OSC 1.0 message to the lane's address with
-// one float32 or int32 argument.
+// one float32 or int32 argument. A value outside the int32 range takes the
+// nearest int32, and NaN takes zero.
 func EncodeOSC(lane *s4wave_timeline.OscLane, value float64) []byte {
 	// Encode the address and type tag as null-padded OSC strings.
 	b := appendOSCString(nil, lane.GetAddress())
 	if lane.GetArgType() == s4wave_timeline.OscArgType_OSC_ARG_TYPE_INT32 {
 		b = appendOSCString(b, ",i")
-		return binary.BigEndian.AppendUint32(b, uint32(int32(math.Round(value)))) //nolint:gosec // OSC int32 is two's complement.
+		return binary.BigEndian.AppendUint32(b, uint32(oscInt32(value))) //nolint:gosec // OSC int32 is two's complement.
 	}
 
 	// Encode the default float32 argument.
 	b = appendOSCString(b, ",f")
 	return binary.BigEndian.AppendUint32(b, math.Float32bits(float32(value)))
+}
+
+// oscInt32 rounds value to the nearest int32, and NaN to zero.
+func oscInt32(value float64) int32 {
+	if math.IsNaN(value) {
+		return 0
+	}
+	return int32(min(max(math.Round(value), math.MinInt32), math.MaxInt32))
 }
 
 // DecodeOSC decodes an OSC 1.0 message with one float32 or int32 argument

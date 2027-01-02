@@ -2,6 +2,7 @@ package s4wave_timeline_controllane
 
 import (
 	"bytes"
+	"math"
 	"testing"
 
 	s4wave_timeline "github.com/s4wave/spacewave/sdk/timeline"
@@ -76,6 +77,14 @@ func TestEncodeOSC(t *testing.T) {
 	assert.Equal(t, v, -3.0)
 	_, _, err = DecodeOSC(msg[:len(msg)-1])
 	assert.Assert(t, err != nil)
+
+	// Clamp an int value that no int32 holds, which an OSC lane may author.
+	for value, want := range map[float64]float64{3e9: math.MaxInt32, -3e9: math.MinInt32} {
+		msg = EncodeOSC(&s4wave_timeline.OscLane{Address: "/scene", ArgType: s4wave_timeline.OscArgType_OSC_ARG_TYPE_INT32}, value)
+		_, v, err = DecodeOSC(msg)
+		assert.NilError(t, err)
+		assert.Equal(t, v, want)
+	}
 }
 
 // TestPlayerEmitsLaneFrames evaluates DMX, MIDI, and OSC lanes on a Timeline

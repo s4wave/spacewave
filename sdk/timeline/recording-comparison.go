@@ -102,14 +102,18 @@ func CompareTrackRecording(track *Track) *RecordingComparison {
 // returning the first sample matching channel (or the first sample when channel
 // is empty). Negative offsets return false.
 func evaluateControlSampleAt(track *Track, timelineNs int64, channel string) (float64, bool) {
-	// Reject negative aligned offsets before converting to uint64.
-	if timelineNs < 0 {
+	// Reject negative aligned offsets and tracks that evaluate no control clip.
+	if timelineNs < 0 || track.GetMuted() || track.GetKind() != TrackKind_TRACK_KIND_CONTROL {
 		return 0, false
 	}
-	samples := EvaluateControlTrack(track, uint64(timelineNs))
-	for _, s := range samples {
-		if channel == "" || s.Channel == channel {
-			return s.Value, true
+
+	// Return the first clip on the channel that covers the offset.
+	for _, clip := range track.GetClips() {
+		if channel != "" && clip.GetControl().GetChannel() != channel {
+			continue
+		}
+		if val, ok := evaluateControlClipAt(clip, uint64(timelineNs)); ok {
+			return val, true
 		}
 	}
 	return 0, false

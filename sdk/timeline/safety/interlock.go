@@ -89,7 +89,7 @@ type Setpoint struct {
 // NewSafetyInterlock constructs a device-local SafetyInterlock initialized in
 // InterlockModeIdle with locally persisted SafetyBounds.
 func NewSafetyInterlock(cfg InterlockConfig) (*SafetyInterlock, error) {
-	// Resolve defaults for clock, safe-land speed, and watchdog timeout.
+	// Resolve defaults for clock and safe-land speed.
 	nowFn := cfg.NowFunc
 	if nowFn == nil {
 		nowFn = func() int64 { return time.Now().UnixNano() }
@@ -98,7 +98,6 @@ func NewSafetyInterlock(cfg InterlockConfig) (*SafetyInterlock, error) {
 	if landSpeed <= 0 {
 		landSpeed = DefaultSafeLandSpeedMps
 	}
-	timeout := resolveWatchdogTimeout(cfg.WatchdogTimeout, cfg.Bounds)
 
 	// Load persisted bounds from disk when PersistPath exists and Bounds is unset.
 	bounds := cfg.Bounds
@@ -116,11 +115,13 @@ func NewSafetyInterlock(cfg InterlockConfig) (*SafetyInterlock, error) {
 		}
 	}
 
-	// Determine target safe-land floor altitude from config or geofence minimum Y.
+	// Resolve the watchdog timeout and the safe-land floor altitude from config or
+	// the bounds in effect.
+	timeout := resolveWatchdogTimeout(cfg.WatchdogTimeout, bounds)
 	landAlt := 0.0
 	if cfg.SafeLandAltitudeM != nil {
 		landAlt = *cfg.SafeLandAltitudeM
-	} else if bounds.SizeVT() != 0 && bounds.GetMinPosition().SizeVT() != 0 {
+	} else {
 		landAlt = bounds.GetMinPosition().GetY()
 	}
 
@@ -215,12 +216,14 @@ func (si *SafetyInterlock) ActiveSetpoint() *Setpoint {
 // watchdog heartbeat. Refuses if ESTOP is latched.
 func (si *SafetyInterlock) Arm() error {
 	// Refuse arming while ESTOP is latched.
+	now := si.nowFunc()
+	si.transitionMtx.Lock()
+	defer si.transitionMtx.Unlock()
 	if si.estopLatched.Load() {
 		return ErrInterlockEStopLatched
 	}
 
-	// Transition IDLE -> ACTIVE via atomic CAS and prime the heartbeat clock.
-	now := si.nowFunc()
+	// Prime the heartbeat clock, then transition IDLE -> ACTIVE.
 	si.lastHeartbeatNs.Store(now)
 	if si.mode.CompareAndSwap(int32(InterlockModeIdle), int32(InterlockModeActive)) {
 		return nil
@@ -233,9 +236,14 @@ func (si *SafetyInterlock) Arm() error {
 
 // Disarm transitions InterlockModeActive -> InterlockModeIdle when not latched.
 func (si *SafetyInterlock) Disarm() error {
+	// Keep the safe-land descent while ESTOP is latched.
+	si.transitionMtx.Lock()
+	defer si.transitionMtx.Unlock()
 	if si.estopLatched.Load() {
 		return ErrInterlockEStopLatched
 	}
+
+	// Return an active interlock to idle.
 	si.mode.CompareAndSwap(int32(InterlockModeActive), int32(InterlockModeIdle))
 	return nil
 }
@@ -266,10 +274,13 @@ func (si *SafetyInterlock) SetSafeToClear(safe bool) {
 }
 
 // SubmitSetpoint validates sp against the locally persisted SafetyBounds and
-// publishes it lock-free via atomic.Pointer. Returns an error if ESTOP is
-// latched, the interlock is idle, or sp violates local bounds.
+// publishes it via atomic.Pointer. Returns an error if ESTOP is latched, the
+// interlock is idle, or sp violates local bounds.
 func (si *SafetyInterlock) SubmitSetpoint(sp Setpoint) error {
 	// Reject setpoints when ESTOP is latched or not active.
+	now := si.nowFunc()
+	si.transitionMtx.Lock()
+	defer si.transitionMtx.Unlock()
 	if si.estopLatched.Load() {
 		return ErrInterlockEStopLatched
 	}
@@ -278,8 +289,7 @@ func (si *SafetyInterlock) SubmitSetpoint(sp Setpoint) error {
 	}
 
 	// Validate position and kinematics against the locally persisted bounds.
-	now := si.nowFunc()
-	if err := si.validateSetpointLockedFree(sp, now); err != nil {
+	if err := si.validateSetpoint(sp, now); err != nil {
 		return err
 	}
 
@@ -295,25 +305,35 @@ func (si *SafetyInterlock) SubmitSetpoint(sp Setpoint) error {
 }
 
 // EStop latches ESTOP immediately and enters local safe-land, publishing a
-// vertical safe-land setpoint lock-free.
+// vertical safe-land setpoint.
 func (si *SafetyInterlock) EStop(reason string) {
+	// Name the stop when the caller gives no reason.
 	if reason == "" {
 		reason = "explicit E-Stop"
 	}
-	si.triggerSafeLand(reason, si.nowFunc())
+
+	// Latch ESTOP and publish the safe-land setpoint.
+	now := si.nowFunc()
+	si.transitionMtx.Lock()
+	defer si.transitionMtx.Unlock()
+	si.triggerSafeLandLocked(reason, now)
 }
 
 // EvaluateWatchdog checks whether the heartbeat has exceeded WatchdogTimeout
 // at nowNs (or si.nowFunc() when nowNs == 0). If timed out while active, it
-// latches ESTOP and enters local safe-land lock-free, returning true.
+// latches ESTOP and enters local safe-land, returning true.
 func (si *SafetyInterlock) EvaluateWatchdog(nowNs int64) bool {
 	// Only enforce the watchdog while actively tracking setpoints.
-	if si.Mode() != InterlockModeActive {
-		return false
-	}
 	if nowNs == 0 {
 		nowNs = si.nowFunc()
 	}
+	si.transitionMtx.Lock()
+	defer si.transitionMtx.Unlock()
+	if si.Mode() != InterlockModeActive {
+		return false
+	}
+
+	// Measure the time since the last heartbeat.
 	last := si.lastHeartbeatNs.Load()
 	if last == 0 {
 		return false
@@ -324,7 +344,7 @@ func (si *SafetyInterlock) EvaluateWatchdog(nowNs int64) bool {
 	}
 
 	// Watchdog expired: latch ESTOP and transition immediately into safe-land.
-	si.triggerSafeLand("watchdog timeout: timeline-runner disconnected", nowNs)
+	si.triggerSafeLandLocked("watchdog timeout: timeline-runner disconnected", nowNs)
 	return true
 }
 
@@ -355,6 +375,8 @@ func (si *SafetyInterlock) RunWatchdog(ctx context.Context, checkInterval time.D
 // only when the agent is currently safe (landed and stationary).
 func (si *SafetyInterlock) ClearEStop() error {
 	// Require ESTOP to be latched and the agent to be in a safe condition.
+	si.transitionMtx.Lock()
+	defer si.transitionMtx.Unlock()
 	if !si.estopLatched.Load() {
 		return nil
 	}
@@ -399,9 +421,10 @@ func (si *SafetyInterlock) Snapshot() InterlockSnapshot {
 	}
 }
 
-// triggerSafeLand latches ESTOP, records the reason and timestamp, switches to
-// InterlockModeSafeLand, and atomically publishes a vertical safe-land setpoint.
-func (si *SafetyInterlock) triggerSafeLand(reason string, nowNs int64) {
+// triggerSafeLandLocked latches ESTOP, records the reason and timestamp, switches
+// to InterlockModeSafeLand, and publishes a vertical safe-land setpoint. The
+// caller holds transitionMtx.
+func (si *SafetyInterlock) triggerSafeLandLocked(reason string, nowNs int64) {
 	// Latch ESTOP and preserve the initial triggering reason.
 	si.estopLatched.Store(true)
 	r := reason
@@ -424,9 +447,20 @@ func (si *SafetyInterlock) triggerSafeLand(reason string, nowNs int64) {
 	si.activeSetpoint.Store(&landSP)
 }
 
-// validateSetpointLockedFree enforces the locally persisted geofence, human
-// keep-out zones, and linear speed cap against sp without acquiring any mutex.
-func (si *SafetyInterlock) validateSetpointLockedFree(sp Setpoint, nowNs int64) error {
+// validateSetpoint enforces a finite position and the locally persisted
+// geofence, human keep-out zones, and linear speed cap against sp.
+func (si *SafetyInterlock) validateSetpoint(sp Setpoint, nowNs int64) error {
+	// Reject a position that no distance or speed check can compare.
+	for _, v := range []float64{sp.Position.X, sp.Position.Y, sp.Position.Z} {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return errors.Wrapf(
+				ErrInterlockSetpointRejected,
+				"agent %q position (%v, %v, %v) is not finite",
+				si.agentID, sp.Position.X, sp.Position.Y, sp.Position.Z,
+			)
+		}
+	}
+
 	// Load the immutable local bounds snapshot.
 	lb := si.bounds.Load()
 	if lb == nil {
