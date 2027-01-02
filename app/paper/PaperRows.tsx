@@ -6,7 +6,7 @@ import { StatusChip } from '@s4wave/web/ui/table/Table.js'
 import type { PaperChip } from './paper-path.js'
 
 /** PaperRow is a document or a Device with its state. */
-export interface PaperRow {
+interface PaperRow {
   key: string
   title: string
   note?: string

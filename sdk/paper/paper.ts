@@ -19,7 +19,6 @@ import {
 import type { WatchPrinterResponse, WatchScannerResponse } from './paper.pb.js'
 
 export {
-  ConnectionTypeID,
   CreatePrinterOpTypeID,
   CreateScannerOpTypeID,
   PrinterTypeID,

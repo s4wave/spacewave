@@ -20,7 +20,7 @@ export type PrintJobsAction =
   | { type: 'fail'; id: number; message: string }
 
 /** isJobOver reports whether a job's state is its last. */
-export function isJobOver(state: JobState): boolean {
+function isJobOver(state: JobState): boolean {
   return (
     state === JobState.COMPLETED ||
     state === JobState.CANCELED ||

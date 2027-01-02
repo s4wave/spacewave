@@ -1,7 +1,7 @@
 import type { ScannedPage } from '@s4wave/sdk/paper/paper.js'
 
 /** ScanPage is a scanned page with the address of its picture. */
-export interface ScanPage extends ScannedPage {
+interface ScanPage extends ScannedPage {
   id: number
   url: string
 }
