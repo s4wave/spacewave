@@ -255,11 +255,20 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
 
+      # The Resource tests run Python clients and servers through uv.
+      - name: Install uv
+        if: ${{ matrix.name == 'test-go' }}
+        run: pipx install uv==0.12.3
+
       - uses: ./.github/actions/setup-bwrap
         if: ${{ matrix.name == 'test-go' }}
 
       - name: Install Bun dependencies
         run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Install Python environment
+        if: ${{ matrix.name == 'test-go' }}
+        run: uv sync --frozen --all-groups
 
       - name: Cache aptre tools
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
