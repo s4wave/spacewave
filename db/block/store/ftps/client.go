@@ -167,9 +167,9 @@ func (c *Client) Close() {
 }
 
 // PutObject writes the object under a temporary name in its directory and
-// renames it into place, so a reader never sees it partly written. Replacing
-// an existing object deletes it first where the server refuses to rename over
-// it, which leaves a moment without the object.
+// renames it into place, so a reader never sees it partly written. Where the
+// server refuses to rename over an existing object, replace swaps the two, which
+// leaves a moment without the object.
 func (c *Client) PutObject(ctx context.Context, bucket, key string, data []byte, _ string) error {
 	// Name the temporary file beside the object.
 	name := path.Join(bucket, key)
@@ -195,8 +195,7 @@ func (c *Client) PutObject(ctx context.Context, bucket, key string, data []byte,
 		// rename over.
 		err = conn.Rename(tmp, name)
 		if isReply(err) {
-			_ = conn.Delete(name)
-			err = conn.Rename(tmp, name)
+			err = replace(conn, tmp, name, tmp+".old")
 		}
 		if err != nil {
 			_ = conn.Delete(tmp)
@@ -208,6 +207,24 @@ func (c *Client) PutObject(ctx context.Context, bucket, key string, data []byte,
 		c.setSize(name, int64(len(data)))
 	}
 	return err
+}
+
+// replace renames tmp to name on a server that refuses to rename over the object
+// there. The object waits under old meanwhile and returns when the rename fails,
+// so a failed write never costs the object it was to replace.
+func replace(conn *ftp.ServerConn, tmp, name, old string) error {
+	// Move the object aside. The server refuses when there is none.
+	if err := conn.Rename(name, old); err != nil && !isReply(err) {
+		return err
+	}
+
+	// Rename the new object into place, or put the old one back.
+	if err := conn.Rename(tmp, name); err != nil {
+		_ = conn.Rename(old, name)
+		return err
+	}
+	_ = conn.Delete(old)
+	return nil
 }
 
 // GetObject reads the whole object. Packfile readers read whole objects only
@@ -284,32 +301,63 @@ func (c *Client) GetObjectRange(ctx context.Context, bucket, key string, off int
 	return out, err
 }
 
+// listedObject is one object a listing found.
+type listedObject struct {
+	key  string
+	size int64
+}
+
 // ListObjects calls fn with the key and size of every object whose key starts
 // with prefix, walking the directories depth first in name order. Temporary
 // files of unfinished writes are skipped. A missing directory lists nothing.
+//
+// fn runs once the whole listing succeeded, without a connection, so fn sees no
+// object twice when the walk starts over on a fresh connection, and an error of
+// fn ends the listing rather than the connection.
 func (c *Client) ListObjects(ctx context.Context, bucket, prefix string, fn func(key string, size int64) error) error {
-	// Remember the sizes for the range reads.
-	inner := fn
-	fn = func(key string, size int64) error {
-		c.setSize(path.Join(bucket, key), size)
-		return inner(key, size)
-	}
+	// Walk the directories on one connection.
 	dir, _ := path.Split(prefix)
-	return c.do(ctx, func(conn *ftp.ServerConn, _ *slot) error {
-		return walk(conn, bucket, dir, prefix, fn)
+	var objects []listedObject
+	err := c.do(ctx, func(conn *ftp.ServerConn, _ *slot) error {
+		var err error
+		objects, err = walk(conn, bucket, dir, prefix, nil)
+		return err
 	})
-}
-
-// walk lists the directory dir of bucket, calling fn for the files whose keys
-// start with prefix and descending into the directories that may hold some.
-func walk(conn *ftp.ServerConn, bucket, dir, prefix string, fn func(key string, size int64) error) error {
-	// List the directory in name order.
-	entries, err := conn.List(path.Join(bucket, dir))
-	if isReply(err) {
-		return nil
-	}
 	if err != nil {
 		return err
+	}
+
+	// Remember the sizes for the range reads, and report the objects.
+	for _, o := range objects {
+		c.setSize(path.Join(bucket, o.key), o.size)
+		if err := fn(o.key, o.size); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// walk lists the directory dir of bucket, appending the files whose keys start
+// with prefix to out and descending into the directories that may hold some.
+//
+// Invariant: a listing the server refused never reads as an empty directory,
+// since a pack store drops every pack a listing lacks. Only a directory its
+// parent does not name lists nothing.
+func walk(conn *ftp.ServerConn, bucket, dir, prefix string, out []listedObject) ([]listedObject, error) {
+	// List the directory in name order.
+	name := path.Join(bucket, dir)
+	entries, err := conn.List(name)
+	if isReply(err) {
+		gone, merr := missing(conn, name)
+		if merr != nil {
+			return nil, merr
+		}
+		if gone {
+			return out, nil
+		}
+	}
+	if err != nil {
+		return nil, errors.Wrap(err, "list "+name)
 	}
 	slices.SortFunc(entries, func(a, b *ftp.Entry) int { return strings.Compare(a.Name, b.Name) })
 
@@ -323,20 +371,42 @@ func walk(conn *ftp.ServerConn, bucket, dir, prefix string, fn func(key string, 
 		switch entry.Type {
 		case ftp.EntryTypeFile:
 			if strings.HasPrefix(key, prefix) {
-				if err := fn(key, int64(entry.Size)); err != nil { //nolint:gosec // sizes fit int64.
-					return err
-				}
+				out = append(out, listedObject{key: key, size: int64(entry.Size)}) //nolint:gosec // sizes fit int64.
 			}
 		case ftp.EntryTypeFolder:
 			sub := key + "/"
 			if strings.HasPrefix(sub, prefix) || strings.HasPrefix(prefix, sub) {
-				if err := walk(conn, bucket, sub, prefix, fn); err != nil {
-					return err
+				if out, err = walk(conn, bucket, sub, prefix, out); err != nil {
+					return nil, err
 				}
 			}
 		}
 	}
-	return nil
+	return out, nil
+}
+
+// missing reports whether the directory dir does not exist, for a dir the server
+// refused to list. Servers answer a missing directory, a denied one and a failed
+// read with the same codes, so it asks the nearest directory above that lists.
+func missing(conn *ftp.ServerConn, dir string) (bool, error) {
+	// The login directory and the root always exist.
+	parent, name := path.Dir(dir), path.Base(dir)
+	if parent == dir || dir == "" {
+		return false, nil
+	}
+	if parent == "." {
+		parent = ""
+	}
+
+	// Look for the directory in its parent, or for the parent above.
+	entries, err := conn.List(parent)
+	if isReply(err) {
+		return missing(conn, parent)
+	}
+	if err != nil {
+		return false, err
+	}
+	return !slices.ContainsFunc(entries, func(e *ftp.Entry) bool { return path.Base(e.Name) == name }), nil
 }
 
 // DeleteObject removes the object. A missing object counts as deleted.

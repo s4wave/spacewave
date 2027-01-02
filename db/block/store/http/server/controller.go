@@ -33,8 +33,9 @@ func NewController(b bus.Bus, conf *Config) *Controller {
 			controllerDescrip,
 		),
 		func(ctx context.Context, released func()) (http.Handler, func(), error) {
-			// Lookup the block store.
-			blockStore, _, blockStoreRef, err := block_store.ExLookupFirstBlockStore(ctx, b, conf.GetBlockStoreId(), false, nil)
+			// Look up the block store, building the handler again once the store
+			// is removed.
+			blockStore, _, blockStoreRef, err := block_store.ExLookupFirstBlockStore(ctx, b, conf.GetBlockStoreId(), false, released)
 			if err != nil {
 				return nil, nil, err
 			}

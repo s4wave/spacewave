@@ -114,7 +114,7 @@ func (c *Client) uploadMultipart(ctx context.Context, up *upload) error {
 		// Upload, noting whether a failure left its effect unknown.
 		f, err := c.sendMultipart(ctx, body, ctype)
 		if err != nil {
-			ambiguous = errors.As(err, new(*transportError))
+			ambiguous = effectUnknown(err)
 			return err
 		}
 		return c.finish(up, f)

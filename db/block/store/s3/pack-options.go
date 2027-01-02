@@ -57,8 +57,9 @@ type PackStoreOptions struct {
 	ReadCache RangeCache
 	// SoleWriter says no other writer adds packfiles under the prefix, so the
 	// store lists the bucket only for its first load, and not even then when
-	// the index's table holds a pack: the store's own writes keep its entries
-	// and index current. RefreshInterval is then unused.
+	// the index's table holds a pack and is not marked as missing some: the
+	// store's own writes keep its entries and index current. RefreshInterval
+	// is then unused.
 	SoleWriter bool
 	// IndexOnly makes the index the whole record of the store's packs: the
 	// store never lists the bucket, not at a start with an empty table nor

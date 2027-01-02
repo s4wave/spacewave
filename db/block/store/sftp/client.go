@@ -238,10 +238,9 @@ func (c *Client) PutObject(ctx context.Context, bucket, key string, data []byte,
 		// Rename it into place over any object there.
 		err = cn.sftp.PosixRename(tmp, name)
 		if err != nil && isReply(err) {
-			// The server lacks the extension: replace the object with a
-			// delete and a rename, which leaves a moment without it.
-			_ = cn.sftp.Remove(name)
-			err = cn.sftp.Rename(tmp, name)
+			// The server lacks the extension: swap the objects, which leaves a
+			// moment without one.
+			err = replace(cn.sftp, tmp, name, tmp+".old")
 		}
 		if err != nil {
 			_ = cn.sftp.Remove(tmp)
@@ -251,6 +250,24 @@ func (c *Client) PutObject(ctx context.Context, bucket, key string, data []byte,
 	})
 	c.forget(name)
 	return err
+}
+
+// replace renames tmp to name on a server that does not rename over the object
+// there. The object waits under old meanwhile and returns when the rename fails,
+// so a failed write never costs the object it was to replace.
+func replace(sc *sftp.Client, tmp, name, old string) error {
+	// Move the object aside. The server refuses when there is none.
+	if err := sc.Rename(name, old); err != nil && !isReply(err) {
+		return err
+	}
+
+	// Rename the new object into place, or put the old one back.
+	if err := sc.Rename(tmp, name); err != nil {
+		_ = sc.Rename(old, name)
+		return err
+	}
+	_ = sc.Remove(old)
+	return nil
 }
 
 // write creates the file and writes data to it.
@@ -313,32 +330,62 @@ func (c *Client) GetObjectRange(ctx context.Context, bucket, key string, off int
 		out = buf[:n]
 		return err
 	})
-	if len(out) == 0 {
-		out = nil
+
+	// The read may still run after an error, when ctx ended first, so out is
+	// the caller's only after a success.
+	if err != nil || len(out) == 0 {
+		return nil, err
 	}
-	return out, err
+	return out, nil
+}
+
+// listedObject is one object a listing found.
+type listedObject struct {
+	key  string
+	size int64
 }
 
 // ListObjects calls fn with the key and size of every object whose key starts
 // with prefix, walking the directories depth first in name order. Temporary
 // files of unfinished writes are skipped. A missing directory lists nothing.
+//
+// fn runs once the whole listing succeeded, without a lane, so fn sees no object
+// twice when the walk starts over on a fresh connection, never runs after
+// ListObjects returned, and ends the listing rather than the connection with an
+// error.
 func (c *Client) ListObjects(ctx context.Context, bucket, prefix string, fn func(key string, size int64) error) error {
+	// Walk the directories on one connection. The walk may still run after an
+	// error, when ctx ended first, so objects is read only after a success.
 	dir, _ := path.Split(prefix)
-	return c.do(ctx, func(cn *conn) error {
-		return walk(cn.sftp, bucket, dir, prefix, fn)
+	var objects []listedObject
+	err := c.do(ctx, func(cn *conn) error {
+		var err error
+		objects, err = walk(cn.sftp, bucket, dir, prefix, nil)
+		return err
 	})
+	if err != nil {
+		return err
+	}
+
+	// Report the objects.
+	for _, o := range objects {
+		if err := fn(o.key, o.size); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// walk lists the directory dir of bucket, calling fn for the files whose keys
-// start with prefix and descending into the directories that may hold some.
-func walk(sc *sftp.Client, bucket, dir, prefix string, fn func(key string, size int64) error) error {
+// walk lists the directory dir of bucket, appending the files whose keys start
+// with prefix to out and descending into the directories that may hold some.
+func walk(sc *sftp.Client, bucket, dir, prefix string, out []listedObject) ([]listedObject, error) {
 	// List the directory, in name order.
 	entries, err := sc.ReadDir(path.Join(bucket, dir))
 	if isNotExist(err) {
-		return nil
+		return out, nil
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	slices.SortFunc(entries, func(a, b os.FileInfo) int { return strings.Compare(a.Name(), b.Name()) })
 
@@ -352,20 +399,18 @@ func walk(sc *sftp.Client, bucket, dir, prefix string, fn func(key string, size 
 		switch {
 		case entry.Mode().IsRegular():
 			if strings.HasPrefix(key, prefix) {
-				if err := fn(key, entry.Size()); err != nil {
-					return err
-				}
+				out = append(out, listedObject{key: key, size: entry.Size()})
 			}
 		case entry.IsDir():
 			sub := key + "/"
 			if strings.HasPrefix(sub, prefix) || strings.HasPrefix(prefix, sub) {
-				if err := walk(sc, bucket, sub, prefix, fn); err != nil {
-					return err
+				if out, err = walk(sc, bucket, sub, prefix, out); err != nil {
+					return nil, err
 				}
 			}
 		}
 	}
-	return nil
+	return out, nil
 }
 
 // DeleteObject removes the object. A missing object counts as deleted.

@@ -147,3 +147,26 @@ func TestCacheFillsBlocksWithUnknownRefs(t *testing.T) {
 		t.Fatalf("stats = %+v", st)
 	}
 }
+
+// TestCacheKeepsHeldRefs checks that a block served from the cache names the
+// held refs it was filled with, so a copy of it keeps their targets live.
+func TestCacheKeepsHeldRefs(t *testing.T) {
+	// Fill the cache with a block that holds another.
+	data := []byte("holder")
+	ref, err := block.BuildBlockRef(data, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := block.BuildBlockRef([]byte("held"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := New(1 << 20)
+	c.Fill(t.Context(), ref, &block.StoredBlock{Data: data, HeldRefs: []*block.BlockRef{held}, RefsSource: block.RefsAsserted})
+
+	// Read it back.
+	stored := c.get(ref)
+	if stored == nil || len(stored.HeldRefs) != 1 || !stored.HeldRefs[0].EqualsRef(held) {
+		t.Fatalf("cached block = %+v; want its held ref", stored)
+	}
+}

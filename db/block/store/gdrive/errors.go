@@ -103,6 +103,14 @@ func classify(status int, reason, message string, upload bool) *apiError {
 	return e
 }
 
+// effectUnknown reports whether a call that failed with err may have taken
+// effect: no answer came back, or the server failed while serving it.
+func effectUnknown(err error) bool {
+	var te *transportError
+	var ae *apiError
+	return errors.As(err, &te) || (errors.As(err, &ae) && ae.status >= 500)
+}
+
 // retryable reports whether an operation that failed with err may succeed
 // when tried again.
 func retryable(err error) bool {

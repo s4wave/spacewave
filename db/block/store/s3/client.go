@@ -318,11 +318,17 @@ func (c *Client) ObjectVersions(ctx context.Context, bucket, key string) ([]stri
 				return nil, err
 			}
 		}
-		// Continue from the next page, if any.
+
+		// Continue from the next page, if any. A page without a marker would
+		// repeat the first page forever.
 		if xmlElementText(doc, "IsTruncated") != "true" {
 			return versions, nil
 		}
-		query.Set("key-marker", html.UnescapeString(xmlElementText(doc, "NextKeyMarker")))
+		marker := html.UnescapeString(xmlElementText(doc, "NextKeyMarker"))
+		if marker == "" {
+			return nil, errors.New("s3 list versions: truncated result without a next key marker")
+		}
+		query.Set("key-marker", marker)
 		query.Set("version-id-marker", html.UnescapeString(xmlElementText(doc, "NextVersionIdMarker")))
 	}
 }

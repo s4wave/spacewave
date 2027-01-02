@@ -1164,9 +1164,10 @@ func (s *PackStore) listEntries(ctx context.Context, listed uint64) error {
 func (s *PackStore) listEntriesLocked(ctx context.Context) error {
 	// Start from the index's pack table when it holds any pack, or always
 	// when index-only, and list in the background: the table holds the packs
-	// the last run knew. An index-only store lists only once after
-	// RequestPackListing marked its index, as part of this first load, so a
-	// lookup waits for the packs a restored index lacks rather than miss them.
+	// the last run knew. A table marked as missing packs, by
+	// RequestPackListing or by a first listing that stopped partway, is
+	// completed by a listing within this first load, so a lookup waits for
+	// the packs the table lacks rather than miss them.
 	first := !s.loaded.Load()
 	var restored bool
 	if s.index != nil && first {
@@ -1182,10 +1183,8 @@ func (s *PackStore) listEntriesLocked(ctx context.Context) error {
 				"unindexed": len(unindexed),
 				"elapsed":   time.Since(start).Round(time.Millisecond).String(),
 			}).Info("loaded the pack index table")
-			if s.indexOnly {
-				if restored, err = s.index.listRequested(ctx); err != nil {
-					return err
-				}
+			if restored, err = s.index.listRequested(ctx); err != nil {
+				return err
 			}
 			if !restored {
 				s.setLoaded()
@@ -1236,18 +1235,13 @@ func (s *PackStore) listEntriesLocked(ctx context.Context) error {
 	// Index the new entries the last listing holds.
 	var entries []*packfile.PackfileEntry
 	for id, entry := range read {
-		if !ids[id] {
-			continue
-		}
-		entries = append(entries, entry)
-		if s.index != nil {
-			if err := s.index.addListed(ctx, entry); err != nil {
-				return err
-			}
+		if ids[id] {
+			entries = append(entries, entry)
 		}
 	}
+	filling := first && !restored && len(entries) != 0
 	if s.index != nil {
-		if err := s.index.flush(ctx); err != nil {
+		if err := s.indexListed(ctx, entries, filling); err != nil {
 			return err
 		}
 	}
@@ -1265,12 +1259,14 @@ func (s *PackStore) listEntriesLocked(ctx context.Context) error {
 	}
 	s.updateEntries(entries, removed)
 
-	// Clear the listing request now that the listed packs are recorded.
-	if restored {
+	// Clear the listing mark now that the listed packs are recorded.
+	if s.index != nil && (restored || filling) {
 		if err := s.index.clearListRequest(ctx); err != nil {
 			return err
 		}
-		s.le.WithField("added", len(entries)).Info("listed the packs a restored pack index lacked")
+	}
+	if restored {
+		s.le.WithField("added", len(entries)).Info("listed the packs a marked pack index lacked")
 	}
 
 	// Mark the entries loaded, and full after the first listing of every
@@ -1280,6 +1276,46 @@ func (s *PackStore) listEntriesLocked(ctx context.Context) error {
 	}
 	s.setLoaded()
 	return nil
+}
+
+// indexListed records the packs of entries in the index, in small batches. With
+// filling set, entries are the first listing of an empty table, and the index
+// is marked before the first batch: a start that finds packs in the table does
+// not list, so a process stopped between batches would lose the rest of them.
+//
+// On an error it publishes the packs the index did record. The next listing
+// reads only the entries the index lacks, so nothing else would publish them.
+func (s *PackStore) indexListed(ctx context.Context, entries []*packfile.PackfileEntry, filling bool) error {
+	// Mark the table as missing packs until all of them are recorded.
+	if filling {
+		if err := s.index.markListing(ctx); err != nil {
+			return err
+		}
+	}
+
+	// Record the packs.
+	var err error
+	for _, entry := range entries {
+		if err = s.index.addListed(ctx, entry); err != nil {
+			break
+		}
+	}
+	if err == nil {
+		err = s.index.flush(ctx)
+	}
+	if err == nil {
+		return nil
+	}
+
+	// Publish the recorded packs beside the error.
+	var recorded []*packfile.PackfileEntry
+	for _, entry := range entries {
+		if _, ok := s.index.packNum(entry.GetId()); ok {
+			recorded = append(recorded, entry)
+		}
+	}
+	s.updateEntries(recorded, nil)
+	return err
 }
 
 // setLoaded marks the entries loaded and wakes the loads waiting for it.

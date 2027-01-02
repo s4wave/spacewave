@@ -47,6 +47,18 @@ type testServer struct {
 	// onDownload, when set, runs with the file name at the first read of each
 	// download, before it reads, so a test can hold or count downloads.
 	onDownload func(name string)
+	// onList, when set, runs with the name of each file or directory opened
+	// without a write, and its error fails the open.
+	onList func(name string) error
+	// onRename, when set, runs before each rename, and its error refuses it.
+	onRename func(from, to string) error
+}
+
+// setRefusals sets the open and rename hooks, or clears them with nil.
+func (s *testServer) setRefusals(onList func(name string) error, onRename func(from, to string) error) {
+	s.mtx.Lock()
+	defer s.mtx.Unlock()
+	s.onList, s.onRename = onList, onRename
 }
 
 // setHooks sets the greeting and download hooks, or clears them with nil.
@@ -198,8 +210,34 @@ type spendFs struct {
 	cc  ftpserver.ClientContext
 }
 
-// Open opens a file that ends the session on a partial read.
+// Rename renames a file unless onRename refuses it.
+func (f *spendFs) Rename(from, to string) error {
+	// Ask the test first.
+	f.srv.mtx.Lock()
+	onRename := f.srv.onRename
+	f.srv.mtx.Unlock()
+	if onRename != nil {
+		if err := onRename(from, to); err != nil {
+			return err
+		}
+	}
+	return f.Fs.Rename(from, to)
+}
+
+// Open opens a file that ends the session on a partial read, unless onList
+// refuses it.
 func (f *spendFs) Open(name string) (afero.File, error) {
+	// Ask the test first.
+	f.srv.mtx.Lock()
+	onList := f.srv.onList
+	f.srv.mtx.Unlock()
+	if onList != nil {
+		if err := onList(name); err != nil {
+			return nil, err
+		}
+	}
+
+	// Open the file and watch its reads.
 	file, err := f.Fs.Open(name)
 	if err != nil {
 		return nil, err

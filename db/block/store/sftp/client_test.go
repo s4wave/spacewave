@@ -34,6 +34,8 @@ type testServer struct {
 	// server refuses the subsystem past the limit, as a storage account
 	// does.
 	limit, sessions int
+	// handlers, when set, serves the files instead of the disk.
+	handlers *sftp.Handlers
 }
 
 func startTestServer(t *testing.T) *testServer {
@@ -76,6 +78,7 @@ func startTestServer(t *testing.T) *testServer {
 	return s
 }
 
+// serve runs the SFTP sessions of one connection.
 func (s *testServer) serve(nc net.Conn, conf *ssh.ServerConfig) {
 	_, chans, reqs, err := ssh.NewServerConn(nc, conf)
 	if err != nil {
@@ -94,11 +97,15 @@ func (s *testServer) serve(nc net.Conn, conf *ssh.ServerConfig) {
 				if ok {
 					go func() {
 						defer s.leave()
+						defer ch.Close()
+						if s.handlers != nil {
+							_ = sftp.NewRequestServer(ch, *s.handlers).Serve()
+							return
+						}
 						srv, err := sftp.NewServer(ch)
 						if err == nil {
 							_ = srv.Serve()
 						}
-						_ = ch.Close()
 					}()
 				}
 			}

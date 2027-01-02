@@ -279,6 +279,13 @@ func (s *PackStore) readRuns(ctx context.Context, extents []batchExtent, reads i
 			// Read and verify the run's blocks outside the lock.
 			blocks, err := s.readRun(egCtx, run)
 
+			// Drop a run the reads' end cancelled. Its error is not the
+			// bucket's, and fn would pass it on to other readers that wait
+			// for the same blocks.
+			if err != nil && egCtx.Err() != nil {
+				return context.Cause(egCtx)
+			}
+
 			// Pass on each block, or the run's error.
 			mtx.Lock()
 			defer mtx.Unlock()

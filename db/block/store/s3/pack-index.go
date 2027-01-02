@@ -434,10 +434,10 @@ func readNext(ctx context.Context, tx kvtx.Tx) (uint32, error) {
 // RequestPackListing marks the pack index in index, a view with the prefix a
 // PackStore uses, as possibly missing packs the bucket holds, such as a copy
 // restored from a backup taken before the last packs were written. The next
-// start of an index-only PackStore on it then lists the bucket once before it
-// serves a lookup, adding the packs its table lacks and removing none, and
-// clears the mark once those packs are recorded. A store that is not
-// index-only lists at each start anyway and ignores the mark.
+// start of a PackStore on it then lists the bucket once before it serves a
+// lookup, adding the packs its table lacks and removing none, and clears the
+// mark once those packs are recorded. A PackStore marks its own index the same
+// way while its first listing fills the table.
 func RequestPackListing(ctx context.Context, index kvtx.Store) error {
 	return writeListMark(ctx, index, true)
 }
@@ -452,6 +452,15 @@ func (x *packIndex) listRequested(ctx context.Context) (bool, error) {
 	defer tx.Discard()
 	_, ok, err := tx.Get(ctx, []byte(indexListKey))
 	return ok, err
+}
+
+// markListing sets the RequestPackListing mark before a first listing writes
+// its packs to an empty table.
+func (x *packIndex) markListing(ctx context.Context) error {
+	if x.readOnly {
+		return nil
+	}
+	return writeListMark(ctx, x.store, true)
 }
 
 // clearListRequest removes the RequestPackListing mark. Call it only once the
@@ -553,6 +562,12 @@ func (x *packIndex) addListed(ctx context.Context, entry *packfile.PackfileEntry
 	return x.flush(ctx)
 }
 
+// listedPack is a listed pack and the row that numbers it.
+type listedPack struct {
+	entry *packfile.PackfileEntry
+	row   packRow
+}
+
 // flush persists the buffered entries as unindexed packs.
 func (x *packIndex) flush(ctx context.Context) error {
 	// Take the buffer.
@@ -565,36 +580,26 @@ func (x *packIndex) flush(ctx context.Context) error {
 	}
 
 	// Number the packs the table does not hold yet.
-	type added struct {
-		entry *packfile.PackfileEntry
-		row   packRow
-	}
-	rows := make([]added, 0, len(buffered))
+	rows := make([]listedPack, 0, len(buffered))
 	x.mtx.Lock()
 	for _, entry := range buffered {
 		id := entry.GetId()
 		if _, ok := x.rows[id]; ok {
 			continue
 		}
-		rows = append(rows, added{entry: entry, row: x.nextRow(id, false)})
+		rows = append(rows, listedPack{entry: entry, row: x.nextRow(id, false)})
 	}
 	x.mtx.Unlock()
 
-	// Write their rows, unless the index is read-only.
+	// Write their rows, unless the index is read-only. A pack whose row was
+	// not written leaves the table, so the next listing reads it again.
 	if x.readOnly {
 		return nil
 	}
-	tx, err := x.store.NewTransaction(ctx, true)
-	if err != nil {
-		return err
-	}
-	defer tx.Discard()
-	for _, a := range rows {
-		if err := putPackRows(ctx, tx, a.entry, a.row); err != nil {
-			return err
+	if err := x.writeListed(ctx, rows); err != nil {
+		for _, a := range rows {
+			x.forgetRow(a.entry.GetId(), a.row)
 		}
-	}
-	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
 
@@ -606,6 +611,24 @@ func (x *packIndex) flush(ctx context.Context) error {
 	x.mtx.Unlock()
 	x.wake()
 	return nil
+}
+
+// writeListed writes the rows of listed packs in one transaction.
+func (x *packIndex) writeListed(ctx context.Context, packs []listedPack) error {
+	// Open the transaction.
+	tx, err := x.store.NewTransaction(ctx, true)
+	if err != nil {
+		return err
+	}
+	defer tx.Discard()
+
+	// Write and commit the rows.
+	for _, p := range packs {
+		if err := putPackRows(ctx, tx, p.entry, p.row); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 // putPackRows writes the e/ and p/ rows of a pack.

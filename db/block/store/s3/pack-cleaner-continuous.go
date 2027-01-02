@@ -456,7 +456,9 @@ func (s *PackStore) retireSmallPacks(ctx context.Context, now time.Time) error {
 // elapsed remain waiting. Packs whose dwell elapsed are rechecked against live
 // (never l/); fully dead packs are quarantined without copying, and live packs
 // are copied into coalesced graph-ordered output packs, registered, and then
-// quarantined. Returns true when any retiring pack is still waiting on dwell.
+// quarantined. A pack with a live block that cannot be read stays registered
+// and is not tried again, so it stops no other pack's reclaim. Returns true
+// when any retiring pack is still waiting on dwell.
 func (s *PackStore) processRetiring(ctx context.Context, live liveFunc, now time.Time) (bool, error) {
 	// Read all q/ rows and partition retiring packs into ready and waiting.
 	holds, err := s.index.holds(ctx, nil)
@@ -536,6 +538,12 @@ func (s *PackStore) processRetiring(ctx context.Context, live liveFunc, now time
 
 		// Copy live blocks from the victim.
 		copied, err := s.copyVictimBlocks(ctx, id, liveEntries, totalBytes, liveBytes, now)
+		if errors.As(err, &fault) || errors.Is(err, ErrNotFound) {
+			s.cleaner.noteUnreadable(id)
+			s.le.WithField("pack", id).WithError(err).Error("pack cleaner: keeping a pack with an unreadable live block")
+			_ = s.Lift(ctx, []string{id})
+			continue
+		}
 		if err != nil {
 			return waiting, err
 		}
@@ -736,7 +744,7 @@ func (s *PackStore) copyVictimBlocks(
 		s.cleaner.chargeCopyBytes(now, uint64(len(raw)))
 		for _, ie := range sorted {
 			if err := decodeVictimEntry(raw, 0, ie, out); err != nil {
-				return nil, err
+				return nil, &packFault{err: err}
 			}
 		}
 		return out, nil
@@ -772,7 +780,7 @@ func (s *PackStore) copyVictimBlocks(
 		s.cleaner.chargeCopyBytes(now, uint64(len(raw)))
 		for k := i; k < j; k++ {
 			if err := decodeVictimEntry(raw, spanStart, sorted[k], out); err != nil {
-				return nil, err
+				return nil, &packFault{err: err}
 			}
 		}
 		i = j

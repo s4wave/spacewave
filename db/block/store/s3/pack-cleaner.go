@@ -199,6 +199,10 @@ type packCleaner struct {
 	// The selector skips them until a recount of the pack succeeds, and the
 	// recount tries each again once a round.
 	failed map[string]bool
+	// unreadable holds, under mtx, the packs a copy could not read a live
+	// block of. The selector skips them for the life of the store: a pack's
+	// object never changes under its id, and each try downloads it again.
+	unreadable map[string]bool
 	// recheckID and recheckTail are, under mtx, the last tail the dry run's
 	// recheck read from the bucket, which the next recheck of the same pack
 	// reuses. A pack's tail never changes under its id.
@@ -240,6 +244,16 @@ func (c *packCleaner) noteFault(id string) bool {
 	return true
 }
 
+// noteUnreadable records that a copy could not read a live block of pack id.
+func (c *packCleaner) noteUnreadable(id string) {
+	c.mtx.Lock()
+	defer c.mtx.Unlock()
+	if c.unreadable == nil {
+		c.unreadable = make(map[string]bool)
+	}
+	c.unreadable[id] = true
+}
+
 // clearFault records that pack id's recount succeeded.
 func (c *packCleaner) clearFault(id string) {
 	if c == nil {
@@ -250,14 +264,15 @@ func (c *packCleaner) clearFault(id string) {
 	c.mtx.Unlock()
 }
 
-// faulted reports whether pack id's last recount hit a packFault.
+// faulted reports whether pack id's last recount hit a packFault, or a copy
+// could not read one of its live blocks.
 func (c *packCleaner) faulted(id string) bool {
 	if c == nil {
 		return false
 	}
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
-	return c.failed[id]
+	return c.failed[id] || c.unreadable[id]
 }
 
 // packFault is a recount error that only the pack's own bucket object or tail

@@ -130,7 +130,11 @@ func earliest(files []*driveFile) *driveFile {
 }
 
 // createFolder creates the folder named name in the parent, and after a
-// create whose reply was lost looks for it before creating again.
+// create whose effect is unknown looks for it before creating again.
+//
+// Invariant: it returns the folder every client resolves the name to. Another
+// client may create the name at the same time, and a file put in any but the
+// earliest folder is one no later client finds.
 func (c *Client) createFolder(ctx context.Context, parentID, name string) (*folder, error) {
 	// Create the folder, checking first after a create whose reply was lost.
 	meta := (&driveFile{Name: name, MimeType: folderMimeType, Parents: []string{parentID}}).marshal()
@@ -149,10 +153,22 @@ func (c *Client) createFolder(ctx context.Context, parentID, name string) (*fold
 		// Create it, noting whether a failure left its effect unknown.
 		var err error
 		made, err = c.createFolderOnce(ctx, meta)
-		ambiguous = errors.As(err, new(*transportError))
+		ambiguous = effectUnknown(err)
 		return err
 	})
-	return made, errors.Wrapf(err, "create folder %s", name)
+	if err != nil {
+		return nil, errors.Wrapf(err, "create folder %s", name)
+	}
+
+	// Take the earliest folder of the name, which another client may have made.
+	f, err := c.queryFolder(ctx, parentID, name)
+	if err != nil {
+		return nil, errors.Wrapf(err, "find folder %s", name)
+	}
+	if f != nil {
+		return f, nil
+	}
+	return made, nil
 }
 
 // createFolderOnce sends one folder create.

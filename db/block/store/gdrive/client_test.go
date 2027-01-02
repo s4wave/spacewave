@@ -544,6 +544,39 @@ func TestDuplicateNames(t *testing.T) {
 	readBack(t, srv, "packs/a", []byte("replaced"))
 }
 
+// TestFolderRaceSettlesOnEarliest checks that a client resolves a folder to the
+// one every later client does when its create failed after taking effect, and
+// when another client made the folder in the same moment: a file put in any
+// other folder is lost to them.
+func TestFolderRaceSettlesOnEarliest(t *testing.T) {
+	// put answers one folder create with fault after another writer made the
+	// folder, and checks both writers' objects.
+	put := func(t *testing.T, fault gdrivetest.Fault) {
+		// Let the other writer's folder appear during the create.
+		srv := gdrivetest.New(t)
+		other := newTestClient(t, srv, unit)
+		fault.Hook = func() {
+			if err := other.PutObject(t.Context(), "", "packs/other", []byte("other"), ""); err != nil {
+				t.Error(err)
+			}
+		}
+		srv.Inject(gdrivetest.OfKind(gdrivetest.KindCreate), fault)
+
+		// Put an object under the folder and read both with a fresh client.
+		c := newTestClient(t, srv, unit)
+		if err := c.PutObject(t.Context(), "", "packs/mine", []byte("mine"), ""); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"mine", "other"} {
+			readBack(t, srv, "packs/"+name, []byte(name))
+		}
+	}
+
+	// Answer the create, or fail it as a server whose work took effect does.
+	t.Run("created", func(t *testing.T) { put(t, gdrivetest.Fault{}) })
+	t.Run("failed", func(t *testing.T) { put(t, gdrivetest.ServerErrorFault()) })
+}
+
 // TestDeleteRefused checks DeleteObject refuses without a call.
 func TestDeleteRefused(t *testing.T) {
 	srv := gdrivetest.New(t)
