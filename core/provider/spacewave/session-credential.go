@@ -5,6 +5,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/aperturerobotics/util/scrub"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 )
@@ -136,8 +137,13 @@ func (c *SessionCredential) Equals(other crypto.Key) bool {
 	if err != nil {
 		return false
 	}
+	defer scrub.Scrub(a)
 	b, err := other.Raw()
-	return err == nil && c.Type() == other.Type() && bytes.Equal(a, b)
+	if err != nil {
+		return false
+	}
+	defer scrub.Scrub(b)
+	return c.Type() == other.Type() && bytes.Equal(a, b)
 }
 
 // fencedKemPrivKey gates KEM decapsulation and raw serialization through its
@@ -193,8 +199,13 @@ func (k *fencedKemPrivKey) Equals(other crypto.KemPrivKey) bool {
 	if err != nil {
 		return false
 	}
+	defer scrub.Scrub(a)
 	b, err := other.Raw()
-	return err == nil && bytes.Equal(a, b)
+	if err != nil {
+		return false
+	}
+	defer scrub.Scrub(b)
+	return bytes.Equal(a, b)
 }
 
 // revoke cancels this generation and waits only for local key operations.

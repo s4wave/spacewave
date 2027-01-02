@@ -207,7 +207,10 @@ func (s *Session) UnlockSession(ctx context.Context, pin []byte) error {
 	}
 	defer release()
 
-	// Return when the session is already unlocked or not PIN-locked.
+	// Refuse unlocking a stopped Session, or return when already unlocked.
+	if err := s.ctx.Err(); err != nil {
+		return err
+	}
 	if s.sessionPriv != nil {
 		return nil
 	}
@@ -246,7 +249,10 @@ func (s *Session) unlockWithPEM(ctx context.Context, privPEM []byte) error {
 	}
 	defer release()
 
-	// Install the key unless a concurrent unlock already restored it.
+	// Install the key unless the Session stopped or a concurrent unlock won.
+	if err := s.ctx.Err(); err != nil {
+		return err
+	}
 	if s.sessionPriv != nil {
 		return nil
 	}
@@ -584,6 +590,7 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 	if err != nil {
 		return err
 	}
+	defer scrub.Scrub(storageKey[:])
 
 	// Check lock mode.
 	lockMode, err := session_lock.ReadLockMode(ctx, objStore, sessionID)
@@ -623,12 +630,13 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 		sessionBundle  *peer.PeerKeyBundle
 	)
 	if lockMode == session_lock.SessionLockMode_PIN_ENCRYPTED {
-		// Block until unlock RPC is called.
+		// Block until unlock RPC is called, then scrub the decrypted PEM.
 		le.Debug("session is PIN-locked, waiting for unlock")
 		privPEM, err = t.unlock.Await(ctx)
 		if err != nil {
 			return err
 		}
+		defer scrub.Scrub(privPEM)
 		sessionPriv, sessionKemPriv, sessionBundle, err = keypem.ParseIdentityPem(privPEM)
 		if err != nil {
 			return err
@@ -646,6 +654,7 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 			if err != nil {
 				return err
 			}
+			defer scrub.Scrub(privPEM)
 			sessionPriv, sessionKemPriv, sessionBundle, err = keypem.ParseIdentityPem(privPEM)
 			if err != nil {
 				return err
@@ -767,8 +776,13 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 	// Session mount ending must not tear down the next consumer's connection.
 	// PIN credentials remain authorized only for the unlocked Session lifetime.
 	defer func() {
-		if so.lockMode == session_lock.SessionLockMode_PIN_ENCRYPTED {
-			if err := t.a.stopSessionPeerTransport(ctx, sessionPeerID); err != nil {
+		var mode session_lock.SessionLockMode
+		so.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+			mode = so.lockMode
+			scrub.Scrub(so.storageKey[:])
+		})
+		if mode == session_lock.SessionLockMode_PIN_ENCRYPTED {
+			if err := t.a.stopSessionPeerTransport(context.Background(), sessionPeerID); err != nil {
 				le.WithError(err).Warn("failed to stop locked session transport")
 			}
 		}
@@ -982,6 +996,7 @@ func (a *ProviderAccount) ResetPINSession(ctx context.Context, ref *session.Sess
 	if err != nil {
 		return errors.Wrap(err, "derive storage key")
 	}
+	defer scrub.Scrub(storageKey[:])
 
 	// Replace the PIN lock with the recovered key in auto-unlock mode.
 	if err := session_lock.StoreAutoUnlock(ctx, objStore, sessionID, storageKey, pemData); err != nil {

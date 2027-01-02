@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path"
 
+	"github.com/aperturerobotics/util/scrub"
 	"github.com/pkg/errors"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	provider_spacewave_handoff "github.com/s4wave/spacewave/core/provider/spacewave/handoff"
@@ -83,6 +84,7 @@ func SSONonceExchange(
 		if err != nil {
 			return nil, errors.Wrap(err, "decrypt browser sso result")
 		}
+		defer scrub.Scrub(plaintext)
 		result.EncryptedBlob = base64.StdEncoding.EncodeToString(plaintext)
 		result.DeviceEncrypted = false
 	}
@@ -181,11 +183,12 @@ func (a *ProviderAccount) LinkSSOProvider(
 		return errors.Wrap(err, "derive peer ID")
 	}
 
-	// Serialize the private key to PEM.
+	// Serialize the private key to PEM and scrub it when wrapped or on return.
 	pemData, err := keypem.MarshalPrivKeyPem(privKey)
 	if err != nil {
 		return errors.Wrap(err, "marshal PEM")
 	}
+	defer scrub.Scrub(pemData)
 
 	// Build CustodiedKeyParams.
 	params := &api.CustodiedKeyParams{}

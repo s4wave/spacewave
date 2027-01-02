@@ -212,6 +212,7 @@ func (a *ProviderAccount) reservePairingSession(
 	if err != nil {
 		return nil, nil, err
 	}
+	defer scrub.Scrub(storageKey[:])
 
 	// Index the offered active session peer IDs once for the candidate scan.
 	activePeers := make(map[string]struct{}, len(offer.GetActiveSessionPeerIds()))

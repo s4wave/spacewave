@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"filippo.io/age"
+	"github.com/aperturerobotics/util/scrub"
 	"github.com/pkg/errors"
 	s4wave_provider_spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 )
@@ -20,6 +21,9 @@ const PasskeyPrfOutputSize = 32
 
 // pinScryptWorkFactor is the age scrypt work factor for PIN-wrapped entity keys.
 const pinScryptWorkFactor = 18
+
+// maxWrappedPemBytes bounds the decrypted PEM payload size from age scrypt.
+const maxWrappedPemBytes = 1 << 20
 
 // WrapPemWithPin encrypts an entity PEM to an age scrypt recipient keyed by pin.
 func WrapPemWithPin(pem []byte, pin string) ([]byte, error) {
@@ -53,14 +57,18 @@ func UnwrapPemWithPin(wrapped []byte, pin string) ([]byte, error) {
 		return nil, errors.Wrap(err, "create age scrypt identity")
 	}
 
-	// Decrypt and read the PEM.
+	// Decrypt and read the bounded PEM payload.
 	r, err := age.Decrypt(bytes.NewReader(wrapped), id)
 	if err != nil {
 		return nil, errors.Wrap(err, "decrypt wrapped PEM")
 	}
-	pem, err := io.ReadAll(r)
+	pem, err := io.ReadAll(io.LimitReader(r, maxWrappedPemBytes+1))
 	if err != nil {
 		return nil, errors.Wrap(err, "read decrypted PEM")
+	}
+	if len(pem) > maxWrappedPemBytes {
+		scrub.Scrub(pem)
+		return nil, errors.New("decrypted PEM exceeds maximum size")
 	}
 	return pem, nil
 }
@@ -139,6 +147,7 @@ func RecoverPasskeyEntityPem(
 		if err != nil {
 			return nil, errors.Wrap(err, "decode passkey PRF output")
 		}
+		defer scrub.Scrub(prfOutput)
 		blob, err = UnwrapWithPasskeyPrf(blob, params, prfOutput)
 		if err != nil {
 			return nil, err
@@ -148,10 +157,12 @@ func RecoverPasskeyEntityPem(
 		}
 
 		// A PIN-wrapped PRF payload is the base64 age ciphertext.
-		blob, err = decodeBase64(string(blob))
+		pinBlob, err := decodeBase64(string(blob))
+		scrub.Scrub(blob)
 		if err != nil {
 			return nil, errors.Wrap(err, "decode PIN-wrapped key")
 		}
+		blob = pinBlob
 		pinWrapped = true
 	}
 	if !pinWrapped {

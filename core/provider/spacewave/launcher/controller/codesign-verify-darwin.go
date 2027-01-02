@@ -16,6 +16,7 @@ import (
 // the staging dir and fall back to DOWNLOADING. The context is passed so an
 // updater cancellation aborts the verify.
 func verifyAppBundleCodesign(ctx context.Context, appPath string) error {
+	// Run codesign verification and include stderr on failure.
 	cmd := exec.CommandContext(ctx, "codesign", "--verify", "--deep", "--strict", appPath)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

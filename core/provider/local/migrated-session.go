@@ -82,6 +82,7 @@ func (a *ProviderAccount) AttachMigratedSession(ctx context.Context, source sess
 	if err != nil {
 		return nil, err
 	}
+	defer scrub.Scrub(storageKey[:])
 
 	// Open the destination object store and copy the credential.
 	handle, _, releaseStore, err := volume.ExBuildObjectStoreAPI(ctx, a.t.p.b, false, SessionObjectStoreID(a.GetProviderID(), a.GetAccountID()), a.vol.GetID(), nil)

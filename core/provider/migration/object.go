@@ -66,23 +66,26 @@ func AuthorizeObjectWithBundles(
 	bundles map[string]*peer.PeerKeyBundle,
 	entityID, username string,
 ) (*sobject.SOState, error) {
+	// Verify authorization and snapshot existing participants once so adding
+	// multiple peers avoids repeated host-state reads and quadratic scans.
 	if err := CheckObject(ctx, object, peers); err != nil {
 		return nil, err
 	}
 	host := object.(sobject.InviteHost)
+	state, err := host.GetSOHost().GetHostState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	participants := state.GetConfig().GetParticipants()
+	present := make(map[string]struct{}, len(participants)+len(peers))
+	for _, participant := range participants {
+		present[participant.GetPeerId()] = struct{}{}
+	}
+
+	// Admit each peer not yet in the participant roster.
+	var added bool
 	for _, id := range peers {
-		state, err := host.GetSOHost().GetHostState(ctx)
-		if err != nil {
-			return nil, err
-		}
-		present := false
-		for _, participant := range state.GetConfig().GetParticipants() {
-			if participant.GetPeerId() == id {
-				present = true
-				break
-			}
-		}
-		if present {
+		if _, ok := present[id]; ok {
 			continue
 		}
 		var (
@@ -129,6 +132,11 @@ func AuthorizeObjectWithBundles(
 		if err != nil {
 			return nil, err
 		}
+		present[id] = struct{}{}
+		added = true
+	}
+	if !added {
+		return state, nil
 	}
 	return host.GetSOHost().GetHostState(ctx)
 }

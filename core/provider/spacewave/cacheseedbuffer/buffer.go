@@ -40,12 +40,12 @@ func New(capacity int) *Buffer {
 	}
 	return &Buffer{
 		cap:     capacity,
-		entries: make([]record, 0, capacity),
+		entries: make([]record, capacity),
 	}
 }
 
-// Record appends an entry to the buffer, evicting the oldest entry when the
-// buffer is full. Safe to call concurrently from any goroutine.
+// Record appends an entry to the buffer in O(1), evicting the oldest entry when
+// the buffer is full. Safe to call concurrently from any goroutine.
 func (b *Buffer) Record(reason seedreason.Reason, path string) {
 	entry := Entry{
 		TimestampMs: time.Now().UnixMilli(),
@@ -53,16 +53,17 @@ func (b *Buffer) Record(reason seedreason.Reason, path string) {
 		Path:        path,
 	}
 	b.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		// Append the entry, evicting the oldest when the ring is full.
+		// Write directly into the circular ring slot without shifting elements.
 		b.nextSeq++
-		record := record{seq: b.nextSeq, entry: entry}
-		if len(b.entries) < b.cap {
-			b.entries = append(b.entries, record)
-			broadcast()
-			return
+		rec := record{seq: b.nextSeq, entry: entry}
+		if b.count < b.cap {
+			idx := (b.head + b.count) % b.cap
+			b.entries[idx] = rec
+			b.count++
+		} else {
+			b.entries[b.head] = rec
+			b.head = (b.head + 1) % b.cap
 		}
-		copy(b.entries, b.entries[1:])
-		b.entries[len(b.entries)-1] = record
 		broadcast()
 	})
 }
@@ -72,11 +73,17 @@ func (b *Buffer) Record(reason seedreason.Reason, path string) {
 func (b *Buffer) Snapshot() []Entry {
 	var out []Entry
 	b.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		out = make([]Entry, 0, len(b.entries))
-		for _, record := range b.entries {
-			out = append(out, record.entry)
-		}
+		out = b.snapshotLocked()
 	})
+	return out
+}
+
+// snapshotLocked copies the ring entries in oldest-first order. Caller holds bcast.
+func (b *Buffer) snapshotLocked() []Entry {
+	out := make([]Entry, b.count)
+	for i := range b.count {
+		out[i] = b.entries[(b.head+i)%b.cap].entry
+	}
 	return out
 }
 
@@ -93,10 +100,7 @@ func (b *Buffer) Capacity() int {
 func (b *Buffer) Subscribe() (snapshot []Entry, updates <-chan Entry, release func()) {
 	var seq uint64
 	b.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		snapshot = make([]Entry, 0, len(b.entries))
-		for _, record := range b.entries {
-			snapshot = append(snapshot, record.entry)
-		}
+		snapshot = b.snapshotLocked()
 		seq = b.nextSeq
 	})
 
@@ -143,12 +147,17 @@ func (b *Buffer) watchUpdates(ctx context.Context, seq uint64, ch chan<- Entry) 
 	for {
 		var records []record
 		if err := b.bcast.Wait(ctx, func(_ func(), _ func() <-chan struct{}) (bool, error) {
-			for _, record := range b.entries {
-				if record.seq > seq {
-					records = append(records, record)
-				}
+			// Compute the unread tail directly in O(unread) instead of scanning the ring.
+			if b.count == 0 || b.nextSeq <= seq {
+				return false, nil
 			}
-			return len(records) != 0, nil
+			unread := int(min(b.nextSeq-seq, uint64(b.count))) //nolint:gosec // bounded by b.count which fits in int.
+			startOffset := b.count - unread
+			records = make([]record, unread)
+			for i := range unread {
+				records[i] = b.entries[(b.head+startOffset+i)%b.cap]
+			}
+			return true, nil
 		}); err != nil {
 			return
 		}

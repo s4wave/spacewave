@@ -10,8 +10,12 @@ type Buffer struct {
 	bcast broadcast.Broadcast
 	// cap is the maximum number of entries the ring holds.
 	cap int
-	// entries holds the recorded entries, oldest first.
+	// entries is the fixed-size circular backing array.
 	entries []record
+	// head is the index of the oldest entry in entries.
+	head int
+	// count is the number of valid entries currently stored in entries.
+	count int
 	// nextSeq is the sequence number of the last recorded entry.
 	nextSeq uint64
 }

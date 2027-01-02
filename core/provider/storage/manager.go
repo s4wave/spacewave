@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/aperturerobotics/controllerbus/bus"
+	"github.com/aperturerobotics/util/scrub"
 	"github.com/aperturerobotics/util/ulid"
 	"github.com/pkg/errors"
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
@@ -146,11 +147,13 @@ func (m *Manager) addBackend(
 		return "", check, nil
 	}
 
-	// Store the credentials in an encrypted Secret owned by this account.
+	// Store the credentials in an encrypted Secret owned by this account and
+	// scrub the serialized plaintext once stored.
 	credData, err := creds.MarshalVT()
 	if err != nil {
 		return "", nil, err
 	}
+	defer scrub.Scrub(credData)
 	credential, err := s4wave_secret.CreateSecretObject(ctx, m.b, m.acc, s4wave_secret.CreateSecretOptions{
 		DisplayName: displayName,
 		Kind:        s4wave_secret.SecretKindStorageCredential,
@@ -240,6 +243,7 @@ func (m *Manager) ReadStorageCredentials(
 	if err != nil {
 		return nil, errors.Wrap(err, "read storage credential")
 	}
+	defer scrub.Scrub(payload.GetValue())
 
 	// Unmarshal the protobuf S3 credentials payload.
 	creds := &block_store_s3.Credentials{}

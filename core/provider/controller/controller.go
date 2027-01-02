@@ -135,12 +135,13 @@ func (c *ProviderController) Execute(rctx context.Context) error {
 		return errors.Wrap(err, "invalid provider info")
 	}
 
-	// Construct the provider instance
+	// Construct and publish the provider instance, withdrawing it on exit.
 	prov, err := c.ctor(ctx, c.le, c.providerInfo, localPeer, c)
 	if err != nil {
 		return err
 	}
 	c.providerCtr.SetValue(prov)
+	defer c.providerCtr.SetValue(nil)
 
 	// Execute the provider (if applicable)
 	err = prov.Execute(ctx)

@@ -56,6 +56,7 @@ func RekeyAutoUnlockSessions(
 	if err != nil {
 		return errors.Wrap(err, "derive old storage key")
 	}
+	defer scrub.Scrub(oldStorageKey[:])
 
 	// Derive the new storage key from the source volume's peer key.
 	newPeer, err := source.GetPeer(ctx, true)
@@ -70,6 +71,7 @@ func RekeyAutoUnlockSessions(
 	if err != nil {
 		return errors.Wrap(err, "derive new storage key")
 	}
+	defer scrub.Scrub(newStorageKey[:])
 
 	// Mount the target session object store and re-encrypt each auto-unlock key.
 	if b != nil && objectStoreID != "" {

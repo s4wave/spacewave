@@ -121,6 +121,7 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 	if err != nil {
 		return errors.Wrap(err, "derive storage key")
 	}
+	defer scrub.Scrub(storageKey[:])
 
 	// Check the lock mode.
 	lockMode, err := session_lock.ReadLockMode(ctx, objStore, sessionID)
@@ -194,6 +195,16 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 	}
 	directP2PEnabled := directP2PEnabledFromMetadata(sessionMeta)
 
+	// Extract any PQ KEM private key and PeerKeyBundle carried by sessionPriv.
+	var (
+		sessionKemPriv crypto.KemPrivKey
+		sessionBundle  *peer.PeerKeyBundle
+	)
+	if bpk, ok := sessionPriv.(peer.BundlePrivKey); ok {
+		sessionKemPriv = bpk.GetKemPrivKey()
+		sessionBundle = bpk.GetKeyBundle()
+	}
+
 	// Create the Session once. Lock/unlock mutates its fields in place
 	// so existing references (MountSession directive, SessionResource)
 	// always see the current state.
@@ -207,10 +218,17 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 		lifecycleCtx:        ctx,
 		directP2PEnabled:    directP2PEnabled,
 		sessionPriv:         credential,
+		sessionKemPriv:      sessionKemPriv,
+		sessionBundle:       sessionBundle,
 		sessionPid:          sessionPeerID,
 		storageKey:          storageKey,
 		lockMode:            lockMode,
 	}
+	defer func() {
+		so.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+			scrub.Scrub(so.storageKey[:])
+		})
+	}()
 
 	// Prepare the account transition and transport authorization watchers.
 	so.transitionWatcher = routine.NewRoutineContainerWithLogger(le.WithField("routine", "account-transition"), routine.WithRetry(providerBackoff))

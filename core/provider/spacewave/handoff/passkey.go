@@ -3,7 +3,6 @@ package provider_spacewave_handoff
 import (
 	"bytes"
 	"context"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -164,7 +163,7 @@ func startDesktopPasskey(
 		return nil, errors.Wrap(err, "start desktop passkey")
 	}
 	defer httpclient.DrainAndCloseResponseBody(httpResp)
-	respBody, err := io.ReadAll(httpResp.Body)
+	respBody, err := readBoundedBody(httpResp.Body)
 	if err != nil {
 		return nil, errors.Wrap(err, "read desktop passkey start response")
 	}

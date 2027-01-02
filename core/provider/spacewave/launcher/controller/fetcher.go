@@ -14,6 +14,10 @@ import (
 	spacewave_launcher "github.com/s4wave/spacewave/core/provider/spacewave/launcher"
 )
 
+// maxDistConfigResponseBytes caps the response body read from a dist config
+// endpoint. A signed DistConfig is a few KiB.
+const maxDistConfigResponseBytes = 4 << 20
+
 // defaultFetcherBackoffConf builds the default fetcher backoff config.
 func defaultFetcherBackoffConf() *backoff.Backoff {
 	return &backoff.Backoff{
@@ -91,7 +95,10 @@ func (c *Controller) fetchDistConfig(ctx context.Context) (rerr error) {
 		var dat []byte
 		if resp != nil && resp.Body != nil {
 			if err == nil {
-				dat, err = io.ReadAll(resp.Body)
+				dat, err = io.ReadAll(io.LimitReader(resp.Body, maxDistConfigResponseBytes+1))
+				if err == nil && len(dat) > maxDistConfigResponseBytes {
+					err = errors.New("dist config response exceeds maximum size")
+				}
 			}
 			_ = resp.Body.Close()
 		}

@@ -88,9 +88,13 @@ func (s *Store) SnapshotWithWait() (Snapshot, <-chan struct{}) {
 
 // RegisterStore registers fetch-side stats for a block store.
 func (s *Store) RegisterStore(bstoreID string, fetchStats FetchStatsProvider) func() {
+	// Ignore registrations without a store ID.
 	if bstoreID == "" {
 		return func() {}
 	}
+
+	// Attach the fetch stats provider to the store entry and notify watchers.
+	var regEntry *state
 	s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		// Find or add the store's entry and attach its fetch stats.
 		if s.states == nil {
@@ -102,6 +106,7 @@ func (s *Store) RegisterStore(bstoreID string, fetchStats FetchStatsProvider) fu
 			s.states[bstoreID] = entry
 		}
 		entry.fetchStats = fetchStats
+		regEntry = entry
 		broadcast()
 	})
 	if notifier, ok := fetchStats.(StatsChangedProvider); ok {
@@ -112,7 +117,12 @@ func (s *Store) RegisterStore(bstoreID string, fetchStats FetchStatsProvider) fu
 			notifier.SetStatsChangedCallback(nil)
 		}
 		s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+			// Drop only the registration that still owns this store slot.
 			if s.states == nil {
+				return
+			}
+			cur := s.states[bstoreID]
+			if cur != regEntry || cur.fetchStats != fetchStats {
 				return
 			}
 			delete(s.states, bstoreID)

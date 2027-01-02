@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -89,7 +88,7 @@ func StartHandoff(
 		return nil, "", "", errors.Wrap(err, "create auth session")
 	}
 	defer httpclient.DrainAndCloseResponseBody(httpResp)
-	respBody, err := io.ReadAll(httpResp.Body)
+	respBody, err := readBoundedBody(httpResp.Body)
 	if err != nil {
 		return nil, "", "", errors.Wrap(err, "read create auth session response")
 	}

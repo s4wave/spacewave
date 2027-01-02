@@ -13,7 +13,23 @@ import (
 	"github.com/s4wave/spacewave/net/httpclient"
 )
 
-const httpTimeout = 5 * time.Second
+const (
+	httpTimeout             = 5 * time.Second
+	maxHandoffResponseBytes = 2 << 20
+)
+
+// readBoundedBody reads at most maxHandoffResponseBytes from r, failing if the
+// response exceeds the bound.
+func readBoundedBody(r io.Reader) ([]byte, error) {
+	body, err := io.ReadAll(io.LimitReader(r, maxHandoffResponseBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > maxHandoffResponseBytes {
+		return nil, errors.New("auth handoff response exceeds maximum size")
+	}
+	return body, nil
+}
 
 func buildDeleteSessionURL(apiEndpoint string) string {
 	return strings.TrimRight(apiEndpoint, "/") + "/api/auth/session/delete"
@@ -61,7 +77,7 @@ func deleteAuthSession(
 		return errors.Wrap(err, "delete auth session")
 	}
 	defer httpclient.DrainAndCloseResponseBody(httpResp)
-	respBody, err := io.ReadAll(httpResp.Body)
+	respBody, err := readBoundedBody(httpResp.Body)
 	if err != nil {
 		return errors.Wrap(err, "read auth session delete response")
 	}
@@ -175,7 +191,7 @@ func exchangeAuthSessionResultBody(
 		return nil, errors.Wrap(err, "exchange auth session result")
 	}
 	defer httpclient.DrainAndCloseResponseBody(httpResp)
-	respBody, err := io.ReadAll(httpResp.Body)
+	respBody, err := readBoundedBody(httpResp.Body)
 	if err != nil {
 		return nil, errors.Wrap(err, "read auth session exchange response")
 	}

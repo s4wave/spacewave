@@ -148,6 +148,7 @@ func (p *Provider) seedHandoffSession(
 	if err != nil {
 		return errors.Wrap(err, "derive storage key")
 	}
+	defer scrub.Scrub(storageKey[:])
 
 	// Marshal the Session key and write its encrypted auto-unlock record.
 	privPEM, err := keypem.MarshalPrivKeyPem(sessionPriv)

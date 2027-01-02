@@ -16,6 +16,7 @@ import (
 
 	"github.com/aperturerobotics/fastjson"
 	websocket "github.com/aperturerobotics/go-websocket"
+	"github.com/aperturerobotics/util/scrub"
 	"github.com/pkg/errors"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/net/httpclient"
@@ -117,7 +118,7 @@ func StartSSOHandoff(
 
 	// Read and parse the start response.
 	defer httpclient.DrainAndCloseResponseBody(httpResp)
-	respBody, err := io.ReadAll(httpResp.Body)
+	respBody, err := readBoundedBody(httpResp.Body)
 	if err != nil {
 		return nil, nil, "", errors.Wrap(err, "read desktop sso start response")
 	}
@@ -226,7 +227,9 @@ func StartSSOHandoff(
 
 	// 6. If linked and device-encrypted, decrypt the entity key.
 	if result.Linked && result.DeviceEncrypted && result.EncryptedBlob != "" {
-		entityKeyPEM, decErr := decryptDesktopDeviceEncrypted(x25519Priv.Bytes(), result.EncryptedBlob)
+		privRaw := x25519Priv.Bytes()
+		defer scrub.Scrub(privRaw)
+		entityKeyPEM, decErr := decryptDesktopDeviceEncrypted(privRaw, result.EncryptedBlob)
 		if decErr != nil {
 			return &result, nil, nonce, errors.Wrap(decErr, "decrypt entity key")
 		}
@@ -344,9 +347,11 @@ func decryptDeviceKey(privateKeyRaw, ephemeralPublicKey, nonce, ciphertext []byt
 	if err != nil {
 		return nil, errors.Wrap(err, "derive shared secret")
 	}
+	defer scrub.Scrub(sharedSecret)
 
-	// Derive the AES-GCM key and open the ciphertext with it.
+	// Derive the AES-GCM key, scrub it on exit, and open the ciphertext.
 	key := make([]byte, 32)
+	defer scrub.Scrub(key)
 	if _, err := io.ReadFull(hkdf.New(sha256.New, sharedSecret, make([]byte, 32), []byte(deviceEncryptInfo)), key); err != nil {
 		return nil, errors.Wrap(err, "derive encryption key")
 	}
