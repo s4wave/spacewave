@@ -4,8 +4,10 @@
 package vaapiwire
 
 import (
+	"bytes"
 	"encoding/binary"
 	"io"
+	"math"
 
 	"github.com/pkg/errors"
 )
@@ -179,9 +181,10 @@ func (fw *FrameWriter) WriteEncodedFrame(w io.Writer, f *EncodedFrame) error {
 	binary.LittleEndian.PutUint32(hdr[12:16], f.Height)
 	binary.LittleEndian.PutUint32(hdr[16:20], uint32(len(f.Payload))) //nolint:gosec // checked <= MaxFramePayloadBytes (16 MiB) above
 
-	// Pack capture timestamp and microsecond encode latency delta in the header tail.
+	// Pack capture timestamp and microsecond encode latency delta in the
+	// header tail. A delta past the field, as after a clock step, saturates.
 	binary.LittleEndian.PutUint64(hdr[20:28], uint64(f.CapturedAtUs)) //nolint:gosec // Unix microsecond timestamp wire encoding
-	encodeDelta := max(f.EncodedAtUs-f.CapturedAtUs, 0)
+	encodeDelta := min(max(f.EncodedAtUs-f.CapturedAtUs, 0), math.MaxUint32)
 	binary.LittleEndian.PutUint32(hdr[28:32], uint32(encodeDelta)) //nolint:gosec // bounded encode latency delta in microseconds
 
 	// Copy avcC and AVCC NAL bytes into fw.buf and emit in one contiguous Write call.
@@ -199,7 +202,9 @@ func WriteEncodedFrame(w io.Writer, f *EncodedFrame) error {
 }
 
 // ReadEncodedFrame reads one EncodedFrame from r, allocating exact owned slices
-// ready to hand off to VirtualDisplaySource.PushOwnedEncodedFrameTimed.
+// ready to hand off to VirtualDisplaySource.PushOwnedEncodedFrameTimed. It
+// returns io.EOF when r ends before a frame, and io.ErrUnexpectedEOF when r
+// ends inside one.
 func ReadEncodedFrame(r io.Reader) (*EncodedFrame, error) {
 	// Read and validate the 32-byte frame header.
 	var hdr [FrameHeaderSize]byte
@@ -215,20 +220,23 @@ func ReadEncodedFrame(r io.Reader) (*EncodedFrame, error) {
 		return nil, errors.Errorf("vaapi frame size out of bounds avcc=%d payload=%d", avccLen, payloadLen)
 	}
 
-	// Read optional avcC description and owned AVCC payload bytes.
+	// Read optional avcC description and owned AVCC payload bytes. The header
+	// promised them, so an end before their first byte is a truncated frame.
 	var avcc []byte
 	if avccLen > 0 {
 		avcc = make([]byte, avccLen)
-		if _, err := io.ReadFull(r, avcc); err != nil {
-			return nil, err
-		}
 	}
 	payload := make([]byte, payloadLen)
-	if payloadLen > 0 {
-		if _, err := io.ReadFull(r, payload); err != nil {
+	for _, part := range [][]byte{avcc, payload} {
+		if _, err := io.ReadFull(r, part); err != nil {
+			if err == io.EOF {
+				err = io.ErrUnexpectedEOF
+			}
 			return nil, err
 		}
 	}
+
+	// Rebuild the frame from its header and owned bytes.
 	capturedUs := int64(binary.LittleEndian.Uint64(hdr[20:28])) //nolint:gosec // Unix microsecond timestamp wire decoding
 	encodeDelta := int64(binary.LittleEndian.Uint32(hdr[28:32]))
 	return &EncodedFrame{
@@ -361,36 +369,18 @@ func BuildAVCCRecord(sps, pps []byte) []byte {
 	return rec
 }
 
-// splitAnnexBNALsInto appends sub-slices for every NAL unit in an Annex-B buffer into dst.
+// splitAnnexBNALsInto appends sub-slices for every NAL unit in an Annex-B
+// buffer into dst. A NAL unit never ends in a zero byte, so the zeros before a
+// start code or the end of the buffer are padding and belong to none.
 func splitAnnexBNALsInto(data []byte, dst [][]byte) [][]byte {
-	// Scan for 3-byte (00 00 01) and 4-byte (00 00 00 1) start codes.
-	out := dst
-	n := len(data)
-	i := 0
-	nalStart := -1
-	for i < n {
-		scLen := 0
-		if i+2 < n && data[i] == 0 && data[i+1] == 0 {
-			if data[i+2] == 1 {
-				scLen = 3
-			} else if i+3 < n && data[i+2] == 0 && data[i+3] == 1 {
-				scLen = 4
-			}
+	startCode := []byte{0, 0, 1}
+	_, rest, found := bytes.Cut(data, startCode)
+	for found {
+		var nal []byte
+		nal, rest, found = bytes.Cut(rest, startCode)
+		if nal = bytes.TrimRight(nal, "\x00"); len(nal) != 0 {
+			dst = append(dst, nal)
 		}
-		if scLen > 0 {
-			if nalStart >= 0 && i > nalStart {
-				out = append(out, data[nalStart:i])
-			}
-			i += scLen
-			nalStart = i
-			continue
-		}
-		i++
 	}
-
-	// Append the trailing NAL unit after the final start code.
-	if nalStart >= 0 && nalStart < n {
-		out = append(out, data[nalStart:n])
-	}
-	return out
+	return dst
 }

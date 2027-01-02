@@ -3,6 +3,8 @@ package vaapiwire
 import (
 	"bytes"
 	"encoding/binary"
+	"io"
+	"math"
 	"testing"
 )
 
@@ -87,5 +89,66 @@ func TestAnnexBConverter(t *testing.T) {
 	}
 	if len(deltaPayload) != 7 || binary.BigEndian.Uint32(deltaPayload[:4]) != 3 || deltaPayload[4] != 0x41 {
 		t.Fatalf("unexpected delta AVCC payload: %x", deltaPayload)
+	}
+}
+
+// TestReadEncodedFrameTruncated cuts a frame at every byte and checks that only
+// a stream ending before the header is a clean end.
+func TestReadEncodedFrameTruncated(t *testing.T) {
+	// Encode one frame with a description and a payload.
+	var buf bytes.Buffer
+	if err := WriteEncodedFrame(&buf, &EncodedFrame{AVCCDesc: []byte{1, 2, 3}, Payload: []byte{4, 5, 6, 7}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Read each prefix of it.
+	for n := range buf.Len() {
+		want := io.ErrUnexpectedEOF
+		if n == 0 {
+			want = io.EOF
+		}
+		if _, err := ReadEncodedFrame(bytes.NewReader(buf.Bytes()[:n])); err != want {
+			t.Errorf("frame cut at byte %d: err = %v, want %v", n, err, want)
+		}
+	}
+}
+
+// TestEncodedFrameDeltaSaturates checks that an encode latency past the
+// header's 32 bits reads back as the largest one rather than a wrapped one.
+func TestEncodedFrameDeltaSaturates(t *testing.T) {
+	// Encode a frame two hours after its capture.
+	var buf bytes.Buffer
+	const captured, hour = int64(1_700_000_000_000_000), int64(3_600_000_000)
+	if err := WriteEncodedFrame(&buf, &EncodedFrame{CapturedAtUs: captured, EncodedAtUs: captured + 2*hour}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The latency reads back saturated.
+	got, err := ReadEncodedFrame(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if delta := got.EncodedAtUs - got.CapturedAtUs; delta != math.MaxUint32 {
+		t.Fatalf("encode latency = %d, want %d", delta, uint32(math.MaxUint32))
+	}
+}
+
+// TestAnnexBTrailingZeros checks that the zero bytes that may pad a NAL unit
+// before the next start code stay out of it.
+func TestAnnexBTrailingZeros(t *testing.T) {
+	// Pad the SPS, the PPS and the IDR slice.
+	var conv AnnexBConverter
+	payload, avcC, isKey := conv.Convert([]byte{
+		0, 0, 0, 1, 0x67, 0x64, 0x00, 0x32, 0, 0, 0,
+		0, 0, 1, 0x68, 0xee, 0, 0, 0, 0,
+		0, 0, 1, 0x65, 0x88, 0x84, 0, 0, 0,
+	})
+
+	// Neither the payload nor the description carries the padding.
+	if want := []byte{0, 0, 0, 3, 0x65, 0x88, 0x84}; !isKey || !bytes.Equal(payload, want) {
+		t.Errorf("payload = %x, key %v, want %x", payload, isKey, want)
+	}
+	if want := BuildAVCCRecord([]byte{0x67, 0x64, 0x00, 0x32}, []byte{0x68, 0xee}); !bytes.Equal(avcC, want) {
+		t.Errorf("avcC = %x, want %x", avcC, want)
 	}
 }

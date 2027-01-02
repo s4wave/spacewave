@@ -1,6 +1,9 @@
 package apriltag
 
-import "math"
+import (
+	"math"
+	"slices"
+)
 
 // Pose places a tag's frame in the camera's frame, in Detection's convention.
 type Pose struct {
@@ -13,8 +16,16 @@ type Pose struct {
 // RenderTag draws a tag's cells, from Render, at pose into a grayscale picture
 // of width by height bytes seen by cam. Pixels the tag does not cover keep
 // their value, so several tags draw into one picture. Each pixel averages 2x2
-// samples, blending the tag's edge into what lies under it.
+// samples, blending the tag's edge into what lies under it. It draws nothing
+// for a tag without a size or a pose or camera that is not finite.
 func RenderTag(dst []byte, width, height int, cam Camera, cells []byte, tagSize float64, pose Pose) {
+	// Draw nothing for a tag, pose or camera that places no square.
+	values := append([]float64{tagSize, cam.Fx, cam.Fy, cam.Cx, cam.Cy}, pose.Rotation[:]...)
+	values = append(values, pose.Translation[:]...)
+	if tagSize <= 0 || slices.ContainsFunc(values, func(v float64) bool { return math.IsNaN(v) || math.IsInf(v, 0) }) {
+		return
+	}
+
 	// Cast each sample's ray into the tag frame and intersect the tag plane.
 	r, t := pose.Rotation, pose.Translation
 	cell := tagSize / (TagCells - 2)
@@ -38,13 +49,14 @@ func RenderTag(dst []byte, width, height int, cam Camera, cells []byte, tagSize 
 			return 0, false
 		}
 
-		// Look up the cell, measured from the white ring's corner.
-		x, y := o[0]+l*d[0]+half, o[1]+l*d[1]+half
-		cx, cy := int(math.Floor(x/cell)), int(math.Floor(y/cell))
-		if x < 0 || y < 0 || cx >= TagCells || cy >= TagCells {
+		// Look up the cell, measured from the white ring's corner. A ray
+		// nearly along the plane meets it past any integer, so the bounds are
+		// checked before the conversion.
+		x, y := (o[0]+l*d[0]+half)/cell, (o[1]+l*d[1]+half)/cell
+		if !(x >= 0 && y >= 0 && x < TagCells && y < TagCells) {
 			return 0, false
 		}
-		return float64(cells[cy*TagCells+cx]), true
+		return float64(cells[int(y)*TagCells+int(x)]), true
 	}
 
 	// Pixel (u, v) covers [u, u+1) by [v, v+1). Only the tag's bounds are
@@ -83,8 +95,12 @@ func tagBounds(width, height int, cam Camera, pose Pose, half float64) (u0, v0, 
 		minU, minV, maxU, maxV = math.Min(minU, u), math.Min(minV, v), math.Max(maxU, u), math.Max(maxV, v)
 	}
 
-	// Widen to whole pixels and clamp to the picture.
+	// Widen to whole pixels and clamp to the picture. A projection that
+	// overflowed to NaN bounds nothing to draw.
 	clamp := func(f float64, limit int) int {
+		if math.IsNaN(f) {
+			return 0
+		}
 		return int(math.Max(0, math.Min(float64(limit), f)))
 	}
 	return clamp(math.Floor(minU), width), clamp(math.Floor(minV), height), clamp(math.Ceil(maxU)+1, width), clamp(math.Ceil(maxV)+1, height)
