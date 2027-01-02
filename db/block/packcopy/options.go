@@ -18,6 +18,11 @@ type Options struct {
 	// Proofs holds the proofs, across runs. The copy owns every key in it,
 	// so pass a prefixed view.
 	Proofs kvtx.Store
+	// ProofStamp is the value of the proofs the copy trusts and writes, zero for
+	// one. A caller raises it when it changes how it finds a block's children. The
+	// walk then goes below the older proofs again and replaces each, and it
+	// writes no block the target holds a second time.
+	ProofStamp byte
 	// Graph receives a record of each block before its pack is written, nil
 	// for none. A pack written with no proof yet is read back on resume and
 	// not written again, so its records must already be stored.

@@ -1,19 +1,25 @@
 package space_backup_restore
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/aperturerobotics/controllerbus/config"
+	"github.com/aperturerobotics/protobuf-go-lite/encoding/protowire"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/blob"
+	"github.com/s4wave/spacewave/db/block/byteslice"
 	block_store_gdrive "github.com/s4wave/spacewave/db/block/store/gdrive"
 	"github.com/s4wave/spacewave/db/block/store/gdrive/gdrivetest"
 	block_inmem "github.com/s4wave/spacewave/db/block/store/inmem"
 	block_store_s3 "github.com/s4wave/spacewave/db/block/store/s3"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	transform_blockenc "github.com/s4wave/spacewave/db/block/transform/blockenc"
+	"github.com/s4wave/spacewave/db/bucket"
 	kvkey "github.com/s4wave/spacewave/db/store/kvkey"
 	kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
 	"github.com/s4wave/spacewave/db/util/blockenc"
@@ -181,7 +187,7 @@ func TestCopyUntypedBlockClosureNotFound(t *testing.T) {
 
 	// Copy must return block.ErrNotFound cleanly with no nil-pointer dereference.
 	dstStore := newTestInmemBlockStore(t)
-	err = copyUntypedBlockClosure(ctx, srcPack, dstStore, missingRef, make(map[block.RefKey]struct{}))
+	err = copyUntypedBlockClosure(ctx, srcPack, nil, dstStore, missingRef, newVerbatimCopy(logrus.NewEntry(logrus.New())))
 	if !errors.Is(err, block.ErrNotFound) {
 		t.Fatalf("copyUntypedBlockClosure(missing) err = %v, want block.ErrNotFound", err)
 	}
@@ -211,7 +217,7 @@ func TestCopyUntypedBlockClosureUnknownRefsError(t *testing.T) {
 	srcPack := newTestPackStore(objStore, true)
 	defer srcPack.Close()
 	dstStore := newTestInmemBlockStore(t)
-	err = copyUntypedBlockClosure(ctx, srcPack, dstStore, ref, make(map[block.RefKey]struct{}))
+	err = copyUntypedBlockClosure(ctx, srcPack, nil, dstStore, ref, newVerbatimCopy(logrus.NewEntry(logrus.New())))
 	if err == nil || !strings.Contains(err.Error(), "unknown outgoing references") {
 		t.Fatalf("copyUntypedBlockClosure(RefsUnknown) err = %v, want unknown outgoing references error", err)
 	}
@@ -279,7 +285,7 @@ func TestCopyUntypedBlockClosurePreservesRefsAndHeldRefs(t *testing.T) {
 		StoreOps: newTestInmemBlockStore(t),
 		puts:     make(map[block.RefKey]*block.PutOpts),
 	}
-	if err := copyUntypedBlockClosure(ctx, src, dst, parentRef, make(map[block.RefKey]struct{})); err != nil {
+	if err := copyUntypedBlockClosure(ctx, src, nil, dst, parentRef, newVerbatimCopy(logrus.NewEntry(logrus.New()))); err != nil {
 		t.Fatalf("copyUntypedBlockClosure failed: %v", err)
 	}
 	gotOpts := dst.puts[parentRef.Key()]
@@ -324,7 +330,7 @@ func TestCopyUntypedBlockClosureDropsGitObjectIDs(t *testing.T) {
 
 	// Restore the parent and read back the child list it was written with.
 	dst := &capturingBlockStore{StoreOps: newTestInmemBlockStore(t), puts: make(map[block.RefKey]*block.PutOpts)}
-	if err := copyUntypedBlockClosure(ctx, src, dst, parentRef, make(map[block.RefKey]struct{})); err != nil {
+	if err := copyUntypedBlockClosure(ctx, src, nil, dst, parentRef, newVerbatimCopy(logrus.NewEntry(logrus.New()))); err != nil {
 		t.Fatal(err)
 	}
 	refs := dst.puts[parentRef.Key()].GetRefs()
@@ -381,21 +387,27 @@ func TestReencryptBlockDAGPreservesHeldRefsSeparately(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Serve both with the lists a pack records, which the in-memory store drops.
+	src := &stubStoredBlockStore{StoreOps: srcStore, entries: map[block.RefKey]*block.StoredBlock{
+		leafRef.Key():   {Data: leafEnc, RefsSource: block.RefsAsserted},
+		parentRef.Key(): {Data: parentEnc, Refs: []*block.BlockRef{leafRef}, RefsSource: block.RefsAsserted},
+	}}
+
 	// Re-encrypt the DAG under dstXfrm and inspect the recorded PutOpts.
 	dst := &capturingBlockStore{
 		StoreOps: newTestInmemBlockStore(t),
 		puts:     make(map[block.RefKey]*block.PutOpts),
 	}
 	ctor := func() block.Block { return &heldEdgesBlock{} }
-	memo := make(map[block.RefKey]*block.BlockRef)
+	memo := newReencryptMemo()
 	newParentRef, err := reencryptBlockDAG(
-		ctx, srcStore, srcXfrm, dst, dstXfrm, hash.HashType_HashType_BLAKE3,
+		ctx, src, srcXfrm, dst, dstXfrm, hash.HashType_HashType_BLAKE3,
 		parentRef, ctor, nil, memo,
 	)
 	if err != nil {
 		t.Fatalf("reencryptBlockDAG failed: %v", err)
 	}
-	newLeafRef := memo[leafRef.Key()]
+	newLeafRef := memo.refs[leafRef.Key()]
 	if newLeafRef == nil {
 		t.Fatal("expected leaf block to be re-encrypted and memoized")
 	}
@@ -410,5 +422,215 @@ func TestReencryptBlockDAGPreservesHeldRefsSeparately(t *testing.T) {
 	}
 	if len(gotOpts.GetHeldRefs()) != 1 || !gotOpts.GetHeldRefs()[0].EqualVT(wantHeld) {
 		t.Fatalf("parent PutOpts.HeldRefs = %v, want only identity held ref [%s]", gotOpts.GetHeldRefs(), wantHeld.MarshalString())
+	}
+}
+
+// TestCopyUntypedBlockClosureReadsBytes checks that a restore takes a block's
+// children from its bytes when the pack's list is wrong: it follows a child the
+// list lacks, drops a content hash the list names, keeps a child the bytes do
+// not show, and reports or refuses a child the packs lack.
+func TestCopyUntypedBlockClosureReadsBytes(t *testing.T) {
+	// Store a parent that names one child and one content hash.
+	ctx := t.Context()
+	put := func(data []byte) *block.BlockRef {
+		ref, err := block.BuildBlockRef(data, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ref
+	}
+	child, beside, digest := put([]byte("child")), put([]byte("beside")), put([]byte("a file"))
+	childField, err := child.MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	digestField, err := digest.GetHash().MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := append([]byte{0x0a, byte(len(childField))}, childField...)
+	plain = append(append(plain, 0x12, byte(len(digestField))), digestField...)
+	xfrm := newTestXChaChaTransformer(t, bytes.Repeat([]byte{7}, 32))
+	parentData, err := xfrm.EncodeBlock(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := put(parentData)
+	entries := map[block.RefKey]*block.StoredBlock{
+		child.Key():  {Data: []byte("child"), RefsSource: block.RefsAsserted},
+		beside.Key(): {Data: []byte("beside"), RefsSource: block.RefsAsserted},
+		parent.Key(): {Data: parentData, Refs: []*block.BlockRef{digest, beside}, RefsSource: block.RefsAsserted},
+	}
+	src := &stubStoredBlockStore{StoreOps: newTestInmemBlockStore(t), entries: entries}
+
+	// Restore it with the children its bytes name.
+	dst := &capturingBlockStore{StoreOps: newTestInmemBlockStore(t), puts: make(map[block.RefKey]*block.PutOpts)}
+	if err := copyUntypedBlockClosure(ctx, src, xfrm, dst, parent, newVerbatimCopy(logrus.NewEntry(logrus.New()))); err != nil {
+		t.Fatal(err)
+	}
+	refs := dst.puts[parent.Key()].GetRefs()
+	if len(refs) != 2 || !refs[0].EqualsRef(beside) || !refs[1].EqualsRef(child) || dst.puts[child.Key()] == nil {
+		t.Fatalf("restored with refs %v", refs)
+	}
+
+	// Report the child the list does not name once the packs lack it, and refuse
+	// the restore without one the list names.
+	delete(entries, child.Key())
+	state := newVerbatimCopy(logrus.NewEntry(logrus.New()))
+	if err := copyUntypedBlockClosure(ctx, src, xfrm, dst, parent, state); err != nil {
+		t.Fatal(err)
+	}
+	_, named := state.unresolved[child.MarshalString()]
+	if refs := dst.puts[parent.Key()].GetRefs(); len(refs) != 1 || len(state.unresolved) != 1 || !named {
+		t.Fatalf("restored with refs %v, unresolved %v", refs, state.unresolved)
+	}
+	other, err := xfrm.EncodeBlock(append([]byte{0x18, 1}, plain...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := put(other)
+	entries[second.Key()] = &block.StoredBlock{Data: other, RefsSource: block.RefsAsserted}
+	if err := copyUntypedBlockClosure(ctx, src, xfrm, dst, second, state); err != nil || len(state.unresolved) != 1 {
+		t.Fatalf("second holder of the lost child: unresolved %v, %v", state.unresolved, err)
+	}
+	delete(entries, beside.Key())
+	if err := copyUntypedBlockClosure(ctx, src, xfrm, dst, parent, newVerbatimCopy(logrus.NewEntry(logrus.New()))); !errors.Is(err, block.ErrNotFound) {
+		t.Fatalf("restore without a listed child: %v", err)
+	}
+}
+
+// TestReencryptRefusesUndeclaredChildren checks that a re-encryption refuses a
+// block whose children no type declares, which it would otherwise lose, and still
+// takes a block without children and a user's bytes that look like a ref.
+func TestReencryptRefusesUndeclaredChildren(t *testing.T) {
+	// Build a block that holds a ref in a field no type here knows.
+	child, err := block.BuildBlockRef([]byte("child"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	field, err := child.MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder := append([]byte{15<<3 | 2, byte(len(field))}, field...)
+	message := []byte{0x08, 1}
+	conf, err := block_transform.NewConfig([]config.Config{&transform_blockenc.Config{
+		BlockEnc: blockenc.BlockEnc_BlockEnc_XCHACHA20_POLY1305,
+		Key:      bytes.Repeat([]byte{9}, 32),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nested, err := (&bucket.ObjectRef{RootRef: child, TransformConf: conf}).MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := (&bucket.ObjectRef{BucketId: "other", RootRef: child, TransformConf: conf}).MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inline, err := blob.NewRawBlob(field).MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		ctor   block.Ctor
+		stored *block.StoredBlock
+		refuse bool
+	}{
+		{name: "untyped block naming a child", stored: &block.StoredBlock{Data: holder, RefsSource: block.RefsAsserted}, refuse: true},
+		{name: "untyped block listing a child", stored: &block.StoredBlock{Data: message, Refs: []*block.BlockRef{child}, RefsSource: block.RefsAsserted}, refuse: true},
+		{name: "untyped block without a list", stored: &block.StoredBlock{Data: message}, refuse: true},
+		{name: "untyped leaf", stored: &block.StoredBlock{Data: message, RefsSource: block.RefsAsserted}},
+		{name: "typed block with a ref its type lacks", ctor: blob.NewBlobBlock, stored: &block.StoredBlock{Data: holder, RefsSource: block.RefsAsserted}, refuse: true},
+		{name: "inline file that looks like a ref", ctor: blob.NewBlobBlock, stored: &block.StoredBlock{Data: inline, RefsSource: block.RefsAsserted}},
+		{name: "ref with its own transform", ctor: func() block.Block { return &bucket.ObjectRef{} }, stored: &block.StoredBlock{Data: nested, Refs: []*block.BlockRef{child}, RefsSource: block.RefsAsserted}, refuse: true},
+		{name: "ref to another bucket", ctor: func() block.Block { return &bucket.ObjectRef{} }, stored: &block.StoredBlock{Data: foreign, RefsSource: block.RefsAsserted}},
+		{name: "user bytes", ctor: byteslice.NewByteSliceBlock, stored: &block.StoredBlock{Data: holder, RefsSource: block.RefsAsserted}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ref, err := block.BuildBlockRef(tc.stored.Data, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			src := &stubStoredBlockStore{StoreOps: newTestInmemBlockStore(t), entries: map[block.RefKey]*block.StoredBlock{ref.Key(): tc.stored}}
+			_, err = reencryptBlockDAG(t.Context(), src, nil, newTestInmemBlockStore(t), nil, hash.HashType_HashType_BLAKE3, ref, tc.ctor, nil, newReencryptMemo())
+			if errors.Is(err, errUndeclaredChildren) != tc.refuse || (err != nil && !tc.refuse) {
+				t.Fatalf("err = %v, want refusal %t", err, tc.refuse)
+			}
+		})
+	}
+}
+
+// TestCopyUntypedBlockClosureNestedTransform checks that a verbatim copy reads the
+// root of a nested ObjectRef under the transform the ref carries, and so finds a
+// child that the root's recorded list lacks.
+func TestCopyUntypedBlockClosureNestedTransform(t *testing.T) {
+	// Encode a root that names a child under a transform of its own.
+	key := bytes.Repeat([]byte{9}, 32)
+	conf, err := block_transform.NewConfig([]config.Config{&transform_blockenc.Config{
+		BlockEnc: blockenc.BlockEnc_BlockEnc_XCHACHA20_POLY1305,
+		Key:      key,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, outer := newTestXChaChaTransformer(t, key), newTestXChaChaTransformer(t, bytes.Repeat([]byte{7}, 32))
+	entries := make(map[block.RefKey]*block.StoredBlock)
+	put := func(xfrm block.Transformer, plain []byte, refs ...*block.BlockRef) *block.BlockRef {
+		data, err := xfrm.EncodeBlock(plain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ref, err := block.BuildBlockRef(data, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries[ref.Key()] = &block.StoredBlock{Data: data, Refs: refs, RefsSource: block.RefsAsserted}
+		return ref
+	}
+	field := func(msg interface{ MarshalVT() ([]byte, error) }) []byte {
+		data, err := msg.MarshalVT()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return protowire.AppendBytes(protowire.AppendTag(nil, 3, protowire.BytesType), data)
+	}
+	child := put(own, []byte("child"))
+	root := put(own, field(child))
+	top := put(outer, field(&bucket.ObjectRef{RootRef: root, TransformConf: conf}), root)
+
+	// Copy the closure, which must reach the child.
+	src := &stubStoredBlockStore{StoreOps: newTestInmemBlockStore(t), entries: entries}
+	dst := &capturingBlockStore{StoreOps: newTestInmemBlockStore(t), puts: make(map[block.RefKey]*block.PutOpts)}
+	if err := copyUntypedBlockClosure(t.Context(), src, outer, dst, top, newVerbatimCopy(logrus.NewEntry(logrus.New()))); err != nil {
+		t.Fatal(err)
+	}
+	if dst.puts[child.Key()] == nil {
+		t.Fatal("the copy lacks the child below the nested ref")
+	}
+}
+
+// TestReencryptMemoGiveUp checks that giving up an object forgets its blocks and
+// keeps those of the objects before it.
+func TestReencryptMemoGiveUp(t *testing.T) {
+	// Keep one object's block, then give up another's.
+	ref := func(data string) *block.BlockRef {
+		out, err := block.BuildBlockRef([]byte(data), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	kept, dropped := ref("kept"), ref("dropped")
+	memo := newReencryptMemo()
+	memo.add(kept.Key(), ref("new kept"))
+	memo.keep()
+	memo.add(dropped.Key(), ref("new dropped"))
+	memo.giveUp()
+	if memo.refs[kept.Key()] == nil || memo.refs[dropped.Key()] != nil || len(memo.added) != 0 {
+		t.Fatalf("memo = %+v", memo)
 	}
 }

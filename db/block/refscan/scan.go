@@ -323,12 +323,21 @@ func scanMessage(b []byte, depth int, path []uint64, found func(typ hash.HashTyp
 // ref carries one, and nothing more. It returns the id, or zero. Bare
 // hash.Hash fields do not match.
 func scanBlockRef(b []byte) (hash.HashType, []byte, uint32, bool) {
+	typ, digest, id, ok := refShape(b)
+	if !ok || !storeHash(typ, digest) {
+		return 0, nil, 0, false
+	}
+	return typ, digest, id, true
+}
+
+// refShape reads b as scanBlockRef does, whatever the type of its hash.
+func refShape(b []byte) (hash.HashType, []byte, uint32, bool) {
 	// Read the hash field, which every encoder writes first.
 	if len(b) < 6 || b[0] != 0x0a || int(b[1]) > len(b)-2 {
 		return 0, nil, 0, false
 	}
 	end := 2 + int(b[1])
-	typ, digest, ok := scanHash(b[2:end])
+	typ, digest, ok := hashShape(b[2:end])
 	if !ok {
 		return 0, nil, 0, false
 	}
@@ -349,19 +358,22 @@ func scanBlockRef(b []byte) (hash.HashType, []byte, uint32, bool) {
 
 // scanHash reads b as exactly a hash.Hash: its type, then a digest of that
 // type's length, and nothing more.
+// It accepts only a hash a block store holds.
 func scanHash(b []byte) (hash.HashType, []byte, bool) {
+	typ, digest, ok := hashShape(b)
+	if !ok || !storeHash(typ, digest) {
+		return 0, nil, false
+	}
+	return typ, digest, true
+}
+
+// hashShape reads b as scanHash does, whatever the hash's type.
+func hashShape(b []byte) (hash.HashType, []byte, bool) {
 	// Read the two fields in the order every encoder writes them.
 	if len(b) < 4 || b[0] != 0x08 || b[2] != 0x12 || int(b[3]) != len(b)-4 {
 		return 0, nil, false
 	}
-	typ := hash.HashType(b[1])
-	digest := b[4:]
-
-	// Accept only a hash a block store holds.
-	if !storeHash(typ, digest) {
-		return 0, nil, false
-	}
-	return typ, digest, true
+	return hash.HashType(b[1]), b[4:], true
 }
 
 // storeHash reports whether a hash names a stored block: a block-store hash

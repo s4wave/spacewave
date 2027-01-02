@@ -85,6 +85,10 @@ message Published {
   // metadata, payload digests, and skipped secret reasons, so unchanged
   // backup passes make zero remote calls without storing secret bytes locally.
   bytes secrets_fingerprint = 5;
+  // ProofStamp names the rules by which the pass found each block's children,
+  // as the stamp of its proofs does. An index of older rules may lack a child,
+  // so a pass does not take it for up to date.
+  uint32 proof_stamp = 6;
 }
 
 // Binding is the local record of the proof namespace a destination uses.

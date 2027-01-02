@@ -23,6 +23,13 @@ type Typer interface {
 	Decode(ctx context.Context, typ any, ref *block.BlockRef, data []byte) (dec Decoded, ok bool, err error)
 }
 
+// ScanType marks a type that only scans a block's bytes for refs. A type that
+// decodes the block takes its place when another parent gives one.
+type ScanType interface {
+	// IsScanType marks the type.
+	IsScanType()
+}
+
 // BatchTyper is a Typer that must read other blocks to decode some blocks, such
 // as a World's Object, whose root's type is in the World's graph. Prepare reads
 // for a batch of them together. A caller holds no batch of the copy's sources
@@ -87,6 +94,11 @@ func applyDecoded(stored *block.StoredBlock, dec *Decoded, typed bool) (*block.S
 		return nil, nil, ReasonRefsUnknown
 	}
 
+	// A scan corrects a recorded list and cannot replace a missing one.
+	if dec.ScanOnly && !stored.RefsSource.Recorded() {
+		return nil, nil, ReasonRefsUnknown
+	}
+
 	// Type the children.
 	kids := make(map[block.RefKey]any, len(dec.Refs))
 	for _, t := range dec.Refs {
@@ -102,17 +114,33 @@ func applyDecoded(stored *block.StoredBlock, dec *Decoded, typed bool) (*block.S
 	}
 	if stored.RefsSource.Recorded() {
 		// Add the held refs only the bytes name, which a pack keeps none of,
-		// and the refs the list lacks. Drop the Git object IDs it should not
-		// have.
-		listed := dropGitObjectIDs(stored.Refs, refs)
+		// and the refs the list lacks. Drop the hashes it should not have: the
+		// ones a scan shows to be plain digests, or the Git object IDs a decode
+		// by type does not name.
+		listed := stored.Refs
+		if dec.Scan != nil {
+			listed = dec.Scan.DropDigests(listed)
+		}
+		if !dec.ScanOnly {
+			listed = dropGitObjectIDs(listed, refs)
+		}
 		lacks := lackedRefs(listed, refs)
-		if len(dec.Held) != 0 || len(lacks) != 0 || len(listed) != len(stored.Refs) {
+		if len(dec.Held) != 0 || len(lacks) != 0 || !slices.Equal(listed, stored.Refs) {
 			full := *stored
 			if len(dec.Held) != 0 {
 				full.HeldRefs = dec.Held
 			}
 			full.Refs = slices.Concat(listed, lacks)
 			stored = &full
+		}
+
+		// Type the children the bytes gave no type.
+		if dec.Untyped != nil {
+			for _, ref := range stored.Refs {
+				if key := ref.Key(); kids[key] == nil {
+					kids[key] = dec.Untyped
+				}
+			}
 		}
 		return stored, kids, ""
 	}

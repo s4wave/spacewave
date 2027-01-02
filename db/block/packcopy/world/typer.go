@@ -42,6 +42,8 @@ type Typer struct {
 	ctx context.Context
 	// lookup types an Object no listing names from its World root.
 	lookup bool
+	// scanUntyped reads the refs of a block without a known type from its bytes.
+	scanUntyped bool
 	// worlds holds the type of each World root by ref identity.
 	worlds map[block.RefKey]*nodeType
 	// objects holds the type ID of each object of the head by key. With
@@ -168,16 +170,17 @@ func NewWithOptions(ctx context.Context, le *logrus.Entry, store block.StoreOps,
 		return nil, errors.New("no World head")
 	}
 	t := &Typer{
-		le:         le,
-		store:      store,
-		ctx:        ctx,
-		lookup:     opts != nil && opts.Lookup,
-		worlds:     make(map[block.RefKey]*nodeType, len(heads)),
-		objects:    make(map[string]string),
-		roots:      roots,
-		xfrms:      make(map[string]block.Transformer),
-		untyped:    make(map[string]uint64),
-		worldRoots: make(map[block.RefKey]*worldRoot, len(heads)),
+		le:          le,
+		store:       store,
+		ctx:         ctx,
+		lookup:      opts != nil && opts.Lookup,
+		scanUntyped: opts != nil && opts.ScanUntyped,
+		worlds:      make(map[block.RefKey]*nodeType, len(heads)),
+		objects:     make(map[string]string),
+		roots:       roots,
+		xfrms:       make(map[string]block.Transformer),
+		untyped:     make(map[string]uint64),
+		worldRoots:  make(map[block.RefKey]*worldRoot, len(heads)),
 	}
 	for _, h := range heads {
 		if h.GetRootRef().GetEmpty() {
@@ -350,6 +353,9 @@ func (t *Typer) RootType(ref *block.BlockRef) any {
 func (t *Typer) Decode(ctx context.Context, typ any, ref *block.BlockRef, data []byte) (packcopy.Decoded, bool, error) {
 	// Decode only a type the Typer gave.
 	var dec packcopy.Decoded
+	if st, ok := typ.(*scanType); ok {
+		return t.decodeScan(st.xfrm, data), true, nil
+	}
 	nt, ok := typ.(*nodeType)
 	if !ok {
 		return dec, false, nil
@@ -357,14 +363,19 @@ func (t *Typer) Decode(ctx context.Context, typ any, ref *block.BlockRef, data [
 
 	// A type that cannot hold refs is a leaf. Look for hashes in its bytes,
 	// since the type may be wrong. Bytes the transform refuses may hide any.
-	if !holdsRefs(nt.ctor()) {
+	encoded := data
+	if leaf := nt.ctor(); !holdsRefs(leaf) {
 		if nt.xfrm != nil {
 			plain, err := nt.xfrm.DecodeBlock(data)
 			if err != nil {
 				t.count("undecodable leaf bytes")
-				return dec, false, nil
+				return t.undecoded(nt, encoded)
 			}
 			data = plain
+		}
+		if t.scanUntyped {
+			t.addScan(&dec, leaf, nt.xfrm, data)
+			return dec, true, nil
 		}
 		dec.Named = namedRefs(data, nil)
 		return dec, true, nil
@@ -375,20 +386,20 @@ func (t *Typer) Decode(ctx context.Context, typ any, ref *block.BlockRef, data [
 		var err error
 		if data, err = nt.xfrm.DecodeBlock(data); err != nil {
 			t.count("undecodable bytes")
-			return dec, false, nil
+			return t.undecoded(nt, encoded)
 		}
 	}
 	blk := nt.ctor()
 	if err := blk.UnmarshalVT(data); err != nil {
 		t.count("undecodable block")
-		return dec, false, nil
+		return t.undecoded(nt, encoded)
 	}
 
 	// Take the refs a write records, then type each from the block.
 	edges, err := block.ExtractEdges(blk)
 	if err != nil {
 		t.count("refs not extracted")
-		return dec, false, nil
+		return t.undecoded(nt, encoded)
 	}
 	kids, err := t.children(ctx, blk, nt, nt.values)
 	if err != nil {
@@ -423,7 +434,11 @@ func (t *Typer) Decode(ctx context.Context, typ any, ref *block.BlockRef, data [
 		}
 	}
 
-	// Look for hashes that none of them names.
+	// Look for refs and hashes that none of them names.
+	if t.scanUntyped {
+		t.addScan(&dec, blk, nt.xfrm, data)
+		return dec, true, nil
+	}
 	known := make(map[block.RefKey]struct{}, len(dec.Refs)+len(dec.Held))
 	for _, r := range dec.Refs {
 		known[r.Ref.Key()] = struct{}{}
@@ -433,6 +448,15 @@ func (t *Typer) Decode(ctx context.Context, typ any, ref *block.BlockRef, data [
 	}
 	dec.Named = namedRefs(data, known)
 	return dec, true, nil
+}
+
+// undecoded answers Decode for a block that nt does not decode: what a scan of
+// its stored bytes finds, or nothing when the Typer does not scan.
+func (t *Typer) undecoded(nt *nodeType, encoded []byte) (packcopy.Decoded, bool, error) {
+	if !t.scanUntyped {
+		return packcopy.Decoded{}, false, nil
+	}
+	return t.decodeScan(nt.xfrm, encoded), true, nil
 }
 
 // holdsRefs reports whether a block of blk's type can reference other blocks.
@@ -477,7 +501,11 @@ func (t *Typer) children(ctx context.Context, blk any, nt *nodeType, values bloc
 			}
 			if ctor == nil {
 				t.count("untyped ref")
-				out = append(out, packcopy.TypedRef{Ref: ref})
+				typ := t.scan(nt.xfrm, ref)
+				if head, ok := blk.(*bucket.ObjectRef); ok {
+					typ = t.scanRoot(head, nt.xfrm)
+				}
+				out = append(out, packcopy.TypedRef{Ref: ref, Type: typ})
 				continue
 			}
 			xfrm, err := block.ResolveRefTransformer(nt.xfrm, ref)
@@ -527,7 +555,7 @@ func (t *Typer) objectRoot(ctx context.Context, o *world_block.Object, nt *nodeT
 	ref := root.GetRootRef()
 	if !root.GetTransformConfRef().GetEmpty() {
 		t.count("object root with a transform config ref")
-		return []packcopy.TypedRef{{Ref: ref}}, nil
+		return []packcopy.TypedRef{{Ref: ref, Type: t.scanRoot(root, nt.xfrm)}}, nil
 	}
 
 	// Type the root by the object's type.
@@ -537,12 +565,12 @@ func (t *Typer) objectRoot(ctx context.Context, o *world_block.Object, nt *nodeT
 	}
 	if typeID == "" {
 		t.count("object without a listed type")
-		return []packcopy.TypedRef{{Ref: ref}}, nil
+		return []packcopy.TypedRef{{Ref: ref, Type: t.scanRoot(root, nt.xfrm)}}, nil
 	}
 	ctor := t.roots[typeID]
 	if ctor == nil {
 		t.count("object type " + typeID)
-		return []packcopy.TypedRef{{Ref: ref}}, nil
+		return []packcopy.TypedRef{{Ref: ref, Type: t.scanRoot(root, nt.xfrm)}}, nil
 	}
 
 	// Decode the root with its own transform confs when the root declares

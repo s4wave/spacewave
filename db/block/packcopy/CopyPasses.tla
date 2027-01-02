@@ -14,6 +14,11 @@
    packed before some of its children, so a block the target holds may have
    children it lacks.
 
+   A proof holds only under the rule that found the children of its blocks. When
+   the rule changes, the caller raises the stamp, and a proof of an older stamp
+   counts as none. Such a pass starts as the first one here does, over a target
+   that holds blocks without proofs.
+
    Abstraction: blocks are names and the graph is a constant, as a block's
    children are in its bytes; holes, types and byte budgets are left out; a
    crash loses all memory and no store. Bounds: a six-block graph under two

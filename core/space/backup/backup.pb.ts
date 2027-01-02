@@ -191,6 +191,12 @@ export interface Published {
    * backup passes make zero remote calls without storing secret bytes locally.
    */
   secretsFingerprint?: Uint8Array
+  /**
+   * ProofStamp names the rules by which the pass found each block's children,
+   * as the stamp of its proofs does. An index of older rules may lack a child,
+   * so a pass does not take it for up to date.
+   */
+  proofStamp?: number
 }
 
 export const Published: MessageType<Published> =
@@ -200,6 +206,7 @@ export const Published: MessageType<Published> =
     [3, 'published_unix_seconds', 3],
     [4, 'recipient_fingerprint', 12],
     [5, 'secrets_fingerprint', 12],
+    [6, 'proof_stamp', 13],
   ])
 
 /**

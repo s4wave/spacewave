@@ -30,6 +30,12 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+// proofStamp marks the proofs and the indexes of passes that read each block's
+// children from its bytes. A pass before that marked its proofs 1 and its index
+// not at all, and followed the recorded list of a block without a known type. Such
+// a list may lack a child, so neither counts.
+const proofStamp = 2
+
 // MaxReportedHoles bounds the holes an incomplete pass lists.
 const MaxReportedHoles = 16
 
@@ -122,13 +128,15 @@ func (p *Pass) Run(ctx context.Context, progress func(*account_settings.SpaceBac
 		return nil, err
 	}
 
-	// Answer up to date when the newest index covers the roots and secrets.
+	// Answer up to date when the newest index covers the roots and secrets and
+	// was found complete by today's rules.
 	local := kvtx_prefixer.NewPrefixer(p.Local, Namespace(p.Destination))
 	previous, err := ReadPublished(ctx, local)
 	if err != nil {
 		return nil, err
 	}
 	if previous != nil &&
+		previous.GetProofStamp() == proofStamp &&
 		SameRoots(previous.GetSnapshot(), p.Snapshot) &&
 		bytes.Equal(previous.GetRecipientFingerprint(), fingerprint) &&
 		bytes.Equal(previous.GetSecretsFingerprint(), secretsFP) {
@@ -156,7 +164,7 @@ func (p *Pass) Run(ctx context.Context, progress func(*account_settings.SpaceBac
 	}
 	heads, roots := SnapshotHeads(p.Snapshot)
 	le := p.logger()
-	typer, err := packcopy_world.New(ctx, le, source, heads, p.RootTypes)
+	typer, err := packcopy_world.NewWithOptions(ctx, le, source, heads, p.RootTypes, &packcopy_world.Options{ScanUntyped: true})
 	if err != nil {
 		return nil, err
 	}
@@ -168,6 +176,7 @@ func (p *Pass) Run(ctx context.Context, progress func(*account_settings.SpaceBac
 		Target:         target,
 		Sources:        []packcopy.Source{source},
 		Proofs:         kvtx_prefixer.NewPrefixer(gen, proofsPrefix),
+		ProofStamp:     proofStamp,
 		Typer:          typer,
 		Reads:          4,
 		Uploads:        1,
@@ -215,6 +224,7 @@ func (p *Pass) Run(ctx context.Context, progress func(*account_settings.SpaceBac
 		PublishedUnixSeconds: time.Now().Unix(),
 		RecipientFingerprint: fingerprint,
 		SecretsFingerprint:   secretsFP,
+		ProofStamp:           proofStamp,
 	}
 	if err := writeRow(ctx, local, publishedKey, published); err != nil {
 		return &Outcome{Progress: counts}, err

@@ -13,6 +13,7 @@
 package packcopy
 
 import (
+	"bytes"
 	"context"
 	"maps"
 	"slices"
@@ -512,8 +513,14 @@ func (c *copier) expand(ctx context.Context, n *node, refs []*block.BlockRef, ki
 			child = &node{ref: ref, typ: kids[key], under: n}
 			c.nodes[key] = child
 			fresh = append(fresh, child)
-		} else if child.typ == nil && !child.popped {
-			child.typ = kids[key]
+		} else if kid := kids[key]; kid != nil && !child.popped {
+			// Only a type that decodes takes the place of a scan, which reads the
+			// block under the transform its first holder gives.
+			_, had := child.typ.(ScanType)
+			_, has := kid.(ScanType)
+			if child.typ == nil || had && !has {
+				child.typ = kid
+			}
 		}
 
 		// Only a block with a hole under it stays in nodes once done.
@@ -602,10 +609,11 @@ func (c *copier) proven(ctx context.Context, refs []*block.BlockRef) ([]bool, er
 		if out[i] {
 			continue
 		}
-		_, out[i], err = tx.Get(ctx, packfile.BlockKey(ref.GetHash()))
+		stamp, found, err := tx.Get(ctx, packfile.BlockKey(ref.GetHash()))
 		if err != nil {
 			return nil, err
 		}
+		out[i] = found && bytes.Equal(stamp, c.proofStamp())
 	}
 	return out, nil
 }
@@ -736,6 +744,11 @@ func (c *copier) upload(ctx context.Context, f *flush) error {
 	return nil
 }
 
+// proofStamp returns the value of a proof this copy trusts.
+func (c *copier) proofStamp() []byte {
+	return []byte{max(c.opts.ProofStamp, 1)}
+}
+
 // commitProofs commits the proofs of a durable flush and reports it.
 func (c *copier) commitProofs(ctx context.Context, f *flush) error {
 	// Commit the proofs in one transaction.
@@ -746,7 +759,7 @@ func (c *copier) commitProofs(ctx context.Context, f *flush) error {
 		}
 		defer tx.Discard()
 		for _, ref := range f.proofs {
-			if err := tx.Set(ctx, packfile.BlockKey(ref.GetHash()), []byte{1}); err != nil {
+			if err := tx.Set(ctx, packfile.BlockKey(ref.GetHash()), c.proofStamp()); err != nil {
 				return err
 			}
 		}

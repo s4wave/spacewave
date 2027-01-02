@@ -24,4 +24,8 @@ type RehydrateResult struct {
 	// SkippedSecrets lists secrets that were unauthorized at backup time and
 	// therefore not re-created.
 	SkippedSecrets []*space_backup.SkippedSecret
+	// UnresolvedRefs lists the refs found in the bytes of blocks copied verbatim
+	// that neither the blocks' recorded lists nor the backup hold. Each is a lost
+	// block, or file content that looks like a ref.
+	UnresolvedRefs []string
 }

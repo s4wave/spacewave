@@ -68,6 +68,9 @@ type spaceBackupRestoreSummary struct {
 	// SecretsSkipped is the count of Secrets skipped (by --skip-secrets or
 	// because they were unauthorized at backup time).
 	SecretsSkipped int
+	// UnresolvedRefs is the count of refs found only in the bytes of restored
+	// blocks that the backup lacks.
+	UnresolvedRefs int
 	// SkipSecrets reports whether --skip-secrets was requested.
 	SkipSecrets bool
 }
@@ -238,6 +241,12 @@ func (a *spaceBackupRestoreArgs) Run(c *cli.Context) error {
 	summary.SecretsSkipped = len(res.SkippedSecrets)
 	if a.skipSecrets {
 		summary.SecretsSkipped += len(snap.GetSecrets())
+	}
+
+	// Name the refs the backup lacks.
+	summary.UnresolvedRefs = len(res.UnresolvedRefs)
+	for _, ref := range res.UnresolvedRefs {
+		le.WithField("ref", ref).Warn("restored data may name a block the backup lacks")
 	}
 	return writeSpaceBackupRestoreSummary(out, format, summary)
 }
@@ -564,6 +573,7 @@ func writeSpaceBackupRestoreSummary(out io.Writer, format string, s spaceBackupR
 		writeJSONInt32Field(ms, &more, "sealed_secrets", clampInt32(s.SealedSecrets))
 		writeJSONInt32Field(ms, &more, "secrets_restored", clampInt32(s.SecretsRestored))
 		writeJSONInt32Field(ms, &more, "secrets_skipped", clampInt32(s.SecretsSkipped))
+		writeJSONInt32Field(ms, &more, "unresolved_refs", clampInt32(s.UnresolvedRefs))
 		writeJSONBoolField(ms, &more, "skip_secrets", s.SkipSecrets)
 		ms.WriteObjectEnd()
 		if format == "yaml" {
@@ -608,6 +618,9 @@ func writeSpaceBackupRestoreSummary(out io.Writer, format string, s spaceBackupR
 		{"Quads Restored", strconv.Itoa(s.QuadsRestored)},
 		{"Secrets Restored", strconv.Itoa(s.SecretsRestored)},
 		{"Secrets Skipped", strconv.Itoa(s.SecretsSkipped)},
+	}
+	if s.UnresolvedRefs > 0 {
+		pairs = append(pairs, [2]string{"Unresolved Refs", strconv.Itoa(s.UnresolvedRefs)})
 	}
 	writeFields(out, pairs)
 	_, err := io.WriteString(out, "\nNext: spacewave --state-path "+s.StatePath+" serve\n")

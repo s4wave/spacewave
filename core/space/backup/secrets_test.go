@@ -135,6 +135,8 @@ func TestSecretsSealingRedactionAndUnchangedPass(t *testing.T) {
 	}
 
 	// Rotate the Secret payload without changing World roots and require a new Index.
+	// Index keys of one seqno sort by the millisecond they were made in.
+	time.Sleep(2 * time.Millisecond)
 	rotatedMaterial := []byte("-----BEGIN OPENSSH PRIVATE KEY-----\ntop-secret-ssh-key-v2\n-----END OPENSSH PRIVATE KEY-----\n")
 	snapV2 := snap.CloneVT()
 	snapV2.Secrets[0].Payload.Value = bytes.Clone(rotatedMaterial)

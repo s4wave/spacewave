@@ -15,6 +15,7 @@ import (
 	"github.com/s4wave/spacewave/core/space/world/optypes"
 	"github.com/s4wave/spacewave/db/block"
 	packcopy_world "github.com/s4wave/spacewave/db/block/packcopy/world"
+	"github.com/s4wave/spacewave/db/block/refscan"
 	block_store_s3 "github.com/s4wave/spacewave/db/block/store/s3"
 	"github.com/s4wave/spacewave/db/bucket"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
@@ -23,10 +24,16 @@ import (
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	"github.com/s4wave/spacewave/net/hash"
 	s4wave_secret "github.com/s4wave/spacewave/sdk/secret"
+	"github.com/sirupsen/logrus"
 )
 
 // defaultRehydrateBatchSize bounds objects committed per World transaction.
 const defaultRehydrateBatchSize = 64
+
+// errUndeclaredChildren is a block of a typed object that a re-encryption would
+// break: one that may hold children no type declares, or that carries the
+// transform of its child.
+var errUndeclaredChildren = errors.New("block may hold children its type does not declare")
 
 // rehydrateObject describes one non-Secret World object queued for import.
 type rehydrateObject struct {
@@ -134,16 +141,17 @@ func RehydrateSpace(
 		SecretsRestored: make([]string, 0, len(secrets)),
 		SkippedSecrets:  mounted.SkippedSecrets(),
 	}
-	memo := make(map[block.RefKey]*block.BlockRef)
-	untypedSeen := make(map[block.RefKey]struct{})
+	memo := newReencryptMemo()
+	verbatim := newVerbatimCopy(mounted.le)
 	for start := 0; start < len(objects); start += batchSize {
 		end := min(start+batchSize, len(objects))
-		if err := copyObjectBatch(ctx, mounted.PackStore(), srcTx, targetEngine, objects[start:end], rootTypes, memo, untypedSeen); err != nil {
+		if err := copyObjectBatch(ctx, mounted.PackStore(), srcTx, targetEngine, objects[start:end], rootTypes, memo, verbatim); err != nil {
 			return nil, err
 		}
 		result.ObjectsCopied += end - start
 	}
-	result.BlocksCopied = len(memo) + len(untypedSeen)
+	result.BlocksCopied = len(memo.refs) + len(verbatim.seen)
+	result.UnresolvedRefs = slices.Sorted(maps.Keys(verbatim.unresolved))
 
 	// Re-create each sealed Secret in a brand-new nested SharedObject owned by the fresh Space.
 	for _, entry := range secrets {
@@ -362,8 +370,8 @@ func copyObjectBatch(
 	targetEngine world.Engine,
 	batch []rehydrateObject,
 	rootTypes packcopy_world.RootTypes,
-	memo map[block.RefKey]*block.BlockRef,
-	untypedSeen map[block.RefKey]struct{},
+	memo *reencryptMemo,
+	verbatim *verbatimCopy,
 ) error {
 	// Stage copied blocks so the collector keeps them live until commit.
 	stage, err := targetEngine.StageWorldState(ctx)
@@ -398,17 +406,22 @@ func copyObjectBatch(
 		ctor := resolveBlockCtor(ctx, rootTypes, item.typeID)
 		var objRef *bucket.ObjectRef
 		err := srcTx.AccessWorldState(ctx, item.rootRef, func(srcCursor *bucket_lookup.Cursor) error {
-			// Copy untyped or unknown-schema objects verbatim using recorded pack refs.
-			if ctor == nil {
-				if err := copyUntypedBlockClosure(ctx, srcPack, dstStore, srcCursor.GetRef().GetRootRef(), untypedSeen); err != nil {
+			// Copy an object verbatim, with the transform that reads it.
+			copyVerbatim := func() error {
+				if err := copyUntypedBlockClosure(ctx, srcPack, srcCursor.GetTransformer(), dstStore, srcCursor.GetRef().GetRootRef(), verbatim); err != nil {
 					return err
 				}
 				objRef = srcCursor.RefWithInlineTransform(srcCursor.GetRef())
 				objRef.BucketId = dstBucketID
 				return nil
 			}
+			if ctor == nil {
+				return copyVerbatim()
+			}
 
 			// Re-encrypt typed objects under the fresh Space's own block transform.
+			// Copy one verbatim when a block in it has children no type declares,
+			// whose refs a re-encryption cannot rewrite.
 			newRoot, reencErr := reencryptBlockDAG(
 				ctx,
 				srcCursor.GetBlockStore(),
@@ -421,9 +434,14 @@ func copyObjectBatch(
 				nil,
 				memo,
 			)
+			if errors.Is(reencErr, errUndeclaredChildren) {
+				memo.giveUp()
+				return copyVerbatim()
+			}
 			if reencErr != nil {
 				return reencErr
 			}
+			memo.keep()
 			objRef = &bucket.ObjectRef{BucketId: dstBucketID, RootRef: newRoot}
 			return nil
 		})
@@ -478,7 +496,9 @@ func upsertTargetObject(ctx context.Context, wtx world.WorldState, key string, r
 
 // reencryptBlockDAG decodes srcRef through srcXfrm, recursively re-encrypts
 // all child blocks into dstStore under dstXfrm with exact walk Refs and
-// HeldRefs separated, and returns the new destination BlockRef.
+// HeldRefs separated, and returns the new destination BlockRef. It returns
+// errUndeclaredChildren for a block that may hold children its type does not
+// declare, which it would lose.
 func reencryptBlockDAG(
 	ctx context.Context,
 	srcStore block.StoreOps,
@@ -489,31 +509,36 @@ func reencryptBlockDAG(
 	srcRef *block.BlockRef,
 	ctor block.Ctor,
 	treeValues block.Ctor,
-	memo map[block.RefKey]*block.BlockRef,
+	memo *reencryptMemo,
 ) (*block.BlockRef, error) {
 	// Empty refs remain empty without touching storage.
 	if srcRef.GetEmpty() {
 		return nil, nil
 	}
 	refKey := srcRef.Key()
-	if cached, ok := memo[refKey]; ok {
+	if cached, ok := memo.refs[refKey]; ok {
 		return cached.Clone(), nil
 	}
 
 	// Fetch, verify, and decode the source block under the backup's transform.
-	raw, found, err := srcStore.GetBlock(ctx, srcRef)
+	stored, err := srcStore.GetStoredBlock(ctx, srcRef)
 	if err != nil {
 		return nil, err
 	}
-	if !found {
+	if stored == nil {
 		return nil, errors.Wrap(block.ErrNotFound, srcRef.MarshalString())
 	}
+	raw := stored.Data
 	if err := srcRef.VerifyData(raw, false); err != nil {
 		return nil, errors.Wrapf(err, "verify source block %s", srcRef.MarshalString())
 	}
 	plain := raw
 	if srcXfrm != nil {
 		plain, err = srcXfrm.DecodeBlock(raw)
+		if err != nil && ctor == nil {
+			// A block that no type claims may be under a transform of its own.
+			return nil, errors.Wrap(errUndeclaredChildren, srcRef.MarshalString())
+		}
 		if err != nil {
 			return nil, errors.Wrapf(err, "decode source block %s", srcRef.MarshalString())
 		}
@@ -524,16 +549,28 @@ func reencryptBlockDAG(
 	outPlain := plain
 	var outRefs []*block.BlockRef
 	var outHeldRefs []*block.BlockRef
-	if ctor != nil {
+	if ctor == nil {
+		// Without a type, only a block without children is safe to rewrite.
+		if mayHaveChildren(stored, plain) {
+			return nil, errors.Wrap(errUndeclaredChildren, srcRef.MarshalString())
+		}
+	} else {
 		blk := ctor()
 		if err := blk.UnmarshalVT(plain); err != nil {
 			return nil, errors.Wrapf(err, "unmarshal source block %s", srcRef.MarshalString())
+		}
+		edges, err := block.ExtractEdges(blk)
+		if err != nil {
+			return nil, errors.Wrapf(err, "extract edges %s", srcRef.MarshalString())
+		}
+		if kids, ok := refscan.ReadUndeclared(blk, edges, plain); ok && len(kids.Refs) != 0 {
+			return nil, errors.Wrap(errUndeclaredChildren, srcRef.MarshalString())
 		}
 		changed, err := reencryptNodeRefs(ctx, srcStore, srcXfrm, dstStore, dstXfrm, dstHashType, blk, treeValues, memo)
 		if err != nil {
 			return nil, err
 		}
-		edges, err := block.ExtractEdges(blk)
+		edges, err = block.ExtractEdges(blk)
 		if err != nil {
 			return nil, errors.Wrapf(err, "extract edges %s", srcRef.MarshalString())
 		}
@@ -571,8 +608,22 @@ func reencryptBlockDAG(
 	if _, _, err := dstStore.PutBlock(ctx, encoded, putOpts); err != nil {
 		return nil, errors.Wrapf(err, "put target block %s", newRef.MarshalString())
 	}
-	memo[refKey] = newRef.Clone()
+	memo.add(refKey, newRef.Clone())
 	return newRef, nil
+}
+
+// mayHaveChildren reports whether a block without a known type may have children:
+// its bytes or its recorded list name one, or no list was recorded. plain is its
+// decoded bytes.
+func mayHaveChildren(stored *block.StoredBlock, plain []byte) bool {
+	if !stored.RefsSource.Recorded() {
+		return true
+	}
+	listed := stored.Refs
+	if kids, ok := refscan.ReadChildren(nil, plain); ok {
+		listed = kids.Correct(listed)
+	}
+	return len(listed) != 0
 }
 
 // reencryptNodeRefs rewrites all outgoing BlockRefs inside node and its inline
@@ -586,8 +637,14 @@ func reencryptNodeRefs(
 	dstHashType hash.HashType,
 	node any,
 	treeValues block.Ctor,
-	memo map[block.RefKey]*block.BlockRef,
+	memo *reencryptMemo,
 ) (bool, error) {
+	// A ref that carries the transform of its root cannot name a block under the
+	// fresh Space's transform. A root in another bucket is held and not rewritten.
+	if head, ok := node.(*bucket.ObjectRef); ok && head.HasTransformTable() && head.GetBucketId() == "" && !head.GetRootRef().GetEmpty() {
+		return false, errors.Wrap(errUndeclaredChildren, head.GetRootRef().MarshalString())
+	}
+
 	// Rewrite direct BlockWithRefs entries in deterministic field ID order.
 	var changed bool
 	if withRefs, ok := node.(block.BlockWithRefs); ok {
@@ -643,29 +700,86 @@ func reencryptNodeRefs(
 	return changed, nil
 }
 
+// verbatimCopy is the state of the verbatim copies of one restore.
+type verbatimCopy struct {
+	// seen holds the blocks copied.
+	seen map[block.RefKey]struct{}
+	// unresolved holds the refs that only a block's bytes name and the packs
+	// lack.
+	unresolved map[string]struct{}
+	// xfrms finds the transform of each child.
+	xfrms *packcopy_world.ScanTransforms
+}
+
+// newVerbatimCopy returns the state of a restore that has copied nothing.
+func newVerbatimCopy(le *logrus.Entry) *verbatimCopy {
+	return &verbatimCopy{
+		seen:       make(map[block.RefKey]struct{}),
+		unresolved: make(map[string]struct{}),
+		xfrms:      packcopy_world.NewScanTransforms(le),
+	}
+}
+
+// reencryptMemo maps each re-encrypted source block to its new ref. The refs of
+// an object that is given up must leave it: nothing will hold their blocks once
+// the batch's stage is released.
+type reencryptMemo struct {
+	// refs are the new refs by source ref.
+	refs map[block.RefKey]*block.BlockRef
+	// added are the source refs of the object under way.
+	added []block.RefKey
+}
+
+// newReencryptMemo returns an empty memo.
+func newReencryptMemo() *reencryptMemo {
+	return &reencryptMemo{refs: make(map[block.RefKey]*block.BlockRef)}
+}
+
+// add records a re-encrypted block of the object under way.
+func (m *reencryptMemo) add(key block.RefKey, ref *block.BlockRef) {
+	m.refs[key] = ref
+	m.added = append(m.added, key)
+}
+
+// keep ends the object under way, whose blocks its new root holds.
+func (m *reencryptMemo) keep() { m.added = m.added[:0] }
+
+// giveUp forgets the blocks of the object under way.
+func (m *reencryptMemo) giveUp() {
+	for _, key := range m.added {
+		delete(m.refs, key)
+	}
+	m.added = m.added[:0]
+}
+
 // copyUntypedBlockClosure copies an untyped object's complete block closure
 // bottom-up from srcPack into dstStore using the refs recorded in each pack
 // entry, preserving Refs and HeldRefs separately and refusing blocks whose
-// outgoing references are unknown. It drops the Git object IDs an old scan
-// recorded as refs: a backup publishes only with every true child in its packs,
-// so a SHA-1 ref they lack names no block. A pack keeps such an ID when an
-// earlier pass wrote the block with its old list.
+// outgoing references are unknown. xfrm decodes the block, whose bytes correct
+// the recorded refs: a pack of an earlier pass may hold a list that names a
+// content hash or lacks a child. A listed child the packs lack is an error. One that
+// only the bytes name is noted in state.unresolved, since the block may be a file
+// whose content looks like a ref. It drops the Git object IDs an old scan recorded as refs: a backup
+// publishes only with every true child in its packs, so a SHA-1 ref they lack
+// names no block. A pack keeps such an ID when an earlier pass wrote the block
+// with its old list.
 func copyUntypedBlockClosure(
 	ctx context.Context,
 	srcStore block.StoreOps,
+	xfrm block.Transformer,
 	dstStore block.StoreOps,
 	ref *block.BlockRef,
-	seen map[block.RefKey]struct{},
+	state *verbatimCopy,
 ) error {
 	// Skip empty or already-copied blocks.
 	if ref.GetEmpty() {
 		return nil
 	}
 	key := ref.Key()
-	if _, ok := seen[key]; ok {
+	if _, ok := state.seen[key]; ok {
 		return nil
 	}
-	seen[key] = struct{}{}
+	state.seen[key] = struct{}{}
 
 	// Read the block and its recorded outgoing refs from the backup pack.
 	stored, err := srcStore.GetStoredBlock(ctx, ref)
@@ -682,9 +796,36 @@ func copyUntypedBlockClosure(
 		return errors.Wrapf(err, "verify source block %s", ref.MarshalString())
 	}
 
+	// Correct the recorded refs by the block's bytes, when they say anything.
+	listed := stored.Refs
+	childXfrms := make(map[block.RefKey]block.Transformer)
+	if kids, ok := refscan.ReadChildren(xfrm, stored.Data); ok {
+		listed = kids.Correct(listed)
+		for _, kid := range kids.Refs {
+			childXfrms[kid.Key()] = state.xfrms.Child(kids, xfrm, kid)
+		}
+	}
+
 	// Store children before parents so every referenced block exists in dstStore.
-	refs := make([]*block.BlockRef, 0, len(stored.Refs))
+	inList := make(map[block.RefKey]struct{}, len(stored.Refs))
 	for _, child := range stored.Refs {
+		inList[child.Key()] = struct{}{}
+	}
+	refs := make([]*block.BlockRef, 0, len(listed))
+	for _, child := range listed {
+		// Pass over a ref that only the bytes name when the packs lack it.
+		if _, ok := inList[child.Key()]; !ok {
+			found, err := srcStore.GetBlockExists(ctx, child)
+			if err != nil {
+				return errors.Wrapf(err, "look up ref %s", child.MarshalString())
+			}
+			if !found {
+				state.unresolved[child.MarshalString()] = struct{}{}
+				continue
+			}
+		}
+
+		// Drop a Git object ID the packs lack.
 		if child.IsGitObjectID() {
 			found, err := srcStore.GetBlockExists(ctx, child)
 			if err != nil {
@@ -694,10 +835,18 @@ func copyUntypedBlockClosure(
 				continue
 			}
 		}
-		if err := copyUntypedBlockClosure(ctx, srcStore, dstStore, child, seen); err != nil {
+
+		// Read the child under the transform its ref or the ref's holder names. A
+		// child whose conf is not known keeps its recorded refs, as its bytes do
+		// not decode.
+		childXfrm, ok := childXfrms[child.Key()]
+		if !ok {
+			childXfrm = xfrm
+		}
+		if err := copyUntypedBlockClosure(ctx, srcStore, childXfrm, dstStore, child, state); err != nil {
 			return err
 		}
-		refs = append(refs, child)
+		refs = append(refs, block.IdentityRef(child))
 	}
 	putOpts := &block.PutOpts{
 		ForceBlockRef: ref.Clone(),

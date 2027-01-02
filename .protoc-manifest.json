@@ -2299,7 +2299,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/space/backup": {
-          "hash": "daa827479ed720015a2379e045a72441de48fdfa8c39acd261697b8484a710ff",
+          "hash": "be482fdbf23f85d25e1f74891cb752790e00ebeba110e0fd56b69a8b1b92e6e3",
           "generatedFiles": [
             "core/space/backup/backup.pb.go",
             "core/space/backup/backup.pb.ts"

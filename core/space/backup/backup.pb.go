@@ -244,6 +244,10 @@ type Published struct {
 	// metadata, payload digests, and skipped secret reasons, so unchanged
 	// backup passes make zero remote calls without storing secret bytes locally.
 	SecretsFingerprint []byte `protobuf:"bytes,5,opt,name=secrets_fingerprint,json=secretsFingerprint,proto3" json:"secretsFingerprint,omitempty"`
+	// ProofStamp names the rules by which the pass found each block's children,
+	// as the stamp of its proofs does. An index of older rules may lack a child,
+	// so a pass does not take it for up to date.
+	ProofStamp uint32 `protobuf:"varint,6,opt,name=proof_stamp,json=proofStamp,proto3" json:"proofStamp,omitempty"`
 }
 
 func (x *Published) Reset() {
@@ -285,6 +289,13 @@ func (x *Published) GetSecretsFingerprint() []byte {
 		return x.SecretsFingerprint
 	}
 	return nil
+}
+
+func (x *Published) GetProofStamp() uint32 {
+	if x != nil {
+		return x.ProofStamp
+	}
+	return 0
 }
 
 // Binding is the local record of the proof namespace a destination uses.
@@ -393,6 +404,7 @@ func (m *Published) CloneVT() *Published {
 	r := new(Published)
 	r.Key = m.Key
 	r.PublishedUnixSeconds = m.PublishedUnixSeconds
+	r.ProofStamp = m.ProofStamp
 	r.Snapshot = protobuf_go_lite.CloneVTValue(m.Snapshot)
 	r.RecipientFingerprint = protobuf_go_lite.CloneBytes(m.RecipientFingerprint)
 	r.SecretsFingerprint = protobuf_go_lite.CloneBytes(m.SecretsFingerprint)
@@ -560,6 +572,9 @@ func (this *Published) EqualVT(that *Published) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualBytes(this.SecretsFingerprint, that.SecretsFingerprint) {
+		return false
+	}
+	if this.ProofStamp != that.ProofStamp {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -973,6 +988,11 @@ func (x *Published) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("secretsFingerprint")
 		s.WriteBytes(x.SecretsFingerprint)
 	}
+	if x.ProofStamp != 0 || s.HasField("proofStamp") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("proofStamp")
+		s.WriteUint32(x.ProofStamp)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1009,6 +1029,9 @@ func (x *Published) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "secrets_fingerprint", "secretsFingerprint":
 			s.AddField("secrets_fingerprint")
 			x.SecretsFingerprint = s.ReadBytes()
+		case "proof_stamp", "proofStamp":
+			s.AddField("proof_stamp")
+			x.ProofStamp = s.ReadUint32()
 		}
 	})
 }
@@ -1338,6 +1361,11 @@ func (m *Published) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.ProofStamp != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ProofStamp))
+		i--
+		dAtA[i] = 0x30
+	}
 	if len(m.SecretsFingerprint) > 0 {
 		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.SecretsFingerprint)
 		i--
@@ -1497,6 +1525,7 @@ func (m *Published) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.PublishedUnixSeconds)
 	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.RecipientFingerprint)
 	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.SecretsFingerprint)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ProofStamp)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1681,6 +1710,10 @@ func (x *Published) MarshalProtoText() string {
 	if len(x.SecretsFingerprint) != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "secrets_fingerprint")
 		protobuf_go_lite.TextWriteBytes(&sb, x.SecretsFingerprint)
+	}
+	if x.ProofStamp != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "proof_stamp")
+		protobuf_go_lite.TextWriteUint(&sb, x.ProofStamp)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -2139,6 +2172,15 @@ func (m *Published) UnmarshalVT(dAtA []byte) error {
 				return fmt.Errorf("proto: wrong wireType = %d for field SecretsFingerprint", wireType)
 			}
 			m.SecretsFingerprint, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.SecretsFingerprint, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ProofStamp", wireType)
+			}
+			m.ProofStamp = 0
+			m.ProofStamp, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
 			if err != nil {
 				return err
 			}

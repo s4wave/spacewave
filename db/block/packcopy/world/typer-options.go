@@ -23,4 +23,9 @@ type Options struct {
 	// the walk came from, in place of listing every object of the head. It
 	// reads a listing saved at ListingPath for the same heads and saves none.
 	Lookup bool
+	// ScanUntyped reads the refs of every block from its bytes, beside what its
+	// type declares when one is known, and corrects the list its store recorded
+	// by them. An old list may name a hash that is no block, or lack a child. A
+	// type given to a block without a known one cannot be saved.
+	ScanUntyped bool
 }
