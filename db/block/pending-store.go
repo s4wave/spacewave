@@ -302,7 +302,7 @@ func (s *PendingStore) PutBlockBatch(ctx context.Context, entries []*PutBatchEnt
 // hashes them itself.
 func verifyKeepable(entries []*PutBatchEntry) error {
 	for _, e := range entries {
-		if !e.RefsKnown || e.Tombstone {
+		if !e.RefsKnown || e.Tombstone || e.sealed {
 			continue
 		}
 		if err := VerifyPut(e.Ref, e.Data); err != nil {

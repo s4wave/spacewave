@@ -45,6 +45,10 @@ type PutBatchEntry struct {
 	// carried is the decoded form of the block, which a store that keeps the
 	// entry in memory serves with its bytes. Any other store ignores it.
 	carried *carriedBlock
+	// sealed marks an entry borrowed from a BufferedStore: Ref names Data, and
+	// nothing changes Data, Refs or HeldRefs anymore. Another store may keep
+	// them without a copy and need not hash Data again.
+	sealed bool
 }
 
 // PutOpts returns options that put e alone as a batch put of e does: its ref

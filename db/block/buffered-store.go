@@ -425,12 +425,20 @@ func (s *BufferedStore) PutBlockBatch(ctx context.Context, entries []*PutBatchEn
 			}
 			continue
 		}
-		_, pendingExisted, err := s.putBlock(ctx, entry.Data, &PutOpts{
+		opts := &PutOpts{
 			ForceBlockRef: entry.Ref,
 			Refs:          entry.Refs,
 			HeldRefs:      entry.HeldRefs,
 			RefsKnown:     entry.RefsKnown,
-		}, entry.Kind, entry.carried, false)
+		}
+		var pendingExisted bool
+		var err error
+		if entry.sealed {
+			// Take the content of another buffer as it is.
+			_, pendingExisted, err = s.enqueue(ctx, entry.Ref, entry.Data, true, opts, entry.Kind, entry.carried, false)
+		} else {
+			_, pendingExisted, err = s.putBlock(ctx, entry.Data, opts, entry.Kind, entry.carried, false)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -875,6 +883,7 @@ func (s *BufferedStore) takeDrainBatchLocked(maxEntries int) *drainBatch {
 			Tombstone: pending.tombstone,
 			Kind:      pending.kind,
 			carried:   pending.carried,
+			sealed:    true,
 		}
 		batch.entries = append(batch.entries, &entrySlab[idx])
 	}
