@@ -91,8 +91,9 @@ export function useStreamingResource<P, T>(
 
   // Restart the stream when the factory or the parent value changes. key
   // changes with the factory: a value never outlives its key.
+  const depsVersion = useResourceTransitionVersion(deps)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const stableFactory = useCallback(streamFactory, deps)
+  const stableFactory = useMemo(() => streamFactory, [depsVersion])
   const key = useResourceTransitionVersion([stableFactory])
   const transitionVersion = useResourceTransitionVersion([
     stableFactory,

@@ -198,6 +198,7 @@ describe('createWebPkgRemapPlugin', () => {
         attributes: {},
         importerRawId: '/repo/src/entry.js',
         importerAttributes: {},
+        importerPhase: 'evaluation',
       },
     )
     expect(resolved).toEqual({
@@ -285,6 +286,7 @@ describe('createWebPkgRemapPlugin', () => {
           attributes: {},
           importerRawId: path.join(root, 'src', 'entry.js'),
           importerAttributes: {},
+          importerPhase: 'evaluation',
         },
       )
       expect(resolved).toEqual({
@@ -446,6 +448,7 @@ describe('createWebPkgRemapPlugin', () => {
         attributes: {},
         importerRawId: path.join(root, 'src', 'entry.js'),
         importerAttributes: {},
+        importerPhase: 'evaluation',
       },
     )
 

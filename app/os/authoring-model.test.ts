@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -131,8 +131,8 @@ const steps: fc.Arbitrary<Step> = fc.oneof(
 )
 
 describe('authoringReducer', () => {
-  it('keeps the rules of OSEditor.tla over any event sequence', () => {
-    fc.assert(
+  it('keeps the rules of OSEditor.tla over any event sequence', async () => {
+    await fc.assert(
       fc.property(fc.array(steps, { maxLength: 40 }), (seq) => {
         let m = initialAuthoring({ name: 'demo', board: 'pi/4' })
         for (const step of seq) {

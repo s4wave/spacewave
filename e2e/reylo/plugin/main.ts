@@ -1,5 +1,6 @@
 import type { ClientResourceRef } from '@aptre/bldr-sdk/resource/client.js'
 import { connectUnixResourceClient } from '@aptre/bldr-sdk/resource/unix-client.js'
+import type { Json } from 'reylo'
 
 import { reyloClient } from '../../../sdk/sql/reylo.js'
 import { SqlDatabase, type SqlTransaction } from '../../../sdk/sql/sql.js'
@@ -24,7 +25,7 @@ type Row = {
   price: string
   data: Uint8Array
   flag: number
-  meta: unknown
+  meta: Json
   created: string
   day: string
 }

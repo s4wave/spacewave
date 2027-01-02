@@ -1,9 +1,5 @@
-import fc, {
-  type Arbitrary,
-  type AsyncCommand,
-  type Command,
-  type Parameters,
-} from 'fast-check'
+import * as fc from 'fast-check'
+import type { Arbitrary, AsyncCommand, Command, Parameters } from 'fast-check'
 
 /**
  * ModelPropertyOptions configures one fast-check stateful command-model run.
@@ -87,19 +83,20 @@ export function sameCanonical(a: unknown, b: unknown): boolean {
 
 /**
  * runSyncModelProperty executes fast-check synchronous model-based command
- * sequences with automatic shrinking and deterministic seed replay.
+ * sequences with automatic shrinking and deterministic seed replay. The caller
+ * awaits it: fast-check reports a failed run by rejecting.
  */
-export function runSyncModelProperty<Model extends object, Real>(params: {
+export async function runSyncModelProperty<Model extends object, Real>(params: {
   commands: Arbitrary<Command<Model, Real>>[]
   setup: () => { model: Model; real: Real }
   options?: ModelPropertyOptions
-}): void {
+}): Promise<void> {
   const cfg = resolveModelConfig(params.options)
   const fcParams: Parameters<[Iterable<Command<Model, Real>>]> = {
     numRuns: cfg.numRuns,
     seed: cfg.seed,
   }
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.commands(params.commands, {
         maxCommands: cfg.maxCommands,

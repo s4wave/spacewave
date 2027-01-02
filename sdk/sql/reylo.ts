@@ -19,10 +19,16 @@ export interface SqlStatementRunner {
 }
 
 // ReyloClient is a sql/db in the shape of a mariadb connection, one of the
-// clients a Reylo query's run() takes. query() resolves to the rows as
-// objects keyed by column name, or to the exec result for a write.
+// clients a Reylo query's run() takes. Both calls resolve to the rows as
+// objects keyed by column name, or to the exec result for a write. Reylo binds
+// a statement's values only through execute(); a client without it gets the
+// values written into the statement's text.
 export interface ReyloClient {
   query(
+    statement: string | { sql: string },
+    values?: unknown[],
+  ): Promise<Record<string, unknown>[] | SqlExecResponse>
+  execute(
     statement: string | { sql: string },
     values?: unknown[],
   ): Promise<Record<string, unknown>[] | SqlExecResponse>
@@ -36,26 +42,29 @@ export function reyloClient(
   runner: SqlStatementRunner,
   abortSignal?: AbortSignal,
 ): ReyloClient {
-  return {
-    async query(statement, values = []) {
-      // Bind the parameters and run a read as a query, anything else as exec.
-      const text = typeof statement === 'string' ? statement : statement.sql
-      const args = values.map(toSqlValue)
-      if (!isReadStatement(text)) {
-        return runner.exec(text, args, abortSignal)
-      }
+  const run: ReyloClient['execute'] = async (statement, values = []) => {
+    // Bind the parameters and run a read as a query, anything else as exec.
+    const text = typeof statement === 'string' ? statement : statement.sql
+    const args = values.map(toSqlValue)
+    if (!isReadStatement(text)) {
+      return runner.exec(text, args, abortSignal)
+    }
 
-      // Decode each row by its column types.
-      const result = await runner.query(text, args, abortSignal)
-      const decoders = result.columns.map(columnDecoder)
-      return result.rows.map((row) => {
-        const out: Record<string, unknown> = {}
-        result.columns.forEach((col, i) => {
-          out[col.name ?? ''] = decoders[i](row.values?.[i])
-        })
-        return out
+    // Decode each row by its column types.
+    const result = await runner.query(text, args, abortSignal)
+    const decoders = result.columns.map(columnDecoder)
+    return result.rows.map((row) => {
+      const out: Record<string, unknown> = {}
+      result.columns.forEach((col, i) => {
+        out[col.name ?? ''] = decoders[i](row.values?.[i])
       })
-    },
+      return out
+    })
+  }
+
+  return {
+    query: run,
+    execute: run,
     batch() {
       return Promise.reject(new Error('sql/db: batch is not supported'))
     },

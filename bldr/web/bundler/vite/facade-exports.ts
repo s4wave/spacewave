@@ -1,8 +1,6 @@
 import { init as initLexer, parse as parseESM } from 'es-module-lexer'
 
 const validIdentifier = /^[A-Za-z_$][A-Za-z0-9_$]*$/
-const starReexportPattern =
-  /(?:^|[;\n])\s*export\s*\*\s*from\s*(['"])([^'"]+)\1/g
 
 /**
  * collectExportNames walks a module and every transitive `export * from '...'`
@@ -13,7 +11,7 @@ export async function collectExportNames(
   resolveId: (source: string, importer?: string) => Promise<string | null>,
   loadTransformedJS: (id: string) => Promise<string | null>,
 ): Promise<string[]> {
-  await initLexer
+  await initLexer()
   const names = new Set<string>()
   const visited = new Set<string>()
 
@@ -25,21 +23,17 @@ export async function collectExportNames(
 
     const [, exports] = parseESM(code)
     for (const exp of exports) {
-      if (exp.n === 'default' && !isRoot) continue
-      if (exp.n === 'default' || validIdentifier.test(exp.n)) {
-        names.add(exp.n)
+      // Follow every `export * from '...'` target transitively.
+      if (exp.type === 'reexport-all') {
+        const resolved = await resolveId(exp.from, id)
+        if (resolved) {
+          await visit(resolved, false)
+        }
+        continue
       }
-    }
-
-    // Follow every `export * from '...'` target transitively.
-    starReexportPattern.lastIndex = 0
-    let match: RegExpExecArray | null
-    while ((match = starReexportPattern.exec(code)) !== null) {
-      const target = match[2]
-      if (!target) continue
-      const resolved = await resolveId(target, id)
-      if (resolved) {
-        await visit(resolved, false)
+      if (exp.name === 'default' && !isRoot) continue
+      if (exp.name === 'default' || validIdentifier.test(exp.name)) {
+        names.add(exp.name)
       }
     }
   }
