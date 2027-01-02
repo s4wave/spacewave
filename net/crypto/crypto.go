@@ -129,6 +129,12 @@ func MarshalPublicKey(k PubKey) ([]byte, error) {
 
 // PublicKeyToProto converts a public key object into an unserialized protobuf PublicKey message.
 func PublicKeyToProto(k PubKey) (*PublicKey, error) {
+	// Refuse a nil public key before calling into it.
+	if k == nil {
+		return nil, ErrBadKeyType
+	}
+
+	// Read the raw public key bytes and wrap them with the key type.
 	data, err := k.Raw()
 	if err != nil {
 		return nil, err
@@ -157,6 +163,11 @@ func UnmarshalPrivateKey(data []byte) (PrivKey, error) {
 
 // MarshalPrivateKey converts a key object into its protobuf serialized form.
 func MarshalPrivateKey(k PrivKey) ([]byte, error) {
+	// Refuse a nil private key before calling into it.
+	if k == nil {
+		return nil, ErrBadKeyType
+	}
+
 	// Read the raw key, and scrub this copy once it is encoded.
 	data, err := k.Raw()
 	if err != nil {
