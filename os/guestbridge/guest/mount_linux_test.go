@@ -9,12 +9,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/go-git/go-billy/v6/osfs"
 	unixfs_billy "github.com/s4wave/spacewave/db/unixfs/billy"
+	sandbox_command "github.com/s4wave/spacewave/forge/sandbox/command"
 	"github.com/s4wave/spacewave/os/guestbridge"
 	"github.com/s4wave/spacewave/os/guestbridge/host"
 	"golang.org/x/sys/unix"
@@ -144,7 +146,7 @@ func TestExecInsideMount(t *testing.T) {
 		return
 	}
 	target := filepath.Join(t.TempDir(), "srv")
-	cmd := exec.Command(os.Args[0], "-test.run=^TestExecInsideMount$") //nolint:gosec // this test binary
+	cmd := exec.Command(os.Args[0], "-test.run=^TestExecInsideMount$", "-test.v") //nolint:gosec // this test binary
 	cmd.Env = append(os.Environ(), "GOMAXPROCS=1", commandInMountTarget+"="+target)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
@@ -200,10 +202,37 @@ func execInsideMount(t *testing.T, target string) {
 		t.Fatalf("Exec = %d, %v, stdout %q, stderr %q, want stdout %q", code, err, stdout.String(), stderr.String(), want)
 	}
 
-	// A program the tree lacks fails to start.
-	_, err = client.Exec(t.Context(), &guestbridge.ExecRequest{Argv: []string{"./absent"}, Workdir: dir}, &stdout, &stderr)
-	if err == nil {
-		t.Fatal("ran a program that does not exist")
+	// A command whose program or directory the tree lacks fails to start. The
+	// kernel asks this process about each missing name.
+	commands, err := client.OpenCommands(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	shell := []string{"/bin/sh", "-c", "true"}
+	for i, tc := range []struct {
+		argv []string
+		dir  string
+	}{
+		{argv: []string{"./absent"}, dir: dir},
+		{argv: shell, dir: filepath.Join(target, "missing")},
+		{argv: shell, dir: filepath.Join(target, "missing", "nested")},
+		{argv: shell, dir: filepath.Join(dir, "run", "nested")},
+		{argv: []string{filepath.Join(target, "missing")}},
+		{argv: []string{filepath.Join(target, "missing", "run")}},
+	} {
+		// Exec checks the directory before it starts a child. StartCommand sets
+		// process attributes, with which Go leaves that check to the child.
+		t.Logf("start %q in %q", tc.argv, tc.dir)
+		if _, err := commands.StartCommand(t.Context(), &sandbox_command.StartCommandRequest{
+			CommandId: "missing-" + strconv.Itoa(i),
+			Argv:      tc.argv,
+			Workdir:   tc.dir,
+		}); err == nil {
+			t.Errorf("StartCommand started %q in %q", tc.argv, tc.dir)
+		}
+		if _, err := client.Exec(t.Context(), &guestbridge.ExecRequest{Argv: tc.argv, Workdir: tc.dir}, &stdout, &stderr); err == nil {
+			t.Errorf("Exec started %q in %q", tc.argv, tc.dir)
+		}
 	}
 }
 

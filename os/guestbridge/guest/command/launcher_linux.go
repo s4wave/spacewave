@@ -28,7 +28,9 @@ func launch(dir, path string, argv []string) {
 	// Enter the directory and become the command.
 	err := os.Chdir(dir)
 	if err == nil {
-		err = syscall.Exec(path, argv, os.Environ()) //nolint:gosec // the parent authorized this command
+		err = retryInterrupted(func() error {
+			return syscall.Exec(path, argv, os.Environ()) //nolint:gosec // the parent authorized this command
+		})
 	}
 
 	// Report why this process is still the launcher.
@@ -57,25 +59,60 @@ func AvoidMountDeadlock(cmd *exec.Cmd) {
 		return
 	}
 
-	// Fail the start, as exec does, for a program that cannot run.
-	if err := unix.Access(program, unix.X_OK); err != nil {
+	// Fail the start, as exec does, for a directory or program it cannot use.
+	dir := cmd.Dir
+	if dir == "" {
+		dir = "."
+	}
+	if err := retryInterrupted(func() error { return unix.Access(dir, unix.X_OK) }); err != nil {
+		cmd.Err = &os.PathError{Op: "chdir", Path: dir, Err: err}
+		return
+	}
+	if err := retryInterrupted(func() error { return unix.Access(program, unix.X_OK) }); err != nil {
 		cmd.Err = &os.PathError{Op: "exec", Path: cmd.Path, Err: err}
 		return
 	}
 
 	// Hand the directory and program to this executable as the launcher.
-	dir := cmd.Dir
-	if dir == "" {
-		dir = "."
-	}
 	cmd.Env = cmd.Environ()
 	cmd.Args = append([]string{launcherName, dir, cmd.Path}, cmd.Args...)
 	cmd.Path = "/proc/self/exe"
 	cmd.Dir = ""
 }
 
-// onFUSE reports whether path exists on a FUSE filesystem.
+// onFUSE reports whether looking up path can ask a FUSE filesystem. The lookup of
+// a path that does not exist asks the filesystem of its nearest existing
+// ancestor. A path that fails in another way may be on a mount and counts as one.
 func onFUSE(path string) bool {
-	var st unix.Statfs_t
-	return path != "" && unix.Statfs(path, &st) == nil && st.Type == unix.FUSE_SUPER_MAGIC
+	// An empty path names nothing to look up.
+	if path == "" {
+		return false
+	}
+
+	// Climb from path to the first ancestor that exists.
+	for {
+		var st unix.Statfs_t
+		err := retryInterrupted(func() error { return unix.Statfs(path, &st) })
+		if err == nil {
+			return st.Type == unix.FUSE_SUPER_MAGIC
+		}
+		if err != unix.ENOENT && err != unix.ENOTDIR {
+			return true
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			return false
+		}
+		path = parent
+	}
+}
+
+// retryInterrupted calls fn until no signal interrupts it. A mount answers
+// EINTR to a request whose caller got a signal, such as the Go scheduler's own.
+func retryInterrupted(fn func() error) error {
+	for {
+		if err := fn(); err != unix.EINTR {
+			return err
+		}
+	}
 }

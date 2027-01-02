@@ -32,10 +32,12 @@ func (c *qemuConsole) write(chunk []byte) {
 	text := c.log.Bytes()
 
 	// Find the latest login prompt that ends in the chunk.
-	from := max(c.loginEnd, start-len(c.loginPrompt)+1)
-	if idx := bytes.LastIndex(text[from:], c.loginPrompt); idx >= 0 {
-		c.sawLogin, c.sawShell = true, false
-		c.loginEnd = from + idx + len(c.loginPrompt)
+	if len(c.loginPrompt) > 0 {
+		from := max(c.loginEnd, start-len(c.loginPrompt)+1)
+		if idx := bytes.LastIndex(text[from:], c.loginPrompt); idx >= 0 {
+			c.sawLogin, c.sawShell = true, false
+			c.loginEnd = from + idx + len(c.loginPrompt)
+		}
 	}
 
 	// Find a shell prompt after it.

@@ -28,3 +28,18 @@ func TestQEMUConsoleFindsPromptsSplitAcrossWrites(t *testing.T) {
 		}
 	}
 }
+
+// TestQEMUConsoleWithoutLoginPrompt verifies that a console with no login prompt
+// to look for accepts any write, even an empty one, and reports no login.
+func TestQEMUConsoleWithoutLoginPrompt(t *testing.T) {
+	// Write an empty chunk before and after text that ends in a shell prompt.
+	var c qemuConsole
+	for _, chunk := range []string{"", "root@host\n# ", ""} {
+		c.write([]byte(chunk))
+	}
+
+	// The console logs the text without a login or a shell.
+	if c.sawLogin || c.sawShell || c.log.String() != "root@host\n# " {
+		t.Errorf("login %v, shell %v, log %q", c.sawLogin, c.sawShell, c.log.String())
+	}
+}
