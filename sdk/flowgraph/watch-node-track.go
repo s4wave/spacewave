@@ -87,38 +87,47 @@ type nodeTrackWatch struct {
 	sendMtx sync.Mutex
 	// send writes one event to the viewer.
 	send func(*NodeTrackEvent) error
+	// subscribeFn overrides track_client.Subscribe in focused unit tests when non-nil.
+	subscribeFn func(context.Context, bus.Bus, peer.ID, peer.ID, protocol.ID, int, func(stream.Stream) error, func(*track.Packet) error) error
 	// cancel stops the running subscription, or is nil when none was started.
 	cancel context.CancelFunc
 	// done closes when the started subscription returns.
 	done <-chan struct{}
+	// endedSent records whether subscribe already emitted an Ended event before
+	// closing done, so follow never double-emits Ended after joining it.
+	endedSent bool
 }
 
 // follow sends the Device's availability and starts or stops the
 // subscription to match it.
 func (w *nodeTrackWatch) follow(availability *s4wave_device.DeviceAvailability) error {
-	// Report the Device, then stop the subscription unless it can serve.
-	if err := w.sendEvent(&NodeTrackEvent{State: &NodeTrackEvent_Device{Device: availability}}); err != nil {
-		return err
-	}
+	// Stop and join any active subscription before reporting a non-serving Device,
+	// so no stale Unit or Ended event can arrive after Device(OFFLINE).
 	devicePeer, ok := w.servingPeer(availability)
 	if !ok {
-		// An offline Device shows as offline; an online one that no longer
-		// offers the node ends the track it was serving.
-		served := w.running()
-		w.stop()
-		if served && availability.GetState() == s4wave_device.DeviceAvailabilityState_DEVICE_AVAILABILITY_STATE_ONLINE {
+		interrupted := w.stop()
+		if err := w.sendEvent(&NodeTrackEvent{State: &NodeTrackEvent_Device{Device: availability}}); err != nil {
+			return err
+		}
+		if interrupted && availability.GetState() == s4wave_device.DeviceAvailabilityState_DEVICE_AVAILABILITY_STATE_ONLINE {
 			return w.sendEvent(&NodeTrackEvent{State: &NodeTrackEvent_Ended{Ended: &NodeTrackEnded{Error: "the Device no longer serves the node"}}})
 		}
 		return nil
+	}
+
+	// Report the serving Device and keep an already running subscription intact.
+	if err := w.sendEvent(&NodeTrackEvent{State: &NodeTrackEvent_Device{Device: availability}}); err != nil {
+		return err
 	}
 	if w.running() {
 		return nil
 	}
 
-	// Subscribe until the Device goes, the track ends or the call ends.
+	// Release any finished prior attempt's child context before starting a new one.
+	w.stop()
 	ctx, cancel := context.WithCancel(w.ctx)
 	done := make(chan struct{})
-	w.cancel, w.done = cancel, done
+	w.cancel, w.done, w.endedSent = cancel, done, false
 	go func() {
 		defer close(done)
 		w.subscribe(ctx, devicePeer)
@@ -156,20 +165,26 @@ func (w *nodeTrackWatch) running() bool {
 	}
 }
 
-// stop cancels the started subscription and waits for it to return.
-func (w *nodeTrackWatch) stop() {
+// stop cancels the started subscription, waits for it to return, and reports
+// whether it interrupted a live subscription that had not emitted Ended.
+func (w *nodeTrackWatch) stop() bool {
+	// Return early when no subscription was started.
 	if w.cancel == nil {
-		return
+		return false
 	}
+
+	// Cancel and join the subscription goroutine, then reset the handle fields.
 	w.cancel()
 	<-w.done
-	w.cancel, w.done = nil, nil
+	interrupted := !w.endedSent && w.ctx.Err() == nil
+	w.cancel, w.done, w.endedSent = nil, nil, false
+	return interrupted
 }
 
 // subscribe runs one subscription and reports its end, unless stop or the
 // call ended it.
 func (w *nodeTrackWatch) subscribe(ctx context.Context, devicePeer peer.ID) {
-	// Relay the open and each unit, then report an end the watch did not cause.
+	// Relay the open and each unit while the subscription runs.
 	opened := func(stream.Stream) error {
 		return w.sendEvent(&NodeTrackEvent{State: &NodeTrackEvent_Opened{Opened: &track.Opened{}}})
 	}
@@ -177,7 +192,13 @@ func (w *nodeTrackWatch) subscribe(ctx context.Context, devicePeer peer.ID) {
 		unit := &NodeTrackUnit{Format: packet.Header.GetFormat(), Frame: packet.Frame}
 		return w.sendEvent(&NodeTrackEvent{State: &NodeTrackEvent_Unit{Unit: unit}})
 	}
-	err := track_client.Subscribe(ctx, w.b, w.sessionPeer, devicePeer, w.protocolID, nodeTrackWindow, opened, recv)
+	subFn := w.subscribeFn
+	if subFn == nil {
+		subFn = track_client.Subscribe
+	}
+	err := subFn(ctx, w.b, w.sessionPeer, devicePeer, w.protocolID, nodeTrackWindow, opened, recv)
+
+	// Report an end the watch did not cause, recording endedSent before close(done).
 	if ctx.Err() != nil {
 		return
 	}
@@ -185,6 +206,7 @@ func (w *nodeTrackWatch) subscribe(ctx context.Context, devicePeer peer.ID) {
 	if err != nil {
 		ended.Error = err.Error()
 	}
+	w.endedSent = true
 	_ = w.sendEvent(&NodeTrackEvent{State: &NodeTrackEvent_Ended{Ended: ended}})
 }
 

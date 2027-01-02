@@ -60,7 +60,8 @@ func ReadPlacementStatuses(ctx context.Context, ws world.WorldState, graphKey st
 		}
 	}
 
-	// Report each placed copy as its Device does.
+	// Index each placed Device's capabilities once so multi-node lookups stay O(1).
+	deviceCaps := make(map[string]map[string]*s4wave_device.DeviceCapability, len(devices))
 	statuses := make(map[string]*FlowgraphPlacementStatus)
 	for nodeID, node := range nodes {
 		if node.GetTypeId() == StepNodeTypeID || node.GetStep().SizeVT() != 0 {
@@ -72,7 +73,12 @@ func ReadPlacementStatuses(ctx context.Context, ws world.WorldState, graphKey st
 				status = &FlowgraphPlacementStatus{}
 				statuses[nodeID] = status
 			}
-			status.Copies = append(status.Copies, readCopyStatus(deviceKey, devices[deviceKey], NodeCapabilityID(graphKey, nodeID)))
+			caps, indexed := deviceCaps[deviceKey]
+			if !indexed {
+				caps = indexDeviceCapabilities(devices[deviceKey])
+				deviceCaps[deviceKey] = caps
+			}
+			status.Copies = append(status.Copies, readCopyStatus(deviceKey, devices[deviceKey], caps, NodeCapabilityID(graphKey, nodeID)))
 		}
 	}
 	if len(waiting) == 0 {
@@ -116,20 +122,39 @@ func placedDevices(placements *FlowgraphPlacements) []string {
 	return keys
 }
 
+// indexDeviceCapabilities indexes a Device's capabilities by ID, keeping the
+// first matching entry as a linear scan does.
+func indexDeviceCapabilities(device *s4wave_device.Device) map[string]*s4wave_device.DeviceCapability {
+	if device == nil || len(device.GetCapabilities()) == 0 {
+		return nil
+	}
+	byID := make(map[string]*s4wave_device.DeviceCapability, len(device.GetCapabilities()))
+	for _, capability := range device.GetCapabilities() {
+		id := capability.GetId()
+		if _, exists := byID[id]; !exists {
+			byID[id] = capability
+		}
+	}
+	return byID
+}
+
 // readCopyStatus returns what a Device reports about the node its capability
 // shows. device is nil when its object does not exist.
-func readCopyStatus(deviceKey string, device *s4wave_device.Device, capabilityID string) *FlowgraphCopyStatus {
+func readCopyStatus(
+	deviceKey string,
+	device *s4wave_device.Device,
+	caps map[string]*s4wave_device.DeviceCapability,
+	capabilityID string,
+) *FlowgraphCopyStatus {
 	// Copy the state the Device reports, or say why there is none.
 	status := &FlowgraphCopyStatus{DeviceKey: deviceKey}
 	if device == nil {
 		status.Detail = "The Device does not exist"
 		return status
 	}
-	for _, capability := range device.GetCapabilities() {
-		if capability.GetId() == capabilityID {
-			status.State, status.Detail = capability.GetState(), capability.GetDetail()
-			return status
-		}
+	if capability, ok := caps[capabilityID]; ok {
+		status.State, status.Detail = capability.GetState(), capability.GetDetail()
+		return status
 	}
 	status.Detail = "The Device has not reported this node"
 	return status

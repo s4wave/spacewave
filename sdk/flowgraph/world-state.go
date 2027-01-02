@@ -138,7 +138,7 @@ func ApplyFlowgraphEdit(
 		state.Trial = trial.CloneVT()
 	}
 
-	// Apply node edits and remove every connection incident to a deleted node.
+	// Apply node edits and remove every connection incident to a deleted node in one pass.
 	for id, node := range request.GetSetNodes() {
 		if node.GetTypeId() != "" && node.GetTypeId() != state.Nodes[id].GetTypeId() {
 			if err := validateNodeTypeID(node.GetTypeId()); err != nil {
@@ -147,11 +147,19 @@ func ApplyFlowgraphEdit(
 		}
 		state.Nodes[id] = node.CloneVT()
 	}
-	for _, id := range request.GetRemoveNodeIds() {
-		delete(state.Nodes, id)
-		delete(next.Placements, id)
+	if removeIDs := request.GetRemoveNodeIds(); len(removeIDs) > 0 {
+		removed := make(map[string]struct{}, len(removeIDs))
+		for _, id := range removeIDs {
+			delete(state.Nodes, id)
+			delete(next.Placements, id)
+			removed[id] = struct{}{}
+		}
 		for connectionID, connection := range state.Connections {
-			if connection.GetInputNode() == id || connection.GetOutputNode() == id {
+			if _, ok := removed[connection.GetInputNode()]; ok {
+				delete(state.Connections, connectionID)
+				continue
+			}
+			if _, ok := removed[connection.GetOutputNode()]; ok {
 				delete(state.Connections, connectionID)
 			}
 		}

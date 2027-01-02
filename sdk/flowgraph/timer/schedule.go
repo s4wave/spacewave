@@ -40,9 +40,21 @@ type Schedule struct {
 }
 
 // NewIntervalSchedule constructs an interval Schedule with optional UTC anchor.
+// A zero anchor defaults to the Unix epoch (1970-01-01T00:00:00Z). Intervals
+// must be whole milliseconds so millisecond cursor encoding never truncates a
+// firing slot.
 func NewIntervalSchedule(interval time.Duration, anchor time.Time) (*Schedule, error) {
+	// Require a positive whole-millisecond interval so cursors stay exact.
 	if interval < MinInterval {
 		return nil, errors.Wrapf(ErrInvalidSchedule, "interval %s must be at least %s", interval, MinInterval)
+	}
+	if interval%time.Millisecond != 0 {
+		return nil, errors.Wrapf(ErrInvalidSchedule, "interval %s must be a whole multiple of %s", interval, MinInterval)
+	}
+
+	// Default an omitted anchor to Unix epoch so FloorSlot never overflows time.Duration.
+	if anchor.IsZero() {
+		anchor = time.Unix(0, 0).UTC()
 	}
 	return &Schedule{
 		interval: interval,

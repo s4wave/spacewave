@@ -93,6 +93,7 @@ func RehearseNetwork(
 	if err != nil {
 		return nil, errors.Wrap(err, "start net/sim simulator")
 	}
+	defer sim.Close()
 
 	// Test connectivity for every connection spanning two distinct Devices.
 	conns := snapshot.GetState().GetConnections()

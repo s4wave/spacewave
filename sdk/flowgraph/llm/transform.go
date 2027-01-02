@@ -141,13 +141,16 @@ func ExecuteTransform(
 		resolved[name] = data
 	}
 
-	// Invoke the stateless provider completer.
+	// Invoke the stateless provider completer and require a non-nil response.
 	resp, err := completer.Complete(ctx, &CompleteRequest{
 		Config: conf.CloneVT(),
 		Inputs: resolved,
 	})
 	if err != nil {
 		return errors.Wrap(err, "llm-transform complete")
+	}
+	if resp == nil {
+		return errors.New("llm-transform completer returned nil response")
 	}
 
 	// Write the output blob and optional spend blob into the execution's stage.

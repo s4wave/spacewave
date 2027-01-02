@@ -350,6 +350,15 @@ func decodeBrokenConnectionLabel(label string) (BrokenConnectionRecord, bool) {
 	}, true
 }
 
+// inputPortKey identifies a single (inputNode, inputPort) target for clearing
+// broken-connection quads in one pass.
+type inputPortKey struct {
+	// node is the target Flowgraph node ID.
+	node string
+	// port is the target input port name.
+	port string
+}
+
 // syncBrokenConnections records orphaned user connections when a managed node
 // is removed and clears broken-connection records once their target input is
 // explicitly repaired or removed.
@@ -360,40 +369,53 @@ func syncBrokenConnections(
 	previous, next *FlowgraphSnapshot,
 	request *UpdateFlowgraphRequest,
 ) error {
-	// Skip when no update request was applied.
-	if request == nil {
+	// Skip when no update request removes nodes or sets connections.
+	if request == nil || (len(request.GetRemoveNodeIds()) == 0 && len(request.GetSetConnections()) == 0) {
 		return nil
 	}
 	prevNodes := previous.GetState().GetNodes()
 	nextNodes := next.GetState().GetNodes()
 	prevConns := previous.GetState().GetConnections()
 
-	// Record user connections whose managed source node was removed while their target survives.
+	// Partition removed nodes into managed sources and user targets.
+	var removedManaged map[string]NodeOwnership
+	var clearAllInputs map[string]struct{}
 	for _, removedID := range request.GetRemoveNodeIds() {
-		prevNode := prevNodes[removedID]
-		ownership := ClassifyNodeOwnership(removedID, prevNode)
+		ownership := ClassifyNodeOwnership(removedID, prevNodes[removedID])
 		if !ownership.Managed {
-			if err := ClearBrokenConnectionsForInput(ctx, ws, graphKey, removedID, ""); err != nil {
-				return err
+			if clearAllInputs == nil {
+				clearAllInputs = make(map[string]struct{})
 			}
+			clearAllInputs[removedID] = struct{}{}
 			continue
 		}
+		if removedManaged == nil {
+			removedManaged = make(map[string]NodeOwnership)
+		}
+		removedManaged[removedID] = ownership
+	}
+
+	// Record user connections whose managed source was removed in one sorted pass.
+	if len(removedManaged) > 0 && len(prevConns) > 0 {
 		for _, connID := range slices.Sorted(maps.Keys(prevConns)) {
 			conn := prevConns[connID]
-			if conn.GetOutputNode() != removedID {
+			ownership, ok := removedManaged[conn.GetOutputNode()]
+			if !ok {
 				continue
 			}
 			targetNode := nextNodes[conn.GetInputNode()]
 			if targetNode == nil || ClassifyNodeOwnership(conn.GetInputNode(), targetNode).Managed {
 				continue
 			}
+			reason := "managed node " + conn.GetOutputNode() + " (" + ownership.Owner +
+				") was removed or replaced; rebind " + conn.GetInputNode() + "." + conn.GetInputPort() + " explicitly"
 			rec := BrokenConnectionRecord{
 				ConnectionID:  connID,
 				OutputNode:    conn.GetOutputNode(),
 				OutputPort:    conn.GetOutputPort(),
 				InputNode:     conn.GetInputNode(),
 				InputPort:     conn.GetInputPort(),
-				Reason:        "managed node " + removedID + " (" + ownership.Owner + ") was removed or replaced; rebind " + conn.GetInputNode() + "." + conn.GetInputPort() + " explicitly",
+				Reason:        reason,
 				PreviousOwner: ownership.Owner,
 			}
 			if err := RecordBrokenConnection(ctx, ws, graphKey, rec); err != nil {
@@ -402,11 +424,32 @@ func syncBrokenConnections(
 		}
 	}
 
-	// Clear broken-connection markers once the user explicitly rewires that input port.
-	for _, connID := range slices.Sorted(maps.Keys(request.GetSetConnections())) {
-		conn := request.GetSetConnections()[connID]
-		if err := ClearBrokenConnectionsForInput(ctx, ws, graphKey, conn.GetInputNode(), conn.GetInputPort()); err != nil {
-			return err
+	// Clear broken-connection quads for removed user nodes and rewired inputs in one scan.
+	var clearPorts map[inputPortKey]struct{}
+	for _, conn := range request.GetSetConnections() {
+		if clearPorts == nil {
+			clearPorts = make(map[inputPortKey]struct{}, len(request.GetSetConnections()))
+		}
+		clearPorts[inputPortKey{node: conn.GetInputNode(), port: conn.GetInputPort()}] = struct{}{}
+	}
+	if len(clearAllInputs) == 0 && len(clearPorts) == 0 {
+		return nil
+	}
+	quads, err := ws.LookupGraphQuads(ctx, world.NewGraphQuadWithKeys(graphKey, BrokenConnectionPredicate, "", ""), 0)
+	if err != nil {
+		return err
+	}
+	for _, quad := range quads {
+		rec, ok := decodeBrokenConnectionLabel(quad.GetLabel())
+		if !ok {
+			continue
+		}
+		_, clearNode := clearAllInputs[rec.InputNode]
+		_, clearPort := clearPorts[inputPortKey{node: rec.InputNode, port: rec.InputPort}]
+		if clearNode || clearPort {
+			if err := ws.DeleteGraphQuad(ctx, quad); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

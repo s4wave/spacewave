@@ -286,3 +286,42 @@ func TestTimerSourceWatchEventsAndRestartDeduplication(t *testing.T) {
 		t.Fatalf("catch-up cursor = (%s, %v, %v), want %s", got, ok, err, wantCatchUp)
 	}
 }
+
+// TestIntervalScheduleZeroAnchor verifies that omitting the optional anchor
+// (zero time.Time{}) aligns to Unix epoch instead of overflowing time.Duration.
+func TestIntervalScheduleZeroAnchor(t *testing.T) {
+	// Construct an hourly schedule with the zero optional anchor.
+	sched, err := flowgraph_timer.NewIntervalSchedule(time.Hour, time.Time{})
+	if err != nil {
+		t.Fatalf("NewIntervalSchedule(1h, zero): %v", err)
+	}
+
+	// Verify FloorSlot, NextSlotAfter, and LatestDue on a modern UTC timestamp.
+	now := time.Date(2026, 12, 31, 15, 30, 0, 0, time.UTC)
+	wantFloor := time.Date(2026, 12, 31, 15, 0, 0, 0, time.UTC)
+	if got := sched.FloorSlot(now); !got.Equal(wantFloor) {
+		t.Fatalf("FloorSlot(%s) = %s, want %s", now, got, wantFloor)
+	}
+	wantNext := time.Date(2026, 12, 31, 16, 0, 0, 0, time.UTC)
+	if got := sched.NextSlotAfter(now); !got.Equal(wantNext) {
+		t.Fatalf("NextSlotAfter(%s) = %s, want %s", now, got, wantNext)
+	}
+	if due, ok := sched.LatestDue(wantFloor, now); ok {
+		t.Fatalf("LatestDue(%s, %s) = (%s, true), want false", wantFloor, now, due)
+	}
+}
+
+// TestIntervalScheduleRejectsSubMillisecondRemainder verifies that intervals
+// with sub-millisecond remainders are rejected so millisecond cursor encoding
+// can never truncate a slot and re-emit it after restart.
+func TestIntervalScheduleRejectsSubMillisecondRemainder(t *testing.T) {
+	// Reject direct construction with a fractional millisecond duration.
+	if _, err := flowgraph_timer.NewIntervalSchedule(1500*time.Microsecond, time.Unix(0, 0).UTC()); !errors.Is(err, flowgraph_timer.ErrInvalidSchedule) {
+		t.Fatalf("NewIntervalSchedule(1500us) err = %v, want ErrInvalidSchedule", err)
+	}
+
+	// Reject the same fractional duration through ParseSchedule parameters.
+	if _, err := flowgraph_timer.ParseSchedule(map[string]string{flowgraph_timer.ParameterInterval: "1500us"}, 0); !errors.Is(err, flowgraph_timer.ErrInvalidSchedule) {
+		t.Fatalf("ParseSchedule(1500us) err = %v, want ErrInvalidSchedule", err)
+	}
+}
