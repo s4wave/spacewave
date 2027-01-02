@@ -6,6 +6,7 @@ package os_vm
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/s4wave/spacewave/db/bucket"
@@ -75,6 +76,7 @@ func (s *TargetSpec) Validate() error {
 // BindVerifiedTargets verifies spec.Authorization against spec.PinnedSigners,
 // binds the verified system root at spec.RootfsObjectKey in ws, and creates
 // the requested VmV86 and/or WasiVm World objects pointing at that shared root.
+// It refuses an existing RootfsObjectKey object that holds any other root.
 func BindVerifiedTargets(
 	ctx context.Context,
 	le *logrus.Entry,
@@ -95,11 +97,23 @@ func BindVerifiedTargets(
 		return nil, err
 	}
 
-	// Bind the verified UnixFS root ref into the World at RootfsObjectKey if absent.
-	exists, err := ws.HasObject(ctx, spec.RootfsObjectKey)
+	// Require an object already at RootfsObjectKey to hold the verified root.
+	rootState, exists, err := ws.GetObject(ctx, spec.RootfsObjectKey)
+	defer world.ReleaseObjectState(rootState)
 	if err != nil {
 		return nil, err
 	}
+	if exists {
+		boundRef, _, err := rootState.GetRootRef(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !boundRef.GetRootRef().EqualsRef(verifiedRef.GetRootRef()) {
+			return nil, fmt.Errorf("os/vm: object %q does not hold the verified system root", spec.RootfsObjectKey)
+		}
+	}
+
+	// Bind the verified UnixFS root ref into the World at RootfsObjectKey if absent.
 	if !exists {
 		objState, err := ws.CreateObject(ctx, spec.RootfsObjectKey, verifiedRef)
 		world.ReleaseObjectState(objState)

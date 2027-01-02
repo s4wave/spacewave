@@ -94,8 +94,8 @@ func (c BootstrapConfig) Validate() error {
 		return errors.Wrapf(ErrInvalidBootstrapMode, "%q", string(c.Mode))
 	}
 
-	// Enforce the 10-minute upper bound on explicit nearby pairing beacons.
-	if c.Timeout <= 0 || c.Timeout > wifiaware.PairingBeaconTimeout {
+	// Bound the explicit nearby pairing beacon to between 1 second and 10 minutes.
+	if c.Timeout < time.Second || c.Timeout > wifiaware.PairingBeaconTimeout {
 		return errors.Wrapf(ErrBootstrapTimeoutOutOfRange, "got %s", c.Timeout)
 	}
 

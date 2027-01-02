@@ -37,3 +37,25 @@ func TestWriteCardWithWifiAndNoDeviceKey(t *testing.T) {
 		t.Fatal("expected WriteCard to refuse a directory with device.key")
 	}
 }
+
+// TestWriteCardRejectsWifiLineBreaks requires a Wi-Fi name or passphrase to
+// add no further setting to wifi.conf.
+func TestWriteCardRejectsWifiLineBreaks(t *testing.T) {
+	for _, tc := range []struct{ name, ssid, psk string }{
+		{name: "ssid", ssid: "Garage\nwifiaware_bootstrap=1", psk: "secret-pass"},
+		{name: "psk", ssid: "Garage", psk: "secret-pass\r\nssid=Other"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := WriteCard(t.TempDir(), &CardSpec{
+				Signers:       []byte("signer-peer-1\n"),
+				Authorization: []byte("signed-auth"),
+				Grant:         []byte("bootstrap-invite"),
+				WifiSSID:      tc.ssid,
+				WifiPSK:       tc.psk,
+			})
+			if err == nil {
+				t.Fatal("expected a line break to be refused")
+			}
+		})
+	}
+}

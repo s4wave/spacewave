@@ -192,3 +192,17 @@ func TestCheckedInSkiffOSWiFiAwareBootstrapPackage(t *testing.T) {
 		t.Fatalf("missing or empty metadata/description: err=%v", err)
 	}
 }
+
+// TestBootstrapConfigRejectsSubSecondTimeout requires the lower bound the
+// timeout error names.
+func TestBootstrapConfigRejectsSubSecondTimeout(t *testing.T) {
+	cfg := DefaultBootstrapConfig()
+	cfg.Timeout = time.Millisecond
+	if err := cfg.Validate(); !errors.Is(err, ErrBootstrapTimeoutOutOfRange) {
+		t.Fatalf("1ms timeout error = %v, want ErrBootstrapTimeoutOutOfRange", err)
+	}
+	cfg.Timeout = time.Second
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("1s timeout: %v", err)
+	}
+}

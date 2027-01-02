@@ -38,3 +38,20 @@ containers:
 		t.Fatalf("unexpected mount read-only flags: %+v", specs[1].Mounts)
 	}
 }
+
+// TestParseSkiffMountsReadsOptionLists requires "ro" to apply anywhere in a
+// mount's option list.
+func TestParseSkiffMountsReadsOptionLists(t *testing.T) {
+	// Parse one mount per option list.
+	mounts, err := parseSkiffMounts([]string{"/a:/a", "/a:/a:ro", "/a:/a:ro,Z", "/a:/a:z,ro", "/a:/a:rw,z"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Require exactly the mounts that name ro to be read-only.
+	for i, want := range []bool{false, true, true, true, false} {
+		if mounts[i].ReadOnly != want {
+			t.Errorf("mount %d read-only = %v, want %v", i, mounts[i].ReadOnly, want)
+		}
+	}
+}

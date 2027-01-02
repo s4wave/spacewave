@@ -42,3 +42,22 @@ func TestParseWifiConfWiFiAwareBootstrapOptIn(t *testing.T) {
 		t.Fatal("expected WiFiAwareBootstrap=false for wifiaware_bootstrap=0")
 	}
 }
+
+// TestFormatWPASupplicantConfKeepsCredentialBytes verifies that quotes and
+// backslashes reach wpa_supplicant unchanged and a raw key is not quoted.
+func TestFormatWPASupplicantConfKeepsCredentialBytes(t *testing.T) {
+	// Render a network whose name and passphrase hold both characters.
+	rendered := FormatWPASupplicantConf(WifiConfig{SSID: `Bob's "5\G"`, PSK: `pa\ss"word`})
+	for _, want := range []string{"    ssid=\"Bob's \"5\\G\"\"\n", "    psk=\"pa\\ss\"word\"\n"} {
+		if !strings.Contains(rendered, want) {
+			t.Fatalf("missing %q in:\n%s", want, rendered)
+		}
+	}
+
+	// Render a raw 256-bit key.
+	key := strings.Repeat("0a", 32)
+	rendered = FormatWPASupplicantConf(WifiConfig{SSID: "lab", PSK: key})
+	if !strings.Contains(rendered, "    psk="+key+"\n") {
+		t.Fatalf("raw key is quoted:\n%s", rendered)
+	}
+}

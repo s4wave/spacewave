@@ -187,6 +187,9 @@ func validateAndSnapshotRequest(req *os_kconfig.EvaluateRequest) ([]readOnlySnap
 	if strings.TrimSpace(req.ScratchDir) == "" {
 		return nil, errors.New("kconfig: scratch directory is required")
 	}
+	if err := os_kconfig.ValidateEdits(req.Domain, req.Edits); err != nil {
+		return nil, err
+	}
 
 	// Ensure ScratchDir does not overlap any read-only source or tarball directory.
 	readOnlyDirs := collectReadOnlyDirs(req)
@@ -1393,7 +1396,13 @@ func sortDiagnostics(diags []*os_kconfig.Diagnostic) {
 	})
 }
 
+// nativeCommandDrainTimeout bounds how long runNativeCommand reads output after
+// the tool exits or ctx ends, because a child of make or sh can outlive it and
+// hold its pipes open.
+const nativeCommandDrainTimeout = 2 * time.Second
+
 // runNativeCommand runs an external tool in dir with env and returns stdout.
+// It returns within nativeCommandDrainTimeout of the tool's exit or ctx's end.
 func runNativeCommand(
 	ctx context.Context,
 	dir string,
@@ -1410,6 +1419,7 @@ func runNativeCommand(
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
+	cmd.WaitDelay = nativeCommandDrainTimeout
 
 	// Execute the command and wrap any failure with stderr context.
 	if err := cmd.Run(); err != nil {

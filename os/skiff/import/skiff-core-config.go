@@ -4,6 +4,7 @@ package os_skiff_import
 
 import (
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 
@@ -65,7 +66,8 @@ func ParseSkiffCoreConfig(yamlData []byte) ([]*os_container.ContainerSpec, error
 	return specs, nil
 }
 
-// parseSkiffMounts parses skiff-core "source:target[:ro]" mount strings.
+// parseSkiffMounts parses skiff-core "source:target[:options]" mount strings,
+// where options is a comma-separated list such as "ro,Z".
 func parseSkiffMounts(raw []string) ([]os_container.MountSpec, error) {
 	// Parse each colon-delimited mount entry into a MountSpec.
 	out := make([]os_container.MountSpec, 0, len(raw))
@@ -74,7 +76,7 @@ func parseSkiffMounts(raw []string) ([]os_container.MountSpec, error) {
 		if len(parts) < 2 || len(parts) > 3 {
 			return nil, errors.New("skiff-import: invalid mount spec: " + entry)
 		}
-		ro := len(parts) == 3 && parts[2] == "ro"
+		ro := len(parts) == 3 && slices.Contains(strings.Split(parts[2], ","), "ro")
 		out = append(out, os_container.MountSpec{
 			Source:   parts[0],
 			Target:   parts[1],

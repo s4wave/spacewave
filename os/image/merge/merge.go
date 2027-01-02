@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"sort"
 
@@ -41,8 +42,8 @@ func MergePackageTrees(packages []unixfs.FSCursor) (unixfs.FSCursor, error) {
 	return root, nil
 }
 
-// DiffPackageTrees computes sorted added, changed, and removed file paths
-// between oldRoot and newRoot.
+// DiffPackageTrees computes the sorted paths of the files and symlinks that
+// were added, changed or removed between oldRoot and newRoot.
 func DiffPackageTrees(ctx context.Context, oldRoot, newRoot *unixfs.FSHandle) (*TreeDiff, error) {
 	// Collect file path -> SHA-256 maps for both roots.
 	oldMap, err := indexTreeFiles(ctx, oldRoot)
@@ -88,7 +89,8 @@ func indexTreeFiles(ctx context.Context, root *unixfs.FSHandle) (map[string][32]
 	return out, nil
 }
 
-// walkFiles recursively hashes regular files under dir into out.
+// walkFiles recursively hashes the regular files and symlink targets under dir
+// into out.
 func walkFiles(ctx context.Context, dir *unixfs.FSHandle, prefix string, out map[string][32]byte) error {
 	// Read directory entries before recursing.
 	var entries []unixfs.FSCursorDirent
@@ -114,6 +116,14 @@ func walkFiles(ctx context.Context, dir *unixfs.FSHandle, prefix string, out map
 			if err != nil {
 				return err
 			}
+			continue
+		}
+		if ent.GetIsSymlink() {
+			target, absolute, err := dir.Readlink(ctx, name)
+			if err != nil {
+				return err
+			}
+			out[rel] = sha256.Sum256(fmt.Appendf(nil, "symlink %t %q", absolute, target))
 			continue
 		}
 		if ent.GetIsFile() {

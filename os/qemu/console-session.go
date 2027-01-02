@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"io"
+	"math"
 	"net"
 	"os"
 	"os/exec"
@@ -42,8 +43,8 @@ func EnsureDisposableDisk(diskPath string, sizeMiB uint64) error {
 
 	// Keep existing disposable disk files intact so /data persists across reboots.
 	if info, err := os.Stat(clean); err == nil {
-		if info.IsDir() {
-			return errors.Errorf("os/qemu: disk path %q is a directory", clean)
+		if !info.Mode().IsRegular() {
+			return errors.Errorf("os/qemu: refusing disk path %q: not a regular file", clean)
 		}
 		return nil
 	} else if !os.IsNotExist(err) {
@@ -56,6 +57,9 @@ func EnsureDisposableDisk(diskPath string, sizeMiB uint64) error {
 	}
 	if sizeMiB == 0 {
 		sizeMiB = defaultDiskSizeMiB
+	}
+	if sizeMiB > math.MaxInt64>>20 {
+		return errors.Errorf("os/qemu: disk size %d MiB is too large", sizeMiB)
 	}
 	f, err := os.OpenFile(clean, os.O_CREATE|os.O_RDWR|os.O_EXCL, 0o600)
 	if err != nil {

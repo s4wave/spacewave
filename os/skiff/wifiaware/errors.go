@@ -15,6 +15,6 @@ var (
 	// ErrInvalidBootstrapMode is returned when an unrecognized bootstrap mode is configured.
 	ErrInvalidBootstrapMode = errors.New("skiff wifiaware bootstrap: unsupported bootstrap mode")
 	// ErrBootstrapTimeoutOutOfRange is returned when the beacon timeout is not
-	// within (0, wifiaware.PairingBeaconTimeout].
+	// within [1s, wifiaware.PairingBeaconTimeout].
 	ErrBootstrapTimeoutOutOfRange = errors.New("skiff wifiaware bootstrap: timeout must be between 1s and 10m")
 )

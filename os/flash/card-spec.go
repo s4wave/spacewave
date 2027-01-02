@@ -44,6 +44,11 @@ func (c *CardSpec) Validate() error {
 	if c.WifiPSK != "" && strings.TrimSpace(c.WifiSSID) == "" {
 		return errors.New("flash: wifi SSID is required when wifi PSK is set")
 	}
+
+	// Refuse a line break, which would add another setting to wifi.conf.
+	if strings.ContainsAny(c.WifiSSID+c.WifiPSK, "\r\n") {
+		return errors.New("flash: wifi SSID and PSK cannot contain a line break")
+	}
 	return nil
 }
 

@@ -49,6 +49,25 @@ func FormatAssignment(name, value string) string {
 	return name + "=" + value
 }
 
+// ValidateEdits refuses an edit of domain whose symbol name is malformed or whose
+// value holds a line break, either of which would write another assignment into
+// the override fragment.
+func ValidateEdits(domain KconfigDomain, edits []*KconfigEdit) error {
+	for _, edit := range edits {
+		if edit == nil || (edit.GetDomain() != KconfigDomain_KCONFIG_DOMAIN_UNKNOWN && edit.GetDomain() != domain) {
+			continue
+		}
+		name := CanonicalSymbolName(domain, edit.GetSymbolName())
+		if name != "" && !isValidDomainSymbol(name, DomainPrefix(domain)) {
+			return errors.Wrapf(ErrInvalidEdit, "malformed symbol name %q", name)
+		}
+		if strings.ContainsAny(edit.GetValue(), "\r\n") {
+			return errors.Wrapf(ErrInvalidEdit, "value of %s contains a line break", name)
+		}
+	}
+	return nil
+}
+
 // MergeFragments walks layers in SkiffOS merge order, tracks full per-symbol
 // assignment provenance, marks shadowed assignments, emits shadowing warnings,
 // and returns the effective map, assignment history, deterministic merged

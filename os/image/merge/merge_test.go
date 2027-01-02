@@ -90,3 +90,57 @@ func TestMergeAndDiffPackageTrees(t *testing.T) {
 		t.Fatalf("expected no Removed, got %v", diff.Removed)
 	}
 }
+
+// makeSymlinkTarCursor constructs a tree of symlinks from name to target.
+func makeSymlinkTarCursor(t *testing.T, links map[string]string) *unixfs_tar.TarFSCursor {
+	// Write one symlink entry per link.
+	t.Helper()
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for name, target := range links {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeSymlink, Linkname: target, Mode: 0o777}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Open the archive as a tree.
+	cur, err := unixfs_tar.NewTarFSCursor(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cur
+}
+
+// TestDiffPackageTreesReportsSymlinks requires the diff to list symlinks that
+// were added, retargeted or removed.
+func TestDiffPackageTreesReportsSymlinks(t *testing.T) {
+	// Open two trees whose links differ.
+	oldRoot, err := unixfs.NewFSHandle(makeSymlinkTarCursor(t, map[string]string{
+		"sbin/init": "../bin/busybox", "bin/sh": "busybox", "bin/old": "busybox",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer oldRoot.Release()
+	newRoot, err := unixfs.NewFSHandle(makeSymlinkTarCursor(t, map[string]string{
+		"sbin/init": "../usr/bin/evil", "bin/sh": "busybox", "bin/new": "busybox",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer newRoot.Release()
+
+	// Require each difference and no unchanged link.
+	diff, err := DiffPackageTrees(t.Context(), oldRoot, newRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(diff.Added, []string{"bin/new"}) ||
+		!slices.Equal(diff.Changed, []string{"sbin/init"}) ||
+		!slices.Equal(diff.Removed, []string{"bin/old"}) {
+		t.Fatalf("diff = %+v", diff)
+	}
+}

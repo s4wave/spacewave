@@ -15,6 +15,8 @@ var (
 	ErrRoundtripMismatch = errors.New("kconfig: round-trip digest mismatch")
 	// ErrReadOnlySourceModified is returned when a source tree changed during evaluation.
 	ErrReadOnlySourceModified = errors.New("kconfig: read-only source modified")
+	// ErrInvalidEdit is returned when an edit cannot be written as one assignment.
+	ErrInvalidEdit = errors.New("kconfig: invalid edit")
 	// ErrNativeToolUnavailable is returned when native Kconfig build tools are unavailable.
 	ErrNativeToolUnavailable = errors.New("kconfig: native kconfig tool unavailable")
 )

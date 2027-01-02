@@ -115,6 +115,18 @@ func TestEnsureDisposableDiskSafety(t *testing.T) {
 		t.Fatal("expected EnsureDisposableDisk to refuse /dev/sda")
 	}
 
+	// Refuse a link to a device outside /dev, and a size no file can have.
+	link := filepath.Join(t.TempDir(), "disk.img")
+	if err := os.Symlink(os.DevNull, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os_qemu.EnsureDisposableDisk(link, 64); err == nil {
+		t.Error("expected EnsureDisposableDisk to refuse a link to a device")
+	}
+	if err := os_qemu.EnsureDisposableDisk(filepath.Join(t.TempDir(), "disk.img"), 1<<44+1); err == nil {
+		t.Error("expected EnsureDisposableDisk to refuse an overflowing size")
+	}
+
 	// Create a new sparse disposable disk and preserve it on repeat calls.
 	disk := filepath.Join(t.TempDir(), "nested", "disk.img")
 	if err := os_qemu.EnsureDisposableDisk(disk, 16); err != nil {

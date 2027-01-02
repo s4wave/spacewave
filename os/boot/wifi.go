@@ -1,6 +1,7 @@
 package boot
 
 import (
+	"encoding/hex"
 	"os"
 	"strings"
 )
@@ -48,21 +49,30 @@ func ParseWifiConf(raw string) (WifiConfig, bool) {
 
 // FormatWPASupplicantConf renders a wpa_supplicant.conf body for cfg.
 func FormatWPASupplicantConf(cfg WifiConfig) string {
-	// Emit a standard WPA-PSK or open-network block with escaped quotes.
-	esc := func(s string) string {
-		s = strings.ReplaceAll(s, `\`, `\\`)
-		return strings.ReplaceAll(s, `"`, `\"`)
-	}
+	// Name the network; wpa_supplicant takes the bytes between the first and
+	// last quote as they are, so a quote or backslash stays unescaped.
 	var b strings.Builder
 	b.WriteString("ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\nnetwork={\n")
-	b.WriteString("    ssid=\"" + esc(cfg.SSID) + "\"\n")
-	if cfg.PSK != "" {
-		b.WriteString("    psk=\"" + esc(cfg.PSK) + "\"\n")
-	} else {
+	b.WriteString("    ssid=\"" + cfg.SSID + "\"\n")
+
+	// Write a raw 256-bit key bare, a passphrase in quotes, or an open network.
+	switch {
+	case isRawPSK(cfg.PSK):
+		b.WriteString("    psk=" + cfg.PSK + "\n")
+	case cfg.PSK != "":
+		b.WriteString("    psk=\"" + cfg.PSK + "\"\n")
+	default:
 		b.WriteString("    key_mgmt=NONE\n")
 	}
 	b.WriteString("}\n")
 	return b.String()
+}
+
+// isRawPSK reports whether psk is a 256-bit key in hex, which is one digit
+// longer than any passphrase.
+func isRawPSK(psk string) bool {
+	key, err := hex.DecodeString(psk)
+	return err == nil && len(key) == 32
 }
 
 // LoadWifiConfFile reads and parses path if it exists.

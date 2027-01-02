@@ -107,6 +107,35 @@ func TestBindVerifiedTargetsSharedRoot(t *testing.T) {
 	// Confirm both V86 (v86/rootfs-override) and WasiVM (wasivm/rootfs) point to os/roots/r1.
 	assertGraphEdge(t, ws, "vm/v86/os-r1", string(s4wave_vm.PredV86RootfsOverride), "os/roots/r1")
 	assertGraphEdge(t, ws, "vm/wasivm/os-r1", string(s4wave_vm.PredWasiVmRootfs), "os/roots/r1")
+
+	// Bind another target to the root object that holds the verified root.
+	secondSpec := &TargetSpec{
+		Authorization:   signed,
+		PinnedSigners:   []peer.ID{signerID},
+		RootfsObjectKey: "os/roots/r1",
+		WasiVmObjectKey: "vm/wasivm/os-r1-second",
+	}
+	if _, err := BindVerifiedTargets(ctx, le, ws, signerID, secondSpec, now); err != nil {
+		t.Fatal(err)
+	}
+
+	// Refuse a root object that holds something other than the verified root.
+	otherObj, _, err := world.CreateWorldObject(ctx, ws, "os/roots/other", func(bcs *block.Cursor) error {
+		bcs.SetBlock(&s4wave_vm.VmV86{Name: "unverified"}, true)
+		return nil
+	})
+	world.ReleaseObjectState(otherObj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondSpec.RootfsObjectKey = "os/roots/other"
+	secondSpec.WasiVmObjectKey = "vm/wasivm/os-other"
+	if _, err := BindVerifiedTargets(ctx, le, ws, signerID, secondSpec, now); err == nil {
+		t.Fatal("expected an unverified root object to be refused")
+	}
+	if has, err := ws.HasObject(ctx, "vm/wasivm/os-other"); err != nil || has {
+		t.Fatalf("VM created over an unverified root: has=%v err=%v", has, err)
+	}
 }
 
 // assertGraphEdge verifies that ws contains a quad linking subject and predicate to wantObj.

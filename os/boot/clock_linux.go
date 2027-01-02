@@ -3,6 +3,8 @@
 package boot
 
 import (
+	"bytes"
+	"crypto/rand"
 	"encoding/binary"
 	"errors"
 	"net"
@@ -14,6 +16,8 @@ import (
 const (
 	// ntpEpochOffset is seconds between 1900-01-01 (NTP epoch) and 1970-01-01 (Unix epoch).
 	ntpEpochOffset = 2208988800
+	// sntpPacketSize is the length of an SNTP packet without extensions.
+	sntpPacketSize = 48
 	// minValidYear triggers SNTP sync on boards without a battery-backed RTC (e.g. Pi 4).
 	minValidYear = 2025
 )
@@ -77,25 +81,51 @@ func querySNTPServer(addr string) (time.Time, error) {
 	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
 
-	// Send a minimal SNTPv4 client request (LI=0, VN=4, Mode=3 -> 0x23).
-	var req [48]byte
+	// Send a minimal SNTPv4 client request (LI=0, VN=4, Mode=3 -> 0x23) whose
+	// transmit timestamp is a nonce the server echoes.
+	var req [sntpPacketSize]byte
 	req[0] = 0x23
+	if _, err := rand.Read(req[40:48]); err != nil {
+		return time.Time{}, err
+	}
 	if _, err := conn.Write(req[:]); err != nil {
 		return time.Time{}, err
 	}
 
-	// Read and decode the 64-bit transmit timestamp at bytes 40..47.
-	var resp [48]byte
+	// Read the reply and decode it against the nonce.
+	var resp [sntpPacketSize]byte
 	n, err := conn.Read(resp[:])
 	if err != nil {
 		return time.Time{}, err
 	}
-	if n < 48 {
+	return parseSNTPReply(resp[:n], req[40:48])
+}
+
+// parseSNTPReply returns the transmit time of a synchronized server's reply to
+// the request that carried nonce.
+func parseSNTPReply(resp, nonce []byte) (time.Time, error) {
+	// Accept only a server-mode reply that echoes this request's nonce.
+	if len(resp) < sntpPacketSize {
 		return time.Time{}, errors.New("short sntp response")
 	}
-	secs := binary.BigEndian.Uint32(resp[40:44])
-	if secs < ntpEpochOffset {
+	if resp[0]&0x07 != 4 || !bytes.Equal(resp[24:32], nonce) {
+		return time.Time{}, errors.New("sntp response does not answer this request")
+	}
+
+	// Refuse a server without a clock: leap indicator 3 is unsynchronized and
+	// stratum 0 is a kiss-of-death packet.
+	if resp[0]>>6 == 3 || resp[1] == 0 || resp[1] > 15 {
+		return time.Time{}, errors.New("sntp server is not synchronized")
+	}
+
+	// Count seconds without the high bit from the era that starts in 2036.
+	secs := int64(binary.BigEndian.Uint32(resp[40:44]))
+	if secs < 1<<31 {
+		secs += 1 << 32
+	}
+	t := time.Unix(secs-ntpEpochOffset, 0).UTC()
+	if t.Year() < minValidYear {
 		return time.Time{}, errors.New("invalid sntp timestamp")
 	}
-	return time.Unix(int64(secs)-ntpEpochOffset, 0).UTC(), nil
+	return t, nil
 }
