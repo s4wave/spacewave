@@ -195,6 +195,9 @@ func (l *layerSurface) commit() bool {
 		comp.unmap(l.s)
 	case mapped:
 		comp.arrange()
+		if changed {
+			comp.refocusKeyboard()
+		}
 	}
 	return changed
 }

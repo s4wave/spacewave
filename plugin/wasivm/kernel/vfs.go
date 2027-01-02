@@ -264,6 +264,57 @@ func (v *VFS) installHostChildren(node *VNode, hostPath string, entries []hostEn
 	node.listed = true
 }
 
+// hostDirPath returns the root filesystem path that holds the new entries of
+// directory dir, or "" when dir is in memory.
+func (v *VFS) hostDirPath(dir *VNode) string {
+	if dir == v.root && v.host != nil {
+		return "/"
+	}
+	return dir.hostPath
+}
+
+// dropHostName takes the host-backed node's name in directory dir off the
+// root filesystem. The file goes with its only name. A file with more names
+// moves to the next one when it loses the name the root filesystem holds.
+func (v *VFS) dropHostName(node *VNode, dir *VNode, name string) error {
+	// Remove a file with one name.
+	if node.links == nil {
+		return v.host.Remove(node.hostPath)
+	}
+
+	// Move the file to its next name.
+	at := slices.Index(node.links, dirEntry{dir: dir, name: name})
+	if at == 0 {
+		next := node.links[1]
+		hostPath := hostChildPath(v.hostDirPath(next.dir), next.name)
+		if err := v.host.Rename(node.hostPath, hostPath); err != nil {
+			return err
+		}
+		node.hostPath, node.parent = hostPath, next.dir
+		node.hostLocal = node.mode&sIFMT == sIFREG
+	}
+
+	// Forget the name.
+	if at >= 0 {
+		node.links = slices.Delete(node.links, at, at+1)
+	}
+	if len(node.links) == 1 {
+		node.links = nil
+	}
+	return nil
+}
+
+// moveHostPath records that the root filesystem holds node at hostPath, and
+// the loaded entries of a directory below it.
+func (v *VFS) moveHostPath(node *VNode, hostPath string) {
+	for name, child := range node.children {
+		if child.hostPath != "" && child.hostPath == hostChildPath(node.hostPath, name) {
+			v.moveHostPath(child, hostChildPath(hostPath, name))
+		}
+	}
+	node.hostPath = hostPath
+}
+
 // unlinkChild removes the entry name from directory dir.
 func (v *VFS) unlinkChild(dir *VNode, name string) {
 	delete(dir.children, name)

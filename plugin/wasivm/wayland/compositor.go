@@ -301,8 +301,8 @@ func (c *Compositor) now() uint32 {
 	return uint32(time.Since(c.start).Milliseconds()) //nolint:gosec // wraps as Wayland timestamps do.
 }
 
-// remove forgets a disconnected client and unmaps its windows and layer
-// surfaces. The caller holds the lock.
+// remove forgets a disconnected client and unmaps its windows, popped out or
+// not, and its layer surfaces. The caller holds the lock.
 func (c *Compositor) remove(cl *client) {
 	// Drop the client and the focus it held, then hide its surfaces.
 	delete(c.clients, cl)
@@ -312,7 +312,7 @@ func (c *Compositor) remove(cl *client) {
 	if c.focus != nil && c.focus.c == cl {
 		c.focus = nil
 	}
-	for _, w := range c.roots() {
+	for _, w := range slices.Concat(c.roots(), c.apart) {
 		if w.c == cl {
 			c.unmap(w)
 		}

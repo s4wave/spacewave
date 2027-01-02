@@ -76,8 +76,13 @@ func readTimespec(mem engine.Memory, ptr uint32) (time.Time, uint32) {
 	return time.Unix(int64(sec), int64(nsec)), 0
 }
 
-// readTimeval reads a wasm32 struct timeval as a duration. It returns an
-// errno for an unreadable pointer or a negative or out-of-range field.
+// maxTimeval is the longest duration readTimeval returns, 146 years, which
+// leaves room to round it or add it to a time.
+const maxTimeval = time.Duration(1 << 62)
+
+// readTimeval reads a wasm32 struct timeval as a duration of at most
+// maxTimeval. It returns an errno for an unreadable pointer or a negative or
+// out-of-range field.
 func readTimeval(mem engine.Memory, ptr uint32) (time.Duration, uint32) {
 	sec, ok1 := mem.ReadUint64Le(ptr)
 	usec, ok2 := mem.ReadUint64Le(ptr + 8)
@@ -86,6 +91,8 @@ func readTimeval(mem engine.Memory, ptr uint32) (time.Duration, uint32) {
 		return 0, EFAULT
 	case int64(sec) < 0 || usec >= uint64(time.Second/time.Microsecond):
 		return 0, EINVAL
+	case sec >= uint64(maxTimeval/time.Second):
+		return maxTimeval, 0
 	}
 	return time.Duration(sec)*time.Second + time.Duration(usec)*time.Microsecond, 0
 }

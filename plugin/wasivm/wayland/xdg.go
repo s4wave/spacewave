@@ -279,6 +279,13 @@ func (x *xdgSurface) getPopup(id, parentID, posID uint32) error {
 		return c.fail(x.id, wmBaseErrInvalidPopup, "bad popup parent")
 	}
 
+	// Refuse a parent on the popup itself, which would make a loop.
+	var loop bool
+	c.comp.update(func() { loop = parent != nil && parent.s.ancestor(x.s) })
+	if loop {
+		return c.fail(x.id, wmBaseErrInvalidPopup, "popup is its own parent")
+	}
+
 	// Place it on the parent.
 	if err := c.add(id, requestFunc(x.popupRequest)); err != nil {
 		return err

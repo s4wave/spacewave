@@ -5,10 +5,16 @@ import (
 	"context"
 	"encoding/binary"
 	"os"
+	"path"
+	"slices"
 	"time"
 
 	"github.com/s4wave/spacewave/plugin/wasivm/kernel/engine"
 )
+
+// maxSendfile is the most bytes one sendfile call copies. As on Linux, a
+// caller repeats the call for the rest of a larger count.
+const maxSendfile = 4 << 20
 
 // statSize is the size of wasi-libc's struct stat on wasm32.
 const statSize = 144
@@ -16,7 +22,8 @@ const statSize = 144
 // sysSendfile copies up to count bytes from descriptor inFd to outFd. When
 // offsetPtr is set, the copy reads the file at the offset stored there and
 // stores the new offset back, leaving inFd's offset alone. Otherwise it reads
-// inFd as read does, so a pipe or terminal source works as on Linux.
+// inFd as read does, so a pipe or terminal source works as on Linux. One call
+// copies at most maxSendfile bytes.
 func (p *Process) sysSendfile(ctx context.Context, outFd, inFd, offsetPtr, count uint32) uint64 {
 	// Find the source.
 	in, ok := p.fds[inFd]
@@ -33,6 +40,7 @@ func (p *Process) sysSendfile(ctx context.Context, outFd, inFd, offsetPtr, count
 
 	// Read at the given offset, or from the descriptor.
 	mem := p.inst.Memory()
+	count = min(count, maxSendfile)
 	var buf []byte
 	var off int64
 	var errno uint64
@@ -338,11 +346,14 @@ func (p *Process) unlinkResolved(resolved string, removeDir bool) uint64 {
 
 	// Remove it from the root filesystem and the tree.
 	if child.hostPath != "" {
-		if err := vfs.host.Remove(child.hostPath); err != nil {
+		if err := vfs.dropHostName(child, parent, name); err != nil {
 			return negErrno(EIO)
 		}
 	}
 	vfs.unlinkChild(parent, name)
+	if !isDir {
+		child.nlink--
+	}
 	return 0
 }
 
@@ -376,8 +387,42 @@ func (p *Process) chdirResolved(resolved string) uint64 {
 	return 0
 }
 
-// renameResolved moves the entry at a resolved path to another, renaming it
-// on the root filesystem when both are host-backed.
+// checkRename returns the errno of a rename that moves child into directory
+// newParent over target, the entry there or nil, and zero when it may go
+// ahead. A directory replaces only an empty directory and never moves below
+// itself.
+func (v *VFS) checkRename(child, newParent, target *VNode) uint64 {
+	// Keep a directory out of its own tree.
+	isDir := child.mode&sIFMT == sIFDIR
+	if isDir {
+		for dir := newParent; dir != nil; dir = dir.parent {
+			if dir == child {
+				return negErrno(EINVAL)
+			}
+		}
+	}
+
+	// Check the entry it replaces.
+	targetDir := target != nil && target.mode&sIFMT == sIFDIR
+	switch {
+	case target == nil:
+	case isDir && !targetDir:
+		return negErrno(ENOTDIR)
+	case !isDir && targetDir:
+		return negErrno(EISDIR)
+	case targetDir:
+		v.refreshDirChildren(target)
+		if len(target.children) != 0 {
+			return negErrno(ENOTEMPTY)
+		}
+	}
+	return 0
+}
+
+// renameResolved moves the entry at a resolved path to another, replacing the
+// entry there. A host-backed entry moves on the root filesystem, so it cannot
+// move to an in-memory directory: that fails with EXDEV, as between two
+// filesystems, and the caller copies it.
 func (p *Process) renameResolved(ctx context.Context, oldResolved, newResolved string) uint64 {
 	// Fetch a root filesystem file without the lock first, since the rename
 	// copies a lower layer file up under it. The lookups below run after the
@@ -408,19 +453,49 @@ func (p *Process) renameResolved(ctx context.Context, oldResolved, newResolved s
 		return negErrno(ENOTDIR)
 	}
 
-	// Move the file on the root filesystem.
-	if child.hostPath != "" && newParent.hostPath != "" {
-		newHostPath := hostChildPath(newParent.hostPath, newName)
-		if err := vfs.host.Rename(child.hostPath, newHostPath); err != nil {
-			return negErrno(EIO)
+	// Check the move. Two names of one file stay as they are.
+	target := vfs.child(newParent, newName)
+	hostDir := vfs.hostDirPath(newParent)
+	if target == child {
+		return 0
+	}
+	if errno := vfs.checkRename(child, newParent, target); errno != 0 {
+		return errno
+	}
+	if child.hostPath != "" && hostDir == "" {
+		return negErrno(EXDEV)
+	}
+
+	// Move the file on the root filesystem, where it replaces a file with no
+	// other name. Any other entry is taken off first. A name that only the
+	// tree holds leaves the file where it is.
+	oldEntry, newEntry := dirEntry{dir: oldParent, name: oldName}, dirEntry{dir: newParent, name: newName}
+	if child.hostPath != "" {
+		moves := child.links == nil || child.links[0] == oldEntry
+		if target != nil && target.hostPath != "" && (!moves || target.links != nil || target.mode&sIFMT == sIFDIR) {
+			if err := vfs.dropHostName(target, newParent, newName); err != nil {
+				return negErrno(EIO)
+			}
 		}
-		child.hostPath = newHostPath
-		if child.mode&sIFMT == sIFREG {
-			child.hostLocal = true
+		if moves {
+			hostPath := hostChildPath(hostDir, newName)
+			if err := vfs.host.Rename(child.hostPath, hostPath); err != nil {
+				return negErrno(EIO)
+			}
+			vfs.moveHostPath(child, hostPath)
+			if child.mode&sIFMT == sIFREG {
+				child.hostLocal = true
+			}
+		}
+		if at := slices.Index(child.links, oldEntry); at >= 0 {
+			child.links[at] = newEntry
 		}
 	}
 
 	// Move the node in the tree.
+	if target != nil && target.mode&sIFMT != sIFDIR {
+		target.nlink--
+	}
 	vfs.unlinkChild(oldParent, oldName)
 	newParent.children[newName] = child
 	child.parent = newParent
@@ -440,7 +515,8 @@ func (p *Process) symlinkResolved(target, resolved string) uint64 {
 
 // linkResolved creates a hard link at newResolved to the node at oldResolved.
 // follow links the target of a symlink at oldResolved rather than the
-// symlink.
+// symlink. The root filesystem has no hard links, so the tree alone holds the
+// new name of a host-backed node, which cannot be in an in-memory directory.
 func (p *Process) linkResolved(oldResolved, newResolved string, follow bool) uint64 {
 	// Find the node to link.
 	vfs := p.kernel.vfs
@@ -459,6 +535,15 @@ func (p *Process) linkResolved(oldResolved, newResolved string, follow bool) uin
 	parent, name, errno := p.newEntry(newResolved)
 	if errno != 0 {
 		return errno
+	}
+	if node.hostPath != "" {
+		if vfs.hostDirPath(parent) == "" {
+			return negErrno(EXDEV)
+		}
+		if node.links == nil {
+			node.links = []dirEntry{{dir: node.parent, name: path.Base(node.hostPath)}}
+		}
+		node.links = append(node.links, dirEntry{dir: parent, name: name})
 	}
 	parent.children[name] = node
 	node.nlink++

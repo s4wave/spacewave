@@ -29,6 +29,10 @@ type VNode struct {
 	tty *tty
 	// hostPath is the root filesystem path of a host-backed node, or empty.
 	hostPath string
+	// links holds the names of a host-backed node that has more than one,
+	// oldest first, or nil. The root filesystem holds the file only under the
+	// first. The others are in the tree alone.
+	links []dirEntry
 	// hostLocal is set once the root filesystem holds what the kernel reads
 	// of this host-backed file locally: a file the kernel has written,
 	// resized or changed the attributes of, which sits in the writable
@@ -48,6 +52,14 @@ type VNode struct {
 	ctime time.Time
 	// seals holds the file seals of an in-memory regular file.
 	seals uint32
+}
+
+// dirEntry is a name in a directory.
+type dirEntry struct {
+	// dir is the directory.
+	dir *VNode
+	// name is the entry's name in dir.
+	name string
 }
 
 // setSymlink points a symlink at target.

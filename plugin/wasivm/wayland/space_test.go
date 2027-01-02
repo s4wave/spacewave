@@ -130,6 +130,7 @@ func TestPopOutUnmap(t *testing.T) {
 	tc := newTestCompositor(t, 160, 120)
 	c := tc.connect()
 	w := c.window(32, 32, bufRed)
+	c.roundtrip()
 	lists := tc.watchWindows()
 
 	// Open it in a viewer.

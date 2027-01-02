@@ -48,6 +48,9 @@ const (
 	// EEXIST reports a file that already exists.
 	EEXIST = 17
 
+	// EXDEV reports a rename or link between two filesystems.
+	EXDEV = 18
+
 	// ENODEV reports a filesystem type the kernel lacks.
 	ENODEV = 19
 
@@ -62,6 +65,9 @@ const (
 
 	// ENOTTY reports a descriptor that is not a terminal.
 	ENOTTY = 25
+
+	// EFBIG reports a file too large.
+	EFBIG = 27
 
 	// ENOSPC reports exhausted space, such as every pseudo-terminal in use.
 	ENOSPC = 28
@@ -164,11 +170,13 @@ var linuxToWasiErrno = [ECONNREFUSED + 1]uint32{
 	EFAULT:          21,
 	EBUSY:           10,
 	EEXIST:          20,
+	EXDEV:           75,
 	ENODEV:          43,
 	ENOTDIR:         54,
 	EISDIR:          31,
 	EINVAL:          28,
 	ENOTTY:          59,
+	EFBIG:           22,
 	ENOSPC:          51,
 	ESPIPE:          70,
 	EMLINK:          34,
@@ -181,7 +189,8 @@ var linuxToWasiErrno = [ECONNREFUSED + 1]uint32{
 	ELOOP:           32,
 	ENODATA:         61,
 	ENOTSOCK:        57,
-	ENOPROTOOPT:     51,
+	EMSGSIZE:        35,
+	ENOPROTOOPT:     50,
 	EPROTONOSUPPORT: 66,
 	EOPNOTSUPP:      58,
 	EAFNOSUPPORT:    5,

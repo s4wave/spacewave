@@ -12,6 +12,10 @@ import (
 // errFailed ends a client after a protocol error event.
 var errFailed = errors.New("protocol error")
 
+// maxQueuedEvents is the most bytes of events a client may leave unread. A
+// client that stops reading is disconnected there, as libwayland does.
+const maxQueuedEvents = 4 << 20
+
 // maxClientID is the highest object id a client allocates. The server's ids
 // start above it.
 const maxClientID = 0xfeffffff
@@ -75,10 +79,12 @@ type client struct {
 
 	// outBcast guards the events not yet written and wakes the writer.
 	outBcast broadcast.Broadcast
-	// out is the encoded events not yet written.
+	// out is the encoded events not yet written, at most maxQueuedEvents.
 	out []byte
 	// outFiles is the files to send with out.
 	outFiles []*kernel.File
+	// overflowed is set once the client left too many events unread.
+	overflowed bool
 	// closing is set when the writer should stop once out is written.
 	closing bool
 }
@@ -210,15 +216,36 @@ func (c *client) send(e *event) {
 }
 
 // sendFile queues an event and a file it carries. The caller keeps its
-// reference to f, which must stay open until the write.
+// reference to f, which must stay open until the write. A client with too
+// many events unread is disconnected, and its later events are dropped.
 func (c *client) sendFile(e *event, f *kernel.File) {
+	// Queue the event, or drop the queue of a client that stopped reading.
+	var overflowed bool
 	c.outBcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		c.out = append(c.out, e.bytes()...)
+		// Drop the queue once it is too long.
+		if c.overflowed {
+			return
+		}
+		data := e.bytes()
+		if len(c.out)+len(data) > maxQueuedEvents {
+			c.out, c.outFiles = nil, nil
+			c.overflowed, overflowed = true, true
+			return
+		}
+
+		// Queue the event and its file, and wake the writer.
+		c.out = append(c.out, data...)
 		if f != nil {
 			c.outFiles = append(c.outFiles, f)
 		}
 		broadcast()
 	})
+
+	// Close the connection, which ends the serve goroutine's read and the
+	// writer's write.
+	if overflowed {
+		_ = c.conn.Close()
+	}
 }
 
 // fail sends a protocol error on object id and returns errFailed, which

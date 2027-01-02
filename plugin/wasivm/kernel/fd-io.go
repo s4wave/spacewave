@@ -11,6 +11,10 @@ import (
 	"github.com/go-git/go-billy/v6"
 )
 
+// maxMemFileSize is the size limit of an in-memory file, whose content the
+// host's memory holds.
+const maxMemFileSize = 4 << 30
+
 // sysRead handles the read syscall. A blocking read returns EINTR when a
 // signal is caught.
 func (p *Process) sysRead(ctx context.Context, fd, bufPtr, count uint32) uint64 {
@@ -23,16 +27,24 @@ func (p *Process) sysRead(ctx context.Context, fd, bufPtr, count uint32) uint64 
 	ctx, release := p.interruptible(ctx)
 	defer release()
 
-	// Read the descriptor into guest memory.
+	// Find the file.
 	of, ok := p.fds[fd]
 	if !ok {
 		return negErrno(EBADF)
 	}
-	data, errno := p.readFile(ctx, of, int(count))
+
+	// Read no more than the guest's memory holds from bufPtr on. Size wraps to
+	// zero for a whole 4 GiB memory, so compare its last address.
+	mem := p.inst.Memory()
+	last := mem.Size() - 1
+	if bufPtr > last {
+		return negErrno(EFAULT)
+	}
+	data, errno := p.readFile(ctx, of, int(min(uint64(count), uint64(last-bufPtr)+1)))
 	if errno != 0 {
 		return errno
 	}
-	p.inst.Memory().Write(bufPtr, data)
+	mem.Write(bufPtr, data)
 	return uint64(len(data))
 }
 
@@ -273,6 +285,9 @@ func (p *Process) truncateNode(ctx context.Context, node *VNode, size int64) uin
 	}
 
 	// Resize an in-memory file.
+	if size > maxMemFileSize {
+		return negErrno(EFBIG)
+	}
 	node.data = resize(node.data, size)
 	node.size, node.mtime, node.ctime = size, now, now
 	return 0
@@ -366,6 +381,9 @@ func (k *Kernel) writeNodeBytes(of *OpenFile, off int64, data []byte) (int, uint
 	}
 
 	// Write into an in-memory file.
+	if off > maxMemFileSize-int64(len(data)) {
+		return 0, negErrno(EFBIG)
+	}
 	end := off + int64(len(data))
 	if end > int64(len(node.data)) {
 		node.data = resize(node.data, end)

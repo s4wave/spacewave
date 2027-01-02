@@ -435,7 +435,9 @@ func (p *Process) wasiFDPwrite(ctx context.Context, mem engine.Memory, fd, iovsP
 }
 
 // wasiFDReadDir writes the entries of a directory from cookie on to the
-// buffer at bufPtr, as many as fit whole, and the bytes written to usedPtr.
+// buffer at bufPtr, and the bytes written to usedPtr. An entry that does not
+// fit is cut off at the buffer's end, since a full buffer is how a guest
+// learns that there are more entries. It reads that entry again by its cookie.
 // Each entry's cookie is the index of the entry after it. Reading from
 // cookie 0 takes a fresh listing of the directory. Subsequent reads continue
 // in the listing, skipping entries removed since.
@@ -459,22 +461,23 @@ func (p *Process) wasiFDReadDir(ctx context.Context, mem engine.Memory, fd, bufP
 		of.dirNames = slices.Sorted(maps.Keys(node.children))
 	}
 
-	// Write the entries that fit.
+	// Write the entries until the buffer is full.
 	var used uint32
 	for idx := int(min(cookie, uint64(len(of.dirNames)))); idx < len(of.dirNames); idx++ {
 		name := of.dirNames[idx]
 		child := node.children[name]
-		size := uint32(wasiDirentHeaderSize + len(name))
 		if child == nil {
 			continue
 		}
-		if used+size > bufLen {
+		if used == bufLen {
 			break
 		}
-		if errno := wasiWriteDirent(mem, bufPtr+used, uint64(idx+1), child, name); errno != wasiErrnoSuccess {
+		entry := wasiDirent(uint64(idx+1), child, name)
+		entry = entry[:min(uint64(len(entry)), uint64(bufLen-used))]
+		if errno := wasiWrite(mem, bufPtr+used, entry); errno != wasiErrnoSuccess {
 			return errno
 		}
-		used += size
+		used += uint32(len(entry))
 	}
 	if !mem.WriteUint32Le(usedPtr, used) {
 		return wasiErrnoFault
@@ -866,15 +869,15 @@ func (p *Process) wasiWriteFileStat(mem engine.Memory, ptr uint32, node *VNode) 
 	return wasiWrite(mem, ptr, buf[:])
 }
 
-// wasiWriteDirent writes a directory entry for node under name to ptr.
-func wasiWriteDirent(mem engine.Memory, ptr uint32, nextCookie uint64, node *VNode, name string) uint32 {
-	// Write the header, then the name.
+// wasiDirent encodes a directory entry for node under name.
+func wasiDirent(nextCookie uint64, node *VNode, name string) []byte {
+	// Encode the header, then the name.
 	var buf [wasiDirentHeaderSize]byte
 	binary.LittleEndian.PutUint64(buf[0:], nextCookie)
 	binary.LittleEndian.PutUint64(buf[8:], node.ino)
 	binary.LittleEndian.PutUint32(buf[16:], uint32(len(name)))
 	buf[20] = wasiFiletype(node)
-	return wasiWrite(mem, ptr, append(buf[:], name...))
+	return append(buf[:], name...)
 }
 
 // wasiFiletype returns the WASI file type of a node.
