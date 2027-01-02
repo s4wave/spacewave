@@ -115,6 +115,11 @@ export function lastOf<T>(state: ResourceTransitionState<T>): T | null {
   return isReleasedHandle(last) ? null : last
 }
 
+/**
+ * useResourceTransitionVersion returns a number that changes whenever an entry
+ * of values does, comparing entries as React compares hook dependencies. It
+ * stands for a dependency list that is not an array literal.
+ */
 export function useResourceTransitionVersion(
   values: readonly unknown[],
 ): number {
@@ -124,7 +129,9 @@ export function useResourceTransitionVersion(
     previousValuesRef.current === null ||
     !(
       previousValuesRef.current.length === values.length &&
-      previousValuesRef.current.every((value, index) => value === values[index])
+      previousValuesRef.current.every((value, index) =>
+        Object.is(value, values[index]),
+      )
     )
   ) {
     previousValuesRef.current = [...values]

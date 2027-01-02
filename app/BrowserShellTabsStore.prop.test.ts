@@ -1,4 +1,5 @@
-import fc, { type AsyncCommand } from 'fast-check'
+import * as fc from 'fast-check'
+import type { AsyncCommand } from 'fast-check'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {

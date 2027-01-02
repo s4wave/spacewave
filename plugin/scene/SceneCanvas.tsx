@@ -220,7 +220,7 @@ function SceneContent({
   )
 
   // The saved pose wins over framing, including one saved before this load.
-  const framed = useRef(pose !== null)
+  const framedRef = useRef(pose !== null)
   return (
     <>
       {gizmo ? (
@@ -230,7 +230,7 @@ function SceneContent({
         <SplatTiles
           world={world}
           {...splat}
-          framed={framed}
+          framedRef={framedRef}
           controls={controls}
         />
       ) : null}
@@ -251,11 +251,11 @@ function SplatTiles({
   splat,
   attempt,
   onEvent,
-  framed,
+  framedRef,
   controls,
 }: SplatProps & {
   world: IWorldState
-  framed: { current: boolean }
+  framedRef: { current: boolean }
   controls: SceneControls
 }) {
   const gl = useThree((s) => s.gl)
@@ -311,8 +311,8 @@ function SplatTiles({
       url={splatURL(splat.path)}
       ref={turnToGLB}
       onLoadModel={(event: { scene: Object3D }) => {
-        if (!framed.current) {
-          framed.current = true
+        if (!framedRef.current) {
+          framedRef.current = true
           frameSplat(event.scene, camera, controls)
         }
         onEvent({ type: 'shown' })

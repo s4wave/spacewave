@@ -135,7 +135,10 @@ describe('reyloClient', () => {
       text: 'select u.id, u.email, u.created_at from users u where u.id = ?',
       order: ['id'],
       inputs: {
-        id: { type: { kind: 'scalar', name: 'int4' }, nullable: false },
+        id: {
+          type: { kind: 'integer', bits: 32, label: 'int' },
+          nullable: false,
+        },
       },
       columns: [
         ['id', 'int'],

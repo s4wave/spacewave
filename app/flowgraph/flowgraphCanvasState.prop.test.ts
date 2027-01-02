@@ -1,4 +1,5 @@
-import fc, { type Command } from 'fast-check'
+import * as fc from 'fast-check'
+import type { Command } from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import { FlowgraphNode } from '@s4wave/sdk/flowgraph/flowgraph.pb.js'
@@ -287,9 +288,9 @@ function buildCanvasCommands(
 }
 
 describe('reduceCanvas stateful properties', () => {
-  it('agrees with model and drops vanished graph targets in live projections', () => {
+  it('agrees with model and drops vanished graph targets in live projections', async () => {
     const tracker = new OutcomeTracker()
-    runSyncModelProperty<CanvasModel, CanvasReal>({
+    await runSyncModelProperty<CanvasModel, CanvasReal>({
       commands: buildCanvasCommands(tracker),
       options: { numRuns: 250, maxCommands: 45 },
       setup: () => ({

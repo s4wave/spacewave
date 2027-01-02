@@ -61,7 +61,8 @@ class MemoryChannel {
     this.pending.length = 0
   }
 
-  private deliver(data: unknown): void {
+  // deliver receives a message the peer posted.
+  public deliver(data: unknown): void {
     if (!this.handler) {
       this.pending.push(data)
       return
@@ -114,7 +115,8 @@ class TransferMessagePort {
     this.pending.length = 0
   }
 
-  private deliver(event: { data: unknown; ports: MessagePort[] }): void {
+  // deliver receives a message the peer posted.
+  public deliver(event: { data: unknown; ports: MessagePort[] }): void {
     if (!this.handler) {
       this.pending.push(event)
       return

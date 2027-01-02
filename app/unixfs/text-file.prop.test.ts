@@ -1,4 +1,5 @@
-import fc, { type Command } from 'fast-check'
+import * as fc from 'fast-check'
+import type { Command } from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -393,9 +394,9 @@ function buildTextFileCommands(
 }
 
 describe('reduceTextFile stateful properties', () => {
-  it('preserves draft safety, stale suppression, and view presses', () => {
+  it('preserves draft safety, stale suppression, and view presses', async () => {
     const tracker = new OutcomeTracker()
-    runSyncModelProperty<TextFileModel, TextFileReal>({
+    await runSyncModelProperty<TextFileModel, TextFileReal>({
       commands: buildTextFileCommands(tracker),
       options: { numRuns: 250, maxCommands: 45 },
       setup: () => ({
@@ -409,8 +410,8 @@ describe('reduceTextFile stateful properties', () => {
     expect(tracker.count('refused')).toBeGreaterThan(0)
   })
 
-  it('round-trips every editable decodeText/encodeText byte sequence', () => {
-    fc.assert(
+  it('round-trips every editable decodeText/encodeText byte sequence', async () => {
+    await fc.assert(
       fc.property(
         fc.string({ maxLength: 60 }),
         fc.boolean(),

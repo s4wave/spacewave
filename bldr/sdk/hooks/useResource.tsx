@@ -7,7 +7,10 @@ import {
   useState,
 } from 'react'
 import type { ResourceReleaseReason } from '../resource/client.js'
-import { ownsResources, type ResourceOwnership } from '../resource/reference-lifetime.js'
+import {
+  ownsResources,
+  type ResourceOwnership,
+} from '../resource/reference-lifetime.js'
 import { AcquiredResources } from '../resource/acquired-resources.js'
 import { castToError } from 'starpc'
 import { useResourceDevToolsContext } from './ResourceDevToolsContext.js'
@@ -124,7 +127,10 @@ export interface ResourceFailed<T> extends ResourceBase {
  * Resource is the state of a resource hook. No state has a value beside an
  * error, and only the failed state carries last.
  */
-export type Resource<T> = ResourceLoading<T> | ResourceSettled<T> | ResourceFailed<T>
+export type Resource<T> =
+  | ResourceLoading<T>
+  | ResourceSettled<T>
+  | ResourceFailed<T>
 
 /** ResourceFields are the loose fields resourceOf builds a Resource from. */
 export interface ResourceFields<T> extends ResourceBase {
@@ -134,7 +140,6 @@ export interface ResourceFields<T> extends ResourceBase {
   last?: T | null
   reopening?: Error | null
 }
-
 
 type NoParentFactory<T> = (
   signal: AbortSignal,
@@ -220,20 +225,22 @@ function useParentState(parents: Resource<unknown>[]) {
   // values, not only on Resource identity. Otherwise the hook won't detect when a parent loads
   // and its .value changes from null to something.
   const parentValues = parents.map((p) => p.value)
+  const parentValuesVersion = useResourceTransitionVersion(parentValues)
   const values = useMemo(
     () => parentValues,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    parentValues,
+    [parentValuesVersion],
   )
   const loading = parents.some((p) => p.loading)
   const error = parents.find((p) => p.error)?.error ?? null
   // Only failed parents are retried: retrying a healthy parent would reload
   // the whole chain up to the root.
   const parentRetryDeps = parents.flatMap((p) => [p.retry, p.error != null])
+  const parentRetryVersion = useResourceTransitionVersion(parentRetryDeps)
   const failedRetries = useMemo(
     () => parents.filter((p) => p.error != null).map((p) => p.retry),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    parentRetryDeps,
+    [parentRetryVersion],
   )
   return { values, loading, error, failedRetries }
 }
@@ -412,12 +419,13 @@ export function useResource<T>(
 
   const parentValuesChangeCount = useResourceTransitionVersion(parent.values)
 
-  // Wrap factory with useCallback to ensure stable identity between renders
-  // When deps change, useCallback returns a new function, triggering a reload
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const stableFactory = useCallback(
-    parsed.factory as (...args: unknown[]) => unknown,
-    parsed.deps,
+  // Keep the factory of the render that last changed deps, so its identity is
+  // stable between renders and a change of deps triggers a reload.
+  const depsVersion = useResourceTransitionVersion(parsed.deps)
+  const stableFactory = useMemo(
+    () => parsed.factory as (...args: unknown[]) => unknown,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [depsVersion],
   )
 
   // key changes with the dependencies: a value never outlives its key.
@@ -488,23 +496,27 @@ export function useResource<T>(
       if (resource.onReleased) return [resource.onReleased(callback)]
       const value = resource.value
       return typeof value === 'object' && value !== null && ownsResources(value)
-        ? [value.onReleased(callback)] : []
+        ? [value.onReleased(callback)]
+        : []
     })
     return () => subscriptions.forEach((unsubscribe) => unsubscribe())
   }, [parsed.parents])
 
   // DevTools: Extract parent tracking IDs from parent Resource objects.
-  // Use spread-deps pattern (like useParentState's failedRetries) so the array
+  // Key the memo on a version (like useParentState's failedRetries) so the array
   // reference is stable when the actual IDs haven't changed, even if
   // parsed.parents is a new array (e.g. when factory changes reference).
   const parentTrackingIdValues = parsed.parents.flatMap((p) => {
     const id = p.__devtools?.id
     return id == null ? [] : [id]
   })
+  const parentTrackingIdsVersion = useResourceTransitionVersion(
+    parentTrackingIdValues,
+  )
   const parentTrackingIds = useMemo(
     () => parentTrackingIdValues,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    parentTrackingIdValues,
+    [parentTrackingIdsVersion],
   )
 
   // DevTools: Store retry in a ref so the hook can update retry without
@@ -576,7 +588,8 @@ export function useResource<T>(
     acquiredRef.current = acquired
     activeRunRef.current = run
     let unsubscribe = () => {}
-    const registerCleanup: RegisterCleanup = (resource) => acquired.add(resource)
+    const registerCleanup: RegisterCleanup = (resource) =>
+      acquired.add(resource)
     const disposeAll = () => {
       unsubscribe()
       acquired[Symbol.dispose]()
@@ -629,7 +642,7 @@ export function useResource<T>(
       }
     }
     // Intentionally excluding parsed, parent.values, onSuccess, onError from deps:
-    // - stableFactory: Changes when deps change (via useCallback), and so key
+    // - stableFactory: Changes when deps change (via useMemo), and so key
     // - parent.values: Changes tracked via parentValuesChangeCount
     // - onSuccess/onError: useEffectEvent makes them stable
     // eslint-disable-next-line react-hooks/exhaustive-deps
