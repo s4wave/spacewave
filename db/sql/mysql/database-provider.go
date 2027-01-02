@@ -31,8 +31,15 @@ func (p *databaseProvider) Database(ctx *sql.Context, name string) (sql.Database
 
 // HasDatabase reports whether the selected transaction has the database.
 func (p *databaseProvider) HasDatabase(ctx *sql.Context, name string) bool {
-	_, err := p.open(ctx, name, false)
-	return err == nil
+	// Look the name up in the catalog, which costs no error for a missing one.
+	transaction, err := p.transaction(ctx)
+	if err != nil {
+		return false
+	}
+	transaction.rmtx.Lock()
+	defer transaction.rmtx.Unlock()
+	_, _, ok := transaction.root.GetRootDbSet(transaction.bcs).LookupByName(name)
+	return ok
 }
 
 // AllDatabases returns the databases in this transaction's catalog.
