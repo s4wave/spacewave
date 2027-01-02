@@ -205,6 +205,21 @@ Summary.
 `,
 			wantErr: "release must contain at least one change entry",
 		},
+		{
+			name: "repeated section",
+			input: `* v0.1.0 First
+<2026-03-20 Fri>
+
+Summary.
+
+** Fixes
+- First fix.
+
+** Fixes
+- Second fix.
+`,
+			wantErr: `repeated section "Fixes" for 0.1.0 at line 9`,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			// Parse the case input and require its expected validation error.

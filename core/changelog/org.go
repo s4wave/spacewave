@@ -79,7 +79,8 @@ func parseOrgRelease(lines []string, i int) (*Release, int, error) {
 		SummaryMarkdown: renderOrgInlineMarkdown(summary),
 	}
 
-	// Parse each supported release section following the summary.
+	// Parse each supported release section once following the summary.
+	seen := make(map[string]struct{}, 4)
 	for i = next; i < len(lines); {
 		line := strings.TrimSpace(lines[i])
 		if line == "" {
@@ -102,6 +103,11 @@ func parseOrgRelease(lines []string, i int) (*Release, int, error) {
 		if err != nil {
 			return nil, 0, errors.Wrapf(err, "parse %s section for %s", section, version)
 		}
+
+		if _, ok := seen[section]; ok {
+			return nil, 0, errors.Errorf("repeated section %q for %s at line %d", section, version, i+1)
+		}
+		seen[section] = struct{}{}
 
 		switch section {
 		case "Features":
