@@ -55,7 +55,7 @@ func (t *TxCreateExecSpecs) ExecuteTx(
 	bcs *block.Cursor,
 	root *forge_pass.Pass,
 ) error {
-	// ensure the pass is in the RUNNING state
+	// Require a running Pass.
 	err := root.GetPassState().EnsureMatches(forge_pass.State_PassState_RUNNING)
 	if err != nil {
 		return err
@@ -72,29 +72,32 @@ func (t *TxCreateExecSpecs) ExecuteTx(
 		}
 	}
 
-	// list all existing executions & clear those with the same peer IDs
-	// ... but only if they are in a terminal state (not running)
+	// Index the peers whose Executions this transaction creates.
+	specPeers := make(map[string]struct{}, len(t.GetExecSpecs()))
+	for _, spec := range t.GetExecSpecs() {
+		specPeers[spec.GetPeerId()] = struct{}{}
+	}
+
+	// List the Executions the Pass already has.
 	execObjs, err := forge_pass.ListPassExecutions(ctx, worldState, objKey)
 	if err != nil {
 		return err
 	}
 
-	// if ClearExisting is set: delete all execution objects first
+	// Delete the Executions the specs replace, or every Execution when the
+	// transaction clears the list. An Execution of any other peer is a replica
+	// that keeps its state and result, and a live one keeps its custody.
 	skipExecs := make(map[string]struct{})
 	for i, execObjKey := range execObjs {
-		// unconditionally clear all existing executions
-		// if ClearExisting is set
+		// Keep an Execution no spec replaces, and one still running or draining.
 		if !t.GetClearExisting() {
-			// check if the exec object is in a terminal state
-			// otherwise, skip deleting it
-			var execObj *forge_execution.Execution
-			_, _, err := world.AccessWorldObject(ctx, worldState, execObjKey, false, func(bcs *block.Cursor) error {
-				var err error
-				execObj, err = forge_execution.UnmarshalExecution(ctx, bcs)
-				return err
-			})
+			execObj, execState, err := forge_execution.LookupExecution(ctx, worldState, execObjKey)
+			world.ReleaseObjectState(execState)
 			if err != nil {
 				return errors.Wrapf(err, "executions[%d]: %s", i, execObjKey)
+			}
+			if _, replaced := specPeers[execObj.GetPeerId()]; !replaced {
+				continue
 			}
 			if state := execObj.GetExecutionState(); state == forge_execution.State_ExecutionState_RUNNING ||
 				state == forge_execution.State_ExecutionState_CANCELING {
@@ -103,13 +106,15 @@ func (t *TxCreateExecSpecs) ExecuteTx(
 			}
 		}
 
+		// Delete the replaced Execution.
 		if _, err := worldState.DeleteObject(ctx, execObjKey); err != nil {
 			return err
 		}
 	}
 
-	// create / overwrite the execution objects
+	// Create the Execution of each spec whose peer has none running.
 	for i, spec := range t.GetExecSpecs() {
+		// Create the Execution under the Pass and peer's key.
 		specPeerID, err := spec.ParsePeerID()
 		if err != nil {
 			return errors.Wrapf(err, "exec_specs[%d]", i)
@@ -137,7 +142,7 @@ func (t *TxCreateExecSpecs) ExecuteTx(
 			}
 		}
 
-		// link the pass to the execution object
+		// Link the Pass to the Execution.
 		err = worldState.SetGraphQuad(ctx, forge_pass.NewPassToExecutionQuad(objKey, execObjKey))
 		if err != nil {
 			return errors.Wrapf(err, "exec_specs[%d]", i)
@@ -149,10 +154,8 @@ func (t *TxCreateExecSpecs) ExecuteTx(
 		}
 	}
 
-	// apply changes
+	// Refresh the Pass's Execution states from the new list.
 	bcs.SetBlock(root, true)
-
-	// call update exec states to finalize
 	updateSpecs := NewTxUpdateExecStatesTxn()
 	return updateSpecs.ExecuteTx(ctx, worldState, sender, objKey, bcs, root)
 }

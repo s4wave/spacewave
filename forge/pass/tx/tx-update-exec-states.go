@@ -2,6 +2,7 @@ package pass_tx
 
 import (
 	"context"
+	"slices"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
@@ -167,13 +168,12 @@ func (t *TxUpdateExecStates) ExecuteTx(
 	if nterminal == nstates && nsuccess >= replicas {
 		root.PassState = forge_pass.State_PassState_CHECKING
 
-		// also remove any unsuccessful exec states from the list
-		for i := 0; i < len(execStates); i++ {
-			if !execStates[i].GetResult().IsSuccessful() {
-				execStates = append(execStates[:i], execStates[i+1:]...)
-				i--
-			}
-		}
+		// Check one successful Execution per replica. The states' sub-block
+		// cursors were cleared with the previous list, so none outlives its state.
+		successful := slices.DeleteFunc(execStates, func(state *forge_pass.ExecState) bool {
+			return !state.GetResult().IsSuccessful()
+		})
+		root.ExecStates = successful[:replicas]
 	}
 
 	// Store the refreshed pass state when a block cursor is available.

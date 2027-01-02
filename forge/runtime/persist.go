@@ -53,6 +53,16 @@ func listReservationKeys(ctx context.Context, ws world.WorldState) ([]string, er
 	return keys, it.Err()
 }
 
+// listReservationRoots lists the root of every persisted reservation, without
+// reading a reservation body.
+func listReservationRoots(ctx context.Context, ws world.WorldState) ([]*world.ObjectRootRef, error) {
+	keys, err := listReservationKeys(ctx, ws)
+	if err != nil {
+		return nil, err
+	}
+	return world.GetObjectRootRefsBatch(ctx, ws, keys)
+}
+
 // listWorkerCapacityKeys lists all persisted worker capacity object keys.
 func listWorkerCapacityKeys(ctx context.Context, ws world.WorldState) ([]string, error) {
 	// Open an iterator over persisted Worker capacity keys.

@@ -50,11 +50,14 @@ func (o *Op) validateRecursive(ignoreInput, ignoreOutput bool) error {
 
 	// checkInput checks the value input.
 	checkInput := func(allowEmpty bool) error {
-		// Accept an inline string or validate the named value input.
+		// Accept an inline string or validate the named value input, either of
+		// which nested operations inherit.
 		if ki := o.GetValueString(); len(ki) != 0 {
+			inputWasSet = true
 			return nil
 		}
 		if kip := o.GetValueInput(); len(kip) != 0 {
+			inputWasSet = true
 			return checkReservedName(kip)
 		}
 

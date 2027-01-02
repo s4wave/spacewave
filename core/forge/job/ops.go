@@ -31,14 +31,20 @@ func (o *ForgeJobCreateOp) Validate() error {
 		return errors.Wrap(world.ErrEmptyObjectKey, "cluster_key")
 	}
 
-	// Require task definitions with valid Forge task names.
+	// Require task definitions with valid and distinct Forge task names.
 	if len(o.GetTaskDefs()) == 0 {
 		return errors.New("at least one task definition is required")
 	}
+	seen := make(map[string]struct{}, len(o.GetTaskDefs()))
 	for i, td := range o.GetTaskDefs() {
-		if err := forge_task.ValidateName(td.GetName()); err != nil {
+		name := td.GetName()
+		if err := forge_task.ValidateName(name); err != nil {
 			return errors.Wrapf(err, "task_defs[%d]", i)
 		}
+		if _, ok := seen[name]; ok {
+			return errors.Errorf("task_defs[%d]: duplicate task name %q", i, name)
+		}
+		seen[name] = struct{}{}
 	}
 	return nil
 }

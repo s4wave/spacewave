@@ -541,16 +541,26 @@ func (a *WorldRuntimeAdmission) StopWorkerReservations(
 
 // CompleteDrainCapacity deletes a fully drained capacity record exactly once.
 // It requires the DRAINING state and no non-terminal reservation referencing
-// the Worker. The scan runs inside the same transaction as the deletion.
+// the Worker. The deletion checks the root of every reservation in its own
+// transaction, and reads the body only of those that changed since a scan that
+// runs before it, so the writer's turn does not read the World's history.
 func (a *WorldRuntimeAdmission) CompleteDrainCapacity(
 	ctx context.Context,
 	workerObjectKey string,
 	ref WorkerClaimRef,
 	epoch uint64,
 ) error {
+	// Keep this Worker's reservations still while the drain completes.
 	unlock := a.lockWorker(workerObjectKey)
 	defer unlock()
 
+	// Read the reservation bodies before taking the writer's turn.
+	settled, err := a.scanSettledReservations(ctx, workerObjectKey)
+	if err != nil {
+		return err
+	}
+
+	// Delete the capacity while no reservation holds it.
 	return a.withTx(ctx, true, func(ctx context.Context, ws world.WorldState) error {
 		// Require a live Worker claim in the draining state.
 		capacity, err := loadOwnedCapacity(ctx, ws, workerObjectKey, ref, epoch, a.now())
@@ -561,23 +571,51 @@ func (a *WorldRuntimeAdmission) CompleteDrainCapacity(
 			return errors.New("capacity record is not draining")
 		}
 
-		// Check every reservation before deleting the Worker capacity.
-		resKeys, err := listReservationKeys(ctx, ws)
+		// Check every reservation that is new or changed since the scan before
+		// deleting the Worker capacity.
+		roots, err := listReservationRoots(ctx, ws)
 		if err != nil {
 			return err
 		}
-		for _, resKey := range resKeys {
-			res, owned, err := lookupReservationForWorker(ctx, ws, resKey, workerObjectKey)
+		for _, root := range roots {
+			if seen, ok := settled[root.ObjectKey]; ok && seen.EqualsRef(root.RootRef) {
+				continue
+			}
+			res, owned, err := lookupReservationForWorker(ctx, ws, root.ObjectKey, workerObjectKey)
 			if err != nil {
 				return err
 			}
 			if owned && !res.State.Terminal() {
 				return errors.Errorf("worker %s still holds active reservation %s",
-					workerObjectKey, resKey)
+					workerObjectKey, root.ObjectKey)
 			}
 		}
 		return deleteWorkerCapacity(ctx, ws, workerObjectKey)
 	})
+}
+
+// scanSettledReservations returns the root of every reservation that holds none
+// of the Worker's capacity: each terminal one and each of another Worker. It
+// reads each body in its own transaction.
+func (a *WorldRuntimeAdmission) scanSettledReservations(ctx context.Context, workerObjectKey string) (map[string]*bucket.ObjectRef, error) {
+	// List the records to read.
+	keys, err := a.listReservationKeys(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	// Keep the root each settled record was read at.
+	settled := make(map[string]*bucket.ObjectRef, len(keys))
+	for _, key := range keys {
+		res, owned, root, err := a.lookupReservationAtRoot(ctx, key, workerObjectKey)
+		if err != nil {
+			return nil, err
+		}
+		if root.Exists && (!owned || res.State.Terminal()) {
+			settled[key] = root.RootRef
+		}
+	}
+	return settled, nil
 }
 
 // ScanOwnedCapacity returns the capacity records owned by one Device, paired
@@ -994,16 +1032,13 @@ func (a *WorldRuntimeAdmission) skipRenewal(workerObjectKey string, root *world.
 	skips[root.ObjectKey] = root.RootRef.Clone()
 }
 
-// listReservationRoots lists the root of every persisted reservation, without
-// reading a reservation body.
+// listReservationRoots runs the package's listReservationRoots in its own read
+// transaction.
 func (a *WorldRuntimeAdmission) listReservationRoots(ctx context.Context) ([]*world.ObjectRootRef, error) {
 	var roots []*world.ObjectRootRef
 	err := a.withTx(ctx, false, func(ctx context.Context, ws world.WorldState) error {
-		keys, err := listReservationKeys(ctx, ws)
-		if err != nil {
-			return err
-		}
-		roots, err = world.GetObjectRootRefsBatch(ctx, ws, keys)
+		var err error
+		roots, err = listReservationRoots(ctx, ws)
 		return err
 	})
 	return roots, err

@@ -55,7 +55,7 @@ func (s *testStopper) count(id string) int {
 	return s.stopped[id]
 }
 
-func newTestbed(t *testing.T) (context.Context, world.Engine, *world_testbed.Testbed) {
+func newTestbed(t testing.TB) (context.Context, world.Engine, *world_testbed.Testbed) {
 	// Start the block-store testbed and register its cleanup.
 	t.Helper()
 	ctx := context.Background()

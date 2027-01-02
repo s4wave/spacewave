@@ -216,18 +216,22 @@ func taskInputsDirty(
 	targetInputs []*forge_target.Input,
 	addedInputs, removedInputs, changedInputs forge_value.ValueSlice,
 ) bool {
+	// Take any change while no Pass runs on the inputs.
 	if taskState == forge_task.State_TaskState_PENDING || taskState == forge_task.State_TaskState_RETRY {
 		return len(addedInputs)+len(removedInputs)+len(changedInputs) != 0
 	}
+
+	// Look for a change to an input the target watches.
+	watched := make(map[string]struct{}, len(targetInputs))
 	for _, taskInput := range targetInputs {
-		if !taskInput.GetWatchChanges() {
-			continue
+		if taskInput.GetWatchChanges() {
+			watched[taskInput.GetName()] = struct{}{}
 		}
-		for _, changes := range []forge_value.ValueSlice{addedInputs, removedInputs, changedInputs} {
-			for _, changedInput := range changes {
-				if changedInput.GetName() == taskInput.GetName() {
-					return true
-				}
+	}
+	for _, changes := range []forge_value.ValueSlice{addedInputs, removedInputs, changedInputs} {
+		for _, changedInput := range changes {
+			if _, ok := watched[changedInput.GetName()]; ok {
+				return true
 			}
 		}
 	}

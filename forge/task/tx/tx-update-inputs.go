@@ -105,28 +105,8 @@ func (t *TxUpdateInputs) ExecuteTx(
 	}
 
 	// Apply changed input values and deletions to the Task value set.
-	for _, setInput := range t.GetValueSet().GetInputs() {
-		inputName := setInput.GetName()
-		existing, existingIdx := valueSet.LookupInput(inputName)
-		if existingIdx != -1 && existing.EqualVT(setInput) {
-			continue
-		}
+	if applyInputChanges(valueSet, t.GetValueSet().GetInputs()) {
 		dirty = true
-
-		// value_type == 0 -> this is a delete operation
-		if setInput.GetValueType() == 0 {
-			if existingIdx != -1 {
-				valueSet.Inputs[existingIdx] = valueSet.Inputs[len(valueSet.Inputs)-1]
-				valueSet.Inputs[len(valueSet.Inputs)-1] = nil
-				valueSet.Inputs = valueSet.Inputs[:len(valueSet.Inputs)-1]
-			}
-		} else {
-			if existingIdx != -1 {
-				valueSet.Inputs[existingIdx] = setInput
-			} else {
-				valueSet.Inputs = append(valueSet.Inputs, setInput)
-			}
-		}
 	}
 
 	// nothing changed
@@ -187,6 +167,45 @@ func (t *TxUpdateInputs) ExecuteTx(
 	root.Result = nil
 
 	return nil
+}
+
+// applyInputChanges sets each changed input in valueSet by name, or deletes
+// it when its value type is zero, and reports whether any change differed. The
+// inputs are unsorted after a deletion.
+func applyInputChanges(valueSet *forge_target.ValueSet, changes []*forge_value.Value) bool {
+	// Index the inputs, so a change finds its input without a scan.
+	byName := make(map[string]int, len(valueSet.Inputs))
+	for i, input := range valueSet.Inputs {
+		if _, ok := byName[input.GetName()]; !ok {
+			byName[input.GetName()] = i
+		}
+	}
+
+	// Apply each change, filling a deleted input's place with the last input.
+	var dirty bool
+	for _, change := range changes {
+		name := change.GetName()
+		at, found := byName[name]
+		if found && valueSet.Inputs[at].EqualVT(change) {
+			continue
+		}
+		dirty = true
+		switch {
+		case change.GetValueType() != 0 && found:
+			valueSet.Inputs[at] = change
+		case change.GetValueType() != 0:
+			byName[name] = len(valueSet.Inputs)
+			valueSet.Inputs = append(valueSet.Inputs, change)
+		case found:
+			last := len(valueSet.Inputs) - 1
+			moved := valueSet.Inputs[last]
+			valueSet.Inputs[at], valueSet.Inputs[last] = moved, nil
+			valueSet.Inputs = valueSet.Inputs[:last]
+			byName[moved.GetName()] = at
+			delete(byName, name)
+		}
+	}
+	return dirty
 }
 
 // _ is a type assertion
