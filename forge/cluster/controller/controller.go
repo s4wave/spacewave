@@ -2,6 +2,8 @@ package cluster_controller
 
 import (
 	"context"
+	"sync"
+	"sync/atomic"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
@@ -44,6 +46,10 @@ type Controller struct {
 	objLoop *world_control.WatchLoop
 	// jobTrackers manages the list of job tracker routines.
 	jobTrackers *keyed.Keyed[string, *jobTracker]
+	// pruneCh coalesces event-driven background completed-Job prune triggers.
+	pruneCh chan struct{}
+	// completedSincePrune counts completed Jobs for event-driven prune triggers.
+	completedSincePrune atomic.Uint64
 }
 
 // NewController constructs a new controller.
@@ -61,6 +67,7 @@ func NewController(
 		objKey:    conf.GetObjectKey(),
 		peerID:    peerID,
 		peerIDStr: peerID.String(),
+		pruneCh:   make(chan struct{}, 1),
 	}
 	c.objLoop = world_control.NewWatchLoop(
 		le.WithField("object-loop", "cluster-controller"),
@@ -103,14 +110,22 @@ func (c *Controller) GetControllerInfo() *controller.Info {
 
 // Execute executes the controller.
 func (c *Controller) Execute(rctx context.Context) error {
-	// Bind the job trackers to this run's context.
+	// Bind the job trackers and background tasks to this run's context.
+	// Defer bgWg.Wait before ctxCancel so cancellation wakes the background
+	// goroutine before Execute waits for it to exit.
+	var bgWg sync.WaitGroup
+	defer bgWg.Wait()
 	ctx, ctxCancel := context.WithCancel(rctx)
 	defer ctxCancel()
 	c.jobTrackers.SetContext(ctx, true)
 
-	// Activate Jobs with work that predate the active link, off the startup
-	// path. The watch loop picks up each link the backfill writes.
-	go c.backfillActiveJobs(ctx, world.NewBusEngine(ctx, c.bus, c.conf.GetEngineId()))
+	// Activate Jobs with work that predate the active link off the startup path,
+	// then run opt-in completed-Job pruning on startup and completion strides.
+	engine := world.NewBusEngine(ctx, c.bus, c.conf.GetEngineId())
+	bgWg.Go(func() {
+		c.backfillActiveJobs(ctx, engine)
+		c.runJobPruneLoop(ctx, engine)
+	})
 
 	// Sync job trackers to the Cluster's active links.
 	return world_control.ExecuteBusWatchLoop(ctx, c.bus, c.conf.GetEngineId(), true, c.objLoop)

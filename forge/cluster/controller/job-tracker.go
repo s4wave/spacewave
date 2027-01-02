@@ -123,6 +123,9 @@ func (jt *jobTracker) processState(
 	if job.GetResult().GetCanceled() {
 		if active {
 			_, _, err = forge_cluster.CompleteJob(ctx, ws, clusterKey, jobKey, jt.c.peerID)
+			if err == nil {
+				jt.c.noteJobCompleted()
+			}
 		}
 		return true, err
 	}
@@ -176,6 +179,7 @@ func (jt *jobTracker) processState(
 		if err != nil {
 			return false, err
 		}
+		jt.c.noteJobCompleted()
 	}
 
 	// Keep watching the job for state changes.

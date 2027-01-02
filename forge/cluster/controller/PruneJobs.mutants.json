@@ -1,0 +1,52 @@
+[
+  {
+    "name": "pruner trusts unlocked scanCand without rechecking Eligible under writer lock",
+    "replace": [
+      [
+        "  /\\ j \\in scanCand\n  /\\ Eligible(j)",
+        "  /\\ j \\in scanCand\n  /\\ TRUE"
+      ]
+    ],
+    "expect": "SafetyNoUnsafePrune"
+  },
+  {
+    "name": "pruner deletes failed Jobs",
+    "replace": [
+      [
+        "  /\\ ~failed[j]",
+        "  /\\ TRUE"
+      ]
+    ],
+    "expect": "SafetyNoUnsafePrune"
+  },
+  {
+    "name": "pruner deletes externally owned Jobs",
+    "replace": [
+      [
+        "  /\\ ~failed[j]\n  /\\ ~extOwned[j]\n  /\\ ~reactive[j]",
+        "  /\\ ~failed[j]\n  /\\ TRUE\n  /\\ ~reactive[j]"
+      ]
+    ],
+    "expect": "SafetyNoUnsafePrune"
+  },
+  {
+    "name": "pruner deletes reactive Jobs",
+    "replace": [
+      [
+        "  /\\ ~extOwned[j]\n  /\\ ~reactive[j]\n  /\\ oldEnough[j]",
+        "  /\\ ~extOwned[j]\n  /\\ TRUE\n  /\\ oldEnough[j]"
+      ]
+    ],
+    "expect": "SafetyNoUnsafePrune"
+  },
+  {
+    "name": "pruner ignores Retain tail",
+    "replace": [
+      [
+        "OutsideRetain(j) == Cardinality({k \\in Completed : k > j}) >= Retain",
+        "OutsideRetain(j) == TRUE"
+      ]
+    ],
+    "expect": "RetainTailPreserved"
+  }
+]
