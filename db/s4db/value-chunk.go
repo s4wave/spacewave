@@ -18,12 +18,13 @@ func valueEntryHeaderLen(k, n int) int {
 	return uvarintLen(uint64(k)) + k + uvarintLen(uint64(n)) + 4 // #nosec G115 -- lengths are not negative.
 }
 
-// appendValueEntryHeader appends the header of value under key to b.
-func appendValueEntryHeader(b, key, value []byte) []byte {
+// appendValueEntryHeader appends the header of a value of n bytes with checksum
+// crc under key to b.
+func appendValueEntryHeader(b, key []byte, n int, crc uint32) []byte {
 	b = binary.AppendUvarint(b, uint64(len(key)))
 	b = append(b, key...)
-	b = binary.AppendUvarint(b, uint64(len(value)))
-	return binary.LittleEndian.AppendUint32(b, checksum(value))
+	b = binary.AppendUvarint(b, uint64(n)) // #nosec G115 -- lengths are not negative.
+	return binary.LittleEndian.AppendUint32(b, crc)
 }
 
 // valueEntry is one parsed value chunk entry.

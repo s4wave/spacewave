@@ -245,7 +245,7 @@ func (w *valueChunkWriter) put(key, val []byte) (ref, error) {
 			return ref{}, err
 		}
 		off := chunkStart(w.table.alloc(chunksFor(n), chunkValue, 0))
-		entry := appendValueEntryHeader(make([]byte, 0, n), key, val)
+		entry := appendValueEntryHeader(make([]byte, 0, n), key, len(val), checksum(val))
 		crc := binary.LittleEndian.Uint32(entry[len(entry)-4:])
 		entry = append(entry, val...)
 		if _, err := w.s.WriteAt(entry, fileOff(off)); err != nil {
@@ -266,7 +266,7 @@ func (w *valueChunkWriter) put(key, val []byte) (ref, error) {
 
 	// Append the entry and account it.
 	off := chunkStart(w.chunk) + uint64(len(w.buf))
-	w.buf = appendValueEntryHeader(w.buf, key, val)
+	w.buf = appendValueEntryHeader(w.buf, key, len(val), checksum(val))
 	crc := binary.LittleEndian.Uint32(w.buf[len(w.buf)-4:])
 	w.buf = append(w.buf, val...)
 	w.table.useValue(off, uint32(n), 0)                                    // #nosec G115 -- n fits a chunk.

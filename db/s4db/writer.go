@@ -20,6 +20,8 @@ type writer struct {
 	// edges keeps the partial pages of the latest writes, so appends write
 	// whole pages. Nil when Options.WritePartialPages is set.
 	edges *edgePages
+	// values is where a commit joins its adjacent values.
+	values reusedBuffer
 }
 
 // lock admits a transaction according to its background context marker.
@@ -155,13 +157,17 @@ func (w *writer) create() error {
 	return s.flushDurable()
 }
 
-// valueWrite is a value awaiting its write: its entry header and bytes at
-// off.
+// valueWrite is a value awaiting its write at off: its key and bytes, which stay
+// the commit's until then, and the bytes' checksum.
 type valueWrite struct {
-	// off is the file offset of the entry header.
-	off uint64
-	// data is the header followed by the value.
-	data []byte
+	off       uint64
+	key, data []byte
+	crc       uint32
+}
+
+// size returns the length of the entry, its header included.
+func (v *valueWrite) size() int {
+	return valueEntryHeaderLen(len(v.key), len(v.data)) + len(v.data)
 }
 
 // commit appends a commit record for changes on base, writes its values,
@@ -336,12 +342,10 @@ func (w *writer) writeAt(p []byte, off uint64, log bool) error {
 // from m when it does not fit and a run of chunks when it exceeds one
 // chunk. It records the write and returns the reference.
 func (r *record) place(m *manifest, key, data []byte, writes []valueWrite, cold bool) (value, []valueWrite) {
-	// Build the entry.
+	// Describe the entry.
 	hdr := valueEntryHeaderLen(len(key), len(data))
-	entry := make([]byte, 0, hdr+len(data))
-	entry = appendValueEntryHeader(entry, key, data)
-	entry = append(entry, data...)
-	n := uint64(len(entry))
+	entry := valueWrite{key: key, data: data, crc: checksum(data)}
+	n := uint64(entry.size()) // #nosec G115 -- a size is not negative.
 
 	// Choose where the entry goes: its own chunks when longer than one chunk,
 	// else the open chunk, replaced when the entry does not fit.
@@ -361,45 +365,54 @@ func (r *record) place(m *manifest, key, data []byte, writes []valueWrite, cold 
 	}
 
 	// Record the write and the reference past the header.
-	writes = append(writes, valueWrite{off: off, data: entry})
-	v := value{kind: valueRef, ref: ref{off: off + uint64(hdr), n: uint32(len(data)), crc: checksum(data)}} // #nosec G115 -- Set bounds values by MaxValueSize.
+	entry.off = off
+	writes = append(writes, entry)
+	v := value{kind: valueRef, ref: ref{off: off + uint64(hdr), n: uint32(len(data)), crc: entry.crc}} // #nosec G115 -- Set bounds values by MaxValueSize.
 	return v, writes
 }
 
 // writeValues writes placed values, joining adjacent ones into one write.
 func (w *writer) writeValues(writes []valueWrite) error {
-	// A record without values writes none.
-	if len(writes) == 0 {
-		return nil
-	}
+	for len(writes) != 0 {
+		// Measure the run of adjacent entries at the front.
+		at, size, n := writes[0].off, 0, 0
+		for n < len(writes) && writes[n].off == at+uint64(size) { // #nosec G115 -- a size is not negative.
+			size += writes[n].size()
+			n++
+		}
 
-	// Collect adjacent entries in buf, starting at at.
-	var buf []byte
-	var at uint64
-	flush := func() error {
-		// Write the collected entries in one call.
-		if len(buf) == 0 {
-			return nil
+		// Write it in one call.
+		buf := w.values.take(size)[:0]
+		for _, wr := range writes[:n] {
+			buf = append(appendValueEntryHeader(buf, wr.key, len(wr.data), wr.crc), wr.data...)
 		}
-		err := w.writeAt(buf, at, false)
-		w.db.written.Add(int64(len(buf)))
-		buf = buf[:0]
-		return err
+		if err := w.writeAt(buf, at, false); err != nil {
+			return err
+		}
+		w.db.written.Add(int64(size))
+		writes = writes[n:]
 	}
+	return nil
+}
 
-	// Write each run when the next entry is not adjacent.
-	for _, wr := range writes {
-		if len(buf) != 0 && at+uint64(len(buf)) != wr.off {
-			if err := flush(); err != nil {
-				return err
-			}
-		}
-		if len(buf) == 0 {
-			at = wr.off
-		}
-		buf = append(buf, wr.data...)
+// maxReusedBuffer is the largest buffer a writer keeps for its next write.
+const maxReusedBuffer = 1 << 20
+
+// reusedBuffer is a buffer that one write fills and the next takes again. It
+// belongs to the holder of the writer lock.
+type reusedBuffer struct {
+	buf []byte
+}
+
+// take returns n bytes of any content, valid until the next take.
+func (b *reusedBuffer) take(n int) []byte {
+	if n > maxReusedBuffer {
+		return make([]byte, n)
 	}
-	return flush()
+	if n > cap(b.buf) {
+		b.buf = make([]byte, n, min(max(n, 2*cap(b.buf)), maxReusedBuffer))
+	}
+	return b.buf[:n]
 }
 
 // zeroFile reports whether the first size bytes of s are all zero, reading a

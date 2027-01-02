@@ -39,6 +39,8 @@ type edgePages struct {
 	// next counts value slots from slot 1: the one the next kept value
 	// page replaces.
 	next int
+	// buf is where a write is extended to whole pages.
+	buf reusedBuffer
 }
 
 // loadLog keeps the log's tail page, the partial page holding pos, read
@@ -69,12 +71,13 @@ func (e *edgePages) writeAt(s storage, p []byte, off uint64, log bool) error {
 	lo := off &^ (pageSize - 1)
 	end := off + uint64(len(p))
 	hi := (end + pageSize - 1) &^ (pageSize - 1)
-	buf := make([]byte, hi-lo)
+	buf := e.buf.take(int(hi - lo)) // #nosec G115 -- a write fits in memory.
 
 	// Fill the head page's bytes before off from the kept copy, or read them
 	// once when the copy is missing, as after open.
 	if lo != off {
 		head := buf[:off-lo]
+		clear(head)
 		if i := e.find(lo); i >= 0 {
 			copy(head, e.data[i][:])
 		} else if _, err := s.ReadAt(head, fileOff(lo)); err != nil && !errors.Is(err, io.EOF) {
@@ -82,6 +85,7 @@ func (e *edgePages) writeAt(s storage, p []byte, off uint64, log bool) error {
 		}
 	}
 	copy(buf[off-lo:], p)
+	clear(buf[end-lo:])
 
 	// Write the whole pages, then keep the last one when the write ended
 	// inside it.
