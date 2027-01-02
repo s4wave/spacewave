@@ -17,6 +17,11 @@ type DirStream struct {
 	idx int
 }
 
+// Len returns the number of entries in the directory.
+func (d *DirStream) Len() int {
+	return d.dirs.Len()
+}
+
 // HasNext indicates if there are further entries. HasNext
 // might be called on already closed streams.
 func (d *DirStream) HasNext() bool {

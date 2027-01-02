@@ -260,6 +260,7 @@ watch:
 		if err != nil {
 			// if something was released while performing the op, try again right away.
 			if err == unixfs_errors.ErrReleased {
+				waitCh, waitCursorChanged = nil, nil
 				continue
 			}
 			// otherwise return the error (Execute can't wait for changes

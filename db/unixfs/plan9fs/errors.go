@@ -54,6 +54,8 @@ func toErrno(err error) uint32 {
 		return ENOTEMPTY
 	case errors.Is(err, unixfs_errors.ErrOutOfBounds):
 		return ERANGE
+	case errors.Is(err, unixfs_errors.ErrNegativeOffset):
+		return EINVAL
 	case errors.Is(err, unixfs_errors.ErrEmptyPath):
 		return EINVAL
 	case errors.Is(err, unixfs_errors.ErrNotSymlink):
@@ -61,7 +63,7 @@ func toErrno(err error) uint32 {
 	case errors.Is(err, unixfs_errors.ErrMoveToSelf):
 		return EINVAL
 	case errors.Is(err, unixfs_errors.ErrCrossFsRename):
-		return EINVAL
+		return EXDEV
 	default:
 		return EIO
 	}

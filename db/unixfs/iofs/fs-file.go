@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"sync/atomic"
 
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_errors "github.com/s4wave/spacewave/db/unixfs/errors"
 )
@@ -124,27 +125,31 @@ func (f *FSFile) ReadAt(p []byte, off int64) (n int, err error) {
 	return int(rn), err
 }
 
-// Seek moves to a location in the file.
+// Seek sets the position of the next Read or ReadDir. The position stays put when
+// the target is before the start of the file or whence is unknown.
 func (f *FSFile) Seek(offset int64, whence int) (int64, error) {
-	var out int64
+	// Resolve the position the offset counts from.
+	var base int64
 	switch whence {
-	case io.SeekCurrent:
-		out = f.idx.Add(offset)
 	case io.SeekStart:
-		f.idx.Store(offset)
-		out = offset
+	case io.SeekCurrent:
+		base = f.idx.Load()
 	case io.SeekEnd:
 		size, err := f.handle.GetSize(f.ctx)
 		if err != nil {
 			return 0, err
 		}
-		out = int64(size) + offset //nolint:gosec
-		f.idx.Store(out)
+		base = int64(size) //nolint:gosec
+	default:
+		return 0, errors.Errorf("invalid seek whence: %d", whence)
 	}
-	if out < 0 {
-		return out, io.EOF
+
+	// Move to a position within the file's address range.
+	if base+offset < 0 {
+		return 0, unixfs_errors.ErrNegativeOffset
 	}
-	return out, nil
+	f.idx.Store(base + offset)
+	return base + offset, nil
 }
 
 // Close closes the file handle.

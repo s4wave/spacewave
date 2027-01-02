@@ -53,7 +53,7 @@ func (p *FSPath) Clone() *FSPath {
 	for i := range pnodes {
 		pnodes[i] = nodes[i]
 	}
-	return &FSPath{Nodes: pnodes}
+	return &FSPath{Nodes: pnodes, Absolute: p.GetAbsolute()}
 }
 
 // PathsToStringSlices converts a set of paths to a list of string slices.

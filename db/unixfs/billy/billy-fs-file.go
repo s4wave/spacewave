@@ -304,27 +304,31 @@ func (f *BillyFSFile) ReadAt(p []byte, off int64) (n int, err error) {
 	return int(rn), err
 }
 
-// Seek tries to move the file handle to a location in a file.
+// Seek sets the position of the next Read or Write. The position stays put when
+// the target is before the start of the file or whence is unknown.
 func (f *BillyFSFile) Seek(offset int64, whence int) (int64, error) {
-	var out int64
+	// Resolve the position the offset counts from.
+	var base int64
 	switch whence {
-	case io.SeekCurrent:
-		out = f.idx.Add(offset)
 	case io.SeekStart:
-		f.idx.Store(offset)
-		out = offset
+	case io.SeekCurrent:
+		base = f.idx.Load()
 	case io.SeekEnd:
 		size, err := f.h.GetSize(f.ctx)
 		if err != nil {
 			return 0, err
 		}
-		out = int64(size) + offset //nolint:gosec
-		f.idx.Store(out)
+		base = int64(size) //nolint:gosec
+	default:
+		return 0, errors.Errorf("invalid seek whence: %d", whence)
 	}
-	if out < 0 {
-		return out, io.EOF
+
+	// Move to a position within the file's address range.
+	if base+offset < 0 {
+		return 0, unixfs_errors.ErrNegativeOffset
 	}
-	return out, nil
+	f.idx.Store(base + offset)
+	return base + offset, nil
 }
 
 // Truncate truncates the file.

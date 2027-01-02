@@ -35,6 +35,8 @@ func UnixfsErrorToSyscall(err error) error {
 		return syscall.ENOTDIR
 	case errors.Is(err, unixfs_errors.ErrNotEmpty):
 		return syscall.ENOTEMPTY
+	case errors.Is(err, unixfs_errors.ErrCrossFsRename):
+		return syscall.EXDEV
 	case errors.Is(err, unixfs_errors.ErrOutOfBounds):
 		return syscall.ERANGE
 	case errors.Is(err, unixfs_errors.ErrEmptyPath):

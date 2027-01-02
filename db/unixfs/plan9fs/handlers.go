@@ -2,6 +2,7 @@ package plan9fs
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
 	"io/fs"
@@ -10,7 +11,15 @@ import (
 	"time"
 
 	"github.com/s4wave/spacewave/db/unixfs"
+	unixfs_errors "github.com/s4wave/spacewave/db/unixfs/errors"
 )
+
+// direntHeaderSize is the length of a directory entry before its name: a QID,
+// an offset, a type and the name's length.
+const direntHeaderSize = 13 + 8 + 1 + 2
+
+// errReaddirFull stops a directory listing whose response is full.
+var errReaddirFull = errors.New("directory response is full")
 
 // isEOF checks if an error represents end-of-file.
 func isEOF(err error) bool {
@@ -77,10 +86,12 @@ func (s *Server) handleAttach(ctx context.Context, tag uint16, payload []byte) (
 	}
 
 	// Build the root fid with the requested user identifier.
+	qid := s.fids.NewQID(QidDir)
 	fid := &Fid{
-		id:     fidID,
-		handle: handle,
-		uid:    uid,
+		id:      fidID,
+		handle:  handle,
+		qidPath: qid.Path,
+		uid:     uid,
 	}
 
 	// Register the attachment and release its handle on conflict.
@@ -88,10 +99,6 @@ func (s *Server) handleAttach(ctx context.Context, tag uint16, payload []byte) (
 		handle.Release()
 		return nil, err
 	}
-
-	// Allocate the root attachment QID.
-	qidPath := s.fids.AllocQIDPath(handle)
-	qid := QID{Type: QidDir, Version: 0, Path: qidPath}
 
 	// Encode the attachment QID response.
 	resp := NewWriteBuffer(13)
@@ -130,13 +137,15 @@ func (s *Server) handleWalk(ctx context.Context, tag uint16, payload []byte) ([]
 		return nil, err
 	}
 
-	// clone the fid's handle for walking
+	// Clone the fid's handle for walking.
 	handle, err := fid.handle.Clone(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	// walk component by component, collecting QIDs
+	// Walk component by component, collecting QIDs. A walk of no names clones
+	// the fid, which keeps naming the same file.
+	qidPath := fid.qidPath
 	qids := make([]QID, 0, len(names))
 	for _, name := range names {
 		child, lerr := handle.Lookup(ctx, name)
@@ -145,25 +154,32 @@ func (s *Server) handleWalk(ctx context.Context, tag uint16, payload []byte) ([]
 				handle.Release()
 				return nil, lerr
 			}
-			// partial walk: keep handle alive for the new fid
+			// Keep the handle for the new fid of a partial walk.
 			break
 		}
 		handle.Release()
 		handle = child
 
-		qidType := qidTypeForHandle(ctx, handle)
-		qidPath := s.fids.AllocQIDPath(handle)
-		qids = append(qids, QID{Type: qidType, Version: 0, Path: qidPath})
+		qid := s.fids.NewQID(qidTypeForHandle(ctx, handle))
+		qidPath = qid.Path
+		qids = append(qids, qid)
 	}
 
 	// Build the destination fid at the last successful walk component.
 	newFid := &Fid{
-		id:     newFidID,
-		handle: handle,
-		uid:    fid.uid,
+		id:      newFidID,
+		handle:  handle,
+		qidPath: qidPath,
+		uid:     fid.uid,
 	}
 
-	// if newfid == fid, replace the fid
+	// Move the fid of an in-place walk only when every component resolved: the
+	// client takes a partial walk as failed and goes on using the fid where it
+	// was.
+	if newFidID == fidID && len(qids) != len(names) {
+		handle.Release()
+		return buildWalkResponse(tag, qids), nil
+	}
 	if newFidID == fidID {
 		old, _ := s.fids.Remove(fidID)
 		if old != nil {
@@ -177,13 +193,17 @@ func (s *Server) handleWalk(ctx context.Context, tag uint16, payload []byte) ([]
 		return nil, err
 	}
 
-	// Encode the QIDs collected by the walk.
+	return buildWalkResponse(tag, qids), nil
+}
+
+// buildWalkResponse encodes the QIDs a walk collected.
+func buildWalkResponse(tag uint16, qids []QID) []byte {
 	resp := NewWriteBuffer(2 + len(qids)*13)
-	resp.WriteU16(uint16(len(qids))) //nolint:gosec
+	resp.WriteU16(uint16(len(qids))) //nolint:gosec // at most maxWalkNames.
 	for _, q := range qids {
 		resp.WriteQID(q)
 	}
-	return buildMessage(RWALK, tag, resp.Bytes()), nil
+	return buildMessage(RWALK, tag, resp.Bytes())
 }
 
 // handleLopen processes TLOPEN: mark a fid as open.
@@ -203,10 +223,8 @@ func (s *Server) handleLopen(ctx context.Context, tag uint16, payload []byte) ([
 	}
 	fid.opened = true
 
-	// Allocate the opened handle QID.
-	qidType := qidTypeForHandle(ctx, fid.handle)
-	qidPath := s.fids.AllocQIDPath(fid.handle)
-	qid := QID{Type: qidType, Version: 0, Path: qidPath}
+	// Report the opened handle's QID.
+	qid := QID{Type: qidTypeForHandle(ctx, fid.handle), Version: 0, Path: fid.qidPath}
 
 	// iounit: 0 means no limit (use msize - headerSize - 4 for read/write header)
 	iounit := s.msize - headerSize - 4
@@ -253,13 +271,11 @@ func (s *Server) handleLcreate(ctx context.Context, tag uint16, payload []byte) 
 	}
 
 	// Replace the directory handle with the opened file handle.
+	qid := s.fids.NewQID(QidFile)
 	fid.handle.Release()
 	fid.handle = child
+	fid.qidPath = qid.Path
 	fid.opened = true
-
-	// Allocate the created file QID and I/O limit.
-	qidPath := s.fids.AllocQIDPath(child)
-	qid := QID{Type: QidFile, Version: 0, Path: qidPath}
 	iounit := s.msize - headerSize - 4
 
 	// Encode the created file QID response.
@@ -292,9 +308,10 @@ func (s *Server) handleRead(ctx context.Context, tag uint16, payload []byte) ([]
 		count = maxData
 	}
 
-	// check if offset is past file size
+	// Return no bytes for an offset at or past the end. No file reaches an
+	// offset the signed read API cannot express.
 	fsize, sizeErr := fid.handle.GetSize(ctx)
-	if sizeErr == nil && int64(offset) >= int64(fsize) { //nolint:gosec
+	if offset > math.MaxInt64 || (sizeErr == nil && offset >= fsize) {
 		resp := NewWriteBuffer(4)
 		resp.WriteU32(0)
 		return buildMessage(RREAD, tag, resp.Bytes()), nil
@@ -302,7 +319,7 @@ func (s *Server) handleRead(ctx context.Context, tag uint16, payload []byte) ([]
 
 	// Read the file bytes and translate end-of-file into an empty read.
 	data := make([]byte, count)
-	n, readErr := fid.handle.ReadAt(ctx, int64(offset), data) //nolint:gosec
+	n, readErr := fid.handle.ReadAt(ctx, int64(offset), data) //nolint:gosec // bounded above.
 	if readErr != nil && n == 0 {
 		// EOF at offset is normal in 9p, so return an empty read.
 		if isEOF(readErr) {
@@ -351,9 +368,14 @@ func (s *Server) handleWrite(ctx context.Context, tag uint16, payload []byte) ([
 		return nil, err
 	}
 
+	// Refuse an offset the signed write API would take as negative.
+	if offset > math.MaxInt64 {
+		return nil, unixfs_errors.ErrNegativeOffset
+	}
+
 	// Write the payload at the requested file offset.
 	now := time.Now()
-	if err := fid.handle.WriteAt(ctx, int64(offset), data, now); err != nil { //nolint:gosec
+	if err := fid.handle.WriteAt(ctx, int64(offset), data, now); err != nil { //nolint:gosec // bounded above.
 		return nil, err
 	}
 
@@ -453,10 +475,8 @@ func (s *Server) handleGetattr(ctx context.Context, tag uint16, payload []byte) 
 		mode |= 0o100000 // S_IFREG
 	}
 
-	// Allocate the attribute response QID.
-	qidType := qidTypeFromNodeType(nodeType)
-	qidPath := s.fids.AllocQIDPath(fid.handle)
-	qid := QID{Type: qidType, Version: 0, Path: qidPath}
+	// Report the fid's QID with its current type.
+	qid := QID{Type: qidTypeFromNodeType(nodeType), Version: 0, Path: fid.qidPath}
 
 	// Convert the modification timestamp into protocol seconds and nanoseconds.
 	mtimeSec := uint64(mtime.Unix())        //nolint:gosec
@@ -579,87 +599,43 @@ func (s *Server) handleReaddir(ctx context.Context, tag uint16, payload []byte) 
 		return nil, err
 	}
 
-	// serialize all entries, then slice to offset
-	var entries []byte
-	var entryIndex uint64
-	err = fid.handle.ReaddirAll(ctx, 0, func(ent unixfs.FSCursorDirent) error {
-		// Assign the directory entry index and QID type.
-		entryIndex++
-		name := ent.GetName()
-		qidType := qidTypeFromNodeType(ent)
+	// Bound the listing to the negotiated response size.
+	count = min(count, s.msize-headerSize-4)
 
-		// each entry: qid(13) + offset(8) + type(1) + name(2+len)
-		entBuf := NewWriteBuffer(24 + len(name))
-		entBuf.WriteQID(QID{Type: qidType, Version: 0, Path: entryIndex})
-		entBuf.WriteU64(entryIndex) // offset = sequential index
-		entBuf.WriteU8(qidType)     // type
-		entBuf.WriteString(name)
-		entries = append(entries, entBuf.Bytes()...)
+	// Serialize the entries after offset, which is the index of the last entry
+	// the client has, and stop at the first that does not fit. A page then
+	// costs its own entries rather than the whole directory's.
+	entries := NewWriteBuffer(4)
+	entries.WriteU32(0)
+	entryIndex := offset
+	err = fid.handle.ReaddirAll(ctx, offset, func(ent unixfs.FSCursorDirent) error {
+		// Stop before an entry the response cannot hold.
+		name := ent.GetName()
+		size := len(entries.Bytes()) - 4 + direntHeaderSize + len(name)
+		if size > int(count) {
+			return errReaddirFull
+		}
+
+		// Encode the QID, the offset of the next entry, the type and the name.
+		entryIndex++
+		qidType := qidTypeFromNodeType(ent)
+		entries.WriteQID(QID{Type: qidType, Version: 0, Path: entryIndex})
+		entries.WriteU64(entryIndex)
+		entries.WriteU8(qidType)
+		entries.WriteString(name)
 		return nil
 	})
-	if err != nil {
+
+	// Fail when not one entry fits, since the client reads no entries as the
+	// end of the directory.
+	data := entries.Bytes()
+	if err != nil && (err != errReaddirFull || len(data) == 4) {
 		return nil, err
 	}
 
-	// slice entries from offset
-	result := entries
-	if offset > 0 && len(entries) > 0 {
-		if offset >= entryIndex {
-			result = nil
-		} else {
-			result = sliceEntriesFromOffset(entries, offset)
-		}
-	}
-
-	// Truncate directory results at a complete entry boundary.
-	if uint32(len(result)) > count { //nolint:gosec
-		result = truncateEntries(result, count)
-	}
-
-	// Encode the serialized directory entries.
-	resp := NewWriteBuffer(4 + len(result))
-	resp.WriteU32(uint32(len(result))) //nolint:gosec
-	resp.WriteBytes(result)
-	return buildMessage(RREADDIR, tag, resp.Bytes()), nil
-}
-
-// sliceEntriesFromOffset returns entries starting from the given offset.
-func sliceEntriesFromOffset(entries []byte, offset uint64) []byte {
-	r := NewReadBuffer(entries)
-	for r.Remaining() > 0 {
-		start := r.off
-		r.ReadQID()        // qid
-		off := r.ReadU64() // offset
-		r.ReadU8()         // type
-		r.ReadString()     // name
-		if r.Err() != nil {
-			return nil
-		}
-		if off > offset {
-			return entries[start:]
-		}
-	}
-	return nil
-}
-
-// truncateEntries truncates serialized entries to fit within maxBytes.
-func truncateEntries(entries []byte, maxBytes uint32) []byte {
-	r := NewReadBuffer(entries)
-	lastEnd := 0
-	for r.Remaining() > 0 {
-		r.ReadQID()    // qid
-		r.ReadU64()    // offset
-		r.ReadU8()     // type
-		r.ReadString() // name
-		if r.Err() != nil {
-			break
-		}
-		if uint32(r.off) > maxBytes { //nolint:gosec
-			break
-		}
-		lastEnd = r.off
-	}
-	return entries[:lastEnd]
+	// Record the length of the serialized entries before them.
+	binary.LittleEndian.PutUint32(data, uint32(len(data)-4)) //nolint:gosec // bounded by count.
+	return buildMessage(RREADDIR, tag, data), nil
 }
 
 // handleMkdir processes TMKDIR: create a directory.

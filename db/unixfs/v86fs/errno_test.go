@@ -16,6 +16,11 @@ func TestErrnoFromError(t *testing.T) {
 		want uint32
 	}{
 		{
+			name: "cross-fs rename",
+			err:  unixfs_errors.ErrCrossFsRename,
+			want: 18,
+		},
+		{
 			name: "nil",
 			err:  nil,
 			want: 0,

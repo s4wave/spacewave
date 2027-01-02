@@ -31,6 +31,7 @@ func TestUnixfsErrorToSyscall(t *testing.T) {
 		{name: "closed", err: unixfs_errors.ErrClosed, want: syscall.EBADF},
 		{name: "not file", err: unixfs_errors.ErrNotFile, want: syscall.EINVAL},
 		{name: "not directory", err: unixfs_errors.ErrNotDirectory, want: syscall.ENOTDIR},
+		{name: "cross-fs rename", err: unixfs_errors.ErrCrossFsRename, want: syscall.EXDEV},
 		{name: "out of bounds", err: unixfs_errors.ErrOutOfBounds, want: syscall.ERANGE},
 		{name: "empty path", err: unixfs_errors.ErrEmptyPath, want: syscall.EINVAL},
 		{name: "inode unresolvable", err: unixfs_errors.ErrInodeUnresolvable, want: syscall.EIO},

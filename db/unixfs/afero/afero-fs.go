@@ -206,6 +206,14 @@ func (f *AferoFS) OpenFile(filepath string, flag int, perm os.FileMode) (afero.F
 		}
 		return nil, unixfs_errors.ToFs(err)
 	}
+
+	// Empty the file when the flags ask for it and allow writes.
+	if unixfs.FlagIsTruncate(flag) && !unixfs.FlagIsReadOnly(flag) {
+		if err := fileHandle.Truncate(f.ctx, 0, f.timestamp()); err != nil {
+			fileHandle.Release()
+			return nil, unixfs_errors.ToFs(err)
+		}
+	}
 	return NewAferoFSFile(f.ctx, fileHandle.GetName(), fileHandle, flag, f.timestamp()), nil
 }
 

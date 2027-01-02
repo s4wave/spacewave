@@ -234,8 +234,10 @@ func (f *FSCursorOps) ReaddirAll(ctx context.Context, skip uint64, cb func(ent u
 		}
 		return err
 	}
-	for i := int(skip); i < len(dirents); i++ { //nolint:gosec
-		if err := cb(NewFSCursorDirent(dirents[i])); err != nil {
+
+	// Deliver the entries after the skipped ones, none when skip passes the end.
+	for _, dirent := range dirents[min(skip, uint64(len(dirents))):] {
+		if err := cb(NewFSCursorDirent(dirent)); err != nil {
 			return err
 		}
 	}

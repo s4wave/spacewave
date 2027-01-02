@@ -66,7 +66,9 @@ func ReadDiskXattrs(path string) ([]*FSXattr, bool, error) {
 		}
 		val := make([]byte, vsz)
 		vsz, err = unix.Lgetxattr(path, name, val)
-		if err != nil {
+		if err != nil || vsz > len(val) {
+			// An empty buffer asks for the size again, so a value set between
+			// the two calls reports more bytes than val holds.
 			continue
 		}
 		xattrs = append(xattrs, &FSXattr{Name: name, Value: val[:vsz]})

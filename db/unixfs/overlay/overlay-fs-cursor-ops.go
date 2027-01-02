@@ -202,17 +202,22 @@ func (o *OverlayFSCursorOps) Lookup(ctx context.Context, name string) (unixfs.FS
 		return nil, unixfs_errors.ErrNotExist
 	}
 
-	// Resolve the child cursors from both filesystem layers.
+	// Resolve the child in both layers. An opaque directory hides its whole
+	// lower counterpart, including below a child the upper layer also holds.
 	upperChild, err := lookupChildLocked(ctx, o.c.upper, name)
 	if err != nil && !isNotExist(err) {
 		return nil, err
 	}
-	lowerChild, lowerErr := lookupChildLocked(ctx, o.c.lower, name)
-	if lowerErr != nil && !isNotExist(lowerErr) {
+	opaque, err := hasUpperChildLocked(ctx, o.c.upper, opaqueMarker)
+	var lowerChild unixfs.FSCursor
+	if err == nil && !opaque {
+		lowerChild, err = lookupChildLocked(ctx, o.c.lower, name)
+	}
+	if err != nil && !isNotExist(err) {
 		if upperChild != nil {
 			upperChild.Release()
 		}
-		return nil, lowerErr
+		return nil, err
 	}
 
 	// Prefer the upper child and retain a lower child of the same type.
@@ -232,18 +237,10 @@ func (o *OverlayFSCursorOps) Lookup(ctx context.Context, name string) (unixfs.FS
 		return newOverlayFSCursor(o.c.state, o.c, name, lowerChild, upperChild), nil
 	}
 
-	// Require a lower child visible through the upper directory.
+	// Require a child in one of the layers.
 	if lowerChild == nil {
 		return nil, unixfs_errors.ErrNotExist
 	}
-	if opaque, err := hasUpperChildLocked(ctx, o.c.upper, opaqueMarker); err != nil {
-		lowerChild.Release()
-		return nil, err
-	} else if opaque {
-		lowerChild.Release()
-		return nil, unixfs_errors.ErrNotExist
-	}
-
 	return newOverlayFSCursor(o.c.state, o.c, name, lowerChild, nil), nil
 }
 
@@ -281,7 +278,9 @@ func (o *OverlayFSCursorOps) ReaddirAll(ctx context.Context, skip uint64, cb fun
 	}
 
 	// Index the upper layer under the overlay lock, then drop the lock.
-	upper, err := o.indexUpper(ctx)
+	o.c.state.mtx.Lock()
+	upper, err := o.indexUpperLocked(ctx)
+	o.c.state.mtx.Unlock()
 	if err != nil {
 		return err
 	}
@@ -333,15 +332,11 @@ type upperIndex struct {
 	opaque bool
 }
 
-// indexUpper reads the upper directory's entries, whiteouts and opacity marker.
+// indexUpperLocked reads the upper directory's entries, whiteouts and opacity
+// marker under the overlay lock, so the layer is read consistently.
 //
-// It holds the overlay lock for the read and calls no caller code. Its cost is
-// the size of the upper directory only.
-func (o *OverlayFSCursorOps) indexUpper(ctx context.Context) (*upperIndex, error) {
-	// Hold the overlay lock so the upper layer is read consistently.
-	o.c.state.mtx.Lock()
-	defer o.c.state.mtx.Unlock()
-
+// It calls no caller code. Its cost is the size of the upper directory only.
+func (o *OverlayFSCursorOps) indexUpperLocked(ctx context.Context) (*upperIndex, error) {
 	// Nothing to index when the directory exists only in the lower layer.
 	idx := &upperIndex{hidden: map[string]struct{}{}}
 	if o.upperOps == nil {
@@ -451,7 +446,7 @@ func (o *OverlayFSCursorOps) Mknod(ctx context.Context, checkExist bool, names [
 		}
 		dirOps, err := cursorOps(ctx, dir)
 		if err == nil {
-			err = dirOps.MknodWithContent(ctx, opaqueMarker, unixfs.NewFSCursorNodeType_File(), 0, bytes.NewReader(nil), 0, ts)
+			err = markOpaque(ctx, dirOps, ts)
 		}
 		dir.Release()
 		if err != nil {
@@ -534,10 +529,10 @@ func (o *OverlayFSCursorOps) CopyFrom(ctx context.Context, name string, srcCurso
 // FSHandle.Rename can fall back. apt update relies on this move to rename its
 // cache temp file over the read-only lower copy.
 //
-// A directory that exists in the lower layer is copied up as an empty upper
-// node before the move, so renaming such a directory does not carry forward
-// lower children. The v86 consumers (apt) rename files, not lower-backed
-// directories.
+// A directory whose lower layer still shows entries cannot move inside the
+// upper layer without losing them, so MoveTo declines it and FSHandle.Rename
+// returns ErrCrossFsRename, as Linux overlayfs returns EXDEV. A moved directory
+// hides any lower directory at the target name.
 func (o *OverlayFSCursorOps) MoveTo(ctx context.Context, tgtCursorOps unixfs.FSCursorOps, tgtName string, ts time.Time) (done bool, err error) {
 	// Require a live source and a target directory in the same overlay.
 	if o.CheckReleased() {
@@ -555,7 +550,15 @@ func (o *OverlayFSCursorOps) MoveTo(ctx context.Context, tgtCursorOps unixfs.FSC
 	o.c.state.mtx.Lock()
 	defer o.c.state.mtx.Unlock()
 
-	// Copy source and target up and remove the target whiteout.
+	// Decline a directory with entries only the lower layer holds.
+	if o.GetIsDirectory() {
+		shown, err := o.showsLowerEntriesLocked(ctx)
+		if err != nil || shown {
+			return false, err
+		}
+	}
+
+	// Copy the source and the target directory up.
 	srcUpperOps, err := o.ensureUpperLocked(ctx, ts)
 	if err != nil {
 		return false, err
@@ -563,6 +566,25 @@ func (o *OverlayFSCursorOps) MoveTo(ctx context.Context, tgtCursorOps unixfs.FSC
 	if err := tgtOps.c.ensureUpperLocked(ctx, ts); err != nil {
 		return false, err
 	}
+
+	// Mark a moved directory opaque where it covers a lower entry.
+	if o.GetIsDirectory() {
+		covers, err := hasChildLocked(ctx, tgtOps.c.lower, tgtName)
+		if err != nil {
+			return false, err
+		}
+		if covers {
+			if err := markOpaque(ctx, srcUpperOps, ts); err != nil {
+				return false, err
+			}
+			srcUpperOps, err = cursorOps(ctx, o.c.upper)
+			if err != nil {
+				return false, err
+			}
+		}
+	}
+
+	// Remove the whiteout of the target.
 	tgtUpperOps, err := cursorOps(ctx, tgtOps.c.upper)
 	if err != nil {
 		return false, err
@@ -756,6 +778,49 @@ func (o *OverlayFSCursorOps) ensureUpperLocked(ctx context.Context, ts time.Time
 		return nil, err
 	}
 	return upperOps, nil
+}
+
+// showsLowerEntriesLocked reports whether the merged directory may show an
+// entry that only its lower layer holds, directly or in a directory both layers
+// hold.
+func (o *OverlayFSCursorOps) showsLowerEntriesLocked(ctx context.Context) (bool, error) {
+	// A directory without a visible lower layer shows none.
+	upper, err := o.indexUpperLocked(ctx)
+	if err != nil || o.lowerOps == nil || upper.opaque {
+		return false, err
+	}
+
+	// Collect the entries the upper layer holds itself.
+	held := make(map[string]struct{}, len(upper.ents))
+	for _, ent := range upper.ents {
+		held[ent.GetName()] = struct{}{}
+	}
+
+	// Stop at the first lower entry the upper layer neither whites out nor
+	// replaces. A directory in both layers may hold lower entries below it.
+	shown := false
+	err = o.lowerOps.ReaddirAll(ctx, 0, func(ent unixfs.FSCursorDirent) error {
+		// Skip what the upper layer hides.
+		name := ent.GetName()
+		_, hidden := upper.hidden[name]
+		_, merged := held[name]
+		if hidden && (!merged || !ent.GetIsDirectory()) {
+			return nil
+		}
+
+		// End the listing at the first entry that shows.
+		shown = true
+		return io.EOF
+	})
+	if shown {
+		err = nil
+	}
+	return shown, err
+}
+
+// markOpaque hides the lower counterpart of the upper directory dir.
+func markOpaque(ctx context.Context, dir unixfs.FSCursorOps, ts time.Time) error {
+	return dir.MknodWithContent(ctx, opaqueMarker, unixfs.NewFSCursorNodeType_File(), 0, bytes.NewReader(nil), 0, ts)
 }
 
 // visibleChildExistsLocked reports whether name is visible in the merged

@@ -324,6 +324,13 @@ func (s *billySync) visit(ctx context.Context, e syncEntry, doDelete, doWrite bo
 func (s *billySync) syncDir(ctx context.Context, e syncEntry, perm fs.FileMode, doDelete, doWrite bool) ([]syncEntry, error) {
 	// Create the destination in case it does not exist and apply its metadata.
 	if doWrite {
+		if e.outPath != "" {
+			if outInfo, err := s.stat(e.outPath); err == nil {
+				if err := s.removeLink(e.outPath, outInfo); err != nil {
+					return nil, err
+				}
+			}
+		}
 		if err := s.bfs.MkdirAll(e.outPath, perm|0o700); err != nil {
 			return nil, &fs.PathError{Op: "mkdir", Path: e.outPath, Err: err}
 		}
@@ -475,6 +482,18 @@ func (s *billySync) syncSymlink(ctx context.Context, e syncEntry) error {
 	return nil
 }
 
+// removeLink removes the destination entry at name, whose info is info, if it is
+// a symlink. Files and directories stay.
+func (s *billySync) removeLink(name string, info fs.FileInfo) error {
+	if info.Mode().Type() != fs.ModeSymlink {
+		return nil
+	}
+	if err := s.bfs.Remove(name); err != nil && !isNotExist(err) {
+		return &fs.PathError{Op: "remove", Path: name, Err: err}
+	}
+	return nil
+}
+
 // syncFile makes the destination a regular file with the source's contents,
 // unless its size and modification time say it already is.
 func (s *billySync) syncFile(ctx context.Context, e syncEntry, info fs.FileInfo) error {
@@ -489,6 +508,14 @@ func (s *billySync) syncFile(ctx context.Context, e syncEntry, info fs.FileInfo)
 	if !rewrite && !s.compareContents && outInfo.Size() == info.Size() &&
 		!outInfo.ModTime().IsZero() && outInfo.ModTime().Equal(modTime) {
 		return nil
+	}
+
+	// Replace a symlink, which the open would follow, writing the contents into
+	// the link's target and leaving the link.
+	if statErr == nil {
+		if err := s.removeLink(e.outPath, outInfo); err != nil {
+			return err
+		}
 	}
 
 	// Open the destination, emptied when the whole file is written.

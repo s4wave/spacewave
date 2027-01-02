@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"math"
 	"path"
 	"testing"
 	"testing/fstest"
@@ -191,4 +192,68 @@ func (f readerOnlyMapFileInfo) IsDir() bool {
 
 func (f readerOnlyMapFileInfo) Sys() any {
 	return f.file.Sys
+}
+
+// TestReaddirAllSkipPastEnd checks that a skip no signed integer holds lists
+// nothing instead of indexing before the entries.
+func TestReaddirAllSkipPastEnd(t *testing.T) {
+	// Open the root of the mock filesystem.
+	ifs, _ := iofs_mock.NewMockIoFS()
+	cursor, err := NewFSCursor(ifs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cursor.Release()
+	ops, err := cursor.GetCursorOps(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// List past the end by one signed maximum and by the unsigned one.
+	for _, skip := range []uint64{1 << 20, 1 << 63, math.MaxUint64} {
+		err := ops.ReaddirAll(t.Context(), skip, func(ent unixfs.FSCursorDirent) error {
+			t.Errorf("skip %d listed %q", skip, ent.GetName())
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestSeekRefusesBadTargets checks that a refused seek keeps the position.
+func TestSeekRefusesBadTargets(t *testing.T) {
+	// Open a file at its middle.
+	cursor, err := NewFSCursor(fstest.MapFS{"file": {Data: []byte("hello world")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handle, err := unixfs.NewFSHandle(cursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handle.Release()
+	opened, err := NewFS(t.Context(), handle).Open("file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opened.Close()
+	file, ok := opened.(io.ReadSeeker)
+	if !ok {
+		t.Fatalf("file %T does not seek", opened)
+	}
+	if _, err := file.Seek(-5, io.SeekEnd); err != nil {
+		t.Fatal(err)
+	}
+
+	// Refuse a target before the start and an unknown whence, then read on.
+	if _, err := file.Seek(-7, io.SeekCurrent); err == nil || err == io.EOF {
+		t.Fatalf("seek = %v, want a refusal", err)
+	}
+	if _, err := file.Seek(0, 9); err == nil {
+		t.Fatal("seek accepted an unknown whence")
+	}
+	if got, err := io.ReadAll(file); err != nil || string(got) != "world" {
+		t.Fatalf("read %q, %v", got, err)
+	}
 }

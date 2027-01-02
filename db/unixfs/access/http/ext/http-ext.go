@@ -40,6 +40,8 @@ func NewFileServerExt(hfs http.FileSystem) http.Handler {
 					return
 				}
 
+				defer f.Close()
+
 				// Omit the Content-Length header because
 				// the handler does not know the decompressed
 				// length.
@@ -68,6 +70,7 @@ func NewFileServerExt(hfs http.FileSystem) http.Handler {
 			f, err := hfs.Open(path.Clean(req.URL.Path))
 			if err == nil {
 				st, err = f.Stat()
+				_ = f.Close()
 			}
 			if err != nil {
 				msg, code := ToHTTPError(err)

@@ -5,6 +5,7 @@ package fuse
 import (
 	"context"
 	ofs "io/fs"
+	"maps"
 	"slices"
 	"sync"
 	"syscall"
@@ -314,19 +315,25 @@ func (i *Inode) Rename(ctx context.Context, req *fuse.RenameRequest, newDir fs.N
 		return UnixfsErrorToSyscall(err)
 	}
 
-	// Release any cached inode at the destination.
-	oldDest, oldDestOk := toDir.children[req.NewName]
-	if oldDestOk {
-		oldDest.releaseRecursive()
-	}
+	// Take the renamed child from the source directory's cache. Lookups of
+	// other names in both directories run beside the rename.
+	i.mtx.Lock()
+	moved := i.children[req.OldName]
+	delete(i.children, req.OldName)
+	i.mtx.Unlock()
 
-	// Move cached child inodes to the destination directory.
-	oldChild, oldChildOk := i.children[req.OldName]
-	if oldChildOk {
-		delete(i.children, req.OldName)
-		toDir.children[req.NewName] = oldChild
-	} else if oldDestOk {
-		delete(toDir.children, req.NewName)
+	// Put it in the destination directory's cache in place of the old entry.
+	toDir.mtx.Lock()
+	replaced := toDir.children[req.NewName]
+	delete(toDir.children, req.NewName)
+	if moved != nil {
+		toDir.children[req.NewName] = moved
+	}
+	toDir.mtx.Unlock()
+
+	// Release the replaced inode outside the locks.
+	if replaced != nil {
+		replaced.releaseRecursive()
 	}
 
 	// flush data for destination dir
@@ -479,9 +486,9 @@ func (i *Inode) releaseRecursive() {
 		v := stk[len(stk)-1]
 		stk = stk[:len(stk)-1]
 		toRelease = append(toRelease, v.h)
-		for _, child := range v.children {
-			stk = append(stk, child)
-		}
+		v.mtx.Lock()
+		stk = slices.AppendSeq(stk, maps.Values(v.children))
+		v.mtx.Unlock()
 	}
 
 	// Release children before their parents.

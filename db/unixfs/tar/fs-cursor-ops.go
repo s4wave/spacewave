@@ -107,6 +107,12 @@ func (o *TarFSCursorOps) ReadAt(ctx context.Context, offset int64, data []byte) 
 		return 0, unixfs_errors.ErrNotFile
 	}
 
+	// Refuse a negative offset, which would read the archive bytes before the
+	// file: another member's content.
+	if offset < 0 {
+		return 0, unixfs_errors.ErrNegativeOffset
+	}
+
 	// Report reads that begin beyond the file content.
 	if offset >= o.node.size {
 		return 0, io.EOF
@@ -172,6 +178,7 @@ func (o *TarFSCursorOps) Lookup(ctx context.Context, name string) (unixfs.FSCurs
 
 // ReaddirAll reads all directory entries.
 func (o *TarFSCursorOps) ReaddirAll(ctx context.Context, skip uint64, cb func(ent unixfs.FSCursorDirent) error) error {
+	// Require a live directory cursor for the listing.
 	if o.CheckReleased() {
 		return unixfs_errors.ErrReleased
 	}
@@ -179,8 +186,8 @@ func (o *TarFSCursorOps) ReaddirAll(ctx context.Context, skip uint64, cb func(en
 		return unixfs_errors.ErrNotDirectory
 	}
 
-	for i := int(skip); i < len(o.node.children); i++ { //nolint:gosec
-		child := o.node.children[i]
+	// Deliver the children after the skipped ones, none when skip passes the end.
+	for _, child := range o.node.children[min(skip, uint64(len(o.node.children))):] {
 		d := &tarDirent{
 			name:   child.name,
 			isDir:  child.isDir,

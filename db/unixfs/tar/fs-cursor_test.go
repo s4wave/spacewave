@@ -4,8 +4,10 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"io/fs"
+	"math"
 	"testing"
 	"time"
 
@@ -1020,5 +1022,48 @@ func TestExactRead(t *testing.T) {
 	}
 	if string(buf) != "12345" {
 		t.Fatalf("unexpected: %q", string(buf))
+	}
+}
+
+// TestReadDirSkipPastEnd checks that a skip no signed integer holds lists
+// nothing instead of indexing before the entries.
+func TestReadDirSkipPastEnd(t *testing.T) {
+	// Open the standard tar archive and its root cursor operations.
+	cursor := mustCursor(t, buildTestArchive())
+	defer cursor.Release()
+	ops := mustOps(t, cursor)
+
+	// List past the end by one signed maximum and by the unsigned one.
+	for _, skip := range []uint64{1 << 20, 1 << 63, math.MaxUint64} {
+		err := ops.ReaddirAll(t.Context(), skip, func(ent unixfs.FSCursorDirent) error {
+			t.Errorf("skip %d listed %q", skip, ent.GetName())
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestReadAtNegativeOffset checks that a negative offset is refused instead of
+// reading the archive bytes before the member.
+func TestReadAtNegativeOffset(t *testing.T) {
+	// Open a file of the standard tar archive.
+	cursor := mustCursor(t, buildTestArchive())
+	defer cursor.Release()
+	child, err := mustOps(t, cursor).Lookup(t.Context(), "README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer child.Release()
+	ops, err := child.GetCursorOps(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Read before the start of the file.
+	n, err := ops.ReadAt(t.Context(), -512, make([]byte, 64))
+	if n != 0 || !errors.Is(err, unixfs_errors.ErrNegativeOffset) {
+		t.Fatalf("read %d bytes with error %v", n, err)
 	}
 }

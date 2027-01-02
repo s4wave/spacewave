@@ -3,24 +3,22 @@ package plan9fs
 import (
 	"sync"
 	"sync/atomic"
-
-	"github.com/s4wave/spacewave/db/unixfs"
 )
 
 // FidTable is a thread-safe table of active fids.
 type FidTable struct {
-	mu       sync.Mutex
-	fids     map[uint32]*Fid
-	qidPath  atomic.Uint64
-	qidPaths map[*unixfs.FSHandle]uint64
+	// mu guards fids.
+	mu sync.Mutex
+	// fids holds the active fids by identifier.
+	fids map[uint32]*Fid
+	// qidPath is the last allocated QID path. Each fid keeps its own path, so
+	// a path's cost ends with the fid that holds it.
+	qidPath atomic.Uint64
 }
 
 // NewFidTable creates a new FidTable.
 func NewFidTable() *FidTable {
-	return &FidTable{
-		fids:     make(map[uint32]*Fid),
-		qidPaths: make(map[*unixfs.FSHandle]uint64),
-	}
+	return &FidTable{fids: make(map[uint32]*Fid)}
 }
 
 // Get returns the fid with the given id.
@@ -68,28 +66,13 @@ func (t *FidTable) ReleaseAll() {
 	t.mu.Lock()
 	fids := t.fids
 	t.fids = make(map[uint32]*Fid)
-	t.qidPaths = make(map[*unixfs.FSHandle]uint64)
 	t.mu.Unlock()
 	for _, f := range fids {
 		f.handle.Release()
 	}
 }
 
-// NewQID allocates a QID for a newly created entry without an open handle.
+// NewQID allocates a QID of the given kind with a path no other QID has.
 func (t *FidTable) NewQID(kind uint8) QID {
 	return QID{Type: kind, Version: 0, Path: t.qidPath.Add(1)}
-}
-
-// AllocQIDPath allocates a unique QID path for an FSHandle.
-// Returns the same path if the handle was already seen.
-func (t *FidTable) AllocQIDPath(h *unixfs.FSHandle) uint64 {
-	// Reuse or allocate the QID path under the table lock.
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if p, ok := t.qidPaths[h]; ok {
-		return p
-	}
-	p := t.qidPath.Add(1)
-	t.qidPaths[h] = p
-	return p
 }

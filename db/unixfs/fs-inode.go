@@ -126,7 +126,7 @@ func (i *fsInode) addReferenceLocked(checkReleased bool) (*FSHandle, error) {
 
 	// Attach the new handle to the inode reference list and count it as a
 	// caller handle of the tree.
-	ref := &FSHandle{}
+	ref := &FSHandle{refIdx: len(i.refs)}
 	ref.inode.Store(i)
 	i.refs = append(i.refs, ref)
 	i.root().pins.handles.Add(1)
@@ -142,7 +142,7 @@ func (i *fsInode) addPinLocked() (*FSHandle, error) {
 	}
 
 	// Attach the pin handle to the inode reference list.
-	ref := &FSHandle{pinned: true}
+	ref := &FSHandle{pinned: true, refIdx: len(i.refs)}
 	ref.inode.Store(i)
 	i.refs = append(i.refs, ref)
 	return ref, nil
@@ -194,6 +194,7 @@ func (i *fsInode) mergeReferencesLocked(refs []*FSHandle) {
 	for _, ref := range refs {
 		if !ref.CheckReleased() {
 			ref.inode.Store(i)
+			ref.refIdx = len(i.refs)
 			i.refs = append(i.refs, ref)
 		}
 	}
@@ -420,41 +421,54 @@ func (i *fsInode) removeChildInodeAtIdx(idx int) {
 // removeRefLocked removes a ref from the refs list.
 // if the refs list is now empty, calls releaseIfNecessaryLocked.
 func (i *fsInode) removeRefLocked(h *FSHandle) {
-	if len(i.refs) == 0 {
+	// Ignore a handle the list does not hold, as after the inode released.
+	last := len(i.refs) - 1
+	if last < 0 || h.refIdx > last || i.refs[h.refIdx] != h {
 		return
 	}
-	for ix := 0; ix < len(i.refs); ix++ {
-		if i.refs[ix] == h {
-			i.refs[ix] = i.refs[len(i.refs)-1]
-			i.refs[len(i.refs)-1] = nil
-			i.refs = i.refs[:len(i.refs)-1]
-			break
-		}
-	}
-	if len(i.refs) == 0 {
+
+	// Move the last handle into the gap.
+	i.refs[h.refIdx] = i.refs[last]
+	i.refs[h.refIdx].refIdx = h.refIdx
+	i.refs[last] = nil
+	i.refs = i.refs[:last]
+
+	// Release the inode with its last handle.
+	if last == 0 {
 		i.refs = nil
 		_ = i.releaseIfNecessaryLocked()
 	}
 }
 
 // releaseIfNecessaryLocked releases this inode if it has no refs and no
-// non-released children, pruning released children from the list.
+// non-released children.
 // returns if the node was released.
 func (i *fsInode) releaseIfNecessaryLocked() bool {
 	// Preserve an inode already marked released.
 	if i.checkReleased() {
 		return true
 	}
-	i.children = slices.DeleteFunc(i.children, (*fsInode).checkReleased)
-	if len(i.refs) != 0 || len(i.children) != 0 {
+
+	// Keep an inode that a handle or a live child still uses.
+	live := func(child *fsInode) bool { return !child.checkReleased() }
+	if len(i.refs) != 0 || slices.ContainsFunc(i.children, live) {
 		return false
 	}
 	i.releaseLocked(nil)
 	return true
 }
 
-// releaseParentsIfNecessary walks up from a released inode, releasing each
-// parent left with no refs and no non-released children.
+// pruneChildLocked drops a released child from the children list.
+func (i *fsInode) pruneChildLocked(child *fsInode) {
+	if found, idx := i.findChildInode(child.name, false); found == child {
+		i.removeChildInodeAtIdx(idx)
+	}
+}
+
+// releaseParentsIfNecessary walks up from a released inode, pruning it from its
+// parent and releasing each parent left with no refs and no live children. It
+// looks at the released child alone, so releasing many handles below one
+// directory does not read all of its children for each.
 // must be called with mtx UNLOCKED on i and all parents.
 func (i *fsInode) releaseParentsIfNecessary() {
 	for node := i; node.checkReleased() && node.parent != nil; node = node.parent {
@@ -462,6 +476,7 @@ func (i *fsInode) releaseParentsIfNecessary() {
 		if err != nil {
 			return
 		}
+		node.parent.pruneChildLocked(node)
 		released := node.parent.releaseIfNecessaryLocked()
 		rel()
 		if !released {

@@ -69,6 +69,8 @@ const (
 	ErrIO ErrCode = 5
 	// ErrEXIST indicates the target entry already exists.
 	ErrEXIST ErrCode = 17
+	// ErrXDEV indicates a rename the filesystem leaves to a copy.
+	ErrXDEV ErrCode = 18
 	// ErrNOTDIR indicates a directory operation was issued on a non-directory.
 	ErrNOTDIR ErrCode = 20
 	// ErrINVAL indicates an invalid request or stale session generation.

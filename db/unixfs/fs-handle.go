@@ -28,6 +28,9 @@ type FSHandle struct {
 	// as a caller handle.
 	// immutable.
 	pinned bool
+	// refIdx is the handle's index in the refs of inode.
+	// guarded by the rmtx of inode.
+	refIdx int
 }
 
 // FSHandleBuilder satisfies the refcount resolver with a FSHandle.
@@ -1214,11 +1217,22 @@ func (h *FSHandle) Release() {
 	} else {
 		inode.flushUnreported()
 	}
-	rel, err := inode.rmtx.Lock(context.Background(), true)
-	if err == nil {
+	for {
+		rel, err := inode.rmtx.Lock(context.Background(), true)
+		if err != nil {
+			break
+		}
+
+		// Follow a rename that moved the handle before the lock.
+		if next := h.i(); next != inode {
+			rel()
+			inode = next
+			continue
+		}
 		inode.removeRefLocked(h)
 		rel()
 		inode.releaseParentsIfNecessary()
+		break
 	}
 
 	// Release the tree's pins with its last caller handle, which releases

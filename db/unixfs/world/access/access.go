@@ -97,6 +97,7 @@ func NewAccessUnixFSFunc(b bus.Bus, conf *Config) unixfs_access.AccessUnixFSFunc
 			released,
 		)
 		if err != nil {
+			ctxCancel()
 			return nil, nil, err
 		}
 

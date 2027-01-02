@@ -295,7 +295,8 @@ func (f *FSCursorOps) ReaddirAll(ctx context.Context, skip uint64, cb func(ent u
 		return unixfs_errors.ErrReleased
 	}
 
-	// Open the directory entry stream at the requested position.
+	// Open the directory entry stream at the requested position, which a
+	// remote caller names and may set past the end.
 	dirStream, err := f.fsTree.Readdir()
 	if err != nil {
 		return err
@@ -303,9 +304,10 @@ func (f *FSCursorOps) ReaddirAll(ctx context.Context, skip uint64, cb func(ent u
 	if dirStream == nil {
 		return nil
 	}
-	if skip > 0 {
-		dirStream.Skip(int(skip)) //nolint:gosec
+	if skip >= uint64(dirStream.Len()) { //nolint:gosec // a length is not negative.
+		return nil
 	}
+	dirStream.Skip(int(skip)) //nolint:gosec // below the entry count.
 
 	// Deliver each directory entry to the callback until it fails.
 	for dirStream.Next() {

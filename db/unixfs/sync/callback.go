@@ -58,13 +58,22 @@ func NewSkipPathPrefixes(skipPathPrefixes []string) FilterCb {
 }
 
 // NewFilterFileList filters by checking if the path is in the list of paths.
-// Performance is significantly better if pathList is sorted.
 // Directories are never skipped.
 //
 // NOTE: the path list MUST be sorted in ascending order if isSorted=true!
 // NOTE: the path list MUST be formatted like "directory/file.txt"
 // with no leading "./".
 func NewFilterFileList(pathList []string, isSorted bool) FilterCb {
+	// Index an unsorted list once, as the callback runs for every file.
+	var listed map[string]struct{}
+	if !isSorted {
+		listed = make(map[string]struct{}, len(pathList))
+		for _, path := range pathList {
+			listed[path] = struct{}{}
+		}
+	}
+
+	// Accept every directory and the listed files.
 	return func(ctx context.Context, path string, nt unixfs.FSCursorNodeType) (cntu bool, err error) {
 		// careful here to skip symlinks
 		if nt.GetIsDirectory() {
@@ -77,7 +86,7 @@ func NewFilterFileList(pathList []string, isSorted bool) FilterCb {
 		if isSorted {
 			_, cntu = slices.BinarySearch(pathList, path)
 		} else {
-			cntu = slices.Contains(pathList, path)
+			_, cntu = listed[path]
 		}
 		return cntu, nil
 	}

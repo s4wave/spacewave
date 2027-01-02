@@ -92,8 +92,11 @@ func NewFsMknodWithContentOp(
 func (o *FsMknodWithContentOp) Validate() error {
 	// Validate the file path, timestamp, filesystem type, and content
 	// reference, which is empty for an empty file.
-	if len(o.GetPath().GetNodes()) == 0 {
-		return errors.New("path is required")
+	if err := o.GetPath().Validate(false, false); err != nil {
+		return err
+	}
+	if err := o.GetNodeType().Validate(false); err != nil {
+		return err
 	}
 	if err := o.GetTimestamp().Validate(false); err != nil {
 		return err

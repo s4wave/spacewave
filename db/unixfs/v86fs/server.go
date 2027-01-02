@@ -371,20 +371,25 @@ type recvMsg struct {
 
 // run processes incoming messages and sends notifications.
 func (ss *session) run() error {
-	ctx := ss.strm.Context()
+	// Receive messages until the stream or this session ends.
+	ctx, cancel := context.WithCancel(ss.strm.Context())
+	defer cancel()
 	recvCh := make(chan recvMsg, 1)
-
-	// Receive goroutine.
 	go func() {
 		for {
 			msg, err := ss.strm.Recv()
-			recvCh <- recvMsg{msg, err}
+			select {
+			case recvCh <- recvMsg{msg, err}:
+			case <-ctx.Done():
+				return
+			}
 			if err != nil {
 				return
 			}
 		}
 	}()
 
+	// Answer each message, and push notifications between them.
 	for {
 		// Snapshot and drain pending notifications under bcast lock.
 		var waitCh <-chan struct{}
@@ -400,6 +405,7 @@ func (ss *session) run() error {
 			}
 		}
 
+		// Wait for the next message or notification.
 		select {
 		case <-ctx.Done():
 			return ctx.Err()

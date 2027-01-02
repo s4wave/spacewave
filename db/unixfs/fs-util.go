@@ -69,7 +69,7 @@ func readdirInfos(ctx context.Context, skip, limit uint64, h *FSHandle) ([]FSCur
 	var ents []FSCursorDirent
 	err := h.ReaddirAll(ctx, skip, func(ent FSCursorDirent) error {
 		ents = append(ents, ent)
-		if limit != 0 && len(ents) >= int(limit) { //nolint:gosec
+		if limit != 0 && uint64(len(ents)) >= limit {
 			return io.EOF
 		}
 		return nil
@@ -336,10 +336,11 @@ func SetModTimestampWithPath(ctx context.Context, h *FSHandle, filepath string, 
 // as an error to be reported.
 func ReadFile(ctx context.Context, h *FSHandle) ([]byte, error) {
 	// Read the file size to size the initial buffer.
-	var size int64
-	if info, err := h.GetFileInfo(ctx); err == nil {
-		size = info.Size()
+	info, err := h.GetFileInfo(ctx)
+	if err != nil {
+		return nil, err
 	}
+	size := info.Size()
 	if size == 0 {
 		return nil, nil
 	}
@@ -382,7 +383,7 @@ func WriteFile(ctx context.Context, fsh *FSHandle, data []byte, ts time.Time) er
 	if err != nil {
 		return err
 	}
-	if optimalWriteSize == 0 {
+	if optimalWriteSize <= 0 {
 		// copy the const here to avoid the blob import
 		optimalWriteSize = 2048 * 125 // 256KB (blob.DefChunkingMinSize)
 	}

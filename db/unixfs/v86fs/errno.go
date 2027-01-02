@@ -35,6 +35,7 @@ const (
 	enoent    = 2
 	eio       = 5
 	eexist    = 17
+	exdev     = 18
 	enotdir   = 20
 	einval    = 22
 	erofs     = 30
@@ -44,7 +45,6 @@ const (
 
 // errnoFromError maps a Go error to a v86fs errno value.
 func errnoFromError(err error) uint32 {
-
 	// Map nil and known filesystem errors to their errno values.
 	if err == nil {
 		return 0
@@ -62,6 +62,9 @@ func errnoFromError(err error) uint32 {
 	}
 	if errors.Is(err, unixfs_errors.ErrNotEmpty) {
 		return enotempty
+	}
+	if errors.Is(err, unixfs_errors.ErrCrossFsRename) {
+		return exdev
 	}
 	if errors.Is(err, unixfs_errors.ErrReadOnly) {
 		return erofs

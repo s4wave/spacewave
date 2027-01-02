@@ -253,9 +253,18 @@ func (f *FSTree) Mknod(
 	permissions fs.FileMode,
 	ts *timestamppb.Timestamp,
 ) (*FSTree, error) {
-	// Require a directory entry name before creating an inode.
+	// Require a valid entry name: reading the directory back validates every
+	// entry, so one bad name would make all of them unreadable.
 	if len(name) == 0 {
 		return nil, unixfs_errors.ErrEmptyPath
+	}
+	if err := ValidateDirentName(name); err != nil {
+		return nil, err
+	}
+
+	// Require a node type the entry can be read back with.
+	if err := nodeType.Validate(false); err != nil {
+		return nil, err
 	}
 
 	// Check the parent directory for an existing entry with this name.
@@ -319,9 +328,12 @@ func (f *FSTree) Symlink(
 	lnk *FSSymlink,
 	ts *timestamppb.Timestamp,
 ) (*FSTree, error) {
-	// Require a directory entry name before creating a symbolic link.
+	// Require a valid entry name, as Mknod does.
 	if len(name) == 0 {
 		return nil, unixfs_errors.ErrEmptyPath
+	}
+	if err := ValidateDirentName(name); err != nil {
+		return nil, err
 	}
 
 	// Find the directory entry that will hold the symbolic link.
@@ -579,6 +591,11 @@ func (f *FSTree) SetDirent(name string, nodeType NodeType, bcs *block.Cursor) er
 
 // WriteAt writes a byte range in this file and publishes its modification time.
 func (f *FSTree) WriteAt(ctx context.Context, blobOpts *blob.BuildBlobOpts, offset int64, writeLen int64, dataRdr io.Reader, ts *timestamppb.Timestamp) error {
+	// Refuse an offset before the start of the file.
+	if offset < 0 {
+		return unixfs_errors.ErrNegativeOffset
+	}
+
 	// Open the destination file handle for the write.
 	fh, err := f.BuildFileHandle(ctx)
 	if err != nil {
@@ -588,7 +605,7 @@ func (f *FSTree) WriteAt(ctx context.Context, blobOpts *blob.BuildBlobOpts, offs
 
 	// Write the supplied bytes into the destination file range.
 	writer := file.NewWriter(fh, nil, blobOpts)
-	err = writer.WriteFrom(uint64(offset), writeLen, dataRdr) //nolint:gosec
+	err = writer.WriteFrom(uint64(offset), writeLen, dataRdr)
 	if err != nil {
 		return err
 	}

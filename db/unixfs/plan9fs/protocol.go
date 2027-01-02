@@ -270,6 +270,8 @@ const (
 	EACCES = 13
 	// EEXIST reports the target already exists.
 	EEXIST = 17
+	// EXDEV reports a rename that must be done as a copy.
+	EXDEV = 18
 	// ENOTDIR reports a non-directory path component.
 	ENOTDIR = 20
 	// EINVAL reports an invalid argument.

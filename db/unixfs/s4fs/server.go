@@ -602,6 +602,7 @@ var errorCodes = []struct {
 }{
 	{unixfs_errors.ErrExist, ErrEXIST},
 	{unixfs_errors.ErrNotExist, ErrNOENT},
+	{unixfs_errors.ErrCrossFsRename, ErrXDEV},
 	{unixfs_errors.ErrNotDirectory, ErrNOTDIR},
 	{unixfs_errors.ErrNotEmpty, ErrNOTEMPTY},
 	{unixfs_errors.ErrReadOnly, ErrROFS},
