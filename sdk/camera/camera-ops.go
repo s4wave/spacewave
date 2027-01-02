@@ -11,18 +11,19 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// Validate requires the object key, the Camera's fields and the timestamp.
+// Validate requires the object key, the Camera's fields and the timestamp. It
+// refuses a request without them with a *world.OpRefusedError.
 func (o *CreateCameraOp) Validate() error {
 	// Require the key the Camera is created at.
 	if len(o.GetObjectKey()) == 0 {
-		return world.ErrEmptyObjectKey
+		return world.NewOpRefusedError(world.ErrEmptyObjectKey)
 	}
 
 	// Require the Camera's name, Device and capability, and its timestamp.
 	if err := s4wave_frametrack.ValidateTarget(o.GetName(), o.GetDeviceObjectKey(), o.GetCapabilityId()); err != nil {
-		return err
+		return world.NewOpRefusedError(err)
 	}
-	return o.GetTimestamp().Validate(false)
+	return world.NewOpRefusedError(o.GetTimestamp().Validate(false))
 }
 
 // ApplyWorldOp creates the Camera object and sets its type.
@@ -50,7 +51,7 @@ func (o *CreateCameraOp) ApplyWorldOp(
 	})
 	world.ReleaseObjectState(createdObject)
 	if err != nil {
-		return false, err
+		return false, world.RefuseStateError(err)
 	}
 
 	// Assign the Camera object type to the new object.

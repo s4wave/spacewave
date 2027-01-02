@@ -11,18 +11,19 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// Validate requires the object key, the Display's fields and the timestamp.
+// Validate requires the object key, the Display's fields and the timestamp. It
+// refuses a request without them with a *world.OpRefusedError.
 func (o *CreateDisplayOp) Validate() error {
 	// Require the key the Display is created at.
 	if len(o.GetObjectKey()) == 0 {
-		return world.ErrEmptyObjectKey
+		return world.NewOpRefusedError(world.ErrEmptyObjectKey)
 	}
 
 	// Require the Display's name, Device and capability, and its timestamp.
 	if err := s4wave_frametrack.ValidateTarget(o.GetName(), o.GetDeviceObjectKey(), o.GetCapabilityId()); err != nil {
-		return err
+		return world.NewOpRefusedError(err)
 	}
-	return o.GetTimestamp().Validate(false)
+	return world.NewOpRefusedError(o.GetTimestamp().Validate(false))
 }
 
 // ApplyWorldOp creates the Display object and sets its type.
@@ -50,7 +51,7 @@ func (o *CreateDisplayOp) ApplyWorldOp(
 	})
 	world.ReleaseObjectState(createdObject)
 	if err != nil {
-		return false, err
+		return false, world.RefuseStateError(err)
 	}
 
 	// Assign the Display object type to the new object.

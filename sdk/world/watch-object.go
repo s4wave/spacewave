@@ -31,7 +31,7 @@ func ReadWorldBlock[T any, PT block.Ptr[T]](
 // WatchWorldObject streams re-reads of one world object after each revision.
 // read runs once per revision against the object handle. emit runs after each
 // read with changed reporting whether the value differs (EqualVT) from the
-// previous revision. The watch ends when ctx is canceled.
+// previous revision, true for the first read. The watch ends when ctx is canceled.
 func WatchWorldObject[T watchValue[T]](
 	ctx context.Context,
 	ws world.WorldState,
@@ -51,6 +51,7 @@ func WatchWorldObject[T watchValue[T]](
 
 	// Track the last emitted block while observing object revisions.
 	var lastSent T
+	first := true
 	for {
 		// Stop the object watch when its context is canceled.
 		if err := ctx.Err(); err != nil {
@@ -70,7 +71,8 @@ func WatchWorldObject[T watchValue[T]](
 		}
 
 		// Emit the block and retain it when its value changes.
-		changed := any(lastSent) == nil || !state.EqualVT(lastSent)
+		changed := first || !state.EqualVT(lastSent)
+		first = false
 		if err := emit(state, changed); err != nil {
 			return err
 		}

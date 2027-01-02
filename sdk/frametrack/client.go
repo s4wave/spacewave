@@ -22,6 +22,11 @@ import (
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 )
 
+// relayOpenTimeout bounds how long Play waits for a relay to accept the
+// subscription. Opening a stream waits for a link as long as its context
+// lives, so without the bound an offline relay would hide a reachable Device.
+const relayOpenTimeout = 5 * time.Second
+
 // Client resolves a frame track from its Device object and capability.
 type Client struct {
 	// b resolves the transport running the viewer's Session.
@@ -126,7 +131,7 @@ func (c *Client) Play(
 
 	// Only the subscription's loop writes pictures to the RPC. Each
 	// subscription starts a decryptor at its first group.
-	subscribe := func(targetPeer peer.ID, targetProto protocol.ID, onOpened func(stream.Stream) error) error {
+	subscribe := func(ctx context.Context, targetPeer peer.ID, targetProto protocol.ID, onOpened func(stream.Stream) error) error {
 		dec := track.NewDecryptor(spaceID, keys)
 		if c.requireEncrypted {
 			dec.RequireEncrypted()
@@ -140,10 +145,18 @@ func (c *Client) Play(
 	}
 
 	// Prefer a live track-relay connected to this node, falling back to the
-	// source Device if the relay is unreachable before opening.
+	// source Device if the relay does not open in time.
 	if relayPeer, relayProto, ok := c.resolveRelay(ctx, devicePeer); ok {
+		relayCtx, cancelRelay := context.WithCancel(ctx)
+		defer cancelRelay()
+		openTimer := time.AfterFunc(relayOpenTimeout, cancelRelay)
+		defer openTimer.Stop()
 		wasOpened := false
-		err := subscribe(relayPeer, relayProto, func(control stream.Stream) error {
+		err := subscribe(relayCtx, relayPeer, relayProto, func(control stream.Stream) error {
+			// A timer that already fired has ended this subscription.
+			if !openTimer.Stop() {
+				return context.Cause(relayCtx)
+			}
 			wasOpened = true
 			return opened(control)
 		})
@@ -151,7 +164,7 @@ func (c *Client) Play(
 			return err
 		}
 	}
-	return subscribe(devicePeer, protocolID, opened)
+	return subscribe(ctx, devicePeer, protocolID, opened)
 }
 
 // SubscribePictures subscribes through localPeer's Session to the track

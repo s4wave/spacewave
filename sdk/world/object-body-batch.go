@@ -9,6 +9,10 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 )
 
+// minPageKeyBytes is the least bound on the encoded keys of one page request,
+// so a small page budget still asks for many small bodies at once.
+const minPageKeyBytes = 64 << 10
+
 // ObjectBodiesBatchService streams pages of object bodies from a WorldState
 // resource.
 type ObjectBodiesBatchService interface {
@@ -140,6 +144,11 @@ func forEachObjectBodiesResponse(
 // world.WorldStateObject.GetObjectBodiesBatchPage: consumed is the number of
 // keys the page answers, or zero when it answers all, and a body over the
 // budget arrives withheld. The budget is capped at world.ObjectBodiesBatchByteBudget.
+//
+// A caller reading many keys passes the rest of them for each page, so a request
+// carries only keys worth a sixteenth of the page budget, and at least
+// minPageKeyBytes. Sending every key again for each page would cost the product
+// of the keys and the pages.
 func GetObjectBodiesPage(
 	ctx context.Context,
 	service ObjectBodiesBatchService,
@@ -150,14 +159,14 @@ func GetObjectBodiesPage(
 	if len(keys) == 0 {
 		return nil, 0, 0, nil
 	}
-	chunks, err := chunkObjectBodyKeys(keys)
+	pageBudget := max(1, min(byteBudget, world.ObjectBodiesBatchByteBudget))
+	count, err := objectBodyKeysChunkLen(keys, max(pageBudget/16, minPageKeyBytes))
 	if err != nil {
 		return nil, 0, 0, err
 	}
-	pageBudget := uint32(max(1, min(byteBudget, world.ObjectBodiesBatchByteBudget)))
 	strm, err := service.GetObjectBodiesBatch(ctx, &GetObjectBodiesBatchRequest{
-		ObjectKeys: chunks[0],
-		PageBudget: pageBudget,
+		ObjectKeys: keys[:count],
+		PageBudget: uint32(pageBudget),
 	})
 	if err != nil {
 		return nil, 0, 0, err
@@ -218,24 +227,34 @@ func GetObjectBodiesBatch(ctx context.Context, service ObjectBodiesBatchService,
 	return nil, &world.ObjectBodiesBatchRevisionError{Retries: world.MaxObjectBodiesBatchRevisionRetries}
 }
 
+// chunkObjectBodyKeys splits keys into requests that fit the byte budget.
 func chunkObjectBodyKeys(keys []string) ([][]string, error) {
 	var chunks [][]string
-	for start := 0; start < len(keys); {
-		end := start
-		encodedSize := 0
-		for end < len(keys) {
-			keySize := protobuf_go_lite.SizeStringValue(1, keys[end])
-			if encodedSize+keySize > world.ObjectBodiesBatchByteBudget {
-				if end == start {
-					return nil, errors.Errorf("object body key %q exceeds request byte budget %d", keys[start], world.ObjectBodiesBatchByteBudget)
-				}
-				break
-			}
-			encodedSize += keySize
-			end++
+	for len(keys) != 0 {
+		count, err := objectBodyKeysChunkLen(keys, world.ObjectBodiesBatchByteBudget)
+		if err != nil {
+			return nil, err
 		}
-		chunks = append(chunks, keys[start:end])
-		start = end
+		chunks = append(chunks, keys[:count])
+		keys = keys[count:]
 	}
 	return chunks, nil
+}
+
+// objectBodyKeysChunkLen returns how many of the leading keys one request of at
+// most budget encoded key bytes carries, at least one. It reads no key past the
+// first that does not fit. It fails when the first key alone exceeds
+// world.ObjectBodiesBatchByteBudget.
+func objectBodyKeysChunkLen(keys []string, budget int) (int, error) {
+	encodedSize := 0
+	for i, key := range keys {
+		encodedSize += protobuf_go_lite.SizeStringValue(1, key)
+		if i == 0 && encodedSize > world.ObjectBodiesBatchByteBudget {
+			return 0, errors.Errorf("object body key %q exceeds request byte budget %d", key, world.ObjectBodiesBatchByteBudget)
+		}
+		if i != 0 && encodedSize > budget {
+			return i, nil
+		}
+	}
+	return len(keys), nil
 }

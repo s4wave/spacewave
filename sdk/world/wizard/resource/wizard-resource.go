@@ -231,34 +231,17 @@ func wizardStateWatchSnapshotsEqual(a, b *wizardStateWatchSnapshot) bool {
 	return a.state.EqualVT(b.state)
 }
 
-// UpdateWizardState updates the wizard block state.
+// UpdateWizardState sets the fields the request names and keeps the others as
+// the wizard object holds them.
 func (r *WizardResource) UpdateWizardState(ctx context.Context, req *wizard.UpdateWizardStateRequest) (*wizard.UpdateWizardStateResponse, error) {
-	// Snapshot the current wizard state before applying the request.
-	var updated *wizard.WizardState
-	r.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		updated = r.state.CloneVT()
-	})
-
-	// Apply the requested wizard fields to the snapshot.
-	if req.GetStep() >= 0 {
-		updated.Step = req.GetStep()
-	}
-	if req.GetName() != "" {
-		updated.Name = req.GetName()
-	}
-	if req.GetHasConfigData() {
-		updated.ConfigData = req.GetConfigData()
-	}
-
 	// Persist the updated wizard state and obtain its revision.
-	rev, err := r.persistState(ctx, updated)
+	updated, rev, err := r.persistUpdate(ctx, req)
 	if err != nil {
 		return nil, err
 	}
 
 	// Publish the persisted wizard revision to state watchers.
 	r.setWizardStateWatchState(updated, rev)
-
 	return &wizard.UpdateWizardStateResponse{State: updated.CloneVT()}, nil
 }
 
@@ -439,24 +422,41 @@ func (r *WizardResource) newTransaction(ctx context.Context, write bool) (world.
 	return r.engine.NewTransaction(ctx, write)
 }
 
-// persistState writes the wizard state to the world via a write transaction.
-func (r *WizardResource) persistState(ctx context.Context, state *wizard.WizardState) (uint64, error) {
-	// Open a write transaction for the wizard state.
+// persistUpdate applies req to the wizard object in one write transaction and
+// returns the written state and its revision. It reads the state inside the
+// transaction, so an update from another resource of this wizard is kept.
+func (r *WizardResource) persistUpdate(ctx context.Context, req *wizard.UpdateWizardStateRequest) (*wizard.WizardState, uint64, error) {
+	// Open a write transaction, discarded unless it commits.
 	wtx, err := r.newTransaction(ctx, true)
 	if err != nil {
-		return 0, err
+		return nil, 0, err
 	}
+	defer wtx.Discard()
 
 	// Acquire the existing wizard object for the write.
 	writeState, found, err := wtx.GetObject(ctx, r.objKey)
 	defer world.ReleaseObjectState(writeState)
 	if err != nil {
-		wtx.Discard()
-		return 0, err
+		return nil, 0, err
 	}
 	if !found {
-		wtx.Discard()
-		return 0, world.ErrObjectNotFound
+		return nil, 0, world.ErrObjectNotFound
+	}
+
+	// Apply the requested fields to the state the object holds.
+	state, err := r.readWizardWorldState(ctx, writeState)
+	if err != nil {
+		return nil, 0, err
+	}
+	state = state.CloneVT()
+	if req.GetStep() >= 0 {
+		state.Step = req.GetStep()
+	}
+	if req.GetName() != "" {
+		state.Name = req.GetName()
+	}
+	if req.GetHasConfigData() {
+		state.ConfigData = req.GetConfigData()
 	}
 
 	// Write the wizard block through its object cursor.
@@ -465,23 +465,18 @@ func (r *WizardResource) persistState(ctx context.Context, state *wizard.WizardS
 		return nil
 	})
 	if err != nil {
-		wtx.Discard()
-		return 0, err
+		return nil, 0, err
 	}
 
-	// Read the written wizard revision before committing it.
+	// Commit the written revision to the World.
 	_, rev, err := writeState.GetRootRef(ctx)
 	if err != nil {
-		wtx.Discard()
-		return 0, err
+		return nil, 0, err
 	}
-
-	// Commit the wizard state to the World.
 	if err := wtx.Commit(ctx); err != nil {
-		return 0, err
+		return nil, 0, err
 	}
-
-	return rev, nil
+	return state, rev, nil
 }
 
 var _ wizard.SRPCWizardResourceServiceServer = (*WizardResource)(nil)
