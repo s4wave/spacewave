@@ -1301,13 +1301,13 @@ func TestStageReleaseCancelDuringCopy(t *testing.T) {
 				}
 			}
 
-			// Start RunStageRelease, drain initial baseReport + Staging(B), and wait
-			// until CopyRevision(B) blocks on B's root.
+			// Start RunStageRelease and wait until it reports Staging(B) and
+			// CopyRevision(B) blocks on B's root. The report before that one may
+			// never arrive, since WatchRevision sends only the latest.
 			stageDone := make(chan error, 1)
 			go func() {
 				stageDone <- RunStageRelease(StageReleaseArgs(system, data)[1:])
 			}()
-			expectReport(&os_system_stager.Revision{Accepted: imageA.GetRootRef()})
 			expectReport(&os_system_stager.Revision{
 				Accepted: imageA.GetRootRef(),
 				Update:   &os_system_stager.Revision_Staging{Staging: imageB.GetRootRef()},
