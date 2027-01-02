@@ -421,6 +421,8 @@ func (p *machinePath) describe() string {
 	switch {
 	case p.path.GetError() != "":
 		return p.path.GetError()
+	case p.path.GetDevice().GetDevice().FindSelectablePaper() == nil:
+		return "not shared"
 	case p.state == paper.State_STATE_UNKNOWN && p.path.GetDevice().GetState() != s4wave_device.DeviceAvailabilityState_DEVICE_AVAILABILITY_STATE_ONLINE:
 		return "Device offline"
 	case p.detail != "":

@@ -17,7 +17,9 @@ import (
 // Session's authenticated link watch. It emits an initial projection, then only
 // changes, until ctx ends or emit fails. Link events do not read or write World
 // state: each checks one indexed peer entry per active transport controller.
-// Missing observer identity or an invalid Device peer reports Unknown.
+// The observer's own Device is online, since a peer reaches its own services
+// without a link. Missing observer identity or an invalid Device peer reports
+// Unknown.
 func WatchDeviceAvailability(ctx context.Context, b bus.Bus, sessionPeerID peer.ID, ws world.WorldState, objectKey string, emit func(*DeviceAvailability) error) error {
 	// Retain transport discovery across Session shutdown and restart.
 	ctx, cancel := context.WithCancel(ctx)
@@ -74,7 +76,12 @@ func WatchDeviceAvailability(ctx context.Context, b bus.Bus, sessionPeerID peer.
 		// Keep unavailable identities distinct from known peers without a live link.
 		current := &DeviceAvailability{Device: device}
 		remote, peerErr := peer.IDB58Decode(device.GetPeerId())
-		if peerErr == nil && sessionPeerID != "" {
+		switch {
+		case peerErr != nil || sessionPeerID == "":
+		case remote == sessionPeerID:
+			current.State = DeviceAvailabilityState_DEVICE_AVAILABILITY_STATE_ONLINE
+			current.LinkPathClass = DeviceLinkPathClass_DEVICE_LINK_PATH_CLASS_DIRECT_NEARBY
+		default:
 			current.State = DeviceAvailabilityState_DEVICE_AVAILABILITY_STATE_OFFLINE
 			current.LinkPathClass = DeviceLinkPathClass_DEVICE_LINK_PATH_CLASS_OFFLINE
 			if st != nil {

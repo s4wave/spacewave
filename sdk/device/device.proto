@@ -372,7 +372,8 @@ enum DeviceAvailabilityState {
   DEVICE_AVAILABILITY_STATE_UNKNOWN = 0;
   // DEVICE_AVAILABILITY_STATE_OFFLINE means the Device has no live authenticated link.
   DEVICE_AVAILABILITY_STATE_OFFLINE = 1;
-  // DEVICE_AVAILABILITY_STATE_ONLINE means the Device has a live authenticated link.
+  // DEVICE_AVAILABILITY_STATE_ONLINE means the Device has a live authenticated link,
+  // or is the observer's own.
   DEVICE_AVAILABILITY_STATE_ONLINE = 2;
 }
 

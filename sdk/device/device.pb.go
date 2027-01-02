@@ -398,7 +398,8 @@ const (
 	DeviceAvailabilityState_DEVICE_AVAILABILITY_STATE_UNKNOWN DeviceAvailabilityState = 0
 	// DEVICE_AVAILABILITY_STATE_OFFLINE means the Device has no live authenticated link.
 	DeviceAvailabilityState_DEVICE_AVAILABILITY_STATE_OFFLINE DeviceAvailabilityState = 1
-	// DEVICE_AVAILABILITY_STATE_ONLINE means the Device has a live authenticated link.
+	// DEVICE_AVAILABILITY_STATE_ONLINE means the Device has a live authenticated link,
+	// or is the observer's own.
 	DeviceAvailabilityState_DEVICE_AVAILABILITY_STATE_ONLINE DeviceAvailabilityState = 2
 )
 
