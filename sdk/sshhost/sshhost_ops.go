@@ -43,6 +43,11 @@ func (o *CreateSshHostOp) Validate() error {
 		return world.ErrEmptyOp
 	}
 
+	// Refuse control characters in the endpoint before normalization trims them.
+	if err := o.GetEndpoint().validateText(); err != nil {
+		return err
+	}
+
 	// Validate the normalized SSH Host and its creation timestamp.
 	host := o.buildSshHost()
 	if err := host.Validate(); err != nil {

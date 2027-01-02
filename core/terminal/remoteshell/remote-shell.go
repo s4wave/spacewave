@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"runtime"
 	"sync"
+	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
@@ -26,6 +27,10 @@ import (
 
 // deviceRemoteShellFrameMaxBytes bounds one terminal frame on the stream.
 const deviceRemoteShellFrameMaxBytes = 4 * 1024 * 1024
+
+// remoteShellOutputDrainTimeout bounds how long an exited shell's remaining
+// output delays its EXIT frame.
+const remoteShellOutputDrainTimeout = 2 * time.Second
 
 // deviceRemoteShellControllerVersion is the remote shell controller version.
 var deviceRemoteShellControllerVersion = controller.MustParseVersion("0.0.1")
@@ -210,8 +215,12 @@ func runRemoteShellSession(
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	errCh := make(chan error, 3)
-	go pumpRemoteShellOutput(ctx, session, proc, errCh)
-	go waitRemoteShellProcess(session, proc, errCh)
+	outputDone := make(chan struct{})
+	go func() {
+		defer close(outputDone)
+		pumpRemoteShellOutput(ctx, session, proc, errCh)
+	}()
+	go waitRemoteShellProcess(ctx, session, proc, outputDone, errCh)
 	go receiveRemoteShellInput(ctx, session, proc, errCh)
 
 	// End the shell session on process completion, stream failure, or
@@ -288,10 +297,13 @@ func pumpRemoteShellOutput(
 	}
 }
 
-// waitRemoteShellProcess reports the shell exit to the session.
+// waitRemoteShellProcess reports the shell exit to the session after the output
+// the shell wrote before it exited. outputDone closes once the output pump ends.
 func waitRemoteShellProcess(
+	ctx context.Context,
 	session *stream_packet.Session,
 	proc remoteShellProcess,
+	outputDone <-chan struct{},
 	errCh chan<- error,
 ) {
 	// Collect the shell process exit code and any failure detail.
@@ -299,6 +311,16 @@ func waitRemoteShellProcess(
 	exitErr := ""
 	if err != nil {
 		exitErr = err.Error()
+	}
+
+	// Let the output pump send what the shell left in the PTY. A background
+	// process can hold the PTY open, so the wait is bounded.
+	drainTimer := time.NewTimer(remoteShellOutputDrainTimeout)
+	defer drainTimer.Stop()
+	select {
+	case <-outputDone:
+	case <-drainTimer.C:
+	case <-ctx.Done():
 	}
 
 	// Deliver the process exit status to the terminal client.

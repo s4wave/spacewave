@@ -135,6 +135,7 @@ func (r *v86Resource) Execute(req *s4wave_process.ExecuteRequest, stream s4wave_
 
 	// Retain runtime references and release them when execution ends.
 	var rpRef directive.Reference
+	var rpGeneration uint64
 	var v86fsRouteRelease func()
 	var statusRouteRelease func()
 	var homeMountRelease func()
@@ -265,6 +266,14 @@ func (r *v86Resource) Execute(req *s4wave_process.ExecuteRequest, stream s4wave_
 					continue
 				}
 			}
+
+			// Replace a runtime whose stop and restart arrived as one revision.
+			// Its status route accepts only reports of the generation it served.
+			if rpRef != nil && rpGeneration != generation {
+				releaseRuntime()
+			}
+
+			// Load the runtime with its mounts and routes unless it is running.
 			if rpRef == nil {
 				if mountErr := r.verifyBootMounts(ctx); mountErr != nil {
 					if err := emit(mapVmState(observed), ""); err != nil {
@@ -335,7 +344,7 @@ func (r *v86Resource) Execute(req *s4wave_process.ExecuteRequest, stream s4wave_
 					}
 					continue
 				}
-				rpRef = newRef
+				rpRef, rpGeneration = newRef, generation
 			}
 
 			// Publish the observed runtime state to the execution stream.

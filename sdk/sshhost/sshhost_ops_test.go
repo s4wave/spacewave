@@ -78,3 +78,28 @@ func TestCreateSshHostOpCreatesTypedHostWithoutCredentialPayload(t *testing.T) {
 		t.Fatal("ssh host should not contain raw password payload")
 	}
 }
+
+// TestCreateSshHostOpRejectsControlCharacters requires a host or username with
+// a control character to be refused, including one trimming would remove.
+func TestCreateSshHostOpRejectsControlCharacters(t *testing.T) {
+	for _, tc := range []struct{ name, host, username string }{
+		{name: "line break in host", host: "prod\n.example.com", username: "deploy"},
+		{name: "trailing line break in host", host: "prod.example.com\n", username: "deploy"},
+		{name: "escape in username", host: "prod.example.com", username: "dep\x1bloy"},
+		{name: "leading tab in username", host: "prod.example.com", username: "\tdeploy"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			op := NewCreateSshHostOp(
+				"ssh-host/prod",
+				"Prod",
+				&SshHostEndpoint{Host: tc.host, Port: 22, Username: tc.username},
+				nil,
+				nil,
+				time.Unix(10, 0),
+			)
+			if err := op.Validate(); err == nil {
+				t.Fatal("expected a control character to fail validation")
+			}
+		})
+	}
+}

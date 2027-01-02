@@ -139,11 +139,20 @@ func runDelegatedSshSession(
 	session *stream_packet.Session,
 	runner SessionRunner,
 ) error {
-	// Receive and validate the initial OPEN frame.
+	// Receive the initial OPEN frame. Closing the session on cancellation ends a
+	// receive from a peer that never sends one.
+	stopClose := context.AfterFunc(ctx, func() { _ = session.Close() })
 	openFrame := &s4wave_terminal.TerminalFrame{}
-	if err := session.RecvMsg(openFrame); err != nil {
+	err := session.RecvMsg(openFrame)
+	stopClose()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
 		return errors.Wrap(err, "receive delegated ssh open frame")
 	}
+
+	// Require an OPEN frame that names the target SSH Host.
 	if openFrame.GetKind() != s4wave_terminal.TerminalFrameKind_TERMINAL_FRAME_KIND_OPEN {
 		return sendTerminalError(session, "expected terminal OPEN frame")
 	}

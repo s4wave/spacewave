@@ -3,6 +3,7 @@ package s4wave_sshhost
 import (
 	"context"
 	"strings"
+	"unicode"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
@@ -52,6 +53,9 @@ func (h *SshHost) Validate() error {
 	if endpoint == nil {
 		return errors.New("ssh host endpoint is required")
 	}
+	if err := endpoint.validateText(); err != nil {
+		return err
+	}
 	if strings.TrimSpace(endpoint.GetHost()) == "" {
 		return errors.New("ssh host endpoint host is required")
 	}
@@ -72,6 +76,19 @@ func (h *SshHost) Validate() error {
 		if err := validateHostKeyPin(pin); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// validateText rejects control characters in the endpoint host and username.
+// Callers check the endpoint as received, because normalization trims a leading
+// or trailing line break instead of refusing it.
+func (e *SshHostEndpoint) validateText() error {
+	if strings.ContainsFunc(e.GetHost(), unicode.IsControl) {
+		return errors.New("ssh host endpoint host contains a control character")
+	}
+	if strings.ContainsFunc(e.GetUsername(), unicode.IsControl) {
+		return errors.New("ssh host endpoint username contains a control character")
 	}
 	return nil
 }

@@ -387,3 +387,43 @@ func (s *testTerminalConnectStream) RecvTo(frame *TerminalFrame) error {
 	*frame = *next
 	return nil
 }
+
+// TestForwardClientFramesSendsHostKeyTrustResponse requires the viewer's host
+// key decision to reach the delegate that asked for it.
+func TestForwardClientFramesSendsHostKeyTrustResponse(t *testing.T) {
+	// Open a paired terminal transport and close both ends after the test.
+	serverConn, clientConn := net.Pipe()
+	defer serverConn.Close()
+	defer clientConn.Close()
+
+	// Forward a trust response followed by a close frame.
+	frameSession := stream_packet.NewSession(serverConn, terminalFrameMaxBytes)
+	clientSession := stream_packet.NewSession(clientConn, terminalFrameMaxBytes)
+	strm := &testTerminalConnectStream{
+		ctx: t.Context(),
+		recv: []*TerminalFrame{
+			{Kind: TerminalFrameKind_TERMINAL_FRAME_KIND_SSH_HOST_KEY_TRUST_RESPONSE, SshTrustAccepted: true},
+			{Kind: TerminalFrameKind_TERMINAL_FRAME_KIND_CLOSE},
+		},
+	}
+	errCh := make(chan terminalConnectResult, 1)
+	var clientClosed atomic.Bool
+	go func() {
+		(&TerminalResource{}).forwardClientFrames(t.Context(), strm, frameSession, &clientClosed, errCh)
+		if len(errCh) != 0 {
+			_ = serverConn.Close()
+		}
+	}()
+
+	// Require the delegate to receive the accepted decision.
+	got := &TerminalFrame{}
+	if err := clientSession.RecvMsg(got); err != nil {
+		t.Fatalf("receive trust response: %v (forwarder result %v)", err, (<-errCh).err)
+	}
+	if got.GetKind() != TerminalFrameKind_TERMINAL_FRAME_KIND_SSH_HOST_KEY_TRUST_RESPONSE || !got.GetSshTrustAccepted() {
+		t.Fatalf("remote frame = %v", got)
+	}
+	if err := clientSession.RecvMsg(got); err != nil {
+		t.Fatal(err)
+	}
+}

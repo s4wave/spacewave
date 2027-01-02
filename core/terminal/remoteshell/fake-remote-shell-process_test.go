@@ -15,6 +15,7 @@ type fakeRemoteShellProcess struct {
 	readCh    chan []byte
 	done      chan struct{}
 	closeOnce sync.Once
+	exitOnce  sync.Once
 	readOnce  sync.Once
 	cols      uint32
 	rows      uint32
@@ -49,10 +50,17 @@ func (p *fakeRemoteShellProcess) Resize(cols, rows uint32) error {
 func (p *fakeRemoteShellProcess) Close() error {
 	p.closeOnce.Do(func() {
 		p.closed = true
-		close(p.done)
+		p.exit()
 		p.closeOutput()
 	})
 	return nil
+}
+
+// exit ends the process and leaves its output open.
+func (p *fakeRemoteShellProcess) exit() {
+	p.exitOnce.Do(func() {
+		close(p.done)
+	})
 }
 
 func (p *fakeRemoteShellProcess) closeOutput() {

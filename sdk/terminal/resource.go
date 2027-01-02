@@ -342,6 +342,7 @@ func (r *TerminalResource) forwardClientFrames(
 		switch frame.GetKind() {
 		case TerminalFrameKind_TERMINAL_FRAME_KIND_INPUT,
 			TerminalFrameKind_TERMINAL_FRAME_KIND_RESIZE,
+			TerminalFrameKind_TERMINAL_FRAME_KIND_SSH_HOST_KEY_TRUST_RESPONSE,
 			TerminalFrameKind_TERMINAL_FRAME_KIND_CLOSE:
 			if frame.GetKind() == TerminalFrameKind_TERMINAL_FRAME_KIND_CLOSE {
 				clientClosed.Store(true)

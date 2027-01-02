@@ -270,9 +270,21 @@ func (i *Installer) writeDesktopIntegration(version string) error {
 	return nil
 }
 
+// desktopExecEscaper escapes a path for a quoted argument of an Exec key. A
+// quoted argument escapes each of these characters with a backslash, the key's
+// string value escapes that backslash again, and a literal percent sign is
+// doubled because Exec reads one as a field code.
+var desktopExecEscaper = strings.NewReplacer(
+	`\`, `\\\\`,
+	`"`, `\\"`,
+	"`", "\\\\`",
+	`$`, `\\$`,
+	`%`, `%%`,
+)
+
 // renderDesktopEntry formats the XDG .desktop entry pointing at launcherPath.
 func renderDesktopEntry(launcherPath string) string {
-	escaped := strings.ReplaceAll(launcherPath, `"`, `\"`)
+	escaped := desktopExecEscaper.Replace(launcherPath)
 	return fmt.Sprintf(`[Desktop Entry]
 Type=Application
 Version=1.5

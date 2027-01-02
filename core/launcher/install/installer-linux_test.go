@@ -119,3 +119,18 @@ func TestLinuxInstallerLifecycle(t *testing.T) {
 		t.Fatalf("expected stateRoot removed when deleteData=true, got err=%v", err)
 	}
 }
+
+// TestRenderDesktopEntryEscapesLauncherPath verifies the Exec keys name a
+// launcher whose path holds characters the desktop entry format reserves.
+func TestRenderDesktopEntryEscapesLauncherPath(t *testing.T) {
+	// Render an entry for a path holding every reserved character.
+	entry := renderDesktopEntry("/home/a\\b/\"c\"/$HOME/`d`/100%/spacewave")
+
+	// Require the string escape over the quoted-argument escape in both keys.
+	const quoted = `"/home/a\\\\b/\\"c\\"/\\$HOME/` + "\\\\`d\\\\`" + `/100%%/spacewave"`
+	for _, line := range []string{"\nExec=" + quoted + " %U\n", "\nExec=" + quoted + " uninstall\n"} {
+		if !strings.Contains(entry, line) {
+			t.Fatalf("entry lacks %q:\n%s", line, entry)
+		}
+	}
+}

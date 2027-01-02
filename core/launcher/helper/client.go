@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	stderrors "errors"
 	"io"
-	"math"
 	"net"
 	"os"
 	"os/exec"
@@ -20,6 +19,10 @@ import (
 
 // maxMessageSize is the maximum framed message size.
 const maxMessageSize uint32 = 10 * 1024 * 1024
+
+// errHelperExited reports a helper that exited, with any status, before it
+// connected to the client's pipe.
+var errHelperExited = errors.New("helper exited before connecting")
 
 // Client manages a spacewave-helper subprocess with framed proto IPC.
 type Client struct {
@@ -129,7 +132,10 @@ func (c *Client) startHelper(ctx context.Context, helperPath string, args ...str
 	if err != nil {
 		select {
 		case <-c.exited:
-			err = errors.Wrap(c.waitErr, "helper exited before connecting")
+			err = errHelperExited
+			if c.waitErr != nil {
+				err = errors.Wrap(c.waitErr, errHelperExited.Error())
+			}
 		default:
 		}
 		return stderrors.Join(
@@ -161,9 +167,11 @@ func (c *Client) startHelper(ctx context.Context, helperPath string, args ...str
 // watchHelper reaps the helper and closes its listener, so an Accept waiting
 // for a helper that exited without connecting returns.
 func (c *Client) watchHelper(cmd *exec.Cmd, listener net.Listener) {
+	// Record the exit before the closed listener lets Accept return, so the
+	// failed start reports the exit instead of the closed listener.
 	c.waitErr = cmd.Wait()
-	_ = listener.Close()
 	close(c.exited)
+	_ = listener.Close()
 }
 
 // SendProgress sends a progress update to the helper.
@@ -280,13 +288,13 @@ func (c *Client) writeFrame(data []byte) error {
 	defer c.writeMtx.Unlock()
 
 	// Require a helper payload that fits the frame length prefix.
-	if uint64(len(data)) > math.MaxUint32 {
-		return errors.New("message too large")
+	if uint64(len(data)) > uint64(maxMessageSize) {
+		return errors.New("message exceeds max size")
 	}
 
 	// Send the helper frame length before its payload.
 	lenBuf := make([]byte, 4)
-	binary.LittleEndian.PutUint32(lenBuf, uint32(len(data))) //nolint:gosec // the MaxUint32 check above bounds the frame length.
+	binary.LittleEndian.PutUint32(lenBuf, uint32(len(data))) //nolint:gosec // the maxMessageSize check above bounds the frame length.
 	if _, err := c.conn.Write(lenBuf); err != nil {
 		return err
 	}

@@ -231,3 +231,67 @@ func TestRemoteShellSessionSendsExitWhenOutputReadEndsBeforeWait(t *testing.T) {
 		t.Fatal("process was not closed")
 	}
 }
+
+// TestRemoteShellSessionSendsRemainingOutputBeforeExit requires output still
+// queued when the shell exits to reach the client ahead of the EXIT frame.
+func TestRemoteShellSessionSendsRemainingOutputBeforeExit(t *testing.T) {
+	// Connect the remote shell server and terminal client through an
+	// in-memory stream.
+	serverConn, clientConn := net.Pipe()
+	defer serverConn.Close()
+	defer clientConn.Close()
+
+	// Run a remote shell session over a process the test controls.
+	serverSession := stream_packet.NewSession(serverConn, deviceRemoteShellFrameMaxBytes)
+	clientSession := stream_packet.NewSession(clientConn, deviceRemoteShellFrameMaxBytes)
+	proc := newFakeRemoteShellProcess()
+	done := make(chan error, 1)
+	go func() {
+		done <- runRemoteShellSession(
+			t.Context(),
+			logrus.NewEntry(logrus.New()),
+			serverSession,
+			func(context.Context, *s4wave_terminal.TerminalFrame) (remoteShellProcess, error) {
+				return proc, nil
+			},
+		)
+	}()
+
+	// Open the shell and wait until it is ready.
+	if err := clientSession.SendMsg(&s4wave_terminal.TerminalFrame{
+		Kind: s4wave_terminal.TerminalFrameKind_TERMINAL_FRAME_KIND_OPEN,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ready := &s4wave_terminal.TerminalFrame{}
+	if err := clientSession.RecvMsg(ready); err != nil {
+		t.Fatal(err)
+	}
+
+	// Exit the process, then release the output it left behind.
+	proc.exit()
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		proc.readCh <- []byte("last line")
+		proc.closeOutput()
+	}()
+
+	// Require the remaining output first and the exit status second.
+	output := &s4wave_terminal.TerminalFrame{}
+	if err := clientSession.RecvMsg(output); err != nil {
+		t.Fatal(err)
+	}
+	if string(output.GetData()) != "last line" {
+		t.Fatalf("first frame after exit = %s, want the remaining output", output.GetKind().String())
+	}
+	exit := &s4wave_terminal.TerminalFrame{}
+	if err := clientSession.RecvMsg(exit); err != nil {
+		t.Fatal(err)
+	}
+	if exit.GetKind() != s4wave_terminal.TerminalFrameKind_TERMINAL_FRAME_KIND_EXIT {
+		t.Fatalf("second frame = %s, want EXIT", exit.GetKind().String())
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}

@@ -29,14 +29,10 @@ func NewBusSessionRunner(b bus.Bus) SessionRunner {
 		}
 		defer rel.Release()
 
-		// Open a read-only WorldState view for SshHost lookup and delegate.
-		rtx, err := engine.NewTransaction(ctx, false)
-		if err != nil {
-			_ = sendTerminalError(session, "open world transaction: "+err.Error())
-			return errors.Wrap(err, "open world transaction")
-		}
-		defer rtx.Discard()
-		return NewWorldSessionRunner(b, rtx, engine)(ctx, openFrame, session)
+		// Look up the SshHost through one short transaction per read, so the
+		// session holds no World transaction open while it runs.
+		ws := world.NewEngineWorldState(engine, false)
+		return NewWorldSessionRunner(b, ws, engine)(ctx, openFrame, session)
 	}
 }
 

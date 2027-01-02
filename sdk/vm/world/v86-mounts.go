@@ -2,6 +2,7 @@ package s4wave_vm_world
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,8 +18,7 @@ import (
 )
 
 // homeMountPath is the guest filesystem path at which the auto-provisioned
-// home mount is attached. Derived name used in the v86fs mount table follows
-// deriveV86MountName (first non-empty path segment -> "home").
+// home mount is attached.
 const homeMountPath = "/home"
 
 // registerV86ConfigMounts reads V86Config.Mounts on the VmV86 at objectKey
@@ -88,7 +88,7 @@ func registerV86ConfigMounts(
 		if path == "" || objKey == "" {
 			continue
 		}
-		name := deriveV86MountName(path)
+		name := deriveV86MountName(path, registered)
 		if name == "" {
 			continue
 		}
@@ -104,19 +104,28 @@ func registerV86ConfigMounts(
 	return cleanup, nil
 }
 
+// homeMountName is the v86fs MOUNT name of the home mount.
+const homeMountName = "home"
+
 // deriveV86MountName converts a guest mount path into the v86fs MOUNT name
-// used to look the mount up in the server. The first non-empty path segment
-// is used verbatim, so "/workspace" -> "workspace" and "/home/user" ->
-// "home".
-func deriveV86MountName(path string) string {
-	trimmed := strings.TrimLeft(path, "/")
-	if trimmed == "" {
+// used to look the mount up in the server, or "" for the guest root. The first
+// path segment is the name, so "/workspace" -> "workspace", unless a boot
+// asset, the home mount or a mount in taken has it. The whole path is the name
+// then, so "/mnt/a" and "/mnt/b" stay two mounts.
+func deriveV86MountName(path string, taken []string) string {
+	// Take the first segment of a path below the guest root.
+	trimmed := strings.Trim(path, "/")
+	name, _, _ := strings.Cut(trimmed, "/")
+	if name == "" {
 		return ""
 	}
-	if before, _, ok := strings.Cut(trimmed, "/"); ok {
-		return before
+
+	// Fall back to the whole path for a name that is already in use.
+	_, _, bootAsset := v86AssetPreds(name)
+	if bootAsset || name == homeMountName || slices.Contains(taken, name) {
+		return "/" + trimmed
 	}
-	return trimmed
+	return name
 }
 
 // ensureHomeMount guarantees the VmV86 at =vmObjectKey= carries a writable
@@ -190,14 +199,13 @@ func ensureHomeMount(
 	}
 
 	// Open and register the home mount for the runtime lifetime.
-	mountName := deriveV86MountName(homeMountPath)
 	handle, err := openFSHandleForObject(ctx, le, ws, homeObjectKey)
 	if err != nil {
 		return nil, errors.Wrap(err, "open v86 home mount")
 	}
-	srv.AddMount(mountName, homeMountPath, handle)
+	srv.AddMount(homeMountName, homeMountPath, handle)
 	return func() {
-		srv.RemoveMount(mountName)
+		srv.RemoveMount(homeMountName)
 		handle.Release()
 	}, nil
 }
