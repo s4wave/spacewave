@@ -1,8 +1,11 @@
 package space_backup_restore
 
 import (
+	"context"
+
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/s4wave/spacewave/core/sobject"
+	space_backup "github.com/s4wave/spacewave/core/space/backup"
 	packcopy_world "github.com/s4wave/spacewave/db/block/packcopy/world"
 	"github.com/s4wave/spacewave/db/world"
 )
@@ -27,6 +30,11 @@ type RehydrateOptions struct {
 	// TargetSpaceID records the owning Space ID on re-created Secret payloads
 	// when TargetEngine is provided.
 	TargetSpaceID string
+	// SkipSecrets restores the World without recreating nested Secrets.
+	SkipSecrets bool
+	// CreateSecret optionally overrides Secret creation (for example over a
+	// running daemon's Space RPC when TargetEngine is an SDKEngine).
+	CreateSecret func(ctx context.Context, entry *space_backup.SecretBackupEntry) error
 	// RootTypes maps World object type IDs to root block constructors; nil uses
 	// optypes.BlockConstructors.
 	RootTypes packcopy_world.RootTypes

@@ -11,6 +11,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/space"
+	space_backup "github.com/s4wave/spacewave/core/space/backup"
 	"github.com/s4wave/spacewave/core/space/world/optypes"
 	"github.com/s4wave/spacewave/db/block"
 	packcopy_world "github.com/s4wave/spacewave/db/block/packcopy/world"
@@ -51,11 +52,14 @@ func RehydrateSpace(
 	if mounted == nil || mounted.Engine() == nil {
 		return nil, errors.New("mounted backup is required")
 	}
-	secrets := mounted.Snapshot().GetSecrets()
-	if len(secrets) > 0 && (opts.Bus == nil || opts.SharedObjectProvider == nil) {
+	var secrets []*space_backup.SecretBackupEntry
+	if !opts.SkipSecrets {
+		secrets = mounted.Snapshot().GetSecrets()
+	}
+	if len(secrets) > 0 && opts.CreateSecret == nil && (opts.Bus == nil || opts.SharedObjectProvider == nil) {
 		return nil, errors.New("bus and shared object provider are required to rehydrate secrets")
 	}
-	if opts.TargetEngine != nil && len(secrets) > 0 && opts.TargetSpaceID == "" {
+	if opts.TargetEngine != nil && len(secrets) > 0 && opts.CreateSecret == nil && opts.TargetSpaceID == "" {
 		return nil, errors.New("target space id is required when rehydrating secrets into an existing engine")
 	}
 
@@ -139,9 +143,17 @@ func RehydrateSpace(
 		}
 		result.ObjectsCopied += end - start
 	}
+	result.BlocksCopied = len(memo) + len(untypedSeen)
 
 	// Re-create each sealed Secret in a brand-new nested SharedObject owned by the fresh Space.
 	for _, entry := range secrets {
+		if opts.CreateSecret != nil {
+			if err := opts.CreateSecret(ctx, entry); err != nil {
+				return nil, errors.Wrapf(err, "recreate secret %s", entry.GetObjectKey())
+			}
+			result.SecretsRestored = append(result.SecretsRestored, entry.GetObjectKey())
+			continue
+		}
 		payload := entry.GetPayload()
 		ts := time.Now()
 		if updatedAt := payload.GetUpdatedAt(); updatedAt != nil && !updatedAt.AsTime().IsZero() {

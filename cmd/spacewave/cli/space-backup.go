@@ -147,8 +147,14 @@ func (a *spaceBackupArgs) command() *cli.Command {
 				Action:    a.status,
 			},
 			newSpaceBackupBrowseCommand(),
+			a.newRestoreCommand(),
 		},
 	}
+}
+
+// newRestoreCommand builds the space backup restore subcommand.
+func (a *spaceBackupArgs) newRestoreCommand() *cli.Command {
+	return newSpaceBackupRestoreCommand(a.statePath, a.sessionIdx)
 }
 
 // add saves a backup of a Space on the daemon's device.

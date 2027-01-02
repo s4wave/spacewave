@@ -15,6 +15,8 @@ type RehydrateResult struct {
 	SpaceID string
 	// ObjectsCopied is the number of non-Secret World objects imported.
 	ObjectsCopied int
+	// BlocksCopied is the number of unique blocks written into the target Space.
+	BlocksCopied int
 	// QuadsCopied is the number of World graph quads imported.
 	QuadsCopied int
 	// SecretsRestored lists the object keys of re-created Secrets.
