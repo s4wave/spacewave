@@ -24,8 +24,10 @@ type pendingBlock struct {
 	refsKnown bool
 	tombstone bool
 	kind      BlockKind
-	queued    bool
-	borrowed  bool
+	// carried is the decoded form of data, or nil.
+	carried  *carriedBlock
+	queued   bool
+	borrowed bool
 	// superseded marks a borrowed entry that a later write of its key replaced
 	// in the pending map. Its bytes stay immutable and accounted for until the
 	// borrowing publication completes. Guarded by the store's bcast lock.
@@ -151,13 +153,13 @@ func (s *BufferedStore) BeginReadOperation(context.Context) (StoreOps, func(), e
 // PutBlock buffers a block in memory and drains synchronously only when
 // backpressure requires capacity.
 func (s *BufferedStore) PutBlock(ctx context.Context, data []byte, opts *PutOpts) (*BlockRef, bool, error) {
-	return s.putBlock(ctx, data, opts, 0, true)
+	return s.putBlock(ctx, data, opts, 0, nil, true)
 }
 
 // putBlock verifies and buffers a block of kind, optionally resolving prior
 // existence. Batch callers discard the existence result and let storage
 // deduplicate at drain.
-func (s *BufferedStore) putBlock(ctx context.Context, data []byte, opts *PutOpts, kind BlockKind, checkExists bool) (*BlockRef, bool, error) {
+func (s *BufferedStore) putBlock(ctx context.Context, data []byte, opts *PutOpts, kind BlockKind, carried *carriedBlock, checkExists bool) (*BlockRef, bool, error) {
 	// Require a live write context and nonempty block data.
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
@@ -182,7 +184,7 @@ func (s *BufferedStore) putBlock(ctx context.Context, data []byte, opts *PutOpts
 	}
 
 	// Buffer the block, whose bytes stay the caller's.
-	return s.enqueue(ctx, ref, data, false, opts, kind, checkExists)
+	return s.enqueue(ctx, ref, data, false, opts, kind, carried, checkExists)
 }
 
 // putEncoded buffers a block that its writer encoded and hashed. It keeps an
@@ -199,14 +201,18 @@ func (s *BufferedStore) putEncoded(ctx context.Context, enc *encodedBlock) error
 	}
 
 	// Buffer the block without an existence probe.
-	_, _, err := s.enqueue(ctx, enc.opts.GetForceBlockRef(), enc.data, enc.owned, opts, enc.kind, false)
+	_, _, err := s.enqueue(ctx, enc.opts.GetForceBlockRef(), enc.data, enc.owned, opts, enc.kind, enc.carried, false)
 	return err
 }
 
 // enqueue buffers a block whose content hashes to ref. It keeps the references
 // of opts, and data when owned is set, so nothing may change them afterwards. It
-// copies any other data, and ref, which it returns.
-func (s *BufferedStore) enqueue(ctx context.Context, ref *BlockRef, data []byte, owned bool, opts *PutOpts, kind BlockKind, checkExists bool) (*BlockRef, bool, error) {
+// copies any other data, and ref, which it returns. carried is the decoded form
+// of data, or nil.
+func (s *BufferedStore) enqueue(
+	ctx context.Context, ref *BlockRef, data []byte, owned bool,
+	opts *PutOpts, kind BlockKind, carried *carriedBlock, checkExists bool,
+) (*BlockRef, bool, error) {
 	// Complete buffered writes with the requested durability barrier.
 	syncRequested := opts.GetSync()
 	opts.Sync = false
@@ -290,6 +296,7 @@ func (s *BufferedStore) enqueue(ctx context.Context, ref *BlockRef, data []byte,
 		heldRefs:      opts.GetHeldRefs(),
 		refsKnown:     opts.GetRefsKnown(),
 		kind:          kind,
+		carried:       carried,
 		metadataBytes: metadataBytes,
 	}
 	for {
@@ -423,7 +430,7 @@ func (s *BufferedStore) PutBlockBatch(ctx context.Context, entries []*PutBatchEn
 			Refs:          entry.Refs,
 			HeldRefs:      entry.HeldRefs,
 			RefsKnown:     entry.RefsKnown,
-		}, entry.Kind, false)
+		}, entry.Kind, entry.carried, false)
 		if err != nil {
 			return nil, err
 		}
@@ -444,6 +451,7 @@ func (s *BufferedStore) GetBlock(ctx context.Context, ref *BlockRef) ([]byte, bo
 			return nil, false, nil
 		}
 		MarkStagedRead(ctx)
+		markCarriedRead(ctx, ref, pending.carried)
 		return bytes.Clone(pending.data), true, nil
 	}
 	if written {
@@ -467,6 +475,7 @@ func (s *BufferedStore) GetStoredBlock(ctx context.Context, ref *BlockRef) (*Sto
 			return nil, nil
 		}
 		MarkStagedRead(ctx)
+		markCarriedRead(ctx, ref, pending.carried)
 		return &StoredBlock{
 			Data:       bytes.Clone(pending.data),
 			Refs:       CloneBlockRefs(pending.refs),
@@ -865,6 +874,7 @@ func (s *BufferedStore) takeDrainBatchLocked(maxEntries int) *drainBatch {
 			RefsKnown: pending.refsKnown,
 			Tombstone: pending.tombstone,
 			Kind:      pending.kind,
+			carried:   pending.carried,
 		}
 		batch.entries = append(batch.entries, &entrySlab[idx])
 	}

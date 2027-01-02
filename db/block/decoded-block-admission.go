@@ -308,6 +308,9 @@ type blockReadMark struct {
 	// keep stores the block once the reader decoded its edges, set by a store
 	// that served it without them.
 	keep func(context.Context, Edges)
+	// carried is the decoded form of ref, set by a store that keeps it beside
+	// the bytes it served.
+	carried *carriedBlock
 }
 
 // withBlockReadMark attaches a fresh mark for a read of ref to ctx.
@@ -420,7 +423,7 @@ func (m *blockReadMark) adopt(from *blockReadMark) {
 		return
 	}
 	from.mtx.Lock()
-	durable, gen, staged, keep := from.durable, from.gen, from.staged, from.keep
+	durable, gen, staged, keep, carried := from.durable, from.gen, from.staged, from.keep, from.carried
 	from.keep = nil
 	from.mtx.Unlock()
 
@@ -431,10 +434,13 @@ func (m *blockReadMark) adopt(from *blockReadMark) {
 	if staged {
 		m.markStaged()
 	}
+	m.mtx.Lock()
+	defer m.mtx.Unlock()
 	if keep != nil {
-		m.mtx.Lock()
 		m.keep = keep
-		m.mtx.Unlock()
+	}
+	if carried != nil {
+		m.carried = carried
 	}
 }
 

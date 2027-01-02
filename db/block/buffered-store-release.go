@@ -1,6 +1,9 @@
 package block
 
-import "context"
+import (
+	"context"
+	"slices"
+)
 
 // recordWriteLocked records a block written to inner. A written tombstone
 // already released the block, so the block leaves the record.
@@ -25,8 +28,9 @@ func (s *BufferedStore) recordWriteLocked(key RefKey, ref *BlockRef, refs []*Blo
 		return
 	}
 
-	// Record the write with its own refs.
-	s.written[key] = &writtenBlock{ref: ref.Clone(), refs: CloneBlockRefs(refs)}
+	// Record the write. Queued refs never change, and a later union must not
+	// append in their slice.
+	s.written[key] = &writtenBlock{ref: ref, refs: slices.Clip(refs)}
 }
 
 // unionBlockRefs returns have followed by each ref of add that have lacks, in

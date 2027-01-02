@@ -624,6 +624,7 @@ func (r pendingReads) GetBlock(ctx context.Context, ref *BlockRef) ([]byte, bool
 	gen := DurableReadGeneration()
 	if e := r.s.lookup(ref); e != nil {
 		MarkDurableRead(ctx, ref, gen)
+		markCarriedRead(ctx, ref, e.carried)
 		return e.Data, true, nil
 	}
 	return r.StoreOps.GetBlock(ctx, ref)
@@ -641,6 +642,7 @@ func (r pendingReads) GetStoredBlock(ctx context.Context, ref *BlockRef) (*Store
 	gen := DurableReadGeneration()
 	if e := r.s.lookup(ref); e != nil {
 		MarkDurableRead(ctx, ref, gen)
+		markCarriedRead(ctx, ref, e.carried)
 		return keptStoredBlock(e), nil
 	}
 	return r.StoreOps.GetStoredBlock(ctx, ref)
@@ -658,6 +660,7 @@ func (r pendingReads) GetStoredBlockBatch(ctx context.Context, refs []*BlockRef,
 			continue
 		}
 		MarkDurableRead(ctx, ref, gen)
+		markCarriedRead(ctx, ref, e.carried)
 		if err := fn(i, keptStoredBlock(e), nil); err != nil {
 			return err
 		}

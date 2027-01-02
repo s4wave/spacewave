@@ -663,12 +663,26 @@ func (c *Cursor) FetchWithKeep(ctx context.Context) (data []byte, keep func(cont
 // hashing them again. It returns the stored length, so the caller can cache
 // the decoded block without copying the stored bytes.
 func (c *Cursor) fetchAt(ctx context.Context, ref *BlockRef) ([]byte, int, bool, error) {
-	// Skip a nil cursor or an empty ref.
-	if c == nil {
-		return nil, 0, false, nil
+	// Read the stored block, and keep its length for the caller's decoded-block
+	// cache.
+	data, found, err := c.fetchStored(ctx, ref)
+	if err != nil || !found {
+		return nil, 0, false, err
 	}
-	if ref.GetEmpty() {
-		return nil, 0, false, nil
+	stored := len(data)
+	data, err = c.decodeStored(ctx, ref, data)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	return data, stored, true, nil
+}
+
+// fetchStored loads the stored form of the block at ref for fetchAt. It reports
+// false for a nil cursor or an empty ref.
+func (c *Cursor) fetchStored(ctx context.Context, ref *BlockRef) ([]byte, bool, error) {
+	// Skip a nil cursor or an empty ref.
+	if c == nil || ref.GetEmpty() {
+		return nil, false, nil
 	}
 
 	// Read the stored block, or take it from a batch load of it,
@@ -678,19 +692,20 @@ func (c *Cursor) fetchAt(ctx context.Context, ref *BlockRef) ([]byte, int, bool,
 		if err == nil {
 			err = NotFoundError(ref)
 		}
-		return nil, 0, false, err
+		return nil, false, err
 	}
 	recordAccessLog(ctx, ref, len(data))
 	holdRead(ctx, ref)
+	return data, true, nil
+}
 
-	// Keep the stored length for the caller's decoded-block cache.
-	stored := len(data)
-
+// decodeStored reverses the transformer that encoded the stored data of ref.
+func (c *Cursor) decodeStored(ctx context.Context, ref *BlockRef, data []byte) ([]byte, error) {
 	// Decode the stored data with the transformer of the conf the ref names,
 	// if any. A ref naming a conf the head does not list is not decoded.
 	xfrm, err := c.refTransformer(ref)
 	if err != nil {
-		return nil, 0, false, err
+		return nil, err
 	}
 	if xfrm != nil {
 		if trace.IsEnabled() {
@@ -701,10 +716,10 @@ func (c *Cursor) fetchAt(ctx context.Context, ref *BlockRef) ([]byte, int, bool,
 			data, err = xfrm.DecodeBlock(data)
 		}
 		if err != nil {
-			return nil, 0, false, err
+			return nil, err
 		}
 	}
-	return data, stored, true, nil
+	return data, nil
 }
 
 // readBlock reads the stored bytes of ref, taking them from a batch load of
@@ -811,13 +826,29 @@ func (c *Cursor) Unmarshal(ctx context.Context, ctor func() Block) (Block, error
 	// The mark records whether a durable store served the block, and whether
 	// the store asks for the block's refs to keep it.
 	fetchCtx, mark := withBlockReadMark(ctx, c.pos.ref)
-	dat, stored, datFound, err := c.fetchAt(fetchCtx, c.pos.ref)
+	dat, datFound, err := c.fetchStored(fetchCtx, c.pos.ref)
 	if err != nil {
 		return nil, err
 	}
 
-	// Decode the fetched bytes and retain cacheable block data.
-	if datFound {
+	// Take the decoded form that came with the bytes. A block of an earlier conf
+	// decodes below, which marks its refs.
+	stored := len(dat)
+	var carried Block
+	if datFound && share && TransformID(xfrm) == TransformID(c.transformer()) {
+		carried = mark.carriedFor(cacheKey)
+	}
+	if carried != nil {
+		b = carried
+	}
+
+	// Decode the fetched bytes of any other block.
+	if datFound && carried == nil {
+		// Reverse the encoding.
+		if dat, err = c.decodeStored(fetchCtx, c.pos.ref, dat); err != nil {
+			return nil, err
+		}
+
 		// Decode the fetched bytes into the requested block type. The store
 		// checked them against the ref, so a failure here is a *DecodeError.
 		ContextReadCounter(ctx).recordUnmarshal(len(dat))
@@ -838,7 +869,10 @@ func (c *Cursor) Unmarshal(ctx context.Context, ctor func() Block) (Block, error
 				return nil, err
 			}
 		}
+	}
 
+	// Retain cacheable block data.
+	if datFound {
 		// Hand the decoded edges to a store that served the block without
 		// them, so it can keep the block. These are the edges a write of the
 		// block records.

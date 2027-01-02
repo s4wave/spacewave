@@ -42,6 +42,9 @@ type PutBatchEntry struct {
 	// A store that keeps no liveness, or forwards the entry over RPC, drops
 	// it, which lands the child pending.
 	PeerHeld bool
+	// carried is the decoded form of the block, which a store that keeps the
+	// entry in memory serves with its bytes. Any other store ignores it.
+	carried *carriedBlock
 }
 
 // PutOpts returns options that put e alone as a batch put of e does: its ref

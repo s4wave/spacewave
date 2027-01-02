@@ -30,6 +30,8 @@ type encodedBlock struct {
 	// owned reports that nothing else changes data or the references in opts,
 	// so a store may keep them without a copy.
 	owned bool
+	// carried is the decoded form to keep beside data, or nil.
+	carried *carriedBlock
 }
 
 // encodeBlock encodes and hashes blk as the transaction stores it. An empty
@@ -111,6 +113,7 @@ func (t *Transaction) StageBlock(ctx context.Context, inner StoreOps, blk Block)
 	if err != nil || len(enc.data) == 0 {
 		return nil, err
 	}
+	enc.carried = carryBlock(blk, t.xfrm)
 	if err := t.StageWrites(ctx, inner).putEncoded(ctx, enc); err != nil {
 		return nil, err
 	}
