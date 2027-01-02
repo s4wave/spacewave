@@ -67,7 +67,8 @@ func NewFileServerExt(hfs http.FileSystem) http.Handler {
 			// https://github.com/golang/go/issues/66735
 			// https://github.com/golang/go/blob/9f136650/src/net/http/fs.go#L377
 			var st fs.FileInfo
-			f, err := hfs.Open(path.Clean(req.URL.Path))
+			cleanPath := path.Clean("/" + req.URL.Path)
+			f, err := hfs.Open(cleanPath)
 			if err == nil {
 				st, err = f.Stat()
 				_ = f.Close()
