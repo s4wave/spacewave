@@ -187,10 +187,13 @@ func (o *DotGitFSCursorOps) WriteAt(ctx context.Context, offset int64, data []by
 	}
 
 	// Refuse a write past the size held in memory.
-	if offset > dotGitMaxStagedSize-int64(len(data)) {
+	if offset < 0 || int64(len(data)) > dotGitMaxStagedSize || offset > dotGitMaxStagedSize-int64(len(data)) {
 		return errStagedFileTooLarge
 	}
-	end := int(offset) + len(data)
+	end := int(offset + int64(len(data)))
+	if end < 0 || end > dotGitMaxStagedSize {
+		return errStagedFileTooLarge
+	}
 
 	// Extend the .git content to accommodate the write.
 	if len(content) < end {
