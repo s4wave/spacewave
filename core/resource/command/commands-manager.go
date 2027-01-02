@@ -95,14 +95,17 @@ func (r *CommandsManager) RegisterCommand(
 	// Allocate a client resource whose release removes the registration.
 	emptyMux := srpc.NewMux()
 	var released bool
-	var resourceID uint32
-	resourceID, err = client.AddResource(emptyMux, func() {
+	resourceID, err := client.AddResource(emptyMux, func() {
 		r.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+			// Record release and remove the registration if it was already published.
 			released = true
-			if _, ok := r.registrations[resourceID]; !ok {
+			if reg.resourceID == 0 {
 				return
 			}
-			delete(r.registrations, resourceID)
+			if _, ok := r.registrations[reg.resourceID]; !ok {
+				return
+			}
+			delete(r.registrations, reg.resourceID)
 			broadcast()
 		})
 	})
@@ -111,13 +114,14 @@ func (r *CommandsManager) RegisterCommand(
 	}
 
 	// Publish the registration unless its client resource was already released.
-	reg.resourceID = resourceID
 	var wasReleased bool
 	r.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		// Abort publication if the release callback ran before we acquired the lock.
 		wasReleased = released
 		if wasReleased {
 			return
 		}
+		reg.resourceID = resourceID
 		r.registrations[resourceID] = reg
 		broadcast()
 	})

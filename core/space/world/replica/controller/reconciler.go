@@ -126,6 +126,9 @@ func (r *reconciler) observe(ctx context.Context) (*space_world_replica.Observat
 
 	// Read the ownership and whether the desired owner participates.
 	snap := r.mount.state.GetValue()
+	if snap == nil {
+		return obs, nil
+	}
 	own, err := snap.GetOwnership(ctx)
 	if err != nil {
 		return nil, err

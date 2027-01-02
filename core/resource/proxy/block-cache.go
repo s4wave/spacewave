@@ -19,8 +19,9 @@ type BlockCache struct {
 	usedBytes int
 	// entries maps block digest keys to immutable payload slices.
 	entries map[string][]byte
-	// order tracks insertion order for O(1) FIFO eviction.
+	// order tracks insertion order for O(1) FIFO eviction starting at head.
 	order []string
+	head  int
 }
 
 // NewBlockCache constructs a BlockCache capped at maxBytes (defaulting to DefaultBlockCacheBytes).
@@ -65,13 +66,23 @@ func (c *BlockCache) PutOwned(digest string, data []byte) {
 	}
 
 	// Evict oldest blocks until the new entry fits within maxBytes.
-	for c.usedBytes+len(data) > c.maxBytes && len(c.order) > 0 {
-		oldest := c.order[0]
-		c.order = c.order[1:]
+	for c.usedBytes+len(data) > c.maxBytes && c.head < len(c.order) {
+		oldest := c.order[c.head]
+		c.order[c.head] = ""
+		c.head++
 		if prev, ok := c.entries[oldest]; ok {
 			c.usedBytes -= len(prev)
 			delete(c.entries, oldest)
 		}
+	}
+	if c.head == len(c.order) {
+		c.order = c.order[:0]
+		c.head = 0
+	} else if c.head >= 64 && c.head*2 >= len(c.order) {
+		remaining := copy(c.order, c.order[c.head:])
+		clear(c.order[remaining:])
+		c.order = c.order[:remaining]
+		c.head = 0
 	}
 	c.entries[digest] = data
 	c.order = append(c.order, digest)

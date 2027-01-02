@@ -71,10 +71,13 @@ func (m *StateAtomManager) GetOrCreateStore(ctx context.Context, storeID string)
 
 // Release releases all resources held by the manager.
 func (m *StateAtomManager) Release() {
+	// Release the shared object store reference and drop cached atoms.
 	m.mtx.Lock()
 	defer m.mtx.Unlock()
 	if m.releaseObjStore != nil {
 		m.releaseObjStore()
 		m.releaseObjStore = nil
 	}
+	m.objStore = nil
+	clear(m.stores)
 }

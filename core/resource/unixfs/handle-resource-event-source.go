@@ -32,6 +32,8 @@ type eventScanDir struct {
 	ref *block.BlockRef
 	// entries lists matched files and subdirectories in path order.
 	entries []eventScanEntry
+	// children indexes subdirectory scans by entry name for O(1) lookup.
+	children map[string]*eventScanDir
 }
 
 // eventScanEntry holds one matched file's block ref or one subdirectory scan.
@@ -208,6 +210,10 @@ func scanEventDir(
 				return nil, listedDirs, err
 			}
 			listedDirs += childListed
+			if dir.children == nil {
+				dir.children = make(map[string]*eventScanDir)
+			}
+			dir.children[name] = child
 			dir.entries = append(dir.entries, eventScanEntry{name: name, dir: child})
 			continue
 		}
@@ -256,12 +262,7 @@ func (d *eventScanDir) child(name string) *eventScanDir {
 	if d == nil {
 		return nil
 	}
-	for _, ent := range d.entries {
-		if ent.name == name {
-			return ent.dir
-		}
-	}
-	return nil
+	return d.children[name]
 }
 
 // collect writes every matched file path and BlockRef string below d into out.

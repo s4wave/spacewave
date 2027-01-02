@@ -12,9 +12,11 @@ package debug_trace
 import (
 	"bytes"
 	"context"
+	"math"
 	"net/http"
 	http_pprof "net/http/pprof"
 	runtime_trace "runtime/trace"
+	"strconv"
 	"strings"
 	"time"
 
@@ -102,10 +104,10 @@ func (c *Controller) serveTrace(w http.ResponseWriter, r *http.Request) {
 		dur = time.Duration(d) * time.Second
 	}
 
-	// Parse the optional ?seconds=N query parameter.
+	// Parse the optional ?seconds=N numeric query parameter.
 	if s := r.URL.Query().Get("seconds"); s != "" {
-		if parsed, err := time.ParseDuration(s + "s"); err == nil && parsed > 0 {
-			dur = parsed
+		if secs, err := strconv.ParseFloat(s, 64); err == nil && !math.IsNaN(secs) && !math.IsInf(secs, 0) && secs > 0 && secs <= 86400 {
+			dur = time.Duration(secs * float64(time.Second))
 		}
 	}
 
@@ -119,8 +121,10 @@ func (c *Controller) serveTrace(w http.ResponseWriter, r *http.Request) {
 
 	// Capture the runtime trace until its duration expires or the request ends.
 	ctx := r.Context()
+	timer := time.NewTimer(dur)
+	defer timer.Stop()
 	select {
-	case <-time.After(dur):
+	case <-timer.C:
 	case <-ctx.Done():
 	}
 	runtime_trace.Stop()

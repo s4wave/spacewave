@@ -61,21 +61,25 @@ func Watch(ctx context.Context, host *sobject.SOHost, localPeer peer.ID, privKey
 	}
 	defer release()
 
-	// Decrypt the retained grants whenever an epoch or local grant changes.
+	// Decrypt the retained grants whenever the current epoch or a local grant changes.
 	var state *sobject.SOState
 	var held []heldGrant
+	var prevCurrent uint64
 	published := false
 	for {
 		state, err = states.WaitValueChange(ctx, state, nil)
 		if err != nil {
-			return context.Cause(ctx)
+			if ctx.Err() != nil {
+				return context.Cause(ctx)
+			}
+			return err
 		}
 		current, grants, next := retainedGrants(state, localPeer)
-		if published && slices.EqualFunc(held, next, equalHeldGrant) {
+		if published && current == prevCurrent && slices.EqualFunc(held, next, equalHeldGrant) {
 			continue
 		}
 		ring.SetEpochs(current, decryptGrants(host.GetGrantKeyring(), privKey, grants))
-		held, published = next, true
+		held, prevCurrent, published = next, current, true
 	}
 }
 
@@ -163,6 +167,9 @@ func MountSpace(ctx context.Context, b bus.Bus, engineID string) (string, track.
 		return "", nil, nil, err
 	}
 	if so == nil {
+		if soRef != nil {
+			soRef.Release()
+		}
 		cancel()
 		return "", nil, nil, errors.Wrapf(sobject.ErrSharedObjectNotFound, "space %s", ref.GetProviderResourceRef().GetId())
 	}

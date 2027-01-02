@@ -64,12 +64,15 @@ func Reclaim(
 		return 0, errors.New("the destination keeps every pack")
 	}
 
-	// Judge every published pack from its key index.
-	liveKeys := make(map[string]struct{}, len(live))
-	for _, h := range live {
-		liveKeys[string(packfile.BlockKey(h))] = struct{}{}
+	// Judge every published pack from its key index and index live block positions once.
+	liveIdx := make(map[string]int, len(live))
+	for i, h := range live {
+		key := string(packfile.BlockKey(h))
+		if _, exists := liveIdx[key]; !exists {
+			liveIdx[key] = i
+		}
 	}
-	packs, err := judgePacks(ctx, opts, liveKeys)
+	packs, err := judgePacks(ctx, opts, liveIdx)
 	if err != nil {
 		return 0, err
 	}
@@ -78,7 +81,7 @@ func Reclaim(
 	// a group with no live block borrows the cheapest one.
 	var dead, kept []*reclaimPack
 	for _, pack := range packs {
-		if pack.dead != 0 && pack.dead*2 >= pack.total {
+		if pack.dead != 0 && pack.dead >= pack.total-pack.dead {
 			dead = append(dead, pack)
 		} else {
 			kept = append(kept, pack)
@@ -110,7 +113,7 @@ func Reclaim(
 		}
 
 		// Write them and supersede the group.
-		if err := replaceGroup(ctx, opts, group, need, live, read); err != nil {
+		if err := replaceGroup(ctx, opts, group, need, live, liveIdx, read); err != nil {
 			return dropped, err
 		}
 		for key := range need {
@@ -125,7 +128,7 @@ func Reclaim(
 
 // judgePacks reads the key index of each pack in the destination catalog and
 // sums its live and dead value bytes against live.
-func judgePacks(ctx context.Context, opts Options, live map[string]struct{}) ([]*reclaimPack, error) {
+func judgePacks(ctx context.Context, opts Options, live map[string]int) ([]*reclaimPack, error) {
 	// List the catalog.
 	entries, err := FetchPackEntries(ctx, opts.Client, opts.DstSpaceID)
 	if err != nil {
@@ -189,20 +192,21 @@ func replaceGroup(
 	group []*reclaimPack,
 	need map[string]struct{},
 	live []*hash.Hash,
+	liveIdx map[string]int,
 	read ReadBlock,
 ) error {
-	// Feed the needed blocks in live order to keep file blocks together.
+	// Order only the needed live blocks instead of rescanning the whole live list.
+	ordered := orderNeededLive(need, live, liveIdx)
 	index := 0
 	next := func() (*hash.Hash, *block.StoredBlock, error) {
-		for index < len(live) {
-			h := live[index]
-			index++
-			if _, ok := need[string(packfile.BlockKey(h))]; ok {
-				stored, err := read(ctx, h)
-				return h, stored, err
-			}
+		// Yield each ordered live block until exhausted.
+		if index >= len(ordered) {
+			return nil, nil, nil
 		}
-		return nil, nil, nil
+		h := ordered[index]
+		index++
+		stored, err := read(ctx, h)
+		return h, stored, err
 	}
 
 	// Supersede the group once its live blocks are durable.
@@ -211,6 +215,23 @@ func replaceGroup(
 		replaced[i] = pack.entry.GetId()
 	}
 	return errors.Wrap(pushSuperseding(ctx, opts, next, replaced), "replace reclaimed packs")
+}
+
+// orderNeededLive returns the hashes in need ordered by their position in live.
+func orderNeededLive(need map[string]struct{}, live []*hash.Hash, liveIdx map[string]int) []*hash.Hash {
+	// Sort only the live positions present in need and map them back to hashes.
+	positions := make([]int, 0, len(need))
+	for key := range need {
+		if pos, ok := liveIdx[key]; ok {
+			positions = append(positions, pos)
+		}
+	}
+	slices.Sort(positions)
+	out := make([]*hash.Hash, len(positions))
+	for i, pos := range positions {
+		out[i] = live[pos]
+	}
+	return out
 }
 
 // pushSuperseding uploads the blocks of iter in order and supersedes the

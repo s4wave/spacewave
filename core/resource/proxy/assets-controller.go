@@ -35,6 +35,8 @@ import (
 type PluginAssetsController struct {
 	// le logs plugin asset proxy resolution and failures.
 	le *logrus.Entry
+	// ctxMtx guards ctx written by Execute and read by openPluginUnixFS.
+	ctxMtx sync.RWMutex
 	// ctx is the controller lifetime context for long-lived FSHandle daemon clients.
 	ctx context.Context
 	// target is the external Spacewave daemon RuntimeTarget.
@@ -78,7 +80,10 @@ func (c *PluginAssetsController) GetControllerInfo() *controller.Info {
 
 // Execute stores the controller lifetime context and runs until ctx is cancelled.
 func (c *PluginAssetsController) Execute(ctx context.Context) error {
+	// Record the active execution context before waiting for shutdown.
+	c.ctxMtx.Lock()
 	c.ctx = ctx
+	c.ctxMtx.Unlock()
 	<-ctx.Done()
 	return nil
 }
@@ -174,7 +179,9 @@ func (c *PluginAssetsController) openPluginUnixFS(
 
 	// Bind long-lived daemon client, cursor, and UnixFS handles to controller lifetime
 	// (cancelled in cleanup) so a short-lived caller RPC context cannot tear them down.
+	c.ctxMtx.RLock()
 	baseCtx := c.ctx
+	c.ctxMtx.RUnlock()
 	if baseCtx == nil {
 		baseCtx = context.WithoutCancel(ctx)
 	}
@@ -231,14 +238,24 @@ func (c *PluginAssetsController) openPluginUnixFS(
 	}
 
 	// Try the cached Space first for instant hit on repeated asset requests.
+	wrapCleanup := func(spaceCleanup func()) func() {
+		return func() {
+			if spaceCleanup != nil {
+				spaceCleanup()
+			}
+			sess.Release()
+			dClient.Close()
+			cancelHandle()
+		}
+	}
 	c.spaceCacheMtx.RLock()
 	cachedSpaceID := c.spaceCache[unixfsID]
 	c.spaceCacheMtx.RUnlock()
 	if cachedSpaceID != "" {
-		if fsHandle, cleanup, err := c.openFromSpace(
-			ctx, handleCtx, cancelHandle, dClient, sess, cachedSpaceID, matchedPrefix, manifestRoot, released,
+		if fsHandle, spaceCleanup, err := c.openFromSpace(
+			ctx, handleCtx, dClient, sess, cachedSpaceID, matchedPrefix, manifestRoot, released,
 		); err == nil {
-			return fsHandle, cleanup, nil
+			return fsHandle, wrapCleanup(spaceCleanup), nil
 		}
 	}
 
@@ -262,26 +279,39 @@ func (c *PluginAssetsController) openPluginUnixFS(
 		go func(sid string) {
 			// Probe one Space under probeCtx while binding any winning FSHandle to handleCtx.
 			h, cl, probeErr := c.openFromSpace(
-				probeCtx, handleCtx, cancelHandle, dClient, sess, sid, matchedPrefix, manifestRoot, released,
+				probeCtx, handleCtx, dClient, sess, sid, matchedPrefix, manifestRoot, released,
 			)
 			results <- probeResult{spaceID: sid, handle: h, cleanup: cl, err: probeErr}
 		}(spaceID)
 	}
 
-	// Take the first successful Space and cancel remaining probes immediately.
+	// Take the first successful Space, cancel remaining probes, and drain any
+	// secondary matches so their per-Space handles are released cleanly.
+	var winner *probeResult
 	var lastErr error
 	for range launched {
 		res := <-results
 		if res.err == nil && res.handle != nil {
-			cancelProbes()
-			c.spaceCacheMtx.Lock()
-			c.spaceCache[unixfsID] = res.spaceID
-			c.spaceCacheMtx.Unlock()
-			return res.handle, res.cleanup, nil
+			if winner == nil {
+				r := res
+				winner = &r
+				cancelProbes()
+				continue
+			}
+			if res.cleanup != nil {
+				res.cleanup()
+			}
+			continue
 		}
 		if res.err != nil {
 			lastErr = res.err
 		}
+	}
+	if winner != nil {
+		c.spaceCacheMtx.Lock()
+		c.spaceCache[unixfsID] = winner.spaceID
+		c.spaceCacheMtx.Unlock()
+		return winner.handle, wrapCleanup(winner.cleanup), nil
 	}
 
 	// Clean up daemon resources when no Space held the requested manifest root.
@@ -301,7 +331,6 @@ func (c *PluginAssetsController) openPluginUnixFS(
 func (c *PluginAssetsController) openFromSpace(
 	probeCtx context.Context,
 	handleCtx context.Context,
-	cancelHandle context.CancelFunc,
 	dClient *daemon.Client,
 	sess *s4wave_session.Session,
 	spaceID string,
@@ -427,15 +456,12 @@ func (c *PluginAssetsController) openFromSpace(
 		fsHandle.AddReleaseCallback(released)
 	}
 	cleanup := func() {
-		// Release the UnixFS handle, block cursor, Space, and daemon client cleanly.
+		// Release only the per-Space UnixFS handle, block cursor, engine, and Space.
 		fsHandle.Release()
 		ufs.Release()
 		manifestCursor.Release()
 		engine.Release()
 		relSpace()
-		sess.Release()
-		dClient.Close()
-		cancelHandle()
 	}
 	return fsHandle, cleanup, nil
 }

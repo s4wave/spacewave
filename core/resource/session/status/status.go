@@ -333,14 +333,35 @@ func (r *StatusResource) WatchRecoveryStatus(
 		}
 	}
 
-	// Watch owner, renderer, plugin, and launcher recovery sources.
+	// Create a child context and launcher watcher for the recovery sources.
+	watchCtx, cancel := context.WithCancel(ctx)
 	rootPlugins := ccontainer.NewCContainer[*bldr_plugin.PluginStatusSnapshot](nil)
 	launcher := spacewave_launcher.NewInfoWatcher(nil, r.b)
-	launcher.SetContext(ctx)
-	go r.watchRecoveryOwnerChanges(ctx, notify)
-	go r.watchRecoveryRendererChanges(ctx, notify)
-	go watchRecoveryPluginChanges(ctx, r.b, rootPlugins, notify)
-	go watchRecoveryLauncherChanges(ctx, launcher, notify)
+	launcher.SetContext(watchCtx)
+
+	// Run owner, renderer, plugin, and launcher watchers and join them on exit.
+	var wg sync.WaitGroup
+	wg.Add(4)
+	go func() {
+		defer wg.Done()
+		r.watchRecoveryOwnerChanges(watchCtx, notify)
+	}()
+	go func() {
+		defer wg.Done()
+		r.watchRecoveryRendererChanges(watchCtx, notify)
+	}()
+	go func() {
+		defer wg.Done()
+		watchRecoveryPluginChanges(watchCtx, r.b, rootPlugins, notify)
+	}()
+	go func() {
+		defer wg.Done()
+		watchRecoveryLauncherChanges(watchCtx, launcher, notify)
+	}()
+	defer func() {
+		cancel()
+		wg.Wait()
+	}()
 
 	// Send a recovery snapshot whenever one of those sources changes.
 	var last *s4wave_status.RecoveryStatus

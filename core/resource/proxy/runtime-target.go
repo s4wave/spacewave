@@ -98,13 +98,22 @@ func ParseRuntimeTarget(raw string) (RuntimeTarget, error) {
 		if u.Host == "" {
 			return RuntimeTarget{}, errors.New("ssh runtime target requires a host")
 		}
+		if strings.HasPrefix(u.Host, "-") {
+			return RuntimeTarget{}, errors.Errorf("invalid ssh host %q", u.Host)
+		}
 		host := u.Host
 		if u.User != nil && u.User.Username() != "" {
+			if strings.HasPrefix(u.User.Username(), "-") {
+				return RuntimeTarget{}, errors.Errorf("invalid ssh user %q", u.User.Username())
+			}
 			host = u.User.Username() + "@" + host
 		}
 		sockPath := u.Path
 		if sockPath == "" {
 			sockPath = ".spacewave/spacewave.sock"
+		}
+		if strings.HasPrefix(sockPath, "-") {
+			return RuntimeTarget{}, errors.Errorf("invalid ssh socket path %q", sockPath)
 		}
 		return RuntimeTarget{Raw: trimmed, Scheme: TargetSchemeSSH, Host: host, Path: sockPath}, nil
 	case TargetSchemeQUIC:
@@ -137,12 +146,20 @@ func (t RuntimeTarget) Dial(ctx context.Context) (net.Conn, error) {
 
 // dialSSHUnixSocket tunnels a remote Unix socket over ssh -W as a net.Conn.
 func dialSSHUnixSocket(ctx context.Context, host, remoteSock string) (net.Conn, error) {
+	// Reject leading dashes to prevent ssh option injection.
+	if strings.HasPrefix(host, "-") {
+		return nil, errors.Errorf("invalid ssh host %q", host)
+	}
+	if strings.HasPrefix(remoteSock, "-") {
+		return nil, errors.Errorf("invalid ssh socket path %q", remoteSock)
+	}
+
 	// Spawn ssh in batch mode forwarding stdin/stdout to the remote Unix socket.
 	cmd := exec.CommandContext(ctx, "ssh",
 		"-o", "BatchMode=yes",
 		"-o", "ConnectTimeout=10",
 		"-W", remoteSock,
-		host,
+		"--", host,
 	)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

@@ -54,6 +54,9 @@ func UnitPath(cfg Config, homeDir string) (string, error) {
 		return "", errors.New("home directory is required")
 	}
 	label := cfg.effectiveLabel()
+	if err := validateServiceLabel(label); err != nil {
+		return "", err
+	}
 	switch cfg.effectivePlatform() {
 	case PlatformDarwin:
 		return filepath.Join(homeDir, "Library", "LaunchAgents", label+".plist"), nil
@@ -257,10 +260,26 @@ func writePlistNestedKeyString(buf *bytes.Buffer, key, val string) {
 	buf.WriteString("</string>\n")
 }
 
+// validateServiceLabel ensures a service label is a single safe filename component.
+func validateServiceLabel(label string) error {
+	if label == "" || label == "." || label == ".." ||
+		strings.ContainsAny(label, "/\\\x00\r\n") ||
+		strings.Contains(label, "..") {
+		return errors.Errorf("invalid service label %q", label)
+	}
+	return nil
+}
+
 // quoteSystemdArg escapes systemd specifiers and quotes an ExecStart or Environment argument.
 func quoteSystemdArg(arg string) string {
-	// Escape systemd % specifiers before quoting spaces or special characters.
+	// Quote an empty argument explicitly so systemd preserves the empty word.
+	if arg == "" {
+		return `""`
+	}
+
+	// Escape systemd % specifiers and $ variable expansions before quoting.
 	arg = strings.ReplaceAll(arg, "%", "%%")
+	arg = strings.ReplaceAll(arg, "$", "$$")
 	if !strings.ContainsAny(arg, " \t\n\"\\'") {
 		return arg
 	}

@@ -275,10 +275,18 @@ func snapshotSessionSpaces(
 		return nil, nil, nil, err
 	}
 
-	// Watch the shared-object list until its snapshot changes.
+	// Watch the shared-object list until its snapshot changes. Cancel and join
+	// the watch goroutine before releasing the list container.
 	watchCtx, cancel := context.WithCancel(ctx)
 	waitCh := watchWatchableChange(watchCtx, soListWatchable, soList)
-	return spaces, []<-chan struct{}{waitCh}, []func(){cancel, releaseList}, nil
+	release := func() {
+		cancel()
+		<-waitCh
+		if releaseList != nil {
+			releaseList()
+		}
+	}
+	return spaces, []<-chan struct{}{waitCh}, []func(){release}, nil
 }
 
 func watchWatchableChange[T comparable](

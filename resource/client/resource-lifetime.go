@@ -255,12 +255,10 @@ func (l *resourceLifetime) acknowledgeControl(controlID uint32) error {
 	}
 	l.controlAcked = controlID
 
-	// Wake every waiter whose controls are now acknowledged.
-	for target, waiter := range l.controlWaiters {
-		if target <= controlID {
-			close(waiter)
-			delete(l.controlWaiters, target)
-		}
+	// Wake waiters targeting this in-order control acknowledgment in O(1).
+	if waiter, ok := l.controlWaiters[controlID]; ok {
+		close(waiter)
+		delete(l.controlWaiters, controlID)
 	}
 	return nil
 }

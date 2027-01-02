@@ -89,7 +89,10 @@ func RehydrateSpace(
 	if rootTypes == nil {
 		rootTypes = optypes.BlockConstructors(ctx)
 	}
-	batchSize := cmp.Or(opts.BatchSize, defaultRehydrateBatchSize)
+	batchSize := opts.BatchSize
+	if batchSize <= 0 {
+		batchSize = defaultRehydrateBatchSize
+	}
 
 	// Open one read transaction on the mounted snapshot World.
 	srcTx, err := mounted.Engine().NewTransaction(ctx, false)

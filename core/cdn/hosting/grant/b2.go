@@ -45,10 +45,19 @@ type B2 struct {
 	cfg B2Config
 	cli *http.Client
 
-	// mtx guards the account authorization.
+	// mtx guards account and load.
 	mtx sync.Mutex
 	// account is the current account authorization, or nil.
 	account *b2Account
+	// load is the in-flight account authorization renewal, or nil.
+	load *b2AuthLoad
+}
+
+// b2AuthLoad tracks an in-flight b2_authorize_account request.
+type b2AuthLoad struct {
+	done chan struct{}
+	acct *b2Account
+	err  error
 }
 
 // b2Account is an account authorization.
@@ -87,13 +96,13 @@ func (b *B2) AuthorizeDownloads(ctx context.Context, prefix string, ttl time.Dur
 	body := req.MarshalTo(nil)
 
 	// Ask with the account authorization, renewing it once if B2 refuses it.
-	acct, err := b.authorize(ctx, false)
+	acct, err := b.authorize(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	status, resp, err := b.call(ctx, acct.apiURL+"/b2api/v3/b2_get_download_authorization", acct.token, body)
 	if status == http.StatusUnauthorized {
-		if acct, err = b.authorize(ctx, true); err != nil {
+		if acct, err = b.authorize(ctx, acct); err != nil {
 			return nil, err
 		}
 		_, resp, err = b.call(ctx, acct.apiURL+"/b2api/v3/b2_get_download_authorization", acct.token, body)
@@ -115,17 +124,58 @@ func (b *B2) AuthorizeDownloads(ctx context.Context, prefix string, ttl time.Dur
 }
 
 // authorize returns the account authorization, asking B2 for a new one when
-// there is none, it is old, or renew is set.
-func (b *B2) authorize(ctx context.Context, renew bool) (*b2Account, error) {
-	// Reuse a current account authorization.
-	b.mtx.Lock()
-	defer b.mtx.Unlock()
-	now := time.Now()
-	if a := b.account; a != nil && !renew && now.Before(a.expires) {
-		return a, nil
-	}
+// there is none, it is expired, or it still equals stale. Network I/O runs
+// outside b.mtx so concurrent callers deduplicate renewals and honor ctx.
+func (b *B2) authorize(ctx context.Context, stale *b2Account) (*b2Account, error) {
+	for {
+		// Reuse a current authorization that differs from stale, or join a
+		// renewal already in flight.
+		b.mtx.Lock()
+		now := time.Now()
+		if a := b.account; a != nil && a != stale && now.Before(a.expires) {
+			b.mtx.Unlock()
+			return a, nil
+		}
+		if load := b.load; load != nil {
+			b.mtx.Unlock()
+			select {
+			case <-load.done:
+			case <-ctx.Done():
+				return nil, context.Cause(ctx)
+			}
+			if load.err != nil {
+				if (errors.Is(load.err, context.Canceled) || errors.Is(load.err, context.DeadlineExceeded)) && ctx.Err() == nil {
+					continue
+				}
+				return nil, load.err
+			}
+			if load.acct != nil && load.acct != stale {
+				return load.acct, nil
+			}
+			continue
+		}
 
-	// Authorize the account with the application key.
+		// Lead the account authorization renewal outside b.mtx.
+		load := &b2AuthLoad{done: make(chan struct{})}
+		b.load = load
+		b.mtx.Unlock()
+
+		acct, err := b.fetchAccountAuth(ctx, now)
+		b.mtx.Lock()
+		if err == nil {
+			b.account = acct
+		}
+		load.acct, load.err = acct, err
+		b.load = nil
+		close(load.done)
+		b.mtx.Unlock()
+		return acct, err
+	}
+}
+
+// fetchAccountAuth requests a fresh account authorization token from B2.
+func (b *B2) fetchAccountAuth(ctx context.Context, now time.Time) (*b2Account, error) {
+	// Authorize the B2 application key via Basic Auth.
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(b.cfg.APIURL, "/")+"/b2api/v3/b2_authorize_account", nil)
 	if err != nil {
 		return nil, err
@@ -143,13 +193,12 @@ func (b *B2) authorize(ctx context.Context, renew bool) (*b2Account, error) {
 	if token == "" || apiURL == "" || downloadURL == "" {
 		return nil, errors.New("b2_authorize_account returned no token or URLs")
 	}
-	b.account = &b2Account{
+	return &b2Account{
 		token:       token,
 		apiURL:      strings.TrimSuffix(apiURL, "/"),
 		downloadURL: downloadURL,
 		expires:     now.Add(b2AccountTTL),
-	}
-	return b.account, nil
+	}, nil
 }
 
 // call posts the JSON body with the account token and parses the answer.

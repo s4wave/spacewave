@@ -397,6 +397,12 @@ func (c *Client) openAttachSession() (*attachSession, error) {
 	if err != nil {
 		return nil, err
 	}
+	keepStream := false
+	defer func() {
+		if !keepStream {
+			_ = strm.Close()
+		}
+	}()
 
 	// Send the session-only Init.
 	err = strm.Send(&resource.ResourceAttachRequest{
@@ -430,6 +436,8 @@ func (c *Client) openAttachSession() (*attachSession, error) {
 		return nil, err
 	}
 
+	// Mark the stream owned by the started session so deferred cleanup keeps it open.
+	keepStream = true
 	return sess, nil
 }
 

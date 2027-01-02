@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"net/http"
 	"path"
+	"strings"
 	"time"
 
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
@@ -1152,9 +1153,15 @@ func (r *AccountResource) RevokeSession(
 	ctx context.Context,
 	req *s4wave_account.RevokeSessionRequest,
 ) (*s4wave_account.RevokeSessionResponse, error) {
+	// Reject empty or path-traversal session peer IDs before any account or API call.
+	sessionPeerID := req.GetSessionPeerId()
+	if sessionPeerID == "" || sessionPeerID == "." || sessionPeerID == ".." || strings.Contains(sessionPeerID, "/") {
+		return nil, errors.New("valid session_peer_id is required")
+	}
+
 	// Revoke a linked session on a local account through UnlinkDevice.
 	if r.localAccount != nil {
-		remotePeerID, err := peer.IDB58Decode(req.GetSessionPeerId())
+		remotePeerID, err := peer.IDB58Decode(sessionPeerID)
 		if err != nil {
 			return nil, errors.Wrap(err, "decode session peer ID")
 		}
@@ -1188,12 +1195,12 @@ func (r *AccountResource) RevokeSession(
 
 	// Sign and submit the revoke action when self-revoke does not apply.
 	actionBody, err := (&api.RevokeSessionAction{
-		SessionPeerId: req.GetSessionPeerId(),
+		SessionPeerId: sessionPeerID,
 	}).MarshalVT()
 	if err != nil {
 		return nil, errors.Wrap(err, "marshal revoke session action")
 	}
-	reqPath := accountAPIPath(acc.GetAccountID(), "session", req.GetSessionPeerId())
+	reqPath := accountAPIPath(acc.GetAccountID(), "session", sessionPeerID)
 	if err := r.submitTrackedAction(
 		ctx,
 		req.GetCredential(),
@@ -1293,6 +1300,9 @@ func (r *AccountResource) ChangePassword(
 	if err != nil {
 		return nil, errors.Wrap(err, "derive new entity key")
 	}
+	if newPeerID == oldPeerID {
+		return nil, errors.New("new_password must differ from old_password")
+	}
 
 	// Prepare and submit the new keypair signed by the old credential.
 	accountID := acc.GetAccountID()
@@ -1382,6 +1392,9 @@ func (r *AccountResource) changeLocalPassword(
 	_, newPeerID, err := derivePasswordEntityKey(r.localAccount.GetAccountID(), []byte(newPassword))
 	if err != nil {
 		return nil, errors.Wrap(err, "derive new entity key")
+	}
+	if newPeerID == oldPeerID {
+		return nil, errors.New("new_password must differ from old_password")
 	}
 	if err := r.addLocalEntityKeypair(ctx, &session.EntityKeypair{
 		PeerId:     newPeerID.String(),

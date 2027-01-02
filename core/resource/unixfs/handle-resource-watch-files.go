@@ -71,6 +71,8 @@ type watchFilesDir struct {
 	ref *block.BlockRef
 	// entries are the matched files and the subdirectories, in path order.
 	entries []watchFilesEntry
+	// children indexes subdirectory scans by entry name for O(1) lookup.
+	children map[string]*watchFilesDir
 	// err is the error that stopped reading the directory.
 	err error
 }
@@ -114,6 +116,10 @@ func scanWatchFilesDir(ctx context.Context, handle *unixfs.FSHandle, prev *watch
 			if err != nil {
 				return nil, err
 			}
+			if dir.children == nil {
+				dir.children = make(map[string]*watchFilesDir)
+			}
+			dir.children[name] = child
 			dir.entries = append(dir.entries, watchFilesEntry{name: name, dir: child})
 		case !ent.GetIsSymlink() && matchesExtension(name, extensions):
 			dir.entries = append(dir.entries, watchFilesEntry{name: name})
@@ -151,12 +157,7 @@ func (d *watchFilesDir) child(name string) *watchFilesDir {
 	if d == nil {
 		return nil
 	}
-	for _, ent := range d.entries {
-		if ent.name == name {
-			return ent.dir
-		}
-	}
-	return nil
+	return d.children[name]
 }
 
 // pathKey returns the key that orders the entry among the paths below its

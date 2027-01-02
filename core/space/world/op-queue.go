@@ -84,10 +84,16 @@ func (q *opQueue) execute(ctx context.Context, queued func(*spaceAdmission, *sob
 		var adm *spaceAdmission
 		var stopped error
 		err := q.bcast.Wait(ctx, func(_ func(), _ func() <-chan struct{}) (bool, error) {
+			// Dequeue the oldest waiting admission and clear its slot for GC.
 			if len(q.waiting) == 0 {
 				return false, nil
 			}
-			adm, q.waiting, stopped = q.waiting[0], q.waiting[1:], q.stopped
+			adm, stopped = q.waiting[0], q.stopped
+			q.waiting[0] = nil
+			q.waiting = q.waiting[1:]
+			if len(q.waiting) == 0 {
+				q.waiting = nil
+			}
 			return true, nil
 		})
 		if err != nil {
@@ -173,9 +179,14 @@ func (q *opQueue) executeGroups(ctx context.Context, queued func(*spaceAdmission
 		var group []*spaceAdmission
 		var stopped error
 		err := q.bcast.Wait(ctx, func(_ func(), _ func() <-chan struct{}) (bool, error) {
+			// Dequeue up to maxOperationGroup waiting admissions and clear slots for GC.
 			n := min(len(q.waiting), maxOperationGroup)
 			group, stopped = slices.Clone(q.waiting[:n]), q.stopped
+			clear(q.waiting[:n])
 			q.waiting = q.waiting[n:]
+			if len(q.waiting) == 0 {
+				q.waiting = nil
+			}
 			return n != 0, nil
 		})
 		if err != nil {

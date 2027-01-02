@@ -191,14 +191,34 @@ func writeFileIdempotent(path string, data []byte, mode os.FileMode) error {
 		return os.Chmod(path, mode)
 	}
 
-	// Write atomically via temp file + rename.
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, mode); err != nil {
+	// Create a unique temporary file in the destination directory.
+	f, err := os.CreateTemp(filepath.Dir(path), ".spacewave-service-*.tmp")
+	if err != nil {
+		return errors.Wrapf(err, "create temp manifest in %q", filepath.Dir(path))
+	}
+	tmp := f.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmp)
+		}
+	}()
+
+	// Write the manifest bytes with target permissions and rename into place.
+	if err := f.Chmod(mode); err != nil {
+		_ = f.Close()
+		return errors.Wrapf(err, "chmod temp manifest %q", tmp)
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
 		return errors.Wrapf(err, "write temp manifest %q", tmp)
 	}
+	if err := f.Close(); err != nil {
+		return errors.Wrapf(err, "close temp manifest %q", tmp)
+	}
 	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
 		return errors.Wrapf(err, "rename manifest %q", path)
 	}
+	cleanup = false
 	return nil
 }

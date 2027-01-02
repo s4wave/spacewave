@@ -111,11 +111,14 @@ func compressLocalPairingPayload(data []byte) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// maxLocalPairingDecodedBytes bounds the decompressed local pairing payload.
+const maxLocalPairingDecodedBytes = 256 << 10
+
 // decompressLocalPairingPayload decompresses a DEFLATE payload.
 func decompressLocalPairingPayload(data []byte) ([]byte, error) {
-	// Read the compressed pairing payload and close its DEFLATE reader.
+	// Read the bounded compressed pairing payload and close its DEFLATE reader.
 	r := flate.NewReader(bytes.NewReader(data))
-	decoded, err := io.ReadAll(r)
+	decoded, err := io.ReadAll(io.LimitReader(r, maxLocalPairingDecodedBytes+1))
 	closeErr := r.Close()
 	if err != nil {
 		if closeErr != nil {
@@ -127,6 +130,9 @@ func decompressLocalPairingPayload(data []byte) ([]byte, error) {
 	// Report a reader close failure after successful decompression.
 	if closeErr != nil {
 		return nil, errors.Wrap(closeErr, "close flate reader")
+	}
+	if len(decoded) > maxLocalPairingDecodedBytes {
+		return nil, errors.Errorf("local pairing payload exceeds max size %d", maxLocalPairingDecodedBytes)
 	}
 	return decoded, nil
 }

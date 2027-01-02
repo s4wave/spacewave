@@ -46,9 +46,12 @@ type generation struct {
 	controls []uint32
 	// replays holds the last successful call of each Replay method.
 	replays []replay
-	// children holds the live children in the order they were opened, so
-	// each parent opens again before its children.
-	children []*child
+	// childrenByID indexes live children by proxy ID for O(1) lookup and removal.
+	childrenByID map[uint32]*child
+	// childHead and childTail link live children in open order so each parent
+	// opens again before its children.
+	childHead *child
+	childTail *child
 }
 
 // binding is a generation's root on one upstream.
@@ -100,10 +103,20 @@ func (g *generation) serve() error {
 	}
 
 	// Carry the client's controls and the upstream binding side by side.
-	errs := make(chan error, 2)
-	go func() { errs <- g.serveControls() }()
-	go func() { errs <- g.keepBound() }()
-	return <-errs
+	// Join keepBound when controls end first so no upstream send races return.
+	ctrlErr := make(chan error, 1)
+	boundErr := make(chan error, 1)
+	go func() { ctrlErr <- g.serveControls() }()
+	go func() { boundErr <- g.keepBound() }()
+	select {
+	case err = <-ctrlErr:
+		g.cancel()
+		<-boundErr
+		return err
+	case err = <-boundErr:
+		g.cancel()
+		return err
+	}
 }
 
 // serveControls forwards the client's controls until its stream ends.
@@ -292,7 +305,10 @@ func (g *generation) rebind(ctx context.Context, b *binding) error {
 	// while the generation is unbound, so the list is complete.
 	var children []*child
 	g.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		children = slices.Clone(g.children)
+		children = make([]*child, 0, len(g.childrenByID))
+		for ch := g.childHead; ch != nil; ch = ch.next {
+			children = append(children, ch)
+		}
 	})
 
 	// Open each child again beneath its parent, parents first.
@@ -376,11 +392,15 @@ func (g *generation) forward(b *binding) error {
 			// The upstream acknowledges controls in order.
 			var err error
 			g.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+				// Pop the oldest pending control and release the slice when empty.
 				if g.bound != b || len(g.controls) == 0 {
 					return
 				}
 				id := g.controls[0]
 				g.controls = g.controls[1:]
+				if len(g.controls) == 0 {
+					g.controls = nil
+				}
 				if id != 0 {
 					err = g.ackLocked(id)
 				}

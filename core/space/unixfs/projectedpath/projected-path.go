@@ -48,9 +48,15 @@ func Parse(path string) (*ProjectedPath, error) {
 		decodedSegs[i] = decoded
 	}
 
+	// Reject empty, traversal, or separator-containing shared object IDs.
+	soID := decodedSegs[3]
+	if soID == "" || soID == "." || soID == ".." || strings.Contains(soID, "/") {
+		return nil, errors.New("invalid projected shared object id")
+	}
+
 	return &ProjectedPath{
 		SessionIdx:     uint32(idx),
-		SharedObjectID: decodedSegs[3],
+		SharedObjectID: soID,
 		Path:           strings.Join(decodedSegs, "/"),
 	}, nil
 }

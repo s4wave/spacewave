@@ -41,6 +41,9 @@ func NewBenchmarkRunner(
 	config *s4wave_debugdb.BenchmarkConfig,
 	info *s4wave_debugdb.StorageInfo,
 ) *BenchmarkRunner {
+	if config == nil {
+		config = &s4wave_debugdb.BenchmarkConfig{}
+	}
 	if config.GetDurationSeconds() == 0 {
 		config.DurationSeconds = 10
 	}

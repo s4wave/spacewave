@@ -36,8 +36,12 @@ func (s *ObjectStoreStateAtom) GetStoreID() string {
 	return s.storeID
 }
 
-// Get returns the current state JSON and sequence number.
+// Get returns the current state JSON and a sequence number not newer than the
+// snapshot read, so WatchState never misses a concurrent Set.
 func (s *ObjectStoreStateAtom) Get(ctx context.Context) (string, uint64, error) {
+	// Capture seqno before opening the read transaction so any concurrent Set
+	// that increments seqno after the snapshot starts stays strictly newer.
+	seqno := s.seqno.Load()
 	var state string
 	err := kvtx.RunTransaction(ctx, false,
 		func(ctx context.Context) (kvtx.Tx, error) {
@@ -57,7 +61,7 @@ func (s *ObjectStoreStateAtom) Get(ctx context.Context) (string, uint64, error) 
 			return nil
 		},
 	)
-	return state, s.seqno.Load(), err
+	return state, seqno, err
 }
 
 // Set updates the state JSON and returns the new sequence number.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
@@ -45,11 +46,23 @@ func (r *AccountResource) WatchEntityKeypairs(
 	state := &entityKeypairsWatchState{unlockedPeers: unlockedPeers}
 	state.initializeAccount(acc)
 
-	// Forward account and key-store changes into the combined watch state.
+	// Forward account and key-store changes into the combined watch state and
+	// join both bridges before returning.
 	bridgeCtx, cancelBridges := context.WithCancel(ctx)
-	defer cancelBridges()
-	go state.bridgeAccount(bridgeCtx, acc)
-	go state.bridgeStore(bridgeCtx, store)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		state.bridgeAccount(bridgeCtx, acc)
+	}()
+	go func() {
+		defer wg.Done()
+		state.bridgeStore(bridgeCtx, store)
+	}()
+	defer func() {
+		cancelBridges()
+		wg.Wait()
+	}()
 
 	return state.runWatchLoop(ctx, strm.Send)
 }
@@ -373,11 +386,23 @@ func (r *AccountResource) watchLocalEntityKeypairs(
 		unlockedPeers: unlockedPeers,
 	}
 
-	// Bridge settings and key store changes into the watch loop.
+	// Bridge settings and key store changes into the watch loop and join both
+	// bridges before deferred releases drop stateCtr and the SharedObject.
 	bridgeCtx, cancelBridges := context.WithCancel(ctx)
-	defer cancelBridges()
-	go state.bridgeLocalAccountSettings(bridgeCtx, stateCtr, snapshot)
-	go state.bridgeStore(bridgeCtx, store)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		state.bridgeLocalAccountSettings(bridgeCtx, stateCtr, snapshot)
+	}()
+	go func() {
+		defer wg.Done()
+		state.bridgeStore(bridgeCtx, store)
+	}()
+	defer func() {
+		cancelBridges()
+		wg.Wait()
+	}()
 
 	return state.runWatchLoop(ctx, strm.Send)
 }

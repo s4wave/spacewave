@@ -361,7 +361,11 @@ func (q *rootMoveQueue) landLocked(ctx context.Context, store block.RootOps, thr
 			return err
 		}
 		q.mtx.Lock()
+		clear(q.moves[:len(run)])
 		q.moves = q.moves[len(run):]
+		if len(q.moves) == 0 {
+			q.moves = nil
+		}
 		q.done = run[len(run)-1].seq
 		q.mtx.Unlock()
 		releaseMoves(run)

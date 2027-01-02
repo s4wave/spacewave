@@ -17,9 +17,26 @@ func CheckAccess(
 	resourceType string,
 	verb string,
 ) CheckAccessResult {
+	// Index roles by ID once when checking multiple bindings against multiple roles.
+	var rolesByID map[string]*RbacRole
+	if len(bindings) > 1 && len(roles) > 1 {
+		rolesByID = make(map[string]*RbacRole, len(roles))
+		for _, r := range roles {
+			id := r.GetId()
+			if _, exists := rolesByID[id]; !exists {
+				rolesByID[id] = r
+			}
+		}
+	}
+
 	// Match only the permissions carried by the supplied, prefiltered bindings.
 	for _, b := range bindings {
-		role := findRole(roles, b.GetRoleId())
+		var role *RbacRole
+		if rolesByID != nil {
+			role = rolesByID[b.GetRoleId()]
+		} else {
+			role = findRole(roles, b.GetRoleId())
+		}
 		if role == nil {
 			continue
 		}

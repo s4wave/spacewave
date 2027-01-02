@@ -2,7 +2,6 @@ package resource_proxy
 
 import (
 	"math"
-	"slices"
 
 	"github.com/aperturerobotics/protobuf-go-lite/encoding/protowire"
 	"github.com/s4wave/spacewave/resource"
@@ -34,6 +33,9 @@ type child struct {
 	adopted bool
 	// released is set once the child is gone from the client's view.
 	released bool
+	// prev and next link live children in open order under g.bcast.
+	prev *child
+	next *child
 }
 
 // errReleased ends a call on a child the proxy has released.
@@ -58,11 +60,11 @@ func (g *generation) opened(b *binding, parent *child, call replay, msg []byte) 
 			return
 		}
 
-		// Give it a proxy ID and index it on b.
+		// Give it a proxy ID and index it on b and g in O(1).
 		ch = &child{g: g, parent: parent, call: call}
 		b.place(ch, up)
 		g.p.addChild(ch)
-		g.children = append(g.children, ch)
+		g.appendChildLocked(ch)
 	})
 	if ch == nil {
 		return nil, false
@@ -72,25 +74,53 @@ func (g *generation) opened(b *binding, parent *child, call replay, msg []byte) 
 	return writeChildID(msg, ch.id), true
 }
 
+// appendChildLocked adds ch to the tail of the open-order list and ID index.
+// The caller holds bcast.
+func (g *generation) appendChildLocked(ch *child) {
+	// Index ch by proxy ID and link it onto the tail of the open-order list.
+	if g.childrenByID == nil {
+		g.childrenByID = make(map[uint32]*child)
+	}
+	g.childrenByID[ch.id] = ch
+	ch.prev = g.childTail
+	ch.next = nil
+	if g.childTail != nil {
+		g.childTail.next = ch
+	} else {
+		g.childHead = ch
+	}
+	g.childTail = ch
+}
+
 // childLocked returns the live child with proxy ID id, or nil. The caller
 // holds bcast.
 func (g *generation) childLocked(id uint32) *child {
-	for _, ch := range g.children {
-		if ch.id == id {
-			return ch
-		}
-	}
-	return nil
+	return g.childrenByID[id]
 }
 
 // dropLocked removes ch from the generation without telling the client. The
 // caller holds bcast.
 func (g *generation) dropLocked(ch *child) {
+	// Unlink ch from the binding map, ID index, and open-order list once.
+	if ch.released {
+		return
+	}
 	ch.released = true
 	if ch.on != nil {
 		delete(ch.on.children, ch.up)
 	}
-	g.children = slices.DeleteFunc(g.children, func(c *child) bool { return c == ch })
+	delete(g.childrenByID, ch.id)
+	if ch.prev != nil {
+		ch.prev.next = ch.next
+	} else {
+		g.childHead = ch.next
+	}
+	if ch.next != nil {
+		ch.next.prev = ch.prev
+	} else {
+		g.childTail = ch.prev
+	}
+	ch.prev, ch.next = nil, nil
 	g.p.dropChildren(ch.id)
 }
 
@@ -113,7 +143,8 @@ func (g *generation) sendReleasedLocked(id uint32) error {
 func (g *generation) childIDs() []uint32 {
 	var ids []uint32
 	g.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		for _, ch := range g.children {
+		ids = make([]uint32, 0, len(g.childrenByID))
+		for ch := g.childHead; ch != nil; ch = ch.next {
 			ids = append(ids, ch.id)
 		}
 	})

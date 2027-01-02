@@ -103,6 +103,9 @@ func (s *source) open(ctx context.Context) (s4wave_prom.SRPCPromQueryResourceSer
 		return nil, nil, nil, err
 	}
 	if objType == nil {
+		if ref != nil {
+			ref.Release()
+		}
 		return nil, nil, nil, errors.Errorf("object type %q is not registered", typeID)
 	}
 
@@ -113,15 +116,12 @@ func (s *source) open(ctx context.Context) (s4wave_prom.SRPCPromQueryResourceSer
 		return nil, nil, nil, errors.Wrap(err, "object type factory")
 	}
 	streamCtx, cancel := context.WithCancel(ctx)
-	closeFn := func() {
+	if invoker == nil {
 		cancel()
 		if cleanup != nil {
 			cleanup()
 		}
 		ref.Release()
-	}
-	if invoker == nil {
-		closeFn()
 		return nil, nil, nil, errors.Errorf("object type %q serves no resource", typeID)
 	}
 
@@ -129,7 +129,19 @@ func (s *source) open(ctx context.Context) (s4wave_prom.SRPCPromQueryResourceSer
 	// its targets.
 	cl := s4wave_prom.NewSRPCPromQueryResourceServiceClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(invoker))))
 	broken := &atomic.Bool{}
-	go s.follow(streamCtx, cl, broken)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.follow(streamCtx, cl, broken)
+	}()
+	closeFn := func() {
+		cancel()
+		<-done
+		if cleanup != nil {
+			cleanup()
+		}
+		ref.Release()
+	}
 	return cl, closeFn, broken, nil
 }
 
@@ -154,5 +166,14 @@ func (s *source) follow(ctx context.Context, cl s4wave_prom.SRPCPromQueryResourc
 	}
 	s.c.le.WithError(err).Warn("alarm watch source stream ended")
 	broken.Store(true)
-	time.AfterFunc(retryDelay, s.wake)
+
+	// Wait for the retry delay unless the watch closes first.
+	//gostyle:timer backoff
+	timer := time.NewTimer(retryDelay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+	case <-timer.C:
+		s.wake()
+	}
 }

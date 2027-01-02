@@ -47,12 +47,23 @@ func inflateData(data []byte) ([]byte, error) {
 	return readCompressed(flate.NewReader(bytes.NewReader(data)), nil)
 }
 
+// maxBatchExportRequestBytes bounds the decompressed batch export request payload.
+const maxBatchExportRequestBytes = 1 << 20
+
 func readCompressed(reader io.ReadCloser, err error) ([]byte, error) {
+	// Read up to one byte past the limit so oversized compressed payloads fail fast.
 	if err != nil {
 		return nil, err
 	}
 	defer reader.Close()
-	return io.ReadAll(reader)
+	data, err := io.ReadAll(io.LimitReader(reader, maxBatchExportRequestBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxBatchExportRequestBytes {
+		return nil, errors.Errorf("batch request exceeds max size %d", maxBatchExportRequestBytes)
+	}
+	return data, nil
 }
 
 func normalizeBatchPaths(relPaths []string) ([]string, error) {

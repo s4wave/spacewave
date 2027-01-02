@@ -120,8 +120,9 @@ type resourceServiceInvoker struct {
 	client *Client
 	// target is the RuntimeTarget to re-attach to after a daemon restart.
 	target RuntimeTarget
-	// reconnectMtx serializes reconnect attempts across concurrent streams.
+	// reconnectMtx serializes reconnect attempts and deduplicates Unix watchers.
 	reconnectMtx sync.Mutex
+	reconnecting bool
 }
 
 // InvokeMethod forwards the stream to the active daemon invoker, filling in
@@ -161,9 +162,15 @@ func (r *resourceServiceInvoker) reconnect(stale srpc.Invoker) srpc.Invoker {
 		return r.client.Invoker()
 	}
 
-	// If a Unix daemon is mid-restart, watch via fsnotify in the background.
-	if r.target.Scheme == TargetSchemeUnix {
+	// If a Unix daemon is mid-restart, keep at most one fsnotify watcher running.
+	if r.target.Scheme == TargetSchemeUnix && !r.reconnecting {
+		r.reconnecting = true
 		go func() {
+			defer func() {
+				r.reconnectMtx.Lock()
+				r.reconnecting = false
+				r.reconnectMtx.Unlock()
+			}()
 			_ = r.client.WaitReconnectUnix(r.ctx, r.target)
 		}()
 	}

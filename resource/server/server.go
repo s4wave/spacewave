@@ -298,16 +298,16 @@ func (s *ResourceServer) ResourceAttach(
 	// the mux rx-pump goroutine while this cleanup runs on the RPC goroutine
 	// after attachCtx is canceled, so the mutex is required for the sync edge.
 	var attachedMtx sync.Mutex
-	var attachedIDs []uint32
+	attachedIDs := make(map[uint32]struct{})
 
 	// Remove every still-attached resource when the attach session ends.
 	defer func() {
-		// Snapshot the attached IDs and clear the cleanup list under the mutex.
+		// Snapshot the attached IDs and clear the cleanup set under the mutex.
 		attachedMtx.Lock()
 		ids := attachedIDs
 		attachedIDs = nil
 		attachedMtx.Unlock()
-		for _, id := range ids {
+		for id := range ids {
 			client.removeAttachedResource(id, false)
 		}
 	}()
@@ -381,7 +381,9 @@ func (s *ResourceServer) ResourceAttach(
 				return
 			}
 			attachedMtx.Lock()
-			attachedIDs = append(attachedIDs, resourceID)
+			if attachedIDs != nil {
+				attachedIDs[resourceID] = struct{}{}
+			}
 			attachedMtx.Unlock()
 
 			_ = send(&resource.ResourceAttachResponse{
@@ -396,14 +398,9 @@ func (s *ResourceServer) ResourceAttach(
 		case *resource.ResourceAttachRequest_Detach:
 			resourceID := body.Detach.GetResourceId()
 			client.removeAttachedResource(resourceID, false)
-			// Remove the resource ID from the cleanup list.
+			// Remove the resource ID from the cleanup set in O(1).
 			attachedMtx.Lock()
-			for i, id := range attachedIDs {
-				if id == resourceID {
-					attachedIDs = append(attachedIDs[:i], attachedIDs[i+1:]...)
-					break
-				}
-			}
+			delete(attachedIDs, resourceID)
 			attachedMtx.Unlock()
 			_ = send(&resource.ResourceAttachResponse{
 				Body: &resource.ResourceAttachResponse_DetachAck{
@@ -446,6 +443,7 @@ func (s *ResourceServer) ResourceAttach(
 	if mcErr != nil {
 		return mcErr
 	}
+	defer mc.Close()
 	openStreamMtx.Lock()
 	openStream = srpc.NewOpenStreamWithMuxedConn(mc)
 	openStreamMtx.Unlock()

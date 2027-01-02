@@ -96,13 +96,22 @@ func (c *Controller) Execute(ctx context.Context) error {
 	}
 	defer release()
 
-	// Serve this node's state and watch the other node's.
+	// Serve this node's state and watch the other node's until Execute ends.
 	releaseServer, err := c.serve(ctx)
 	if err != nil {
 		return err
 	}
 	defer releaseServer()
-	go c.watchPeer(ctx)
+	watchCtx, cancelWatch := context.WithCancel(ctx)
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		c.watchPeer(watchCtx)
+	}()
+	defer func() {
+		cancelWatch()
+		<-watchDone
+	}()
 
 	// Reconcile until the context ends.
 	r := newReconciler(c, acc, acc.GetSessionTransport().GetPrivKey())

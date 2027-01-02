@@ -188,6 +188,7 @@ func (c *Controller) Execute(ctx context.Context) error {
 		}
 		releases = nil
 	}
+	defer releaseAll()
 
 	// Admit the plugin roots the device's person allowed.
 	approvalsRel, err := b.AddController(ctx, plugin_approval.NewController(le, c.approvals), nil)
@@ -199,7 +200,6 @@ func (c *Controller) Execute(ctx context.Context) error {
 	// Answer the plugin host's admission asks from those approvals.
 	admitRel, err := b.AddController(ctx, bldr_plugin_admit.NewViaBusController(le, b), nil)
 	if err != nil {
-		releaseAll()
 		return err
 	}
 	releases = append(releases, admitRel)
@@ -216,7 +216,6 @@ func (c *Controller) Execute(ctx context.Context) error {
 	bridgeCtrl := resource_objecttype_registry.NewBridgeController(le, b, c.registries.objectType)
 	bridgeRel, err := b.AddController(ctx, bridgeCtrl, nil)
 	if err != nil {
-		releaseAll()
 		return err
 	}
 	releases = append(releases, bridgeRel)
@@ -225,7 +224,6 @@ func (c *Controller) Execute(ctx context.Context) error {
 	worldOpBridgeCtrl := resource_worldop_registry.NewWorldOpRegistryBridgeController(le, b, c.registries.worldOp)
 	worldOpBridgeRel, err := b.AddController(ctx, worldOpBridgeCtrl, nil)
 	if err != nil {
-		releaseAll()
 		return err
 	}
 	releases = append(releases, worldOpBridgeRel)
@@ -234,11 +232,9 @@ func (c *Controller) Execute(ctx context.Context) error {
 	nodeTypeBridge := resource_flowgraph_registry.NewBridgeController(b, c.registries.nodeType)
 	nodeTypeBridgeRel, err := b.AddController(ctx, nodeTypeBridge, nil)
 	if err != nil {
-		releaseAll()
 		return err
 	}
 	releases = append(releases, nodeTypeBridgeRel)
-	defer releaseAll()
 
 	// Finish the account deletes a stop left part way, beside the background
 	// plugins, whose opens of those accounts are refused until the delete is

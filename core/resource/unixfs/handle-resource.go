@@ -479,9 +479,14 @@ func (r *FSHandleResource) LookupPath(ctx context.Context, req *s4wave_unixfs.Ha
 
 // ReadAt reads bytes at the given offset.
 func (r *FSHandleResource) ReadAt(ctx context.Context, req *s4wave_unixfs.HandleReadAtRequest) (*s4wave_unixfs.HandleReadAtResponse, error) {
-	// Borrow the file handle for the requested bounded read range.
+	// Require a nonnegative file offset before computing bounded read length.
 	offset := req.GetOffset()
 	length := req.GetLength()
+	if offset < 0 {
+		return nil, errors.Errorf("negative read offset: %d", offset)
+	}
+
+	// Borrow the file handle for the requested bounded read range.
 	handle, releaseHandle, err := r.borrowHandle(ctx)
 	if err != nil {
 		return nil, err
@@ -1050,6 +1055,9 @@ func (r *FSHandleResource) UploadFile(strm s4wave_unixfs.SRPCFSHandleResourceSer
 		if data := msg.GetData(); len(data) > 0 {
 			if err := validateUploadDataFrame(data); err != nil {
 				return nil, abort(err)
+			}
+			if int64(len(data)) > totalSize-bytesWritten {
+				return nil, abort(errors.New("upload data exceeds total_size"))
 			}
 			recordUploadMetric(ctx, UploadMetric{Stage: "receive-data", Bytes: len(data)})
 			if _, err := pw.Write(data); err != nil {

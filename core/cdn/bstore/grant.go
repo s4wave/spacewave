@@ -98,6 +98,9 @@ func (k *GrantKeeper) Current(ctx context.Context) (*cdn.CdnSpaceGrant, error) {
 				return nil, context.Cause(ctx)
 			}
 			if load.err != nil {
+				if (errors.Is(load.err, context.Canceled) || errors.Is(load.err, context.DeadlineExceeded)) && ctx.Err() == nil {
+					continue
+				}
 				return nil, load.err
 			}
 			continue
@@ -155,6 +158,23 @@ func (k *GrantKeeper) refused(g *cdn.CdnSpaceGrant) {
 	}
 }
 
+// refusedRequest marks the current grant as refused when it matches req.
+func (k *GrantKeeper) refusedRequest(req *http.Request, spaceID, packID string) {
+	// Drop the active grant only when req sent its URL and authorization token.
+	k.mtx.Lock()
+	defer k.mtx.Unlock()
+	if k.grant == nil || req == nil {
+		return
+	}
+	if req.Header.Get("Authorization") != k.grant.GetAuthorization() {
+		return
+	}
+	if req.URL != nil && req.URL.String() != packURL(k.grant.GetPackBaseUrl(), spaceID, packID) {
+		return
+	}
+	k.grant = nil
+}
+
 // Opener returns an opener whose pack reads go to the current grant's pack
 // base with its authorization. A read the bucket refuses with 401 or 403
 // drops that grant, so the next read asks for a fresh one.
@@ -173,8 +193,6 @@ func (k *GrantKeeper) Opener(httpCli *http.Client) packfile_store.Opener {
 		}
 
 		// Point each range request at the current grant.
-		var mtx sync.Mutex
-		var sent *cdn.CdnSpaceGrant
 		sign := func(req *http.Request) error {
 			// Send the request to the current grant's pack URL with its token.
 			g, err := k.Current(req.Context())
@@ -189,24 +207,15 @@ func (k *GrantKeeper) Opener(httpCli *http.Client) packfile_store.Opener {
 			if auth := g.GetAuthorization(); auth != "" {
 				req.Header.Set("Authorization", auth)
 			}
-
-			// Remember the grant sent, which a refusal drops.
-			mtx.Lock()
-			sent = g
-			mtx.Unlock()
 			return nil
 		}
 
-		// Drop a grant the bucket refuses.
+		// Drop the grant only if this refused request sent the active grant.
 		observe := func(resp *http.Response) {
-			// Drop the grant this request sent if the bucket refused it.
 			if resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != http.StatusForbidden {
 				return
 			}
-			mtx.Lock()
-			g := sent
-			mtx.Unlock()
-			k.refused(g)
+			k.refusedRequest(resp.Request, spaceID, packID)
 		}
 		return packfile_store.NewHTTPRangeReader(httpCli, packID, packURL("grant:", spaceID, packID), size, readAheadSize, sign, observe), nil
 	}

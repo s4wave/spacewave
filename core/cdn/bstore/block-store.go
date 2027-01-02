@@ -93,9 +93,11 @@ func NewCdnBlockStore(opts Options) (*CdnBlockStore, error) {
 	decodedBlocks := block.NewDecodedBlockCache()
 
 	// Assemble the CDN block store.
+	rootURL := RootPointerBaseURL(opts.CdnBaseURL, opts.RootPointerBaseURL)
+	trust := NewPointerTrust(opts.SpaceID, opts.CheckpointSigners)
 	return &CdnBlockStore{
 		opts:          opts,
-		root:          NewRootPointerFetcher(cli, RootPointerBaseURL(opts.CdnBaseURL, opts.RootPointerBaseURL), opts.SpaceID, NewPointerTrust(opts.SpaceID, opts.CheckpointSigners)),
+		root:          NewRootPointerFetcher(cli, rootURL, opts.SpaceID, trust),
 		opener:        opener,
 		memCache:      memCache,
 		pfs:           pfs,
@@ -121,7 +123,11 @@ func (s *CdnBlockStore) GetSupportedFeatures() block.StoreFeature {
 
 // GetDecodedBlockCache returns the lifecycle-owned decoded-block cache.
 func (s *CdnBlockStore) GetDecodedBlockCache() *block.DecodedBlockCache {
-	return s.decodedBlocks
+	var cache *block.DecodedBlockCache
+	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		cache = s.decodedBlocks
+	})
+	return cache
 }
 
 // BeginReadOperation returns the CDN block store as the scoped read handle.

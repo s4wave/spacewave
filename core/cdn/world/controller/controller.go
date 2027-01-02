@@ -3,6 +3,7 @@ package cdn_world_controller
 import (
 	"context"
 	"net/http"
+	"sync"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
@@ -48,6 +49,8 @@ type Controller struct {
 	b bus.Bus
 	// conf is the immutable mount configuration.
 	conf *Config
+	// engineMtx guards engine against concurrent mount and Close.
+	engineMtx sync.Mutex
 	// engine owns the active CDN cursor and refresh routine.
 	engine *cdn_sharedobject.WorldEngine
 	// ctr publishes the outcome of the latest mount attempt.
@@ -243,7 +246,13 @@ func (c *Controller) mount(ctx context.Context) error {
 	c.refreshed.SetValue(nil)
 	c.refresh.SetRoutine(so.RefreshSnapshot)
 	c.refresh.SetContext(ctx, false)
-	defer c.refresh.ClearContext()
+	defer func() {
+		exited, _ := c.refresh.SetRoutine(nil)
+		c.refresh.ClearContext()
+		if exited != nil {
+			<-exited
+		}
+	}()
 	var refreshed *refreshResult
 	for failures := 1; ; failures++ {
 		var err error
@@ -264,13 +273,18 @@ func (c *Controller) mount(ctx context.Context) error {
 		previous := store.Pointer()
 		engine, err := cdn_sharedobject.NewWorldEngine(ctx, c.le, c.b, so)
 		if err == nil {
+			c.engineMtx.Lock()
 			c.engine = engine
+			c.engineMtx.Unlock()
 			c.ctr.SetValue(&mountState{engine: engine.Engine})
 			c.le.Info("CDN world engine ready")
 			<-ctx.Done()
+			exited, _ := c.refresh.SetRoutine(nil)
 			c.refresh.ClearContext()
-			engine.Release()
-			c.engine = nil
+			if exited != nil {
+				<-exited
+			}
+			c.releaseEngine()
 			c.ctr.SetValue(nil)
 			return nil
 		}
@@ -332,12 +346,21 @@ func (c *Controller) GetWorldEngine(ctx context.Context) (world.Engine, error) {
 	return state.engine, nil
 }
 
+// releaseEngine releases and clears the active WorldEngine once.
+func (c *Controller) releaseEngine() {
+	// Detach the engine under engineMtx before releasing it outside the lock.
+	c.engineMtx.Lock()
+	eng := c.engine
+	c.engine = nil
+	c.engineMtx.Unlock()
+	if eng != nil {
+		eng.Release()
+	}
+}
+
 // Close releases any resources used by the controller.
 func (c *Controller) Close() error {
-	if c.engine != nil {
-		c.engine.Release()
-		c.engine = nil
-	}
+	c.releaseEngine()
 	return nil
 }
 

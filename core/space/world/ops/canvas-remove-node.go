@@ -71,16 +71,14 @@ func (o *CanvasRemoveNodeOp) ApplyWorldOp(
 			delete(state.Nodes, id)
 		}
 
-		// Remove edges referencing deleted nodes.
-		for i, edge := range slices.Backward(state.Edges) {
+		// Remove edges referencing deleted nodes in one linear pass.
+		state.Edges = slices.DeleteFunc(state.Edges, func(edge *s4wave_canvas.CanvasEdge) bool {
 			if _, removed := removedSet[edge.GetSourceNodeId()]; removed {
-				state.Edges = append(state.Edges[:i], state.Edges[i+1:]...)
-				continue
+				return true
 			}
-			if _, removed := removedSet[edge.GetTargetNodeId()]; removed {
-				state.Edges = append(state.Edges[:i], state.Edges[i+1:]...)
-			}
-		}
+			_, removed := removedSet[edge.GetTargetNodeId()]
+			return removed
+		})
 
 		return s4wave_canvas.WriteCanvasState(ctx, bcs, previous, state)
 	})

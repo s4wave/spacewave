@@ -120,7 +120,11 @@ func extractGitRepoToDisk(repo *git.Repository, destDir string, bare bool) error
 	if err != nil {
 		return errors.Wrap(err, "restore git references")
 	}
-	if headRef, err := repo.Storer.Reference(plumbing.HEAD); err == nil {
+	headRef, err := repo.Storer.Reference(plumbing.HEAD)
+	if err != nil && !errors.Is(err, plumbing.ErrReferenceNotFound) {
+		return errors.Wrap(err, "read git HEAD")
+	}
+	if err == nil {
 		if err := local.Storer.SetReference(headRef); err != nil {
 			return errors.Wrap(err, "restore git HEAD")
 		}

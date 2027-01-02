@@ -134,14 +134,26 @@ func verifyAllowedPeer(cs tls.ConnectionState, allowed map[peer.ID]struct{}) err
 // acceptLoop accepts QUIC sessions concurrently so one peer stalling before
 // opening its initial stream never blocks Accept for other peers.
 func (l *Listener) acceptLoop(ctx context.Context) {
-	// Accept sessions until ctx ends, handing stream setup to short-lived goroutines.
-	defer close(l.accepted)
+	// Wait for every per-connection goroutine before closing l.accepted so no
+	// sender panics on a closed channel, then close any unconsumed connections.
+	var wg sync.WaitGroup
+	defer func() {
+		wg.Wait()
+		close(l.accepted)
+		for conn := range l.accepted {
+			_ = conn.Close()
+		}
+	}()
 	for {
 		qconn, err := l.listener.Accept(ctx)
 		if err != nil {
 			return
 		}
+		wg.Add(1)
 		go func(c *quic.Conn) {
+			// Release the WaitGroup slot when this stream handshake finishes.
+			defer wg.Done()
+
 			// Bound initial stream arrival so a stalled peer cannot hold resources.
 			streamCtx, cancel := context.WithTimeout(ctx, streamOpenTimeout)
 			defer cancel()

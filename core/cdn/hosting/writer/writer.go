@@ -533,14 +533,26 @@ func (w *Writer) commit(ctx context.Context, c *Commit) error {
 		}
 	}
 
-	// Index the added packs, or every pack when some were replaced.
+	// Index the committed pack entries from root so Sequence and CreatedAt stay current.
 	w.mtx.Lock()
 	sp.root = root
 	if len(c.Replaces) != 0 || len(c.Retires) != 0 {
 		sp.listed, sp.superseded = indexPacks(root)
-	} else {
+	} else if len(c.Packs) != 0 {
+		added := make(map[string]struct{}, len(c.Packs))
 		for _, pack := range c.Packs {
-			sp.listed[pack.GetId()] = pack
+			added[pack.GetId()] = struct{}{}
+		}
+		for _, pack := range slices.Backward(root.GetPacks()) {
+			id := pack.GetId()
+			if _, ok := added[id]; !ok {
+				continue
+			}
+			sp.listed[id] = pack
+			delete(added, id)
+			if len(added) == 0 {
+				break
+			}
 		}
 	}
 	w.mtx.Unlock()

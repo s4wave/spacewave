@@ -178,24 +178,30 @@ func (b *Bundler) ensureVite(ctx context.Context) (bldr_vite.SRPCViteBundlerClie
 
 // startViteLocked starts the Vite bun subprocess.
 // Caller must hold b.mtx.
-func (b *Bundler) startViteLocked(_ context.Context) (bldr_vite.SRPCViteBundlerClient, error) {
+func (b *Bundler) startViteLocked(ctx context.Context) (bldr_vite.SRPCViteBundlerClient, error) {
 	// Start the Vite routine and prepare its readiness result.
 	b.le.Debug("starting vite bundler subprocess")
 	ready := make(chan viteStartResult, 1)
-	b.vite.SetRoutine(func(ctx context.Context) error {
-		return b.runVite(ctx, ready)
+	b.vite.SetRoutine(func(rctx context.Context) error {
+		return b.runVite(rctx, ready)
 	})
 
 	// The Vite subprocess is owned by the Bundler and outlives any one Bundle call.
 	b.vite.SetContext(context.Background(), true)
 
-	// Retain the Vite client after successful subprocess startup.
-	result := <-ready
-	if result.err != nil {
-		return nil, result.err
+	// Wait for subprocess readiness or caller cancellation so startup never hangs.
+	select {
+	case result := <-ready:
+		if result.err != nil {
+			return nil, result.err
+		}
+		b.client = result.client
+		return result.client, nil
+	case <-ctx.Done():
+		_, _ = b.vite.SetRoutine(nil)
+		b.vite.ClearContext()
+		return nil, ctx.Err()
 	}
-	b.client = result.client
-	return result.client, nil
 }
 
 func (b *Bundler) runVite(viteCtx context.Context, ready chan<- viteStartResult) error {
