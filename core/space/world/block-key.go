@@ -508,7 +508,11 @@ func (e *Engine) checkStageKey(ctx context.Context) error {
 // waitServingWorld returns nil when the serving engine serves the installed
 // World. Otherwise a new engine replaces it: waitServingWorld waits until the
 // old one stopped serving, then returns world.ErrEngineRetired, so the caller
-// runs again on the new one.
+// runs again on the new one. Writes and reads open through it: an engine left
+// behind reads no head accepted since, such as one under a new block key. By the
+// time it returns, every AcquireEngine hold on the old engine ended, so a lookup
+// no longer finds it. A caller with such a hold of its own must not call it.
+// Cost: one bcast lock when the engine serves the World, and no block read.
 func (a *Adapter) waitServingWorld(ctx context.Context) error {
 	// Return at once when the engine serves the installed World.
 	var waited bool

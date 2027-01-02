@@ -8,6 +8,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	block_store_filesegment "github.com/s4wave/spacewave/db/block/store/filesegment"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
+	"github.com/s4wave/spacewave/db/bucket"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	"github.com/s4wave/spacewave/db/world"
 	world_block "github.com/s4wave/spacewave/db/world/block"
@@ -68,12 +69,29 @@ func (e *Engine) NewTransaction(ctx context.Context, write bool) (world.Tx, erro
 		}
 	}
 
+	// Open no read on a World another one replaced: it would miss writes the
+	// Space already accepted. A write checks this when it takes its turn.
+	if !write {
+		if err := e.a.waitServingWorld(ctx); err != nil {
+			return nil, err
+		}
+	}
+
 	// Open it, and apply its authenticated operations as this participant.
 	tx, err := e.Engine.NewTransaction(ctx, write)
 	if err != nil || !write {
 		return tx, err
 	}
 	return &spaceWriteTx{Tx: tx, so: e.a.so}, nil
+}
+
+// AccessWorldState builds a lookup cursor at the newest World, or at ref. Like a
+// read transaction, it opens nothing on a World another one replaced.
+func (e *Engine) AccessWorldState(ctx context.Context, ref *bucket.ObjectRef, cb func(*bucket_lookup.Cursor) error) error {
+	if err := e.a.waitServingWorld(ctx); err != nil {
+		return err
+	}
+	return e.Engine.AccessWorldState(ctx, ref, cb)
 }
 
 // NewRehearsalTransaction opens a write fork of the newest World that never

@@ -240,3 +240,15 @@ func (a *Adapter) WaitReplayStart(ctx context.Context) (adopted, ran int, err er
 	})
 	return a.replay.adopted, a.replay.ran, err
 }
+
+// ReplaceWorldUnserved counts a World replacement as installHead does, without
+// waking the serving loop, so engine stays published behind the installed World
+// until the returned function wakes it.
+func (a *Adapter) ReplaceWorldUnserved() func() {
+	a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		a.worldGen++
+	})
+	return func() {
+		a.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) { broadcast() })
+	}
+}

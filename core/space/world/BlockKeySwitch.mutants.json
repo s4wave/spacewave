@@ -119,5 +119,16 @@
     ],
     "expect": "FreshAdoption",
     "config": "BlockKeySwitch-Pipeline.cfg"
+  },
+  {
+    "name": "a read opens on an engine the head left behind",
+    "replace": [
+      [
+        "  /\\ turn.engine = turn.head\n  /\\ turn' = [turn EXCEPT !.read",
+        "  /\\ turn' = [turn EXCEPT !.read"
+      ]
+    ],
+    "expect": "ReadsAcknowledged",
+    "config": "BlockKeySwitch-Pipeline.cfg"
   }
 ]

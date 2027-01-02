@@ -447,3 +447,56 @@ func TestWritersRacingRemoval(t *testing.T) {
 		}
 	}
 }
+
+// TestReadWaitsForReplacedEngine opens a read while the published engine is
+// behind a World that replaced its own. The engine cannot read the heads
+// accepted since, so it refuses both kinds of read as retired, and the read a
+// client reruns sees the write accepted before it.
+func TestReadWaitsForReplacedEngine(t *testing.T) {
+	// Write an object, then hold the serving loop behind a replacement.
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	f := newAdapterFixture(t)
+	_, engRef := f.start(t)
+	defer engRef.Release()
+	eng := world.NewBusEngine(ctx, f.tb.Bus, f.engineID)
+	putBlob(ctx, t, eng, "doc")
+	adapter := adapterOf(ctx, t, eng)
+	behind, release, err := adapter.AcquireEngine(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	wake := adapter.ReplaceWorldUnserved()
+
+	// Read it each way, first while it is published and then once withdrawn.
+	reads := map[string]func(context.Context) error{
+		"transaction": func(ctx context.Context) error {
+			tx, err := behind.NewTransaction(ctx, false)
+			if err == nil {
+				tx.Discard()
+			}
+			return err
+		},
+		"cursor": func(ctx context.Context) error {
+			return behind.AccessWorldState(ctx, nil, func(*bucket_lookup.Cursor) error { return nil })
+		},
+	}
+	for name, read := range reads {
+		waitCtx, stop := context.WithTimeout(ctx, 100*time.Millisecond)
+		err := read(waitCtx)
+		stop()
+		if err == nil {
+			t.Fatalf("the replaced engine opened a %s", name)
+		}
+	}
+	wake()
+	for name, read := range reads {
+		if err := read(ctx); !errors.Is(err, world.ErrEngineRetired) {
+			t.Fatalf("%s on the replaced engine = %v, want %v", name, err, world.ErrEngineRetired)
+		}
+	}
+
+	// The client's read runs on the successor.
+	requireBlobs(ctx, t, eng, "doc")
+}
