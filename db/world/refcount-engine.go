@@ -92,6 +92,35 @@ func (e *RefCountEngine) NewTransaction(ctx context.Context, write bool) (Tx, er
 	}
 }
 
+// NewRehearsalTransaction opens a rehearsal on the resolved engine, which it
+// retains until the rehearsal ends. It returns ErrRehearsalUnsupported when
+// that engine cannot rehearse.
+func (e *RefCountEngine) NewRehearsalTransaction(ctx context.Context) (Tx, error) {
+	for tries := 0; ; tries++ {
+		// Retain the resolved engine for the rehearsal's lifetime.
+		engine, ref, err := e.rc.Wait(ctx)
+		if err != nil {
+			return nil, err
+		}
+		re, ok := (*engine).(RehearsalEngine)
+		if !ok {
+			ref.Release()
+			return nil, ErrRehearsalUnsupported
+		}
+
+		// Transfer the engine reference to the rehearsal, or open it on the
+		// successor of a retired engine.
+		tx, err := re.NewRehearsalTransaction(ctx)
+		if err == nil {
+			return NewRefCountTx(tx, ref), nil
+		}
+		ref.Release()
+		if !e.retired(err, tries) {
+			return nil, err
+		}
+	}
+}
+
 // access runs cb on the resolved engine, and again on its successor when the
 // engine retired, so a call made across a remount reaches the engine that
 // serves the World.
@@ -400,5 +429,6 @@ func (e *RefCountEngine) WatchIndexedChanges(
 var (
 	_ Engine               = (*RefCountEngine)(nil)
 	_ IndexedChangeWatcher = (*RefCountEngine)(nil)
+	_ RehearsalEngine      = (*RefCountEngine)(nil)
 	_ SettleWaiter         = (*RefCountEngine)(nil)
 )

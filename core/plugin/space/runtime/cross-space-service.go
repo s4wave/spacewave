@@ -414,7 +414,10 @@ func (e *crossSpaceBridgePluginEndpoint) OpenWorldView(
 	}
 
 	// Wrap the target Engine in the read-only type-scoped membrane and mount it.
-	scopedEngine := resource_world.NewReadScopedEngine(leaseCtx, targetEngine, grant.GetWorldRead())
+	// The target Space may replace its Engine during the lease, so the view
+	// finds the serving one through the bus each time the last one retires.
+	viewEngine := world.NewBusEngine(leaseCtx, e.svc.parent, targetEngineID)
+	scopedEngine := resource_world.NewReadScopedEngine(leaseCtx, viewEngine, grant.GetWorldRead())
 	engRes := resource_world.NewMount(
 		e.svc.le,
 		e.svc.parent,
@@ -427,7 +430,9 @@ func (e *crossSpaceBridgePluginEndpoint) OpenWorldView(
 	var releaseOnce sync.Once
 	releaseRes := func() {
 		releaseOnce.Do(func() {
+			// Close the view, drop both its lookups and end the lease.
 			engRes.Close()
+			viewEngine.ClearContext()
 			engineRef.Release()
 			cancelLease(nil)
 			e.svc.table.closeLease(leaseID)

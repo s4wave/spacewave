@@ -78,15 +78,18 @@ func (s *worldService) HandleDirective(_ context.Context, di directive.Instance)
 }
 
 // resolve serves the World to the plugin pluginID until the lookup ends. Each
-// lookup holds the engine and a Resource server whose root is the engine's
-// Resource.
+// lookup holds a Resource server whose root is the engine's Resource. A removed
+// member or a restored checkpoint replaces the Space's engine while the lookup
+// lives, so the Resource finds the serving engine through the bus each time the
+// last one retires.
 func (s *worldService) resolve(ctx context.Context, handler directive.ResolverHandler, pluginID string) error {
-	// Hold the Space's World engine, which the bridge resolves on the parent.
-	engine, _, engineRef, err := world.ExLookupWorldEngine(ctx, s.b, false, s.engineID, nil)
-	if err != nil {
+	// Follow the Space's World engine, which the bridge resolves on the
+	// parent, and wait until one serves.
+	engine := world.NewBusEngine(ctx, s.b, s.engineID)
+	defer engine.ClearContext()
+	if _, err := engine.GetSeqno(ctx); err != nil {
 		return err
 	}
-	defer engineRef.Release()
 
 	// Serve the engine as the root Resource, writing as the Space's mount
 	// within what the plugin may write.

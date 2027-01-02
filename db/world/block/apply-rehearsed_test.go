@@ -61,12 +61,9 @@ func TestApplyRehearsedRejectsWithoutSlot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A guarded engine still rehearses, with the guard on the rehearsal's
-	// writes: a refused operation returns while another write holds the slot.
-	guarded := world.GuardEngine(eng, refuseAllGuard{})
-	if _, ok := guarded.(world.RehearsalEngine); !ok {
-		t.Fatalf("guarded engine %T does not rehearse", guarded)
-	}
+	// A guarded engine still rehearses, also behind a reference to it, with
+	// the guard on the rehearsal's writes: a refused operation returns while
+	// another write holds the slot.
 	holder, err = eng.NewTransaction(ctx, true)
 	if err != nil {
 		t.Fatal(err)
@@ -74,9 +71,17 @@ func TestApplyRehearsedRejectsWithoutSlot(t *testing.T) {
 	defer holder.Discard()
 	gctx, gcancel := context.WithTimeout(ctx, 5*time.Second)
 	defer gcancel()
-	_, _, err = world.ApplyRehearsed(gctx, world.NewEngineWorldState(guarded, true), world_mock.NewMockWorldOp("rehearsed/present", "guarded"), "")
-	if !errors.Is(err, errGuardRefused) || gctx.Err() != nil {
-		t.Fatalf("guarded operation returned %v, want the guard's refusal without the slot", err)
+	var direct world.Engine = eng
+	referenced := world.NewRefCountEngine(ctx, true, func(context.Context, func()) (*world.Engine, func(), error) {
+		return &direct, func() {}, nil
+	})
+	defer referenced.ClearContext()
+	for _, target := range []world.Engine{direct, referenced} {
+		guarded := world.GuardEngine(target, refuseAllGuard{})
+		_, _, err = world.ApplyRehearsed(gctx, world.NewEngineWorldState(guarded, true), world_mock.NewMockWorldOp("rehearsed/present", "guarded"), "")
+		if !errors.Is(err, errGuardRefused) || gctx.Err() != nil {
+			t.Fatalf("operation on guarded %T returned %v, want the guard's refusal without the slot", target, err)
+		}
 	}
 }
 

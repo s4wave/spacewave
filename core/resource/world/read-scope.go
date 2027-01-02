@@ -218,10 +218,19 @@ type scopedReadEngine struct {
 
 // OperationAuthor forwards the target engine's author metadata after checking the lease.
 func (e *scopedReadEngine) OperationAuthor(ctx context.Context) (peer.ID, string, error) {
+	// Refuse an ended lease.
 	if err := checkLeaseCtx(ctx, e.leaseCtx); err != nil {
 		return "", "", err
 	}
-	return e.engine.OperationAuthor(ctx)
+
+	// Wait for the target engine no longer than the lease.
+	waitCtx, stop := withLeaseCtx(ctx, e.leaseCtx)
+	defer stop()
+	device, person, err := e.engine.OperationAuthor(waitCtx)
+	if err != nil && e.leaseCtx != nil && e.leaseCtx.Err() != nil {
+		return "", "", leaseCauseErr(e.leaseCtx)
+	}
+	return device, person, err
 }
 
 // NewTransaction refuses write transactions and returns a read-scoped read transaction.
@@ -234,9 +243,16 @@ func (e *scopedReadEngine) NewTransaction(ctx context.Context, write bool) (worl
 		return nil, unbridgedScopeErr("cross-space world view is read-only")
 	}
 
-	// Open a read-only transaction on the target engine and wrap it.
-	tx, err := e.engine.NewTransaction(ctx, false)
+	// Open a read-only transaction on the target engine and wrap it. The open
+	// waits for the engine no longer than the lease, and the transaction keeps
+	// the lease context until Discard.
+	txCtx, stop := withLeaseCtx(ctx, e.leaseCtx)
+	tx, err := e.engine.NewTransaction(txCtx, false)
 	if err != nil {
+		stop()
+		if e.leaseCtx != nil && e.leaseCtx.Err() != nil {
+			return nil, leaseCauseErr(e.leaseCtx)
+		}
 		return nil, err
 	}
 	return &scopedReadTx{
@@ -245,7 +261,8 @@ func (e *scopedReadEngine) NewTransaction(ctx context.Context, write bool) (worl
 			base:     tx,
 			scope:    e.scope,
 		},
-		tx: tx,
+		tx:   tx,
+		stop: stop,
 	}, nil
 }
 
@@ -295,10 +312,19 @@ func (e *scopedReadEngine) StageWorldState(ctx context.Context) (world.WorldStag
 
 // GetSeqno returns the target engine's current sequence number.
 func (e *scopedReadEngine) GetSeqno(ctx context.Context) (uint64, error) {
+	// Refuse an ended lease.
 	if err := checkLeaseCtx(ctx, e.leaseCtx); err != nil {
 		return 0, err
 	}
-	return e.engine.GetSeqno(ctx)
+
+	// Wait for the target engine no longer than the lease.
+	waitCtx, stop := withLeaseCtx(ctx, e.leaseCtx)
+	defer stop()
+	seqno, err := e.engine.GetSeqno(waitCtx)
+	if err != nil && e.leaseCtx != nil && e.leaseCtx.Err() != nil {
+		return 0, leaseCauseErr(e.leaseCtx)
+	}
+	return seqno, err
 }
 
 // WaitSeqno waits for the target engine's sequence number while bound to leaseCtx.
@@ -772,6 +798,8 @@ type scopedReadTx struct {
 	scopedReadWorldState
 	// tx is the underlying read-only target transaction.
 	tx world.Tx
+	// stop releases the lease context tx was opened with.
+	stop func()
 }
 
 // Commit refuses commits on a read-only cross-Space transaction.
@@ -785,6 +813,7 @@ func (t *scopedReadTx) Commit(ctx context.Context) error {
 // Discard releases the underlying target read transaction.
 func (t *scopedReadTx) Discard() {
 	t.tx.Discard()
+	t.stop()
 }
 
 // scopedReadWorldState implements world.WorldState enforcing WorldReadScope
