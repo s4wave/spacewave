@@ -149,15 +149,16 @@ func (s *Server) LookupEntity(
 
 	// Preserve an entity lookup failure in the protocol response.
 	var lookupErr string
-	if err := lookupRes.GetError(); err != nil {
-		lookupErr = err.Error()
-	}
-
-	// Include the entity record only when the lookup found one.
 	var ent *identity.Entity
-	notFound := lookupRes.IsNotFound()
-	if lookupRes != nil && !notFound {
-		ent = lookupRes.GetEntity()
+	notFound := lookupRes == nil
+	if lookupRes != nil {
+		if err := lookupRes.GetError(); err != nil {
+			lookupErr = err.Error()
+		}
+		notFound = lookupRes.IsNotFound()
+		if !notFound {
+			ent = lookupRes.GetEntity()
+		}
 	}
 
 	// Return the entity lookup result with its original identifier.

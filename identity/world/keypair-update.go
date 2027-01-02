@@ -175,22 +175,16 @@ func (o *KeypairUpdateOp) ApplyWorldOp(
 	kpRef := o.GetKeypairRef()
 
 	resolve := func(ctx context.Context) (string, func() error, error) {
-		// Resolve the referenced keypair and its validation for the update.
+		// FollowKeypair already decoded and validated the keypair.
 		kp, err := FollowKeypair(ctx, worldHandle.AccessWorldState, kpRef)
 		if err != nil {
 			return "", nil, err
-		}
-		validate := func() error {
-			if kp.GetPeerId() == "" {
-				return world.NewOpRefusedError(errors.New("keypair cannot be empty"))
-			}
-			return world.NewOpRefusedError(kp.Validate())
 		}
 		pid, err := kp.ParsePeerID()
 		if err != nil {
 			return "", nil, world.NewOpRefusedError(err)
 		}
-		return NewKeypairKey(pid.String()), validate, nil
+		return NewKeypairKey(pid.String()), func() error { return nil }, nil
 	}
 
 	if _, err := applyRefUpdate(ctx, worldHandle, kpRef, KeypairTypeID, resolve); err != nil {

@@ -76,17 +76,22 @@ func UnmarshalEntity(ctx context.Context, bcs *block.Cursor) (*Entity, error) {
 	return block.UnmarshalBlock[Entity](ctx, bcs)
 }
 
-// Validate validates the entity object and all keypair signatures.
-// Auth method params and/or IDs are not validated.
-func (e *Entity) Validate() error {
-	// Validate the entity domain, identifier, and UUID.
+// ValidateIDs validates the entity domain, identifier, and UUID without verifying keypairs.
+func (e *Entity) ValidateIDs() error {
 	if err := ValidateDomainID(e.GetDomainId()); err != nil {
 		return err
 	}
 	if err := ValidateEntityID(e.GetEntityId()); err != nil {
 		return err
 	}
-	if err := ValidateUUID(e.GetEntityUuid()); err != nil {
+	return ValidateUUID(e.GetEntityUuid())
+}
+
+// Validate validates the entity object and all keypair signatures.
+// Auth method params and/or IDs are not validated.
+func (e *Entity) Validate() error {
+	// Validate the entity domain, identifier, and UUID.
+	if err := e.ValidateIDs(); err != nil {
 		return err
 	}
 

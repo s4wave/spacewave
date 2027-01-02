@@ -224,7 +224,7 @@ func TestKeysWithUsernamePasswordLegacy(t *testing.T) {
 	blake3legacy.DeriveKey(passphraseContext, password, passKey[:])
 	var salt [saltLen]byte
 	blake3.DeriveKey(saltContext, []byte("grace"), salt[:])
-	legacy, err := deriveKeyFromPassKey(context.Background(), &Parameters{Salt: salt[:], ScryptN: testScryptN}, passKey)
+	legacy, err := deriveKeyFromPassKey(context.Background(), &Parameters{Salt: salt[:], ScryptN: testScryptN}, &passKey)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -24,10 +24,14 @@ func (p *PemParameters) Validate() error {
 		return errors.New("pub key pem must be set")
 	}
 
-	// Parse and validate the public key.
-	pub, err := keypem.ParsePubKeyPem(p.PubKeyPem)
+	// Parse the PEM block and refuse private keys in public parameters.
+	priv, pub, err := keypem.ParseKeyPem(p.PubKeyPem)
 	if err != nil {
 		return errors.Wrap(err, "parse pub key pem")
+	}
+	if priv != nil {
+		scrubPrivKey(priv)
+		return errors.New("pub key pem must not contain a private key")
 	}
 	if pub == nil {
 		return errors.New("no public key found in pem data")

@@ -35,17 +35,22 @@ func LookupOrDeriveEntityKeypair(
 		if err != nil {
 			return nil, errors.Wrapf(err, "lookup peer %s", selKp.GetPeerId())
 		}
-		defer valsRef.Release()
+		var lookupErr error
 		for _, v := range vals {
 			_, err := v.GetPrivKey(ctx)
 			if err != nil {
 				if err != peer.ErrNoPrivKey {
-					return nil, err
+					lookupErr = err
+					break
 				}
 			} else {
 				lpeers = append(lpeers, v)
 				break
 			}
+		}
+		valsRef.Release()
+		if lookupErr != nil {
+			return nil, lookupErr
 		}
 	}
 

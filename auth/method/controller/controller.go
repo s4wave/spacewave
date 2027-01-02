@@ -7,6 +7,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/directive"
+	"github.com/aperturerobotics/util/ccontainer"
 	auth_method "github.com/s4wave/spacewave/auth/method"
 	"github.com/sirupsen/logrus"
 )
@@ -18,9 +19,6 @@ type MethodConstructor = auth_method.Constructor
 //
 // The controller contains an authentication method and provides it on a bus.
 type Controller struct {
-	// ctx is the controller context set in the execute() function.
-	// Ensure ctx is not used before execute sets ctx.
-	ctx context.Context
 	// le is the logger.
 	le *logrus.Entry
 	// bus is the controller bus.
@@ -28,8 +26,8 @@ type Controller struct {
 	// ctor is the constructor.
 	ctor MethodConstructor
 
-	// methodCh holds the method.
-	methodCh chan auth_method.Method
+	// methodCtr holds the active method while Execute runs.
+	methodCtr *ccontainer.CContainer[auth_method.Method]
 	// methodID is the method identifier.
 	methodID string
 	// methodVersion is the method version.
@@ -50,7 +48,7 @@ func NewController(
 		bus:  bus,
 		ctor: ctor,
 
-		methodCh:      make(chan auth_method.Method, 1),
+		methodCtr:     ccontainer.NewCContainer[auth_method.Method](nil),
 		methodID:      methodID,
 		methodVersion: methodVersion,
 	}
@@ -78,9 +76,6 @@ func (c *Controller) GetControllerInfo() *controller.Info {
 
 // Execute executes the auth method controller.
 func (c *Controller) Execute(ctx context.Context) error {
-	// Bind the execution context used by method lookups.
-	c.ctx = ctx
-
 	// Log the start of authentication method loading.
 	c.le.Debug("loading authentication method")
 
@@ -94,40 +89,24 @@ func (c *Controller) Execute(ctx context.Context) error {
 		return err
 	}
 
-	// Publish the method while the controller keeps it active.
+	// Publish the method while the controller keeps it active and withdraw it
+	// before closing on every exit path.
 	defer tpt.Close()
-	c.methodCh <- tpt
+	c.methodCtr.SetValue(tpt)
+	defer c.methodCtr.SetValue(nil)
 
 	// Run the method and wait for cancellation when it completes cleanly.
 	err = tpt.Execute(ctx)
 	if err == nil {
-		select {
-		case <-ctx.Done():
-			err = ctx.Err()
-		default:
-			// Keep the method open until the execution context is canceled.
-			<-ctx.Done()
-			return nil
-		}
-	}
-
-	// Remove the method from the publication channel before returning.
-	select {
-	case <-c.methodCh:
-	default:
+		<-ctx.Done()
+		return nil
 	}
 	return err
 }
 
 // GetAuthMethod returns the controlled method.
 func (c *Controller) GetAuthMethod(ctx context.Context) (auth_method.Method, error) {
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case tpt := <-c.methodCh:
-		c.methodCh <- tpt
-		return tpt, nil
-	}
+	return c.methodCtr.WaitValue(ctx, nil)
 }
 
 // HandleDirective asks if the handler can resolve the directive.
@@ -148,23 +127,10 @@ func (c *Controller) HandleDirective(ctx context.Context, di directive.Instance)
 	return nil, nil
 }
 
-// HandleAuthMethodDiscoverKey handles an incoming private key discovery.
-/*
-func (c *Controller) HandleAuthMethodDiscoverKey(privKey crypto.PrivKey) error {
-	// TODO
-	return nil
-}
-*/
-
 // Close releases any resources used by the controller.
 // Error indicates any issue encountered releasing.
 func (c *Controller) Close() error {
-	select {
-	case tpt := <-c.methodCh:
-		tpt.Close()
-	default:
-	}
-
+	c.methodCtr.SetValue(nil)
 	return nil
 }
 

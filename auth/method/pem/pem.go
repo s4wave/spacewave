@@ -3,8 +3,10 @@ package auth_method_pem
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 
+	"github.com/aperturerobotics/util/scrub"
 	"github.com/pkg/errors"
 	auth_method "github.com/s4wave/spacewave/auth/method"
 	"github.com/s4wave/spacewave/net/crypto"
@@ -61,9 +63,21 @@ func (p *PemMethod) UnmarshalParameters(data []byte) (auth_method.Parameters, er
 // Authenticate authenticates with existing auth parameters.
 // authSecretData is the full PEM private key file bytes.
 func (p *PemMethod) Authenticate(paramsi auth_method.Parameters, authSecretData []byte) (crypto.PrivKey, error) {
-	// Require PEM parameters before parsing the private key.
-	if _, ok := paramsi.(*PemParameters); !ok {
+	// Require valid PEM public-key parameters before parsing the private key.
+	params, ok := paramsi.(*PemParameters)
+	if !ok {
 		return nil, errors.New("params object not recognized")
+	}
+	paramPriv, expectedPub, err := keypem.ParseKeyPem(params.PubKeyPem)
+	if err != nil {
+		return nil, errors.Wrap(err, "parse expected pub key pem")
+	}
+	if paramPriv != nil {
+		scrubPrivKey(paramPriv)
+		return nil, errors.New("pub key pem must not contain a private key")
+	}
+	if expectedPub == nil {
+		return nil, errors.New("no public key found in pem parameters")
 	}
 
 	// Require private-key data for authentication.
@@ -71,7 +85,7 @@ func (p *PemMethod) Authenticate(paramsi auth_method.Parameters, authSecretData 
 		return nil, errors.New("auth secret data must be set")
 	}
 
-	// Parse and validate the supplied private key.
+	// Parse and validate the supplied private key against the expected public key.
 	privKey, err := keypem.ParsePrivKeyPem(authSecretData)
 	if err != nil {
 		return nil, errors.Wrap(err, "parse pem private key")
@@ -79,17 +93,22 @@ func (p *PemMethod) Authenticate(paramsi auth_method.Parameters, authSecretData 
 	if privKey == nil {
 		return nil, errors.New("no private key found in pem data")
 	}
+	if !privKey.GetPublic().Equals(expectedPub) {
+		scrubPrivKey(privKey)
+		return nil, errors.New("pem private key does not match expected public key")
+	}
 	return privKey, nil
 }
 
 // GenerateBackupKey creates a new Ed25519 keypair for PEM backup.
 // Returns the private key PEM and public key PEM bytes.
 func GenerateBackupKey() (privPem []byte, pubPem []byte, err error) {
-	// Generate the Ed25519 private key used for the backup.
+	// Generate the Ed25519 private key used for the backup and scrub it on exit.
 	priv, _, err := crypto.GenerateEd25519Key(rand.Reader)
 	if err != nil {
 		return nil, nil, errors.Wrap(err, "generate ed25519 key")
 	}
+	defer scrubPrivKey(priv)
 
 	// Encode the private key as PEM.
 	privPem, err = keypem.MarshalPrivKeyPem(priv)
@@ -97,12 +116,23 @@ func GenerateBackupKey() (privPem []byte, pubPem []byte, err error) {
 		return nil, nil, errors.Wrap(err, "marshal private key pem")
 	}
 
-	// Encode the corresponding public key as PEM.
+	// Encode the corresponding public key as PEM, scrubbing privPem on error.
 	pubPem, err = keypem.MarshalPubKeyPem(priv.GetPublic())
 	if err != nil {
+		scrub.Scrub(privPem)
 		return nil, nil, errors.Wrap(err, "marshal public key pem")
 	}
 	return privPem, pubPem, nil
+}
+
+// scrubPrivKey zeroes the underlying bytes of an Ed25519 private key.
+func scrubPrivKey(priv crypto.PrivKey) {
+	type ed25519StdKey interface {
+		GetStdKey() ed25519.PrivateKey
+	}
+	if k, ok := priv.(ed25519StdKey); ok {
+		scrub.Scrub(k.GetStdKey())
+	}
 }
 
 // _ is a type assertion

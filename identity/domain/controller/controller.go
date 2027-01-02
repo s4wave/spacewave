@@ -6,6 +6,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/directive"
+	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/s4wave/spacewave/identity"
 	identity_domain "github.com/s4wave/spacewave/identity/domain"
 	"github.com/sirupsen/logrus"
@@ -20,10 +21,6 @@ type Constructor func(
 
 // Controller implements a common Domain controller.
 type Controller struct {
-	// ctx is the controller context.
-	// set in the execute() function
-	// ensure not used before execute sets it.
-	ctx context.Context
 	// le is the logger.
 	le *logrus.Entry
 	// bus is the controller bus.
@@ -42,8 +39,8 @@ type Controller struct {
 	// controllerVer is the controller version.
 	controllerVer controller.Version
 
-	// domainCh holds the domain.
-	domainCh chan identity_domain.Domain
+	// domainCtr holds the active domain while Execute runs.
+	domainCtr *ccontainer.CContainer[identity_domain.Domain]
 }
 
 // NewController constructs a new identity domain controller.
@@ -70,7 +67,7 @@ func NewController(
 		controllerID:  controllerID,
 		controllerVer: controllerVer,
 
-		domainCh: make(chan identity_domain.Domain, 1),
+		domainCtr: ccontainer.NewCContainer[identity_domain.Domain](nil),
 	}
 }
 
@@ -95,13 +92,10 @@ func (c *Controller) GetControllerInfo() *controller.Info {
 
 // Execute executes the domain.
 func (c *Controller) Execute(ctx context.Context) error {
-	// Record the execution context and domain logger.
-	c.ctx = ctx
-
 	// Attach the controlled domain identity to its construction logger.
 	le := c.le.WithField("domain-id", c.domainInfo.GetDomainId())
 
-	// Construct and publish the controlled domain.
+	// Construct and publish the controlled domain, withdrawing it before close.
 	dm, err := c.ctor(
 		ctx,
 		le,
@@ -111,7 +105,8 @@ func (c *Controller) Execute(ctx context.Context) error {
 		return err
 	}
 	defer dm.Close()
-	c.domainCh <- dm
+	c.domainCtr.SetValue(dm)
+	defer c.domainCtr.SetValue(nil)
 
 	// Execute the domain and wait for cancellation after a clean return.
 	c.le.Debug("executing identity domain controller")
@@ -119,25 +114,13 @@ func (c *Controller) Execute(ctx context.Context) error {
 	if err == nil {
 		<-ctx.Done()
 	}
-
-	// Release the published domain and return its execution result.
-	select {
-	case <-c.domainCh:
-	default:
-	}
 	return err
 }
 
 // GetDomain returns the controlled domain.
-// This may be nil until the transport is constructed.
+// This waits until the domain is constructed or ctx ends.
 func (c *Controller) GetDomain(ctx context.Context) (identity_domain.Domain, error) {
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case dm := <-c.domainCh:
-		c.domainCh <- dm
-		return dm, nil
-	}
+	return c.domainCtr.WaitValue(ctx, nil)
 }
 
 // HandleDirective asks if the handler can resolve the directive.

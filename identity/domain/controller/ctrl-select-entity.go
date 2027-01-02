@@ -50,6 +50,11 @@ func (o *selectEntityResolver) Resolve(ctx context.Context, handler directive.Re
 	}
 
 	// Return the domain lookup error when the entity lookup completed.
+	if v1 == nil {
+		le.Warn("entity lookup returned empty result")
+		handler.AddValue(identity.SelectIdentityEntityValue(nil))
+		return nil
+	}
 	if !v1.IsNotFound() {
 		if err := v1.GetError(); err != nil {
 			le.WithError(err).Error("entity lookup failed")

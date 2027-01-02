@@ -48,11 +48,14 @@ func (o *EntityUpdateOp) ApplyWorldOp(
 	worldHandle world.WorldState,
 	sender peer.ID,
 ) (sysErr bool, err error) {
-	// Resolve the entity object key and validation for the reference update.
+	// Resolve, validate, and verify the referenced entity once.
 	entityRef := o.GetEntityRef()
+	var entity *identity.Entity
+	var entityKps []*identity.EntityKeypair
 	resolve := func(ctx context.Context) (string, func() error, error) {
-		// Read the referenced entity and derive its World object key.
-		entity, err := FollowEntity(ctx, worldHandle.AccessWorldState, entityRef)
+		// Load the entity and verify its keypair signatures once.
+		var err error
+		entity, entityKps, err = followEntityWithKeypairs(ctx, worldHandle.AccessWorldState, entityRef)
 		if err != nil || entity == nil {
 			return "", nil, err
 		}
@@ -66,17 +69,7 @@ func (o *EntityUpdateOp) ApplyWorldOp(
 		return false, err
 	}
 
-	// Re-resolve the entity to link its keypairs and domain info.
-	entity, err := FollowEntity(ctx, worldHandle.AccessWorldState, entityRef)
-	if err != nil {
-		return false, err
-	}
-
 	// Persist newly referenced keypairs and collect their object keys.
-	entityKps, err := entity.UnmarshalVerifyKeypairs()
-	if err != nil {
-		return false, world.NewOpRefusedError(err)
-	}
 	kps := make([]*identity.Keypair, len(entityKps))
 	for i, ekp := range entityKps {
 		kps[i] = ekp.GetKeypair()

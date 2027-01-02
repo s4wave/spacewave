@@ -49,34 +49,46 @@ func FollowEntity(
 	accessState world.AccessWorldStateFunc,
 	entityRef *bucket.ObjectRef,
 ) (*identity.Entity, error) {
+	entity, _, err := followEntityWithKeypairs(ctx, accessState, entityRef)
+	return entity, err
+}
+
+// followEntityWithKeypairs follows, validates, and verifies an Entity reference
+// once, returning both the entity and its verified keypairs so callers do not
+// re-verify signatures.
+func followEntityWithKeypairs(
+	ctx context.Context,
+	accessState world.AccessWorldStateFunc,
+	entityRef *bucket.ObjectRef,
+) (*identity.Entity, []*identity.EntityKeypair, error) {
 	// Validate the entity reference before reading its block.
-	var err error
 	if entityRef.GetEmpty() {
-		return nil, world.NewOpRefusedError(errors.New("empty entity ref"))
+		return nil, nil, world.NewOpRefusedError(errors.New("empty entity ref"))
 	}
 	if err := entityRef.Validate(); err != nil {
-		return nil, world.NewOpRefusedError(err)
+		return nil, nil, world.NewOpRefusedError(err)
 	}
 
-	// Decode and validate the referenced entity record.
+	// Decode the referenced entity block, refusing malformed records.
 	var entity *identity.Entity
-	_, err = world.AccessObject(ctx, accessState, entityRef, func(bcs *block.Cursor) error {
-		// Decode the referenced entity block.
+	_, err := world.AccessObject(ctx, accessState, entityRef, func(bcs *block.Cursor) error {
 		var err error
 		entity, err = identity.UnmarshalEntity(ctx, bcs)
 		return err
 	})
-	if err == nil {
-		// A record that decodes but fails its own validation is refused.
-		err = world.NewOpRefusedError(entity.Validate())
-	} else {
-		// A record that does not decode is refused, but a failed read waits.
-		err = world.RefuseDecodeError(err)
-	}
 	if err != nil {
-		return nil, err
+		return nil, nil, world.RefuseDecodeError(err)
 	}
-	return entity, nil
+
+	// Validate IDs and verify each keypair signature once.
+	if err := entity.ValidateIDs(); err != nil {
+		return nil, nil, world.NewOpRefusedError(err)
+	}
+	keypairs, err := entity.UnmarshalVerifyKeypairs()
+	if err != nil {
+		return nil, nil, world.NewOpRefusedError(err)
+	}
+	return entity, keypairs, nil
 }
 
 // LookupEntity looks up an entity with the given key.

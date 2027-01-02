@@ -164,7 +164,7 @@ func legacyKeyWithUsernamePassword(ctx context.Context, username string, passwor
 		ScryptN: n,
 		ScryptR: r,
 		ScryptP: p,
-	}, passKey)
+	}, &passKey)
 	if err != nil {
 		return nil, false, err
 	}
@@ -177,12 +177,12 @@ func deriveKey(ctx context.Context, params *Parameters, password []byte) (crypto
 	var passKey [32]byte
 	defer scrub.Scrub(passKey[:])
 	blake3.DeriveKey(passphraseContext, password, passKey[:])
-	return deriveKeyFromPassKey(ctx, params, passKey)
+	return deriveKeyFromPassKey(ctx, params, &passKey)
 }
 
 // deriveKeyFromPassKey derives an Ed25519 private key from parameters and the
 // password key.
-func deriveKeyFromPassKey(ctx context.Context, params *Parameters, passKey [32]byte) (crypto.PrivKey, error) {
+func deriveKeyFromPassKey(ctx context.Context, params *Parameters, passKey *[32]byte) (crypto.PrivKey, error) {
 	// Reject parameters outside the accepted KDF bounds.
 	if err := params.Validate(); err != nil {
 		return nil, err
