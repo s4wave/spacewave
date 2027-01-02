@@ -3,24 +3,27 @@
 package guest
 
 import (
+	"bytes"
 	"context"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/go-git/go-billy/v6/osfs"
 	unixfs_billy "github.com/s4wave/spacewave/db/unixfs/billy"
+	"github.com/s4wave/spacewave/os/guestbridge"
 	"github.com/s4wave/spacewave/os/guestbridge/host"
+	"golang.org/x/sys/unix"
 )
 
-// TestMountKernel mounts a tree through the real kernel and checks that another
-// process reads it, that writes to it fail, and that it is gone after the host
-// closes it.
-func TestMountKernel(t *testing.T) {
+// requireFUSE skips a test on a machine that cannot make a FUSE mount.
+func requireFUSE(t *testing.T) {
 	// An unprivileged FUSE mount needs the device and the setuid helper.
+	t.Helper()
 	if f, err := os.OpenFile("/dev/fuse", os.O_RDWR, 0); err != nil {
 		t.Skipf("no usable /dev/fuse: %v", err)
 	} else {
@@ -29,9 +32,13 @@ func TestMountKernel(t *testing.T) {
 	if _, err := exec.LookPath("fusermount3"); err != nil && os.Geteuid() != 0 {
 		t.Skip("no fusermount3")
 	}
+}
 
-	// Connect a host to a guest that mounts with FUSE.
-	ctx := t.Context()
+// connectMountGuest connects a host client to a guest server in this process and
+// closes both when the test ends.
+func connectMountGuest(t *testing.T) *host.Client {
+	// Serve the guest end of an in-memory connection.
+	t.Helper()
 	hostConn, guestConn := net.Pipe()
 	serveCtx, cancel := context.WithCancel(context.Background())
 	served := make(chan struct{})
@@ -39,16 +46,29 @@ func TestMountKernel(t *testing.T) {
 		defer close(served)
 		_ = NewServer(nil, nil).ServeRWC(serveCtx, guestConn)
 	}()
-	defer func() {
+	t.Cleanup(func() {
 		cancel()
 		_ = guestConn.Close()
 		<-served
-	}()
-	client, err := host.NewClient(ctx, hostConn)
+	})
+
+	// Connect the host end.
+	client, err := host.NewClient(t.Context(), hostConn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
+	t.Cleanup(func() { _ = client.Close() })
+	return client
+}
+
+// TestMountKernel mounts a tree through the real kernel and checks that another
+// process reads it, that writes to it fail, and that it is gone after the host
+// closes it.
+func TestMountKernel(t *testing.T) {
+	// Connect a host to a guest that mounts with FUSE.
+	requireFUSE(t)
+	ctx := t.Context()
+	client := connectMountGuest(t)
 
 	// Mount a host directory at a path that does not exist yet.
 	src := t.TempDir()
@@ -90,11 +110,13 @@ func TestMountKernel(t *testing.T) {
 	}
 
 	// Closing the mount leaves an empty directory even while a file is open.
-	held, err := os.Open(filepath.Join(target, "main.js"))
+	// Open it without os.Open, which polls the file from inside the Go scheduler
+	// and can stop this process from answering that poll.
+	held, err := unix.Open(filepath.Join(target, "main.js"), unix.O_RDONLY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer held.Close()
+	defer unix.Close(held) //nolint:errcheck
 	mount.Close()
 	deadline := time.Now().Add(10 * time.Second)
 	for isMountpoint(target) {
@@ -106,4 +128,102 @@ func TestMountKernel(t *testing.T) {
 	if entries, err := os.ReadDir(target); err != nil || len(entries) != 0 {
 		t.Fatalf("ReadDir after close = %v, %v, want an empty directory", entries, err)
 	}
+}
+
+// commandInMountTarget names the variable that gives the child process of
+// TestExecInsideMount its mountpoint.
+const commandInMountTarget = "SPACEWAVE_TEST_MOUNT_TARGET"
+
+// TestExecInsideMount runs a program of a mounted tree, in a directory of that
+// tree, on a guest with one CPU. The guest answers the kernel for both.
+func TestExecInsideMount(t *testing.T) {
+	// Serve the mount in a child process, which a deadlock stops entirely.
+	requireFUSE(t)
+	if target := os.Getenv(commandInMountTarget); target != "" {
+		execInsideMount(t, target)
+		return
+	}
+	target := filepath.Join(t.TempDir(), "srv")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestExecInsideMount$") //nolint:gosec // this test binary
+	cmd.Env = append(os.Environ(), "GOMAXPROCS=1", commandInMountTarget+"="+target)
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Abort the mount of a child that hangs, because not even a kill ends it.
+	hung := time.AfterFunc(20*time.Second, func() { abortFUSE(target); _ = cmd.Process.Kill() })
+	err := cmd.Wait()
+	if !hung.Stop() {
+		t.Fatalf("the guest stopped while it started the command:\n%s", out.Bytes())
+	}
+	if err != nil {
+		t.Fatalf("%v:\n%s", err, out.Bytes())
+	}
+}
+
+// execInsideMount mounts a tree at target and runs its program in its directory.
+func execInsideMount(t *testing.T, target string) {
+	// Mount a tree that holds a program in a directory.
+	src := t.TempDir()
+	if err := os.Mkdir(filepath.Join(src, "app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "app", "run"), []byte("#!/bin/sh\npwd; echo \"$@\"\n"), 0o755); err != nil { //nolint:gosec // the test runs it
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	bfs, err := osfs.FromRoot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := connectMountGuest(t)
+	mount, err := client.MountUnixFS(t.Context(), target, unixfs_billy.NewBillyFSCursor(bfs, ""), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mount.Close()
+
+	// Run the program by its path in the directory.
+	var stdout, stderr bytes.Buffer
+	dir := filepath.Join(target, "app")
+	code, err := client.Exec(t.Context(), &guestbridge.ExecRequest{
+		Argv:    []string{"./run", "one", "two"},
+		Workdir: dir,
+	}, &stdout, &stderr)
+	if want := dir + "\none two\n"; err != nil || code != 0 || stdout.String() != want {
+		t.Fatalf("Exec = %d, %v, stdout %q, stderr %q, want stdout %q", code, err, stdout.String(), stderr.String(), want)
+	}
+
+	// A program the tree lacks fails to start.
+	_, err = client.Exec(t.Context(), &guestbridge.ExecRequest{Argv: []string{"./absent"}, Workdir: dir}, &stdout, &stderr)
+	if err == nil {
+		t.Fatal("ran a program that does not exist")
+	}
+}
+
+// abortFUSE fails every request on the FUSE mount at target and detaches it.
+func abortFUSE(target string) {
+	// Find the mount's device, whose minor number names its connection.
+	mounts, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return
+	}
+	for line := range strings.Lines(string(mounts)) {
+		fields := strings.Fields(line)
+		if len(fields) < 5 || fields[4] != target {
+			continue
+		}
+		if _, minor, ok := strings.Cut(fields[2], ":"); ok {
+			_ = os.WriteFile("/sys/fs/fuse/connections/"+minor+"/abort", []byte("1"), 0o200)
+		}
+	}
+
+	// Detach what the aborted connection left behind.
+	_ = exec.Command("fusermount3", "-u", "-z", "--", target).Run() //nolint:gosec // the test's own directory
 }

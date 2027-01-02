@@ -23,6 +23,10 @@ import (
 	guest_command "github.com/s4wave/spacewave/os/guestbridge/guest/command"
 )
 
+// outputDrainTimeout bounds how long output that a background child holds open
+// delays the exit status of a command.
+const outputDrainTimeout = 2 * time.Second
+
 // Server serves GuestBridgeService inside a Linux KVM VM or namespace sandbox.
 type Server struct {
 	// defaultShell is invoked by AttachTerminal when TerminalOpen.Command is empty.
@@ -174,6 +178,7 @@ func (s *Server) Exec(req *guestbridge.ExecRequest, stream guestbridge.SRPCGuest
 	if env := req.GetEnv(); len(env) > 0 {
 		cmd.Env = formatEnv(env)
 	}
+	guest_command.AvoidMountDeadlock(cmd)
 	if len(req.GetStdin()) > 0 {
 		cmd.Stdin = bytes.NewReader(req.GetStdin())
 	}
@@ -200,8 +205,15 @@ func (s *Server) Exec(req *guestbridge.ExecRequest, stream guestbridge.SRPCGuest
 		},
 	}
 
+	// Stop waiting for output a while after the command exits or is canceled, in
+	// case a background child holds the pipes open.
+	cmd.WaitDelay = outputDrainTimeout
+
 	// Run the command and send its final exit status frame.
 	runErr := cmd.Run()
+	if errors.Is(runErr, exec.ErrWaitDelay) {
+		runErr = nil
+	}
 	exitCode := int32(0)
 	errMsg := ""
 	if runErr != nil {
@@ -249,6 +261,7 @@ func (s *Server) AttachTerminal(stream guestbridge.SRPCGuestBridgeService_Attach
 	if env := open.GetEnv(); len(env) > 0 {
 		cmd.Env = formatEnv(env)
 	}
+	guest_command.AvoidMountDeadlock(cmd)
 
 	// Start the command attached to a PTY (or pipe fallback on non-Unix).
 	termProc, err := startPTY(cmd, open.GetCols(), open.GetRows())
@@ -323,7 +336,7 @@ func (s *Server) AttachTerminal(stream guestbridge.SRPCGuestBridgeService_Attach
 	// Wait for the child process to exit and drain buffered PTY output before
 	// closing the master fd, bounded in case a grandchild holds the slave open.
 	exitCode, waitErr := termProc.Wait()
-	drainTimer := time.NewTimer(2 * time.Second) //gostyle:timer deadline
+	drainTimer := time.NewTimer(outputDrainTimeout) //gostyle:timer deadline
 	select {
 	case <-outDone:
 	case <-ctx.Done():

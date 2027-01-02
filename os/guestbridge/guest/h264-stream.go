@@ -186,42 +186,44 @@ func streamAnnexBAsAVCC(
 		return emit(frame)
 	}
 
-	// Read NAL units one by one until EOF or cancellation.
+	// Read NAL units one by one until EOF or cancellation. acc starts at the open
+	// NAL once one is found, and no start code begins before scanned.
 	var acc []byte
+	nalStart, scanned := -1, 0
 	chunk := make([]byte, 32*1024)
 	for {
+		// Append the next read, abandoning a NAL that outgrows the buffer.
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		n, rerr := br.Read(chunk)
-		if n > 0 {
-			acc = append(acc, chunk[:n]...)
-			if len(acc) > maxNALBufferBytes {
-				acc = acc[len(acc)-maxNALBufferBytes:]
+		acc = append(acc, chunk[:n]...)
+		if len(acc) > maxNALBufferBytes {
+			nalStart = -1
+		}
+
+		// Handle each NAL that the next start code completes.
+		for {
+			next, codeLen := findStartCode(acc, scanned)
+			if next < 0 {
+				// The last three bytes may begin a start code the next read ends.
+				scanned = max(scanned, len(acc)-3)
+				break
 			}
-			for {
-				start, startLen := findStartCode(acc, 0)
-				if start < 0 {
-					break
-				}
-				next, _ := findStartCode(acc, start+startLen)
-				if next < 0 {
-					if start > 0 {
-						acc = append(acc[:0], acc[start:]...)
-					}
-					break
-				}
-				nal := append([]byte(nil), acc[start+startLen:next]...)
-				acc = append(acc[:0], acc[next:]...)
+			if nalStart >= 0 {
+				nal := bytes.Clone(acc[nalStart:next])
 				if err := handleNAL(nal, &sps, &pps, &avcC, &auNALs, &auKey, &hasVCL, flushAU); err != nil {
 					return err
 				}
 			}
+			nalStart = next + codeLen
+			scanned = nalStart
 		}
+
+		// Flush the last NAL and access unit when the stream ends.
 		if rerr != nil {
-			if start, startLen := findStartCode(acc, 0); start >= 0 && start+startLen < len(acc) {
-				nal := append([]byte(nil), acc[start+startLen:]...)
-				if err := handleNAL(nal, &sps, &pps, &avcC, &auNALs, &auKey, &hasVCL, flushAU); err != nil {
+			if nalStart >= 0 {
+				if err := handleNAL(acc[nalStart:], &sps, &pps, &avcC, &auNALs, &auKey, &hasVCL, flushAU); err != nil {
 					return err
 				}
 			}
@@ -232,6 +234,16 @@ func streamAnnexBAsAVCC(
 				return nil
 			}
 			return rerr
+		}
+
+		// Move the open NAL to the front once per read, not once per NAL.
+		keep := scanned
+		if nalStart >= 0 {
+			keep, nalStart = nalStart, 0
+		}
+		if keep > 0 {
+			acc = append(acc[:0], acc[keep:]...)
+			scanned -= keep
 		}
 	}
 }

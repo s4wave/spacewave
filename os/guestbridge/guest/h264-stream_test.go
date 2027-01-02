@@ -3,7 +3,11 @@ package guest
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
+	"io"
+	"slices"
 	"testing"
+	"testing/iotest"
 
 	"github.com/s4wave/spacewave/media/display/vaapiwire"
 	"github.com/s4wave/spacewave/os/guestbridge"
@@ -140,5 +144,69 @@ func TestStreamFramedAVCC(t *testing.T) {
 	}
 	if frames[1].GetKeyframe() || frames[1].GetEncodedAtUs()-frames[1].GetCapturedAtUs() != 2500 {
 		t.Fatalf("unexpected delta frame: %+v", frames[1])
+	}
+}
+
+// TestStreamAnnexBAsAVCCSplitsAtAnyReadBoundary requires the same frames
+// whatever the size of the reads that carry the stream.
+func TestStreamAnnexBAsAVCCSplitsAtAnyReadBoundary(t *testing.T) {
+	// Assemble a stream that mixes both start code lengths and zero runs.
+	var raw bytes.Buffer
+	raw.Write([]byte{0xff, 0x00, 0x00})
+	for i, nal := range [][]byte{
+		{0x67, 0x42, 0xe0, 0x1f, 0xda, 0x01},
+		{0x68, 0xce, 0x38, 0x80},
+		{0x65, 0x88, 0x00, 0x00, 0x02, 0x10},
+		{0x41, 0x9a, 0x24, 0x6c},
+		{0x41, 0x9b, 0x00, 0x00, 0x03},
+	} {
+		raw.Write([]byte{0x00, 0x00, 0x00, 0x01}[i%2:])
+		raw.Write(nal)
+	}
+
+	// Read the stream whole and one byte at a time.
+	read := func(r io.Reader) [][]byte {
+		var frames [][]byte
+		if err := streamAnnexBAsAVCC(t.Context(), r, 64, 64, func(f *guestbridge.DisplayFrame) error {
+			frames = append(frames, f.GetData())
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return frames
+	}
+	whole := read(bytes.NewReader(raw.Bytes()))
+	split := read(iotest.OneByteReader(bytes.NewReader(raw.Bytes())))
+
+	// Require the three pictures with identical bytes from both reads.
+	if len(whole) != 3 || !slices.EqualFunc(whole, split, bytes.Equal) {
+		t.Fatalf("whole read frames %x\nsplit read frames %x", whole, split)
+	}
+}
+
+// BenchmarkStreamAnnexBAsAVCC converts one keyframe NAL of n bytes.
+func BenchmarkStreamAnnexBAsAVCC(b *testing.B) {
+	for _, n := range []int{400_000, 4_000_000} {
+		// Assemble the parameter sets and one large slice without start codes.
+		var raw bytes.Buffer
+		for _, nal := range [][]byte{
+			{0x67, 0x42, 0xe0, 0x1f, 0xda, 0x01},
+			{0x68, 0xce, 0x38, 0x80},
+			bytes.Repeat([]byte{0x65}, n),
+		} {
+			raw.Write([]byte{0x00, 0x00, 0x00, 0x01})
+			raw.Write(nal)
+		}
+
+		// Convert the stream once per iteration.
+		b.Run(fmt.Sprintf("n=%d", n), func(b *testing.B) {
+			for b.Loop() {
+				if err := streamAnnexBAsAVCC(b.Context(), bytes.NewReader(raw.Bytes()), 64, 64, func(*guestbridge.DisplayFrame) error {
+					return nil
+				}); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }

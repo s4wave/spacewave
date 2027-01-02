@@ -87,6 +87,7 @@ func (j *job) start(onEnd func()) error {
 	for _, key := range slices.Sorted(maps.Keys(j.req.GetEnv())) {
 		cmd.Env = append(cmd.Env, key+"="+j.req.GetEnv()[key])
 	}
+	AvoidMountDeadlock(cmd)
 	cmd.SysProcAttr = newGroupAttr()
 
 	// Send both outputs through one pipe, which keeps their order and lets Wait

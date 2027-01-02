@@ -7,10 +7,14 @@ import (
 	"os/exec"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/creack/pty"
 	"github.com/pkg/errors"
 )
+
+// ptyKillDelay is how long a terminated child may take to exit.
+const ptyKillDelay = 2 * time.Second
 
 // ptyProcess wraps a command running inside a Unix pseudo-terminal.
 type ptyProcess struct {
@@ -66,12 +70,23 @@ func (p *ptyProcess) Resize(cols, rows uint32) error {
 	})
 }
 
-// Terminate sends SIGTERM to the child process.
+// Terminate hangs up the child process as a closed terminal does, and kills it
+// if it is still running after ptyKillDelay.
 func (p *ptyProcess) Terminate() error {
+	// Hang up first, because an interactive shell ignores SIGTERM.
 	if p.cmd == nil || p.cmd.Process == nil {
 		return nil
 	}
-	return p.cmd.Process.Signal(syscall.SIGTERM)
+	for _, sig := range []syscall.Signal{syscall.SIGHUP, syscall.SIGTERM} {
+		if err := p.cmd.Process.Signal(sig); err != nil {
+			return err
+		}
+	}
+
+	// Kill a child that ignores both signals. Killing one that Wait already
+	// reaped does nothing.
+	time.AfterFunc(ptyKillDelay, func() { _ = p.cmd.Process.Kill() })
+	return nil
 }
 
 // Wait waits for the PTY child process to exit and returns its exit code.
