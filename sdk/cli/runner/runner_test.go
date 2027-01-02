@@ -3,6 +3,7 @@ package runner
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"io"
 	"testing"
@@ -118,6 +119,30 @@ func TestRunStatusReportsMountTimeoutStage(t *testing.T) {
 	assertContains(t, err.Error(), "mount session timed out")
 	assertContains(t, out.String(), "Stage")
 	assertContains(t, out.String(), "mount session")
+}
+
+// errClosedOutput is the failure of a closed output.
+var errClosedOutput = errors.New("output closed")
+
+// closedOutput is an output whose writes fail, as a closed pipe's do.
+type closedOutput struct{}
+
+// Write fails.
+func (closedOutput) Write([]byte) (int, error) { return 0, errClosedOutput }
+
+// TestTextOutputReportsWriteFailure checks that each command that prints text
+// fails when its output does.
+func TestTextOutputReportsWriteFailure(t *testing.T) {
+	for name, run := range map[string]func(Config) error{
+		"whoami":     func(conf Config) error { return RunWhoami(conf, testContext(t), "text", 1) },
+		"status":     func(conf Config) error { return RunStatus(conf, testContext(t), "text", 1) },
+		"space list": func(conf Config) error { return RunSpaceList(conf, testContext(t), "text", 1, false) },
+	} {
+		factory := &fakeFactory{client: &fakeClient{session: fakeSessionWithSpace("space-123456789", "Alpha")}}
+		if err := run(Config{ClientFactory: factory, Stdout: closedOutput{}}); !errors.Is(err, errClosedOutput) {
+			t.Errorf("%s with a closed output returned %v", name, err)
+		}
+	}
 }
 
 func testContext(t *testing.T) *cli.Context {

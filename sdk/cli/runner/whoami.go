@@ -68,12 +68,11 @@ func RunWhoami(config Config, c *cli.Context, outputFormat string, sessionIdx ui
 	}
 
 	// Write the text session identity report.
-	writeFields(config.Stdout, [][2]string{
+	return writeFields(config.Stdout, [][2]string{
 		{"Session", ref.GetId()},
 		{"Peer", info.GetPeerId()},
 		{"Provider", ref.GetProviderId()},
 		{"Account", ref.GetProviderAccountId()},
 		{"Lock", lockStr},
 	})
-	return nil
 }

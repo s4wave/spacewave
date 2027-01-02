@@ -78,13 +78,12 @@ func RunStatus(config Config, c *cli.Context, outputFormat string, sessionIdx ui
 			ms.WriteObjectEnd()
 			return formatOutput(config.Stdout, buf.Bytes(), outputFormat)
 		}
-		writeFields(config.Stdout, [][2]string{
+		return writeFields(config.Stdout, [][2]string{
 			{"Status", "running"},
 			{"Socket", endpoint},
 			{"Session Index", strconv.FormatUint(uint64(sessionIdx), 10)},
 			{"Session", "none (" + err.Error() + ")"},
 		})
-		return nil
 	}
 	defer sess.Release()
 
@@ -189,8 +188,7 @@ func RunStatus(config Config, c *cli.Context, outputFormat string, sessionIdx ui
 	}
 	fields = append(fields, [2]string{"Spaces", spaceCount})
 	appendRecoveryStatusFields(&fields, recovery, recoveryErr)
-	writeFields(config.Stdout, fields)
-	return nil
+	return writeFields(config.Stdout, fields)
 }
 
 func readLockState(ctx context.Context, sess Session, fallback string) string {
@@ -247,14 +245,13 @@ func writeStatusStageError(
 		ms.WriteObjectEnd()
 		return formatOutput(config.Stdout, buf.Bytes(), outputFormat)
 	}
-	writeFields(config.Stdout, [][2]string{
+	return writeFields(config.Stdout, [][2]string{
 		{"Status", "running"},
 		{"Socket", endpoint},
 		{"Session Index", strconv.FormatUint(uint64(sessionIdx), 10)},
 		{"Stage", stage},
 		{"Error", errMsg},
 	})
-	return nil
 }
 
 func appendRecoveryStatusFields(

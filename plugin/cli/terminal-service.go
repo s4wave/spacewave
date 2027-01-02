@@ -211,10 +211,13 @@ func commandDone(command *commandState) <-chan commandResult {
 	return command.done
 }
 
+// startCommand runs line in the background. Its context ends with the command,
+// so work the command started does not outlive it on the terminal's context.
 func (s *promptSession) startCommand(ctx context.Context, line string) *commandState {
 	cmdCtx, cancel := context.WithCancel(ctx)
 	command := &commandState{done: make(chan commandResult, 1), cancel: cancel}
 	go func() {
+		defer cancel()
 		command.done <- commandResult{err: s.executeCommand(cmdCtx, line)}
 	}()
 	return command

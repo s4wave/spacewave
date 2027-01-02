@@ -3,6 +3,7 @@ package runner
 import (
 	"bytes"
 	"io"
+	"strings"
 	"text/tabwriter"
 
 	protojson "github.com/aperturerobotics/protobuf-go-lite/json"
@@ -36,42 +37,34 @@ func formatOutput(w io.Writer, jsonData []byte, format string) error {
 	}
 }
 
-func writeFields(w io.Writer, pairs [][2]string) {
+// writeFields writes one aligned "label: value" line per pair.
+func writeFields(w io.Writer, pairs [][2]string) error {
+	// Find the widest label, which every value is aligned past.
 	maxLen := 0
 	for _, p := range pairs {
 		if len(p[0]) > maxLen {
 			maxLen = len(p[0])
 		}
 	}
+
+	// Write the lines at once.
+	var sb strings.Builder
 	for _, p := range pairs {
-		label := p[0] + ":"
-		io.WriteString(w, label)
-		pad := maxLen + 4 - len(p[0])
-		for range pad {
-			io.WriteString(w, " ")
-		}
-		io.WriteString(w, p[1]+"\n")
+		sb.WriteString(p[0] + ":" + strings.Repeat(" ", maxLen+4-len(p[0])) + p[1] + "\n")
 	}
+	_, err := io.WriteString(w, sb.String())
+	return err
 }
 
-func writeTable(w io.Writer, indent string, rows [][]string) {
-	if len(rows) == 0 {
-		return
-	}
+// writeTable writes rows as columns aligned with spaces, each row after indent.
+func writeTable(w io.Writer, indent string, rows [][]string) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	for _, row := range rows {
-		if indent != "" {
-			tw.Write([]byte(indent))
+		if _, err := io.WriteString(tw, indent+strings.Join(row, "\t")+"\n"); err != nil {
+			return err
 		}
-		for j, cell := range row {
-			if j > 0 {
-				tw.Write([]byte("\t"))
-			}
-			tw.Write([]byte(cell))
-		}
-		tw.Write([]byte("\n"))
 	}
-	tw.Flush()
+	return tw.Flush()
 }
 
 func truncateID(id string, max int) string {

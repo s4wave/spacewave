@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"io"
 	"time"
 
 	"github.com/aperturerobotics/cli"
@@ -73,17 +74,17 @@ func writeSpacesList(config Config, outputFormat string, resp *s4wave_session.Wa
 		}
 		return formatOutput(config.Stdout, data, outputFormat)
 	default:
-		printSpacesList(config.Stdout, resp)
-		return nil
+		return printSpacesList(config.Stdout, resp)
 	}
 }
 
-func printSpacesList(w interface{ Write([]byte) (int, error) }, resp *s4wave_session.WatchResourcesListResponse) {
+// printSpacesList writes a table of the spaces in resp.
+func printSpacesList(w io.Writer, resp *s4wave_session.WatchResourcesListResponse) error {
 	// Read the current spaces and report an empty list when needed.
 	spaces := resp.GetSpacesList()
 	if len(spaces) == 0 {
-		w.Write([]byte("no spaces\n"))
-		return
+		_, err := io.WriteString(w, "no spaces\n")
+		return err
 	}
 
 	// Build and write the space identifier and name table.
@@ -94,5 +95,5 @@ func printSpacesList(w interface{ Write([]byte) (int, error) }, resp *s4wave_ses
 			sp.GetSpaceMeta().GetName(),
 		})
 	}
-	writeTable(w, "", rows)
+	return writeTable(w, "", rows)
 }

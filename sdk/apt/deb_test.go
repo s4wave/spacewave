@@ -268,3 +268,27 @@ func assertStringSlicesEqual(t *testing.T, got []string, want []string) {
 		}
 	}
 }
+
+// TestParseDebPackageBoundsControl checks that a small package whose control
+// file decompresses past the limit is refused.
+func TestParseDebPackageBoundsControl(t *testing.T) {
+	control := "Package: a\nVersion: 1\nArchitecture: all\nDescription: a\n" + " " + strings.Repeat("a", 5<<20) + "\n"
+	deb := buildDebFixture(t, "control.tar.gz", []byte(control))
+	if _, err := ParseDebPackage(deb); !errors.Is(err, ErrInvalidDebPackage) {
+		t.Fatalf("%d byte control in a %d byte package: %v, want ErrInvalidDebPackage", len(control), len(deb), err)
+	}
+}
+
+// BenchmarkParseDebControlFields parses a field of n continuation lines.
+func BenchmarkParseDebControlFields(b *testing.B) {
+	for _, n := range []int{2000, 20000} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			control := "Description: a\n" + strings.Repeat(" a line of the description of this package\n", n)
+			for b.Loop() {
+				if _, err := parseDebControlFields(control); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}

@@ -17,6 +17,12 @@ import (
 const (
 	debArMagic      = "!<arch>\n"
 	debArHeaderSize = 60
+
+	// maxDebControlSize bounds the decompressed control file, which holds only
+	// the package's metadata fields.
+	maxDebControlSize = 4 << 20
+	// maxDebZstdWindow is the window of the highest zstd level dpkg-deb uses.
+	maxDebZstdWindow = 128 << 20
 )
 
 // ParseDebPackageFile parses apt package metadata from a local .deb file.
@@ -197,9 +203,12 @@ func parseDebControlArchive(r io.ReaderAt, member *debArMember, debSize uint64) 
 		if header.Typeflag == tar.TypeDir || path.Clean(header.Name) != "control" {
 			continue
 		}
-		data, err := io.ReadAll(tr)
+		data, err := io.ReadAll(io.LimitReader(tr, maxDebControlSize+1))
 		if err != nil {
 			return nil, errors.Wrap(err, "read control file")
+		}
+		if len(data) > maxDebControlSize {
+			return nil, errors.Wrapf(ErrInvalidDebPackage, "control file exceeds %d bytes", maxDebControlSize)
 		}
 		return parseDebControlFile(data, debSize)
 	}
@@ -216,7 +225,7 @@ func openDebControlArchive(name string, r io.Reader) (io.ReadCloser, error) {
 		}
 		return gr, nil
 	case strings.HasSuffix(name, ".tar.zst") || strings.HasSuffix(name, ".tar.zstd"):
-		zr, err := zstd.NewReader(r)
+		zr, err := zstd.NewReader(r, zstd.WithDecoderMaxWindow(maxDebZstdWindow))
 		if err != nil {
 			return nil, errors.Wrap(err, "open zstd control archive")
 		}
@@ -264,10 +273,13 @@ func parseDebControlFile(data []byte, debSize uint64) (*AptPackage, error) {
 }
 
 func parseDebControlFields(control string) (map[string]string, error) {
-	// Collect control fields and their continuation lines.
+	// Start with no field. value collects the current field's lines.
 	control = strings.ReplaceAll(control, "\r\n", "\n")
 	fields := make(map[string]string)
 	var current string
+	var value strings.Builder
+
+	// Collect control fields and their continuation lines.
 	for raw := range strings.SplitSeq(control, "\n") {
 		line := strings.TrimSuffix(raw, "\r")
 		if line == "" {
@@ -277,8 +289,12 @@ func parseDebControlFields(control string) (map[string]string, error) {
 			if current == "" {
 				return nil, errors.Wrap(ErrInvalidDebPackage, "control continuation without field")
 			}
-			fields[current] = appendDebControlContinuation(fields[current], line)
+			appendDebControlContinuation(&value, line)
 			continue
+		}
+		if current != "" {
+			fields[current] = value.String()
+			value.Reset()
 		}
 		idx := strings.IndexByte(line, ':')
 		if idx <= 0 {
@@ -288,20 +304,27 @@ func parseDebControlFields(control string) (map[string]string, error) {
 		if _, ok := fields[current]; ok {
 			return nil, errors.Wrapf(ErrInvalidDebPackage, "duplicate control field %s", current)
 		}
-		fields[current] = strings.TrimSpace(line[idx+1:])
+		value.WriteString(strings.TrimSpace(line[idx+1:]))
+	}
+
+	// Store the last field.
+	if current != "" {
+		fields[current] = value.String()
 	}
 	return fields, nil
 }
 
-func appendDebControlContinuation(value string, line string) string {
+// appendDebControlContinuation appends a continuation line to a field's value.
+// A line holding one dot is an empty line of the value.
+func appendDebControlContinuation(value *strings.Builder, line string) {
 	line = strings.TrimLeft(line, " \t")
 	if line == "." {
 		line = ""
 	}
-	if value == "" {
-		return line
+	if value.Len() != 0 {
+		value.WriteByte('\n')
 	}
-	return value + "\n" + line
+	value.WriteString(line)
 }
 
 func requireDebControlField(fields map[string]string, name string) (string, error) {

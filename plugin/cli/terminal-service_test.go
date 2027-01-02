@@ -82,6 +82,28 @@ func TestRunCliSupportedWhoamiCommandWritesRunnerOutput(t *testing.T) {
 	}
 }
 
+// TestRunCliCommandContextEndsWithCommand checks that the context a command ran
+// with is canceled once it finishes, while the terminal stays open.
+func TestRunCliCommandContextEndsWithCommand(t *testing.T) {
+	// Run whoami in a terminal that stays open.
+	factory := &terminalFakeFactory{client: &terminalFakeClient{session: terminalFakeSessionWithSpace("space-1", "Alpha")}}
+	strm := newInteractiveTerminalStream()
+	done := runTerminalServiceAsync(t, factory, strm)
+	strm.receive(terminalInput("whoami\n"))
+	if err := strm.waitForPromptCount(2); err != nil {
+		t.Fatal(err)
+	}
+
+	// The command's context ends before the terminal does.
+	select {
+	case <-factory.newClientCtx.Done():
+	case <-time.After(2 * time.Second):
+		t.Error("the command's context outlived it")
+	}
+	strm.receive(terminalClose())
+	waitForTerminalService(t, done)
+}
+
 func TestRunCliHelpBuiltinsListRunnerCommandMetadata(t *testing.T) {
 	// Define the terminal help aliases to exercise.
 	tests := []struct {
@@ -878,6 +900,8 @@ type terminalFakeFactory struct {
 	client       runner.Client
 	newClientErr error
 	newCalls     int
+	// newClientCtx is the context of the last NewClient call.
+	newClientCtx context.Context
 }
 
 func (f *terminalFakeFactory) openSession(ctx context.Context, init *s4wave_cli_terminal.RunCliInit) (runner.ClientFactory, error) {
@@ -886,6 +910,7 @@ func (f *terminalFakeFactory) openSession(ctx context.Context, init *s4wave_cli_
 
 func (f *terminalFakeFactory) NewClient(ctx context.Context, c *cli.Context) (runner.Client, error) {
 	f.newCalls++
+	f.newClientCtx = ctx
 	if f.newClientErr != nil {
 		return nil, f.newClientErr
 	}
