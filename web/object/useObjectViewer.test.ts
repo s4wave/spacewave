@@ -11,7 +11,9 @@ import { createElement, type ReactNode } from 'react'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import {
+  buildObjectTypeMetadataMap,
   buildSpaceObjectActionTargets,
+  type ObjectTypeMetadataById,
   type SpaceObjectActionTarget,
 } from '@s4wave/web/space/object-tree.js'
 import { DocumentTitleProvider } from '@s4wave/web/title/DocumentTitleContext.js'
@@ -47,6 +49,7 @@ const h = vi.hoisted(() => {
         targets: [] as SpaceObjectActionTarget[],
         more: false,
       },
+      objectTypeMetadataById: undefined as ObjectTypeMetadataById | undefined,
       navigateToObjects: vi.fn(),
       navigateToRoot: vi.fn(),
       canDeleteObjects: true,
@@ -94,6 +97,7 @@ beforeEach(() => {
       ]),
       more: false,
     },
+    objectTypeMetadataById: undefined,
     navigateToObjects: vi.fn(),
     navigateToRoot: vi.fn(),
     canDeleteObjects: true,
@@ -534,6 +538,180 @@ describe('useObjectViewer document title', () => {
     focusedTabId = 'tab-b'
     view.rerender()
     await waitFor(() => expect(document.title).toBe('Spacewave'))
+  })
+})
+
+describe('useObjectViewer Question tab titles', () => {
+  // Share fixture keys and helper factories across the Question title scenarios.
+  const questionId = '01mb9rzw5w6vxjd4ak44hbd496'
+  const questionKey = `glados/sessions/0rprb4rqy6dtq0534c918y6d1c/questions/${questionId}`
+
+  // Build a mock World resource returning the given declaration title.
+  const makeWorldState = (title: string): Resource<IWorldState> => ({
+    value: {
+      getObjectMetadataBatch: vi.fn().mockResolvedValue([
+        {
+          objectKey: questionKey,
+          typeId: 'glados/question',
+          declaration: title ? { title } : undefined,
+        },
+      ]),
+    } as unknown as IWorldState,
+    loading: false,
+    error: null,
+    retry: vi.fn(),
+  })
+
+  // Wrap hooks in document-title and tab-context providers for assertions.
+  const makeWrapper = (nameTab: (objectKey: string, name: string) => void) => {
+    const tabContext = {
+      tabId: 'tab-q',
+      addTab: vi.fn(),
+      navigateTab: vi.fn(),
+      nameTab,
+    }
+    return ({ children }: { children: ReactNode }) =>
+      createElement(
+        DocumentTitleProvider,
+        null,
+        createElement(TabContextProvider, { value: tabContext }, children),
+      )
+  }
+
+  it('reports normalized declared title to nameTab and updates document.title', async () => {
+    // Configure a loaded Question with a multiline declared title.
+    h.spaceContext.objectKey = questionKey
+    h.worldSetup.typeID = 'glados/question'
+    h.worldSetup.rootRef = 'root-1'
+    const nameTab = vi.fn()
+
+    // Render the viewer inside DocumentTitleProvider and TabContextProvider.
+    renderHook(
+      () =>
+        useObjectViewer({
+          objectInfo: {
+            info: {
+              case: 'worldObjectInfo',
+              value: { objectKey: questionKey, objectType: 'glados/question' },
+            },
+          },
+          worldState: makeWorldState('\n  Approve   rollout? \n Extra details'),
+        }),
+      { wrapper: makeWrapper(nameTab) },
+    )
+
+    // Verify both the tab title callback and document title use the normalized title.
+    await waitFor(() =>
+      expect(nameTab).toHaveBeenCalledWith(questionKey, 'Approve rollout?'),
+    )
+    await waitFor(() =>
+      expect(document.title).toBe('Approve rollout? - Research - Spacewave'),
+    )
+  })
+
+  it('reports registered type metadata for a bare opaque key with no title', async () => {
+    // Configure a bare opaque Question key with registered type metadata and no title.
+    h.spaceContext.objectKey = questionId
+    h.spaceContext.objectTypeMetadataById = buildObjectTypeMetadataMap([
+      {
+        typeId: 'glados/question',
+        registrationId: 1,
+        metadata: { displayName: 'Question' },
+      },
+    ])
+    h.worldSetup.typeID = 'glados/question'
+    h.worldSetup.rootRef = 'root-2'
+    const nameTab = vi.fn()
+
+    // Render the viewer and wait for the metadata lookup effect to settle.
+    renderHook(
+      () =>
+        useObjectViewer({
+          objectInfo: {
+            info: {
+              case: 'worldObjectInfo',
+              value: { objectKey: questionId, objectType: 'glados/question' },
+            },
+          },
+          worldState: makeWorldState(''),
+        }),
+      { wrapper: makeWrapper(nameTab) },
+    )
+
+    // Verify the tab receives the type label and never the raw ULID.
+    await waitFor(() =>
+      expect(nameTab).toHaveBeenCalledWith(questionId, 'Question'),
+    )
+    expect(nameTab).not.toHaveBeenCalledWith(questionId, questionId)
+  })
+
+  it('shows Question while loading without reporting a raw ID to nameTab', async () => {
+    // Simulate a loading Question object before typeID or body metadata arrives.
+    h.spaceContext.objectKey = questionKey
+    h.worldSetup.typeID = ''
+    h.worldSetup.rootRef = ''
+    const nameTab = vi.fn()
+
+    // Render the viewer and its bottom bar button.
+    const { result } = renderHook(
+      () =>
+        useObjectViewer({
+          objectInfo: {
+            info: {
+              case: 'worldObjectInfo',
+              value: { objectKey: questionKey },
+            },
+          },
+          worldState: emptyWorldState,
+        }),
+      { wrapper: makeWrapper(nameTab) },
+    )
+    render(result.current.buttonRender(true, vi.fn(), ''))
+
+    // Verify fallback display in both bottom bar and document.title without calling nameTab.
+    expect(screen.getByText('Question')).toBeTruthy()
+    await waitFor(() =>
+      expect(document.title).toBe('Question - Research - Spacewave'),
+    )
+    expect(nameTab).not.toHaveBeenCalled()
+  })
+
+  it('lets viewer-reported setObjectName override the declared title', async () => {
+    // Configure a loaded Question with an initial declared title.
+    h.spaceContext.objectKey = questionKey
+    h.worldSetup.typeID = 'glados/question'
+    h.worldSetup.rootRef = 'root-3'
+    const nameTab = vi.fn()
+
+    // Render the viewer and wait for the declared title to be reported first.
+    const { result } = renderHook(
+      () =>
+        useObjectViewer({
+          objectInfo: {
+            info: {
+              case: 'worldObjectInfo',
+              value: { objectKey: questionKey, objectType: 'glados/question' },
+            },
+          },
+          worldState: makeWorldState('Declared Question Title'),
+        }),
+      { wrapper: makeWrapper(nameTab) },
+    )
+    await waitFor(() =>
+      expect(nameTab).toHaveBeenCalledWith(
+        questionKey,
+        'Declared Question Title',
+      ),
+    )
+
+    // Report a viewer-provided title and confirm it overrides the declared title.
+    result.current.viewerContextValue.setObjectName?.('  Live Question Title ')
+    await waitFor(() =>
+      expect(nameTab).toHaveBeenCalledWith(questionKey, 'Live Question Title'),
+    )
+    await waitFor(() =>
+      expect(document.title).toBe('Live Question Title - Research - Spacewave'),
+    )
   })
 })
 

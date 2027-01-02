@@ -30,7 +30,11 @@ import {
 } from '@s4wave/web/frame/bottom-bar-context.js'
 import type { BottomBarContextMenuItem } from '@s4wave/web/frame/bottom-bar-context.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
-import { keyName } from '@s4wave/web/space/object-tree.js'
+import {
+  deriveObjectTabTitle,
+  hasOpaqueObjectKeyLeaf,
+  normalizeObjectTitle,
+} from '@s4wave/web/space/object-tree.js'
 import { createSpaceObjectNavigationActions } from '@s4wave/web/space/space-object-navigation-actions.js'
 import { useTabContext } from './tab-context.js'
 import {
@@ -296,7 +300,7 @@ function useDeclaredTitle(
     async (world, signal) => {
       if (!objectKey) return ''
       const [md] = await world.getObjectMetadataBatch([objectKey], signal, true)
-      return md?.declaration?.title?.trim() ?? ''
+      return normalizeObjectTitle(md?.declaration?.title)
     },
     [objectKey, rootRef],
   )
@@ -304,44 +308,35 @@ function useDeclaredTitle(
 }
 
 // useObjectNameReport holds the stored name the viewer reports for objectKey,
-// else the title its type declares, and names the tab after it. A name
-// reported for an earlier object is dropped when the viewer moves to another
-// object.
+// reports that name, the declared title, or a loaded opaque-ID fallback to the
+// tab, and drops any name reported for an earlier object.
 function useObjectNameReport(
   objectKey: string | undefined,
   declaredTitle: string,
+  fallbackTabTitle: string,
+  shouldReportFallback: boolean,
 ) {
+  // Track the latest viewer-reported name scoped to the current objectKey.
   const [report, setReport] = useState<{ objectKey?: string; name: string }>({
     name: '',
   })
-  const objectName =
-    (report.objectKey === objectKey ? report.name : '') || declaredTitle
+  const reportedName = report.objectKey === objectKey ? report.name : ''
   const setObjectName = useCallback(
     (name: string) => setReport({ objectKey, name }),
     [objectKey],
   )
 
+  // Report explicit titles immediately, or a type fallback once opaque-ID metadata loads.
+  const explicitName =
+    normalizeObjectTitle(reportedName) || normalizeObjectTitle(declaredTitle)
+  const resolvedTabName =
+    explicitName || (shouldReportFallback ? fallbackTabTitle : '')
   const nameTab = useTabContext()?.nameTab
   useEffect(() => {
-    if (objectKey && objectName) nameTab?.(objectKey, objectName)
-  }, [nameTab, objectKey, objectName])
+    if (objectKey && resolvedTabName) nameTab?.(objectKey, resolvedTabName)
+  }, [nameTab, objectKey, resolvedTabName])
 
-  return { objectName, setObjectName }
-}
-
-// viewerTitle names what the viewer shows in words a person reads: the
-// object's reported or declared name, else its key's name. The bottom bar,
-// its context menu and the document title all use it, so a long key path
-// never stands in for the name.
-function viewerTitle(
-  objectKey: string | undefined,
-  typeID: string | undefined,
-  objectName: string,
-  isUnixfs: boolean,
-): string {
-  if (objectKey)
-    return objectName || keyName(objectKey, typeID ?? '') || 'Object'
-  return isUnixfs ? 'Files' : 'Object'
+  return { displayTitle: explicitName || fallbackTabTitle, setObjectName }
 }
 
 // useViewerTitle sets the document title while the viewer's tab is active.
@@ -701,15 +696,26 @@ export function useObjectViewer({
     source.isUnixfs ? undefined : objectKey,
     rootRef,
   )
-  const { objectName, setObjectName } = useObjectNameReport(
+  const viewerName =
+    selectedComponent && !isDebugViewerComponent(selectedComponent)
+      ? selectedComponent.name
+      : undefined
+  const fallbackTabTitle = deriveObjectTabTitle({
+    objectKey,
+    typeId: typeID,
+    metadataById: spaceContext?.objectTypeMetadataById,
+    viewerName,
+    isUnixfs: source.isUnixfs,
+  })
+  const shouldReportFallback =
+    !!objectKey &&
+    hasOpaqueObjectKeyLeaf(objectKey, typeID ?? '') &&
+    (!!typeID || !!viewerName)
+  const { displayTitle, setObjectName } = useObjectNameReport(
     objectKey,
     declaredTitle,
-  )
-  const displayTitle = viewerTitle(
-    objectKey,
-    typeID,
-    objectName,
-    source.isUnixfs,
+    fallbackTabTitle,
+    shouldReportFallback,
   )
   const viewerContextValue = useMemo(
     () => ({ ...selection.viewerContextValue, setObjectName }),

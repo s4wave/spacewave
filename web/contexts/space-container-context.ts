@@ -6,7 +6,10 @@ import type {
   SpaceState,
 } from '@s4wave/sdk/space/space.pb.js'
 import type { EngineWorldState } from '@s4wave/sdk/world/engine-state.js'
-import type { SpaceObjectTargets } from '@s4wave/web/space/object-tree.js'
+import type {
+  ObjectTypeMetadataById,
+  SpaceObjectTargets,
+} from '@s4wave/web/space/object-tree.js'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 
 import { SpaceContainerProvider } from './SpaceContainerContext.js'
@@ -58,6 +61,8 @@ export interface SpaceContainerContextValue {
   spaceWorld: EngineWorldState
   // spaceObjectTargets are the first visible objects for action menus.
   spaceObjectTargets?: SpaceObjectTargets
+  // objectTypeMetadataById maps registered object type IDs to their display metadata.
+  objectTypeMetadataById?: ObjectTypeMetadataById
   // navigateToRoot navigates to the root of the space.
   navigateToRoot: () => void
   // navigateToObjects is the NavigateToObjectsFunc for the space.

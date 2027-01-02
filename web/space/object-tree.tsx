@@ -228,7 +228,77 @@ export function getObjectTypeDescription(
   return metadataById?.get(typeId)?.description?.trim() ?? ''
 }
 
+// ObjectTitleFields lists the optional body fields used to derive a fallback title.
+export interface ObjectTitleFields {
+  title?: string | null
+  displayName?: string | null
+  summary?: string | null
+  name?: string | null
+  prompt?: string | null
+}
+
+// ObjectLabelProvider resolves a custom display label for a Space object.
+export type ObjectLabelProvider = (
+  objectKey: string,
+  typeId?: string,
+) => string | undefined
+
+// ObjectTabTitleInput collects the candidate signals for an object's title.
+export interface ObjectTabTitleInput {
+  objectKey?: string
+  typeId?: string
+  reportedName?: string
+  declaredTitle?: string
+  body?: ObjectTitleFields | null
+  labelProvider?: ObjectLabelProvider
+  metadataById?: ObjectTypeMetadataById
+  viewerName?: string
+  isUnixfs?: boolean
+}
+
+const uuidSegmentPattern =
+  /^(?:[a-z]{1,4}[-_])?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const opaqueHexPattern = /^(?:[a-z]{1,4}[-_])?(?=[0-9a-f]*\d)[0-9a-f]{16,}$/i
+const opaqueAlphaNumPattern =
+  /^(?:[a-z]{1,4}[-_])?(?=[a-z0-9]*\d)[a-z0-9]{20,}$/i
+
+// normalizeObjectTitle returns the first non-empty line trimmed with collapsed whitespace.
+export function normalizeObjectTitle(raw: string | null | undefined): string {
+  if (!raw) return ''
+  for (const line of raw.split(/\r?\n/)) {
+    const normalized = line.replace(/\s+/g, ' ').trim()
+    if (normalized) return normalized
+  }
+  return ''
+}
+
+// isOpaqueObjectKeyId reports whether segment looks like a generated opaque ID.
+export function isOpaqueObjectKeyId(segment: string): boolean {
+  const decoded = safeDecodeURIComponent(segment).trim()
+  if (!decoded) return false
+  return (
+    uuidSegmentPattern.test(decoded) ||
+    opaqueHexPattern.test(decoded) ||
+    opaqueAlphaNumPattern.test(decoded)
+  )
+}
+
+// hasOpaqueObjectKeyLeaf reports whether objectKey's effective leaf segment is an opaque ID.
+export function hasOpaqueObjectKeyLeaf(
+  objectKey: string,
+  typeId = '',
+): boolean {
+  // Drop trailing role segments that repeat the type before checking the leaf.
+  const parts = objectKey.split('/').filter(Boolean)
+  if (parts.length === 0) return false
+  const kind = typeId.split('/').at(-1) ?? ''
+  while (parts.length > 1 && repeatsKind(parts.at(-1) ?? '', kind)) parts.pop()
+  return isOpaqueObjectKeyId(parts.at(-1) ?? '')
+}
+
+// getObjectDisplayName returns a human-readable display name derived from objectKey.
 export function getObjectDisplayName(objectKey: string): string {
+  // Prefer fixed product labels for well-known singleton object keys.
   const key = objectKey.trim()
   switch (key) {
     case 'object-layout':
@@ -243,8 +313,19 @@ export function getObjectDisplayName(objectKey: string): string {
       return 'Chat'
   }
 
-  const segment = key.split('/').filter(Boolean).at(-1) ?? key
-  return humanizeObjectKeySegment(segment)
+  // Return the humanized leaf segment when it is not a generated opaque ID.
+  const segments = key.split('/').filter(Boolean)
+  if (segments.length === 0) return 'Object'
+  const last = segments.at(-1) ?? key
+  if (!isOpaqueObjectKeyId(last)) return humanizeObjectKeySegment(last)
+
+  // Walk backwards to name an opaque-ID object from its nearest readable parent.
+  for (let i = segments.length - 2; i >= 0; i--) {
+    if (!isOpaqueObjectKeyId(segments[i])) {
+      return formatParentKeyLabel(segments[i])
+    }
+  }
+  return 'Object'
 }
 
 // keyName names an object from its key when its type declares no title: the
@@ -280,14 +361,54 @@ function repeatsKind(segment: string, kind: string): boolean {
   )
 }
 
-// getObjectLabel names a listed object: the title its type declares, else
-// its key's name. Listings read declarations to name objects apart, such as
-// the Briefs of different sessions that share the key segment "brief".
-export function getObjectLabel(object: ObjectMetadata): string {
+// deriveObjectTabTitle resolves the best display title for a Space object from explicit, declared, body, and type signals.
+export function deriveObjectTabTitle(input: ObjectTabTitleInput): string {
+  // Prefer explicit titles reported by the viewer, World declaration, provider, or body.
+  const explicit =
+    normalizeObjectTitle(input.reportedName) ||
+    normalizeObjectTitle(input.declaredTitle) ||
+    normalizeObjectTitle(
+      input.labelProvider?.(input.objectKey ?? '', input.typeId),
+    ) ||
+    readObjectBodyTitle(input.body)
+  if (explicit) return explicit
+
+  // Resolve key-based titles, substituting the loaded type label for opaque-ID leaves.
+  const key = input.objectKey?.trim() ?? ''
+  const typeId = input.typeId?.trim() ?? ''
+  if (key) {
+    if (hasOpaqueObjectKeyLeaf(key, typeId)) {
+      const typeLabel = resolveLoadedTypeLabel(
+        typeId,
+        input.metadataById,
+        input.viewerName,
+      )
+      if (typeLabel) return typeLabel
+    }
+    return keyName(key, typeId) || 'Object'
+  }
+
+  // Fall back to the type label or UnixFS/generic label when no key is available.
   return (
-    object.declaration?.title?.trim() ||
-    keyName(object.objectKey ?? '', object.typeId ?? '')
+    resolveLoadedTypeLabel(typeId, input.metadataById, input.viewerName) ||
+    (input.isUnixfs ? 'Files' : 'Object')
   )
+}
+
+// getObjectLabel names a listed object: the title its type declares, else
+// its type label for opaque IDs or its key's name. Listings read declarations
+// to name objects apart, such as the Briefs of different sessions that share
+// the key segment "brief".
+export function getObjectLabel(
+  object: ObjectMetadata,
+  metadataById?: ObjectTypeMetadataById,
+): string {
+  return deriveObjectTabTitle({
+    objectKey: object.objectKey,
+    typeId: object.typeId,
+    declaredTitle: object.declaration?.title,
+    metadataById,
+  })
 }
 
 // isObjectKeyName reports whether name is one the interface derives from
@@ -319,7 +440,7 @@ export function buildSpaceObjectActionTargets(
         {
           objectKey,
           objectType,
-          label: getObjectLabel(object),
+          label: getObjectLabel(object, metadataById),
           objectTypeLabel: getObjectTypeLabel(objectType, metadataById),
           objectTypeDescription: getObjectTypeDescription(
             objectType,
@@ -371,6 +492,63 @@ function humanizeObjectKeySegment(segment: string): string {
   const words = decoded.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim()
   if (!words) return segment || 'Object'
   return words.replace(/\b\w/g, (char) => char.toUpperCase())
+}
+
+function singularizeWord(word: string): string {
+  // Normalize common English plural suffixes without stripping short or ss/us/is/as endings.
+  const lower = word.toLowerCase()
+  if (lower.length > 4 && /[^aeiou]ies$/.test(lower)) {
+    return word.slice(0, -3) + 'y'
+  }
+  if (lower.length > 4 && /(ch|sh|ss|x|z)es$/.test(lower)) {
+    return word.slice(0, -2)
+  }
+  if (
+    lower.length > 3 &&
+    lower.endsWith('s') &&
+    !/(ss|us|is|as)$/.test(lower)
+  ) {
+    return word.slice(0, -1)
+  }
+  return word
+}
+
+function formatParentKeyLabel(segment: string): string {
+  // Split the decoded parent segment, singularize its final word, and title-case each word.
+  const decoded = safeDecodeURIComponent(segment)
+  const words = decoded.split(/[-_\s]+/).filter(Boolean)
+  if (words.length === 0) return 'Object'
+  words[words.length - 1] = singularizeWord(words[words.length - 1])
+  return words
+    .map((word) => word.replace(/^\w/, (char) => char.toUpperCase()))
+    .join(' ')
+}
+
+function readObjectBodyTitle(
+  body: ObjectTitleFields | null | undefined,
+): string {
+  if (!body) return ''
+  return (
+    normalizeObjectTitle(body.title) ||
+    normalizeObjectTitle(body.displayName) ||
+    normalizeObjectTitle(body.summary) ||
+    normalizeObjectTitle(body.name) ||
+    normalizeObjectTitle(body.prompt)
+  )
+}
+
+function resolveLoadedTypeLabel(
+  typeId: string,
+  metadataById?: ObjectTypeMetadataById,
+  viewerName?: string,
+): string {
+  if (typeId) {
+    const label = getObjectTypeLabel(typeId, metadataById)
+    if (label && label !== typeId) return label
+    const last = typeId.split('/').filter(Boolean).at(-1) ?? ''
+    if (last) return formatParentKeyLabel(last)
+  }
+  return normalizeObjectTitle(viewerName)
 }
 
 function safeDecodeURIComponent(value: string): string {

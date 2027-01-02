@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest'
+import { buildObjectTypeMetadataMap } from '@s4wave/web/space/object-tree.js'
 
 import {
   getTabNameFromPath,
   getTabObjectKey,
   isTabSpacePath,
 } from './shell-tab.js'
+
+const rehearsalQuestionId = '01mb9rzw5w6vxjd4ak44hbd496'
+const rehearsalQuestionPath = `/u/1/so/space/-/glados/sessions/0rprb4rqy6dtq0534c918y6d1c/questions/${rehearsalQuestionId}`
 
 describe('isTabSpacePath', () => {
   it('accepts a Space and none of its objects or other pages', () => {
@@ -45,6 +49,49 @@ describe('getTabNameFromPath', () => {
     expect(
       getTabNameFromPath('/u/1/so/space/-/gizmo/bootstrap/llm-session'),
     ).toBe('Llm Session')
+  })
+
+  it('avoids raw opaque IDs for unloaded Question and bare ID routes', () => {
+    expect(getTabNameFromPath(rehearsalQuestionPath)).toBe('Question')
+    expect(getTabNameFromPath(`/u/1/so/space/-/${rehearsalQuestionId}`)).toBe(
+      'Object',
+    )
+  })
+
+  it('uses loaded Question title signals and type metadata when provided', () => {
+    // Prepare registered Question metadata for missing-title fallback coverage.
+    const metadataById = buildObjectTypeMetadataMap([
+      {
+        typeId: 'glados/question',
+        registrationId: 1,
+        metadata: { displayName: 'Question' },
+      },
+    ])
+
+    // Explicit, body, and provider titles take precedence over the path fallback.
+    expect(
+      getTabNameFromPath(rehearsalQuestionPath, {
+        declaredTitle: '  Ship the release? \n Extra context',
+      }),
+    ).toBe('Ship the release?')
+    expect(
+      getTabNameFromPath(rehearsalQuestionPath, {
+        body: { prompt: '\n Choose a build host \n Details' },
+      }),
+    ).toBe('Choose a build host')
+    expect(
+      getTabNameFromPath(rehearsalQuestionPath, {
+        labelProvider: () => 'Provider Question Label',
+      }),
+    ).toBe('Provider Question Label')
+
+    // Missing titles on bare opaque IDs resolve through type metadata.
+    expect(
+      getTabNameFromPath(`/u/1/so/space/-/${rehearsalQuestionId}`, {
+        typeId: 'glados/question',
+        metadataById,
+      }),
+    ).toBe('Question')
   })
 })
 

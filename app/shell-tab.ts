@@ -1,5 +1,8 @@
 import { parseObjectUri } from '@s4wave/sdk/space/object-uri.js'
-import { getObjectDisplayName } from '@s4wave/web/space/object-tree.js'
+import {
+  deriveObjectTabTitle,
+  type ObjectTabTitleInput,
+} from '@s4wave/web/space/object-tree.js'
 
 // ShellTab represents a single tab in the editor shell.
 export interface ShellTab {
@@ -20,8 +23,11 @@ export function getTabDisplayName(tab: ShellTab): string {
   return tab.name
 }
 
-// getTabNameFromPath derives a tab name from a URL path.
-export function getTabNameFromPath(path: string): string {
+// getTabNameFromPath derives a tab name from a URL path and optional object metadata.
+export function getTabNameFromPath(
+  path: string,
+  objectContext?: Omit<ObjectTabTitleInput, 'objectKey'>,
+): string {
   const normalized = path.replace(/^\/+/, '')
 
   if (!normalized || normalized === '/') {
@@ -69,7 +75,9 @@ export function getTabNameFromPath(path: string): string {
     const parts = normalized.split('/')
     if (parts.length >= 4 && parts[2] === 'so') {
       const objectKey = getTabObjectKey(normalized)
-      return objectKey ? getObjectDisplayName(objectKey) : 'Space'
+      return objectKey
+        ? deriveObjectTabTitle({ ...objectContext, objectKey })
+        : 'Space'
     }
     if (parts.length >= 3 && parts[2] === 'pair') {
       return 'Pair device'

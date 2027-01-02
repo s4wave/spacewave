@@ -511,6 +511,7 @@ function useSpaceContainerController() {
     quorumHealthState,
     spaceState,
     spaceWorld,
+    objectTypeMetadataById,
     spaceObjectTargets,
     spaceWorldResource,
     switchObjectAtCurrentPosition,
@@ -567,6 +568,7 @@ export function SpaceContainer() {
     quorumHealthState,
     spaceState,
     spaceWorld,
+    objectTypeMetadataById,
     spaceObjectTargets,
     spaceWorldResource,
     switchObjectAtCurrentPosition,
@@ -619,6 +621,7 @@ export function SpaceContainer() {
                 spaceWorldResource={spaceWorldResource}
                 spaceWorld={spaceWorld}
                 spaceObjectTargets={spaceObjectTargets}
+                objectTypeMetadataById={objectTypeMetadataById}
                 navigateToRoot={navigateToRoot}
                 navigateToObjects={navigateToObjects}
                 switchObjectAtCurrentPosition={switchObjectAtCurrentPosition}
