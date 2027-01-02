@@ -4,6 +4,7 @@ package spacewave_cli
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -34,6 +35,8 @@ import (
 const (
 	// restorePasswordEnv holds the account password of --identity password.
 	restorePasswordEnv = "SPACEWAVE_ACCOUNT_PASSWORD" //nolint:gosec // the name of a variable, not a password.
+	// restorePasswordAltEnv is an alternate env var holding the recovery password.
+	restorePasswordAltEnv = "SPACEWAVE_RESTORE_PASSWORD" //nolint:gosec // the name of a variable, not a password.
 	// restoreGdriveTokenEnv holds a Google Drive refresh token, which skips
 	// the device sign-in.
 	restoreGdriveTokenEnv = "SPACEWAVE_GDRIVE_REFRESH_TOKEN" //nolint:gosec // the name of a variable, not a token.
@@ -83,19 +86,28 @@ type FsRestoreArgs struct {
 
 // BuildFlags builds the location, selection and identity flags.
 func (a *FsRestoreArgs) BuildFlags() []cli.Flag {
+	base := []cli.Flag{
+		&cli.StringFlag{Name: "object", Usage: "UnixFS object key in the backup", Required: true, Destination: &a.objectKey},
+		&cli.BoolFlag{Name: "verify-lfs", Usage: "check that each restored Git LFS object hashes to its oid", Destination: &a.verifyLfs},
+	}
+	return append(a.BuildLocationFlags(true), base...)
+}
+
+// BuildLocationFlags builds the shared zero-state backup selection, identity,
+// and object-store location flags.
+func (a *FsRestoreArgs) BuildLocationFlags(requireIdentity bool) []cli.Flag {
 	a.sftp.sftp = true
 	return []cli.Flag{
-		&cli.StringFlag{Name: "space", Usage: "ID of the Space whose backup to restore", Destination: &a.spaceID},
+		&cli.StringFlag{Name: "space", Usage: "ID of the Space whose backup to read", Destination: &a.spaceID},
 		&cli.StringFlag{Name: "prefix", Usage: "backup key prefix below the location root, instead of space-backups/<space>/", Destination: &a.prefix},
-		&cli.StringFlag{Name: "object", Usage: "UnixFS object key in the backup", Required: true, Destination: &a.objectKey},
-		&cli.StringFlag{Name: "snapshot", Usage: "backup snapshot to restore, as <seqno>-<ulid> under snapshots/; default is the newest", Destination: &a.snapshot},
+		&cli.StringFlag{Name: "snapshot", Usage: "backup snapshot to read, as <seqno>-<ulid> under snapshots/; default is the newest", Destination: &a.snapshot},
 		&cli.StringFlag{
-			Name:        "identity",
-			Usage:       "PEM entity key file, or \"password\" to unlock with the account password (read from " + restorePasswordEnv + " or the terminal)",
-			Required:    true,
+			Name: "identity",
+			Usage: "PEM entity key file, or \"password\" to unlock with the account password (read from " +
+				restorePasswordAltEnv + ", " + restorePasswordEnv + ", or the terminal)",
+			Required:    requireIdentity,
 			Destination: &a.identity,
 		},
-		&cli.BoolFlag{Name: "verify-lfs", Usage: "check that each restored Git LFS object hashes to its oid", Destination: &a.verifyLfs},
 
 		&cli.StringFlag{
 			Name:        "gdrive-folder-id",
@@ -265,10 +277,10 @@ func (a *FsRestoreArgs) readIdentity() (func(*space_backup.Index) (*space_backup
 }
 
 // readRestorePassword reads the account password from restorePasswordEnv,
-// the terminal without echo, or the first line of stdin.
+// restorePasswordAltEnv, the terminal without echo, or the first line of stdin.
 func readRestorePassword() ([]byte, error) {
 	// Prefer the environment.
-	if password := os.Getenv(restorePasswordEnv); password != "" {
+	if password := cmp.Or(os.Getenv(restorePasswordEnv), os.Getenv(restorePasswordAltEnv)); password != "" {
 		return []byte(password), nil
 	}
 

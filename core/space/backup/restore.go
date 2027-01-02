@@ -1,8 +1,10 @@
 package space_backup
 
 import (
+	"cmp"
 	"context"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -53,6 +55,31 @@ func IndexKeyOf(prefix, name string) (string, error) {
 		return "", errors.Errorf("snapshot %q is not a %s<seqno>-<ulid> name", name, IndexDir)
 	}
 	return prefix + IndexDir + name, nil
+}
+
+// ListIndexKeys lists all backup snapshot names under prefix in newest-first
+// order (highest seqno, then newest ULID). Each returned name has the
+// <seqno>-<ulid> form without the prefix or snapshots/ directory.
+func ListIndexKeys(ctx context.Context, objects block_store_s3.ObjectStore, bucket, prefix string) ([]string, error) {
+	// Collect every object under snapshots/ that matches the index name format.
+	dir := prefix + IndexDir
+	var names []string
+	err := objects.ListObjects(ctx, bucket, dir, func(key string, _ int64) error {
+		name := strings.TrimPrefix(key, dir)
+		if parseIndexName(name) {
+			names = append(names, name)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, errors.Wrap(err, "list backup snapshots")
+	}
+
+	// Sort newest-first so callers can present the latest snapshot at the top.
+	slices.SortFunc(names, func(a, b string) int {
+		return cmp.Compare(b, a)
+	})
+	return names, nil
 }
 
 // NewestIndexKey lists the indexes of the backup at prefix and returns the

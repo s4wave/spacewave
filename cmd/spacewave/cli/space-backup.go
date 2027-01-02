@@ -146,6 +146,7 @@ func (a *spaceBackupArgs) command() *cli.Command {
 				Flags:     []cli.Flag{outputFlag()},
 				Action:    a.status,
 			},
+			newSpaceBackupBrowseCommand(),
 		},
 	}
 }

@@ -3,15 +3,18 @@
 package space_backup_restore
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/go-git/go-git/v6"
 	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/go-git/go-git/v6/plumbing/format/packfile"
 	"github.com/go-git/go-git/v6/plumbing/storer"
 	"github.com/pkg/errors"
+	space_backup_browse "github.com/s4wave/spacewave/core/space/backup/browse"
 	git_block "github.com/s4wave/spacewave/db/git/block"
 	git_world "github.com/s4wave/spacewave/db/git/world"
 	"github.com/s4wave/spacewave/db/world"
@@ -46,6 +49,74 @@ func restoreGitRepoTx(
 	return git_world.ReadRepo(ctx, tx.AccessWorldState, objRef, func(repo *git.Repository) error {
 		return extractGitRepoToDisk(repo, destDir, bare)
 	})
+}
+
+// inspectGitRepoTx reads HEAD and all references of one git/repo object from
+// an open read transaction without writing anything to disk.
+func inspectGitRepoTx(
+	ctx context.Context,
+	tx world.WorldState,
+	objectKey string,
+) (*space_backup_browse.GitRepoSummary, error) {
+	// Resolve the git/repo object root reference and always release objState.
+	objState, found, err := tx.GetObject(ctx, objectKey)
+	defer world.ReleaseObjectState(objState)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, errors.Wrap(world.ErrObjectNotFound, objectKey)
+	}
+	objRef, _, err := objState.GetRootRef(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	// Read HEAD and every stored reference from the read-only repository.
+	summary := &space_backup_browse.GitRepoSummary{ObjectKey: objectKey}
+	err = git_world.ReadRepo(ctx, tx.AccessWorldState, objRef, func(repo *git.Repository) error {
+		// Read HEAD as a symbolic target or detached commit hash.
+		if headRef, headErr := repo.Storer.Reference(plumbing.HEAD); headErr == nil {
+			if headRef.Type() == plumbing.SymbolicReference {
+				summary.Head = "-> " + headRef.Target().String()
+			} else {
+				summary.Head = headRef.Hash().String()
+			}
+		}
+
+		// Collect every other reference and sort by name.
+		refIter, iterErr := repo.Storer.IterReferences()
+		if iterErr != nil {
+			return errors.Wrap(iterErr, "iterate git references")
+		}
+		iterErr = refIter.ForEach(func(ref *plumbing.Reference) error {
+			// Skip HEAD and record each branch, tag, or symbolic reference.
+			if ref.Name() == plumbing.HEAD {
+				return nil
+			}
+			target := ref.Hash().String()
+			if ref.Type() == plumbing.SymbolicReference {
+				target = "-> " + ref.Target().String()
+			}
+			summary.Refs = append(summary.Refs, space_backup_browse.GitRefEntry{
+				Name:   ref.Name().String(),
+				Target: target,
+			})
+			return nil
+		})
+		refIter.Close()
+		if iterErr != nil {
+			return errors.Wrap(iterErr, "read git references")
+		}
+		slices.SortFunc(summary.Refs, func(a, b space_backup_browse.GitRefEntry) int {
+			return cmp.Compare(a.Name, b.Name)
+		})
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return summary, nil
 }
 
 // extractGitRepoToDisk initializes a Git repository at destDir and copies all

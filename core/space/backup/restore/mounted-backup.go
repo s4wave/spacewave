@@ -4,7 +4,10 @@
 package space_backup_restore
 
 import (
+	"cmp"
 	"context"
+	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -15,7 +18,9 @@ import (
 	"github.com/aperturerobotics/util/scrub"
 	"github.com/pkg/errors"
 	space_backup "github.com/s4wave/spacewave/core/space/backup"
+	space_backup_browse "github.com/s4wave/spacewave/core/space/backup/browse"
 	block_store_s3 "github.com/s4wave/spacewave/db/block/store/s3"
+	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_block "github.com/s4wave/spacewave/db/unixfs/block"
 	unixfs_sync "github.com/s4wave/spacewave/db/unixfs/sync"
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
@@ -140,6 +145,11 @@ func (m *MountedBackup) IndexKey() string {
 	return m.indexKey
 }
 
+// Seqno returns the World sequence number recorded in the mounted snapshot.
+func (m *MountedBackup) Seqno() uint64 {
+	return m.snapshot.GetWorld().GetSeqno()
+}
+
 // Snapshot returns the unsealed backup Snapshot.
 func (m *MountedBackup) Snapshot() *space_backup.Snapshot {
 	return m.snapshot
@@ -219,6 +229,370 @@ func (m *MountedBackup) Inventory(ctx context.Context) (*SpaceInventory, error) 
 	}
 	defer tx.Discard()
 	return m.inventoryTx(ctx, tx)
+}
+
+// ListWorldObjects lists every typed World object in the mounted backup,
+// classifying each as unixfs, git, secret, or other without dumping secret
+// values.
+func (m *MountedBackup) ListWorldObjects(ctx context.Context) ([]space_backup_browse.WorldObjectEntry, error) {
+	// Open one read transaction and read all present World type counts.
+	tx, err := m.engine.NewTransaction(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Discard()
+	counts, err := tx.ListTypeCounts(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "list world type counts")
+	}
+
+	// Collect every object key and its attached type IDs.
+	typesByKey := make(map[string]map[string]struct{})
+	for _, tc := range counts {
+		if tc.GetCount() == 0 {
+			continue
+		}
+		typeID := tc.GetTypeId()
+		keys, err := world_types.ListObjectsWithType(ctx, tx, typeID)
+		if err != nil {
+			return nil, errors.Wrapf(err, "list %s objects", typeID)
+		}
+		for _, key := range keys {
+			typeSet := typesByKey[key]
+			if typeSet == nil {
+				typeSet = make(map[string]struct{}, 2)
+				typesByKey[key] = typeSet
+			}
+			typeSet[typeID] = struct{}{}
+		}
+	}
+
+	// Index sealed and skipped secret keys for read-only status summaries.
+	sealedSecrets := make(map[string]struct{}, len(m.snapshot.GetSecrets()))
+	for _, entry := range m.snapshot.GetSecrets() {
+		sealedSecrets[entry.GetObjectKey()] = struct{}{}
+	}
+	skippedSecrets := make(map[string]string, len(m.snapshot.GetSkippedSecrets()))
+	for _, entry := range m.snapshot.GetSkippedSecrets() {
+		skippedSecrets[entry.GetObjectKey()] = entry.GetReason()
+	}
+
+	// Build sorted WorldObjectEntry records across all discovered objects.
+	keys := slices.Sorted(maps.Keys(typesByKey))
+	out := make([]space_backup_browse.WorldObjectEntry, 0, len(keys))
+	for _, key := range keys {
+		types := slices.Sorted(maps.Keys(typesByKey[key]))
+		kind := classifyWorldObjectKind(types)
+		summary := ""
+		switch kind {
+		case space_backup_browse.ObjectKindSecret:
+			if reason := skippedSecrets[key]; reason != "" {
+				summary = "skipped: " + reason
+			} else if _, ok := sealedSecrets[key]; ok {
+				summary = "sealed (value hidden)"
+			} else {
+				summary = "metadata only"
+			}
+		case space_backup_browse.ObjectKindOther:
+			summary = strings.Join(types, ", ")
+		}
+		out = append(out, space_backup_browse.WorldObjectEntry{
+			Key:     key,
+			Kind:    kind,
+			Types:   types,
+			Summary: summary,
+		})
+	}
+	return out, nil
+}
+
+// ListUnixFSDir lists the entries of a directory inside a UnixFS World object.
+// subPath is a slash-separated path relative to the object root (empty for root).
+func (m *MountedBackup) ListUnixFSDir(ctx context.Context, objectKey, subPath string) ([]space_backup_browse.UnixFSEntry, error) {
+	// Open a read transaction and resolve the requested UnixFS handle.
+	tx, err := m.engine.NewTransaction(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Discard()
+	dirHandle, err := m.openUnixFSPathTx(ctx, tx, objectKey, subPath)
+	if err != nil {
+		return nil, err
+	}
+	defer dirHandle.Release()
+
+	// Verify the target is a directory before reading its children.
+	nodeType, err := dirHandle.GetNodeType(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !nodeType.GetIsDirectory() {
+		return nil, errors.Errorf("unixfs path %s is not a directory", path.Join(objectKey, subPath))
+	}
+
+	// Read every directory entry and enrich it with mode, size, mtime, and link target.
+	var entries []space_backup_browse.UnixFSEntry
+	err = dirHandle.ReaddirAll(ctx, 0, func(ent unixfs.FSCursorDirent) error {
+		// Look up the child inode and populate file metadata.
+		name := ent.GetName()
+		item := space_backup_browse.UnixFSEntry{
+			Name:      name,
+			IsDir:     ent.GetIsDirectory(),
+			IsSymlink: ent.GetIsSymlink(),
+		}
+		child, lookupErr := dirHandle.Lookup(ctx, name)
+		if lookupErr != nil {
+			return lookupErr
+		}
+		defer child.Release()
+		if info, infoErr := child.GetFileInfo(ctx); infoErr == nil && info != nil {
+			item.Mode = info.Mode()
+			item.ModTime = info.ModTime()
+			if !item.IsDir && info.Size() > 0 {
+				item.Size = uint64(info.Size()) //nolint:gosec // guarded by info.Size() > 0.
+			}
+		}
+
+		// Read the symlink target when applicable and append the entry.
+		if item.IsSymlink {
+			if target, isAbs, linkErr := child.Readlink(ctx, ""); linkErr == nil {
+				joined := strings.Join(target, "/")
+				if isAbs {
+					joined = "/" + joined
+				}
+				item.LinkTarget = joined
+			}
+		}
+		entries = append(entries, item)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	// Sort directories before files, then alphabetically by name.
+	slices.SortFunc(entries, func(a, b space_backup_browse.UnixFSEntry) int {
+		if a.IsDir != b.IsDir {
+			if a.IsDir {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(a.Name, b.Name)
+	})
+	return entries, nil
+}
+
+// ReadUnixFSFile reads up to maxBytes from a regular file inside a UnixFS World
+// object (or the entire file when maxBytes <= 0). It returns the read bytes,
+// the file's total byte size, and whether the output was truncated.
+func (m *MountedBackup) ReadUnixFSFile(
+	ctx context.Context,
+	objectKey, filePath string,
+	maxBytes int64,
+) ([]byte, uint64, bool, error) {
+	// Open a read transaction and resolve the target file handle.
+	tx, err := m.engine.NewTransaction(ctx, false)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	defer tx.Discard()
+	fileHandle, err := m.openUnixFSPathTx(ctx, tx, objectKey, filePath)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	defer fileHandle.Release()
+
+	// Verify the target is a regular file and inspect its total size.
+	nodeType, err := fileHandle.GetNodeType(ctx)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	if !nodeType.GetIsFile() {
+		return nil, 0, false, errors.Errorf("unixfs path %s is not a regular file", path.Join(objectKey, filePath))
+	}
+	totalSize, err := fileHandle.GetSize(ctx)
+	if err != nil {
+		return nil, 0, false, err
+	}
+
+	// Read sequentially until EOF or maxBytes is reached.
+	limit := totalSize
+	truncated := false
+	if maxBytes > 0 && uint64(maxBytes) < limit {
+		limit = uint64(maxBytes) //nolint:gosec // guarded by maxBytes > 0.
+		truncated = true
+	}
+	out := make([]byte, 0, min(limit, 64<<10))
+	buf := make([]byte, 32<<10)
+	var offset int64
+	for uint64(len(out)) < limit {
+		want := min(uint64(len(buf)), limit-uint64(len(out)))
+		n, readErr := fileHandle.ReadAt(ctx, offset, buf[:want])
+		if n > 0 {
+			out = append(out, buf[:n]...)
+			offset += n
+		}
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return nil, totalSize, truncated, readErr
+		}
+		if n == 0 {
+			break
+		}
+	}
+	return out, totalSize, truncated, nil
+}
+
+// CopyUnixFSFile streams the entire contents of a regular file inside a UnixFS
+// World object to dst without writing anything to the backup store.
+func (m *MountedBackup) CopyUnixFSFile(
+	ctx context.Context,
+	objectKey, filePath string,
+	dst io.Writer,
+) (int64, error) {
+	// Open a read transaction and resolve the target file handle.
+	tx, err := m.engine.NewTransaction(ctx, false)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Discard()
+	fileHandle, err := m.openUnixFSPathTx(ctx, tx, objectKey, filePath)
+	if err != nil {
+		return 0, err
+	}
+	defer fileHandle.Release()
+
+	// Verify the target is a regular file before streaming.
+	nodeType, err := fileHandle.GetNodeType(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if !nodeType.GetIsFile() {
+		return 0, errors.Errorf("unixfs path %s is not a regular file", path.Join(objectKey, filePath))
+	}
+
+	// Stream chunks sequentially from offset 0 until EOF.
+	buf := make([]byte, 64<<10)
+	var offset int64
+	for {
+		n, readErr := fileHandle.ReadAt(ctx, offset, buf)
+		if n > 0 {
+			if _, writeErr := dst.Write(buf[:n]); writeErr != nil {
+				return offset, writeErr
+			}
+			offset += n
+		}
+		if errors.Is(readErr, io.EOF) {
+			return offset, nil
+		}
+		if readErr != nil {
+			return offset, readErr
+		}
+		if n == 0 {
+			return offset, nil
+		}
+	}
+}
+
+// InspectGitRepo returns HEAD and all references of a git/repo World object
+// without writing anything to disk.
+func (m *MountedBackup) InspectGitRepo(ctx context.Context, objectKey string) (*space_backup_browse.GitRepoSummary, error) {
+	// Open one read transaction and inspect the requested Git repository.
+	tx, err := m.engine.NewTransaction(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Discard()
+	return inspectGitRepoTx(ctx, tx, objectKey)
+}
+
+// InspectSecret returns metadata about a spacewave/secret World object without
+// revealing its secret payload value.
+func (m *MountedBackup) InspectSecret(objectKey string) *space_backup_browse.SecretSummary {
+	// Check whether the snapshot carries a sealed payload for objectKey.
+	for _, entry := range m.snapshot.GetSecrets() {
+		if entry.GetObjectKey() == objectKey {
+			return &space_backup_browse.SecretSummary{
+				ObjectKey:    objectKey,
+				Sealed:       true,
+				PayloadBytes: len(entry.GetPayload().GetValue()),
+			}
+		}
+	}
+
+	// Check whether the secret was recorded as skipped during backup.
+	for _, entry := range m.snapshot.GetSkippedSecrets() {
+		if entry.GetObjectKey() == objectKey {
+			return &space_backup_browse.SecretSummary{
+				ObjectKey:  objectKey,
+				Skipped:    true,
+				SkipReason: entry.GetReason(),
+			}
+		}
+	}
+	return &space_backup_browse.SecretSummary{ObjectKey: objectKey}
+}
+
+// openUnixFSPathTx resolves objectKey and an optional slash-separated subPath
+// within an open read transaction. The caller must Release the returned handle.
+func (m *MountedBackup) openUnixFSPathTx(
+	ctx context.Context,
+	tx world.WorldState,
+	objectKey, subPath string,
+) (*unixfs.FSHandle, error) {
+	// Open the UnixFS object root handle.
+	rootHandle, err := unixfs_world.BuildFSFromUnixfsRef(
+		ctx, m.le, tx, "", &unixfs_world.UnixfsRef{ObjectKey: objectKey}, false, false, time.Time{},
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	// Return the root handle directly when no subpath is requested.
+	trimmed := strings.Trim(strings.TrimSpace(subPath), "/")
+	if trimmed == "" || trimmed == "." {
+		return rootHandle, nil
+	}
+
+	// Traverse down to the requested subpath and release the root handle.
+	clean := path.Clean(trimmed)
+	if clean == ".." || strings.HasPrefix(clean, "../") {
+		rootHandle.Release()
+		return nil, errors.Errorf("invalid unixfs path %q", subPath)
+	}
+	target, _, err := rootHandle.LookupPath(ctx, clean)
+	rootHandle.Release()
+	if err != nil {
+		if target != nil {
+			target.Release()
+		}
+		return nil, errors.Wrapf(err, "unixfs path %s", path.Join(objectKey, clean))
+	}
+	if target == nil {
+		return nil, errors.Errorf("unixfs path %s not found", path.Join(objectKey, clean))
+	}
+	return target, nil
+}
+
+// classifyWorldObjectKind maps a World object's attached type IDs to its
+// primary browse category.
+func classifyWorldObjectKind(types []string) string {
+	for _, t := range types {
+		switch t {
+		case unixfs_block.FSNodeTypeID, unixfs_block.FSObjectTypeID, unixfs_block.FSHostVolumeTypeID:
+			return space_backup_browse.ObjectKindUnixFS
+		}
+	}
+	if slices.Contains(types, gitRepoTypeID) {
+		return space_backup_browse.ObjectKindGitRepo
+	}
+	if slices.Contains(types, s4wave_secret.SecretTypeID) {
+		return space_backup_browse.ObjectKindSecret
+	}
+	return space_backup_browse.ObjectKindOther
 }
 
 // RestoreUnixFS extracts one UnixFS directory object from the mounted backup
