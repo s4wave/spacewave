@@ -164,7 +164,7 @@ func (s *FilePackStore) ReadConfigChanges(_ context.Context, sinceConfigHash []b
 	}
 	slices.Sort(names)
 
-	// Collect all entries after sinceConfigHash (or all entries when unset).
+	// Decode every entry, all of which a receiver without a config needs.
 	all := make([]*sobject.SOConfigChange, 0, len(names))
 	for _, name := range names {
 		raw, err := os.ReadFile(filepath.Join(s.dir, "config", name))
@@ -177,8 +177,18 @@ func (s *FilePackStore) ReadConfigChanges(_ context.Context, sinceConfigHash []b
 		}
 		all = append(all, change)
 	}
-	if len(sinceConfigHash) == 0 {
+	if len(sinceConfigHash) == 0 || len(all) == 0 {
 		return all, nil
+	}
+
+	// Return the entries after sinceConfigHash: none when it is the newest
+	// entry, and the full lineage when no entry has it.
+	newest, err := sobject.HashSOConfigChange(all[len(all)-1])
+	if err != nil {
+		return nil, errors.Wrap(err, "hash newest config change")
+	}
+	if bytes.Equal(newest, sinceConfigHash) {
+		return nil, nil
 	}
 	for i, change := range all {
 		if bytes.Equal(change.GetPreviousHash(), sinceConfigHash) {

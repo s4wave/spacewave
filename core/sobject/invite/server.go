@@ -13,12 +13,18 @@ import (
 	"github.com/s4wave/spacewave/net/peer"
 )
 
+// maxAcceptRequestBytes bounds an AcceptInvite request. Its largest honest
+// contents are the token and two join responses with post-quantum key bundles.
+// A queued request persists both responses, which the invitee wrote.
+const maxAcceptRequestBytes = 64 << 10
+
 // server implements the SOInviteService SRPC server.
 type server struct {
 	// h performs the owner operations.
 	h Handlers
 	// acceptMtx serializes invite acceptance from lookup through the use
 	// increment, so a limited-use invite cannot enroll more peers than it admits.
+	// The answer to an accepted invitee waits for storage outside it.
 	acceptMtx csync.Mutex
 }
 
@@ -71,6 +77,9 @@ func (s *server) WithdrawJoinRequest(ctx context.Context, req *WithdrawJoinReque
 // AcceptInvite processes a join request from an invitee.
 func (s *server) AcceptInvite(ctx context.Context, req *AcceptInviteRequest) (*AcceptInviteResponse, error) {
 	// Validate the request.
+	if size := req.SizeVT(); size > maxAcceptRequestBytes {
+		return nil, errors.Errorf("accept invite request of %d bytes exceeds %d", size, maxAcceptRequestBytes)
+	}
 	joinResp := req.GetJoinResponse()
 	if joinResp == nil {
 		return nil, errors.New("join_response is required")
@@ -139,6 +148,7 @@ func (s *server) AcceptInvite(ctx context.Context, req *AcceptInviteRequest) (*A
 	ownerConfig := ownerState.GetConfig()
 	if sobject.InviteEnrolled(ownerConfig, result.Invite, responderPeerID.String()) &&
 		sobject.InviteEnrolled(ownerConfig, result.Invite, redeemer.StoragePeerID.String()) {
+		relAccept()
 		role := ownerConfig.GetParticipantRole(responderPeerID.String())
 		return s.answerAccept(ctx, result, responderPeerID, nil, sobject.SOParticipantAddOutcome_SOParticipantAddOutcome_UNCHANGED, role)
 	}
@@ -168,7 +178,8 @@ func (s *server) AcceptInvite(ctx context.Context, req *AcceptInviteRequest) (*A
 		return &AcceptInviteResponse{SharedObjectId: result.SharedObjectID, Pending: true}, nil
 	}
 
-	// Admit the redeemer and its storage peer.
+	// Admit the redeemer and its storage peer, then let the next acceptance
+	// start while this one's answer waits for durable state.
 	if s.h.Enroll == nil {
 		return nil, errors.New("enrollment not configured")
 	}
@@ -176,6 +187,7 @@ func (s *server) AcceptInvite(ctx context.Context, req *AcceptInviteRequest) (*A
 	if err != nil {
 		return nil, err
 	}
+	relAccept()
 	return s.answerAccept(ctx, result, responderPeerID, grant, outcome, joinedRole)
 }
 

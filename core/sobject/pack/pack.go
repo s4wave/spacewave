@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/aperturerobotics/go-kvfile"
@@ -91,10 +92,17 @@ func ExportPack(
 	}
 	sinceHash := parseSinceConfigHash(opts.SinceRef)
 
-	// Read the config-chain suffix needed by the receiver.
+	// Read the config-chain suffix needed by the receiver, up to the state's
+	// config: a change committed after the state was read belongs to neither.
 	changes, err := src.ReadConfigChanges(ctx, sinceHash)
 	if err != nil {
 		return nil, errors.Wrap(err, "read config changes for pack export")
+	}
+	headSeqno := state.GetConfig().GetConfigChainSeqno()
+	if i := slices.IndexFunc(changes, func(change *sobject.SOConfigChange) bool {
+		return change.GetConfigSeqno() > headSeqno
+	}); i >= 0 {
+		changes = changes[:i]
 	}
 
 	// Stream encrypted blocks directly into the kvfile writer one at a time.
@@ -217,7 +225,7 @@ func ImportPack(
 	)
 
 	// Scan every pack entry, staging verified blocks and collecting metadata.
-	err := packfile.ScanPack(ctx, in, size, maxPackEntryBytes, func(key, value []byte) error {
+	err := scanPack(ctx, in, size, func(key, value []byte) error {
 		// Dispatch metadata entries or verify and stage content-addressed blocks.
 		switch {
 		case string(key) == manifestKey:
@@ -359,7 +367,7 @@ func InspectPack(ctx context.Context, in io.ReaderAt, size uint64) (*InspectResu
 		manifest  *sobject.SOSneakernetPackManifest
 		blockKeys []string
 	)
-	err := packfile.ScanPack(ctx, in, size, maxPackEntryBytes, func(key, value []byte) error {
+	err := scanPack(ctx, in, size, func(key, value []byte) error {
 		switch {
 		case string(key) == manifestKey:
 			m := &sobject.SOSneakernetPackManifest{}
@@ -386,6 +394,21 @@ func InspectPack(ctx context.Context, in io.ReaderAt, size uint64) (*InspectResu
 		Manifest:  manifest,
 		BlockKeys: blockKeys,
 	}, nil
+}
+
+// scanPack calls fn with each entry of an untrusted pack archive of size
+// bytes. Entries of a written pack never share bytes, so it refuses an index
+// whose values add up to more than the archive, which would make a small file
+// cost unbounded reads.
+func scanPack(ctx context.Context, in io.ReaderAt, size uint64, fn func(key, value []byte) error) error {
+	var total uint64
+	return packfile.ScanPack(ctx, in, size, maxPackEntryBytes, func(key, value []byte) error {
+		total += uint64(len(value))
+		if total > size {
+			return errors.New("sneakernet pack entries overlap")
+		}
+		return fn(key, value)
+	})
 }
 
 // ParseSinceBlockSet extracts any hex block keys prefixed with "blocks:" from sinceRef.

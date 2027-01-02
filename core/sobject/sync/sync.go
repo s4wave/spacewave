@@ -509,6 +509,19 @@ func isReadableParticipantID(state *sobject.SOState, peerID string) bool {
 	return false
 }
 
+// readableParticipantIDs returns the peer IDs (base58 strings) state grants
+// readable access.
+func readableParticipantIDs(state *sobject.SOState) map[string]struct{} {
+	participants := state.GetConfig().GetParticipants()
+	ids := make(map[string]struct{}, len(participants))
+	for _, participant := range participants {
+		if sobject.CanReadState(participant.GetRole()) {
+			ids[participant.GetPeerId()] = struct{}{}
+		}
+	}
+	return ids
+}
+
 // watchParticipants watches held state updates and prunes any sync peer health
 // entries for peers that no longer hold a readable participant role.
 func (s *SOSync) watchParticipants(ctx context.Context, po ParticipantObserver) {
@@ -522,16 +535,23 @@ func (s *SOSync) watchParticipants(ctx context.Context, po ParticipantObserver) 
 	}
 	defer release()
 
-	// Prune departed peers whenever the held state advances.
+	// Prune departed peers whenever the held state advances. Most states carry
+	// only new operations, so the readable set is kept until the config changes.
 	var previous *sobject.SOHeld
+	var readable map[string]struct{}
+	var readableHash []byte
 	for {
 		current, err := states.WaitValueChange(ctx, previous, nil)
 		if err != nil {
 			return
 		}
 		if state := current.GetState(); state != nil {
+			if hash := state.GetConfig().GetConfigChainHash(); len(hash) == 0 || !bytes.Equal(hash, readableHash) {
+				readable, readableHash = readableParticipantIDs(state), hash
+			}
 			po.PrunePeers(func(id string) bool {
-				return isReadableParticipantID(state, id)
+				_, ok := readable[id]
+				return ok
 			})
 		}
 		previous = current

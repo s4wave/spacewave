@@ -183,6 +183,30 @@ func restoreHeld[T any](delivered []T, runs []*SOSyncHeldRun, held []T) ([]T, er
 	return append(out, delivered...), nil
 }
 
+// restoreRecords is restoreHeld for a list of state records. A snapshot may
+// place one held record at several indexes, so it refuses runs whose records
+// encode past maxMessageSize, which bounds a whole state. Otherwise a small
+// snapshot that repeats a run would rebuild a list of any size.
+func restoreRecords[T interface{ SizeVT() int }](delivered []T, runs []*SOSyncHeldRun, held []T) ([]T, error) {
+	// Add up the placed records, stopping at the bound.
+	size := 0
+	for _, run := range runs {
+		offer, count := int(run.GetOffer()), int(run.GetCount())
+		if offer+count > len(held) {
+			return nil, errHeldRecord
+		}
+		for _, record := range held[offer : offer+count] {
+			size += record.SizeVT()
+			if size > maxMessageSize {
+				return nil, errHeldRecord
+			}
+		}
+	}
+
+	// Place them.
+	return restoreHeld(delivered, runs, held)
+}
+
 // omitRequestHeld removes the records held references from state, a shallow
 // copy of the state index names, and returns where they go back.
 func omitRequestHeld(state *sobject.SOState, index *sobject_stateindex.Index, held *SOSyncHeld) *SOSyncRestore {
@@ -232,18 +256,18 @@ func restoreRequestHeld(state *sobject.SOState, held *sobject.SOState, snapshot 
 	// Restore each list in turn. A state owns its config, checkpoint and key
 	// epochs, as Clone copies them, and shares its signed records.
 	var err error
-	if state.KeyEpochs, err = restoreHeld(state.KeyEpochs, restore.GetKeyEpochs(), held.GetKeyEpochs()); err != nil {
+	if state.KeyEpochs, err = restoreRecords(state.KeyEpochs, restore.GetKeyEpochs(), held.GetKeyEpochs()); err != nil {
 		return err
 	}
 	for i, epoch := range state.KeyEpochs {
 		state.KeyEpochs[i] = epoch.CloneVT()
 	}
-	if state.Ops, err = restoreHeld(state.Ops, restore.GetOps(), held.GetOps()); err != nil {
+	if state.Ops, err = restoreRecords(state.Ops, restore.GetOps(), held.GetOps()); err != nil {
 		return err
 	}
-	if state.Sequence, err = restoreHeld(state.Sequence, restore.GetSequence(), held.GetSequence()); err != nil {
+	if state.Sequence, err = restoreRecords(state.Sequence, restore.GetSequence(), held.GetSequence()); err != nil {
 		return err
 	}
-	state.ControlMessages, err = restoreHeld(state.ControlMessages, restore.GetControlMessages(), held.GetControlMessages())
+	state.ControlMessages, err = restoreRecords(state.ControlMessages, restore.GetControlMessages(), held.GetControlMessages())
 	return err
 }
