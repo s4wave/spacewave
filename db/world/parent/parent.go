@@ -32,7 +32,7 @@ func GetObjectParent(ctx context.Context, ws world.WorldState, key string) (stri
 
 // SetObjectParent sets the parent of a given object by writing a graph quad.
 // If reset is set, deletes any non-matching <parent> quad in the same transaction.
-// If parentKey is empty, clears the parent.
+// If parentKey is empty, clears the parent, whether or not reset is set.
 func SetObjectParent(ctx context.Context, ws world.WorldState, key, parentKey string, reset bool) error {
 	// Reject an empty key before reading or mutating the graph.
 	if key == "" {
@@ -42,7 +42,7 @@ func SetObjectParent(ctx context.Context, ws world.WorldState, key, parentKey st
 	// Build the requested parent edge and track whether it already exists.
 	nextQuad := world.NewGraphQuadWithKeys(key, ParentPred.String(), parentKey, "")
 	exists := false
-	if reset {
+	if reset || parentKey == "" {
 		quads, err := ws.LookupGraphQuads(ctx, world.NewGraphQuadWithKeys(key, ParentPred.String(), "", ""), parentGraphLookupLimit)
 		if err != nil {
 			return err

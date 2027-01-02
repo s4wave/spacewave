@@ -218,3 +218,59 @@ func BenchmarkCheckChangedEdges(b *testing.B) {
 		})
 	}
 }
+
+// TestTypedKeysAheadOfCache lists a type in a snapshot newer than the cache, as
+// the refresh of a facet does, and checks that the listing holds the object
+// typed in between, then and after the cache catches up.
+func TestTypedKeysAheadOfCache(t *testing.T) {
+	// List at the first revision, which the cache has reached.
+	engine := typedWorld(t, 3)
+	ctx := t.Context()
+	cache := &Cache{engine: engine}
+	reader := cache.TypedKeys(checkedType)
+	list := func(advance bool) []string {
+		t.Helper()
+		tx, err := engine.NewTransaction(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Discard()
+		if advance {
+			seqno, err := tx.GetSeqno(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cache.Advance(ctx, seqno); err != nil {
+				t.Fatal(err)
+			}
+		}
+		keys, err := reader(ctx, tx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return keys
+	}
+	want := list(true)
+	if len(want) != 3 {
+		t.Fatalf("first listing = %v, want 3 objects", want)
+	}
+
+	// Type one more object.
+	added := typedObject(3)
+	editWorld(t, engine, func(ctx context.Context, tx world.Tx) error {
+		obj, err := tx.CreateObject(ctx, added, nil)
+		world.ReleaseObjectState(obj)
+		if err != nil {
+			return err
+		}
+		return tx.SetGraphQuad(ctx, typeEdge(added))
+	})
+	want = append(want, added)
+
+	// List it before and after the cache reaches its revision.
+	for _, advance := range []bool{false, true} {
+		if got := list(advance); !slices.Equal(got, want) {
+			t.Errorf("listing with the cache advanced %v = %v, want %v", advance, got, want)
+		}
+	}
+}

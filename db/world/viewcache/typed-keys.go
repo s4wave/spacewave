@@ -41,12 +41,14 @@ func (c *Cache) TypedKeys(typeID string) func(context.Context, world.WorldState)
 		}
 		index := c.typedIndex(typeID)
 
-		// Patch the last listing when the cache covers the changes since.
+		// Patch the last listing when the cache covers every change since, up
+		// to this revision. A facet reads ahead of the cache, and a listing
+		// patched without the changes between would stay stale.
 		index.mtx.Lock()
 		at, keys := index.at, index.keys
 		index.mtx.Unlock()
 		if at != 0 && at <= seqno {
-			if changes, _, ok := c.changesSince(at); ok {
+			if changes, through, ok := c.changesSince(at); ok && through >= seqno {
 				next, err := patchTypedKeys(ctx, tx, typeID, keys, changes)
 				if err != nil {
 					return nil, err

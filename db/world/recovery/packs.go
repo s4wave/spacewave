@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	"github.com/s4wave/spacewave/db/packfile"
@@ -19,6 +20,10 @@ import (
 // packDirBatch bounds the directory entries one read returns while the next
 // pack name is chosen.
 const packDirBatch = 256
+
+// packNameBatch bounds the pack names one pass over a directory finds, so a
+// directory of n packs costs n/packNameBatch passes.
+const packNameBatch = 4096
 
 // readOnlyFile is a captured pack opened O_RDONLY. It exposes only ReadAt and
 // Close, so no write, truncate, rename or remove of a source pack is reachable
@@ -53,24 +58,29 @@ func (r *readOnlyFile) Close() error {
 	return r.f.Close()
 }
 
-// nextPackName returns the smallest pack file name in dir after after, or ""
-// when none is left. It streams the directory in bounded batches, so memory
+// nextPackNames returns the least pack file names in dir after after, in order
+// and at most limit of them, or none when no name is left. It streams the
+// directory in bounded batches and holds at most twice limit names, so memory
 // does not grow with the number of packs. Each call costs one pass over the
 // directory's entries. Entries that are not regular files, such as links, are
 // reported through skipped and never followed.
-func nextPackName(dir string, tier PackTier, after string, skipped func()) (string, error) {
-	// Keep the least name past the cursor across bounded directory batches.
+func nextPackNames(dir string, tier PackTier, after string, limit int, skipped func()) ([]string, error) {
+	// Open the directory to stream its entries.
 	f, err := os.Open(dir) // #nosec G304 -- a declared capture directory.
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer f.Close()
-	var next string
+
+	// Keep the least names past the cursor across bounded directory batches.
+	// bound is the largest name worth keeping, once limit names are known.
+	var names []string
+	var bound string
 	for {
 		entries, err := f.ReadDir(packDirBatch)
 		for _, entry := range entries {
 			name := entry.Name()
-			if name <= after || (next != "" && name >= next) {
+			if name <= after || (bound != "" && name >= bound) {
 				continue
 			}
 			if !entry.Type().IsRegular() {
@@ -80,13 +90,19 @@ func nextPackName(dir string, tier PackTier, after string, skipped func()) (stri
 			if open, finalized := packahead.ClassifyName(name); tier == PackTier_PACK_TIER_LOCAL && !open && !finalized {
 				continue
 			}
-			next = name
+			names = append(names, name)
+			if len(names) == 2*limit {
+				slices.Sort(names)
+				names = names[:limit]
+				bound = names[limit-1]
+			}
 		}
 		if errors.Is(err, io.EOF) || (err == nil && len(entries) == 0) {
-			return next, nil
+			slices.Sort(names)
+			return names[:min(len(names), limit)], nil
 		}
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 	}
 }
@@ -104,11 +120,14 @@ func (s *Scanner) inventoryPack(ctx context.Context) error {
 		}
 	}
 	var skipped bool
-	name, err := nextPackName(dir.GetPath(), dir.GetTier(), s.result.GetPackAfter(), func() { skipped = true })
-	if err != nil {
-		return err
+	if len(s.packNames) == 0 {
+		names, err := nextPackNames(dir.GetPath(), dir.GetTier(), s.result.GetPackAfter(), packNameBatch, func() { skipped = true })
+		if err != nil {
+			return err
+		}
+		s.packNames = names
 	}
-	if name == "" {
+	if len(s.packNames) == 0 {
 		return s.db.Update(func(tx *scratchTx) error {
 			if skipped {
 				s.addGap("pack directory entries that are not regular files are not read")
@@ -120,7 +139,10 @@ func (s *Scanner) inventoryPack(ctx context.Context) error {
 	}
 
 	// Read the pack inside the scratch write, so its values, counts and
-	// cursor commit together or not at all.
+	// cursor commit together or not at all. A failed write pauses the scan,
+	// which drops the remaining names.
+	name := s.packNames[0]
+	s.packNames = s.packNames[1:]
 	path := filepath.Join(dir.GetPath(), name)
 	location := append(binary.BigEndian.AppendUint32(nil, uint32(len(s.source.GetTables()))+dirIndex), name...) //nolint:gosec // bounded declarations.
 	location = append(location, 0)

@@ -40,6 +40,10 @@ type Scanner struct {
 	opts Options
 	// capture binds the already opened file to its current path and mutation metadata.
 	capture []byte
+	// packNames holds the names of the next packs after the result's pack
+	// cursor in its current pack directory, in order. Empty reads the
+	// directory again.
+	packNames []string
 	// lease excludes another count process while allowing saved report reads.
 	lease coord.WriteLease
 }
@@ -322,6 +326,7 @@ func (s *Scanner) unit() resumeUnit {
 func (s *Scanner) pause(cause error) (*Result, error) {
 	// Drop the uncommitted batch and reload the durable cursor, so a
 	// rolled-back step never advances it.
+	s.packNames = nil
 	s.db.Discard()
 	durable := &Result{}
 	err := s.db.View(func(tx *scratchTx) error {
