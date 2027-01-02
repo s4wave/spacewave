@@ -3,7 +3,9 @@ package s4wave_org
 import (
 	"context"
 	"testing"
+	"time"
 
+	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/world"
 )
@@ -83,5 +85,59 @@ func TestDeleteOrgOpApplyWorldOpRefusals(t *testing.T) {
 	sysErr, err = op.ApplyWorldOp(ctx, nil, getObjectFailWorld{ws}, "")
 	if !sysErr || !errors.Is(err, errOrgStorage) || world.IsOpRefusedError(err) {
 		t.Fatalf("storage failure: sysErr=%v err=%v, want untyped system error", sysErr, err)
+	}
+}
+
+// TestJoinViaInviteDecidesFromTheOperation checks that a join is judged at its
+// own timestamp, so a replica that replays it after the invite expired decides
+// as the first one did.
+func TestJoinViaInviteDecidesFromTheOperation(t *testing.T) {
+	// Seed an organization whose invite expired long before this replay.
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	const objKey = "org/join-replay"
+	expires := time.Unix(1700000000, 0)
+	ws := setupOrgWatchWorld(t, ctx, objKey, &OrgState{
+		Invites: []*OrgInvite{{Id: "invite", Token: "token", ExpiresAt: timestamppb.New(expires)}},
+	})
+	join := func(account string, at *timestamppb.Timestamp) (bool, error) {
+		op := &UpdateOrgOp{OrgObjectKey: objKey, Body: &UpdateOrgOp_JoinViaInvite{
+			JoinViaInvite: &JoinOrgViaInviteOp{Token: "token", AccountId: account, Timestamp: at},
+		}}
+		return op.ApplyWorldOp(ctx, nil, ws, "")
+	}
+
+	// A join made before the expiry stands whenever it is applied.
+	if _, err := join("early", timestamppb.New(expires.Add(-time.Hour))); err != nil {
+		t.Fatalf("join before the expiry: %v", err)
+	}
+
+	// A join made after it, or with no time, is refused on every replica.
+	for name, at := range map[string]*timestamppb.Timestamp{"late": timestamppb.New(expires.Add(time.Hour)), "no time": nil} {
+		sysErr, err := join(name, at)
+		if sysErr || !world.IsOpRefusedError(err) {
+			t.Fatalf("%s: sysErr=%v err=%v, want typed refusal", name, sysErr, err)
+		}
+	}
+}
+
+// TestCreateInviteUsesOperationTime checks that two replicas that apply one
+// invite give it the same ID.
+func TestCreateInviteUsesOperationTime(t *testing.T) {
+	// Build the same invite twice, some time apart.
+	op := &CreateOrgInviteOp{Type: OrgInviteType_ORG_INVITE_TYPE_LINK, Timestamp: timestamppb.New(time.Unix(1700000000, 5))}
+	first, err := generateInvite(op)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Millisecond)
+	second, err := generateInvite(op)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Both replicas can revoke it by the same ID.
+	if first.GetId() != second.GetId() {
+		t.Fatalf("invite IDs differ: %q and %q", first.GetId(), second.GetId())
 	}
 }

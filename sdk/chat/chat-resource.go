@@ -1107,17 +1107,17 @@ func (r *ChatResource) applyReadPosition(
 	// Validate the receipt against the channel history and thread root.
 	channel, err := world.LookupObjectBody[ChatChannel](ctx, tx, r.objectKey)
 	if err != nil {
-		return err
+		return refuseLookup(err)
 	}
 	if nextIndex > channel.GetMessageCount() {
-		return errors.New("read position exceeds channel message count")
+		return chatRefused("read position exceeds channel message count")
 	}
 	if threadRootKey != nil && *threadRootKey != "" {
 		if _, err := r.chatThreadKey(*threadRootKey); err != nil {
-			return err
+			return world.NewOpRefusedError(err)
 		}
 		if _, err := world.LookupObjectBody[ChatMessage](ctx, tx, *threadRootKey); err != nil {
-			return errors.Wrap(err, "resolve thread root")
+			return errors.Wrap(refuseLookup(err), "resolve thread root")
 		}
 	}
 	key := readPositionKey(r.personID, author)
@@ -1632,7 +1632,7 @@ func normalizeSendMessageContent(req *spacewave_chat_rpc.SendMessageRequest) (*C
 			return nil, chatRefused("chat encrypted content is incomplete")
 		}
 		if err := value.Ciphertext.GetRelation().Validate(); err != nil {
-			return nil, err
+			return nil, world.NewOpRefusedError(err)
 		}
 	case *ChatMessageContent_Annotation:
 		if value == nil || value.Annotation.GetTargetKey() == "" || len(value.Annotation.GetTargetKey()) > 4096 ||
@@ -1644,14 +1644,14 @@ func normalizeSendMessageContent(req *spacewave_chat_rpc.SendMessageRequest) (*C
 			return nil, chatRefused("chat state content is missing")
 		}
 		if err := value.StateChange.Validate(); err != nil {
-			return nil, err
+			return nil, world.NewOpRefusedError(err)
 		}
 	case *ChatMessageContent_Event:
 		if value == nil {
 			return nil, chatRefused("chat event content is missing")
 		}
 		if err := value.Event.Validate(); err != nil {
-			return nil, err
+			return nil, world.NewOpRefusedError(err)
 		}
 	case *ChatMessageContent_Redaction:
 		if value == nil || value.Redaction.GetTargetKey() == "" || len(value.Redaction.GetTargetKey()) > 4096 ||
@@ -1685,7 +1685,7 @@ func applyChannelState(channel *ChatChannel, state *ChatStateChange) error {
 	// These known values have native meaning and require their schema's string field.
 	value, err := fastjson.Parse(state.GetContentJson())
 	if err != nil {
-		return err
+		return world.NewOpRefusedError(err)
 	}
 	member := value.Get(field)
 	if member == nil || member.Type() != fastjson.TypeString {

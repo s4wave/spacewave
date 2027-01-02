@@ -3,6 +3,7 @@ package s4wave_scene_capture
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
@@ -62,11 +63,13 @@ func (s *Splat) Start(ctx context.Context, ws world.WorldState, sender peer.ID) 
 
 // StoreSource creates sourceKey as the first Step's input: a UnixFS
 // directory whose one entry, named file, is the file at path in the UnixFS
-// object driveKey. The entry refers to the file's own node, so no bytes are
-// copied, and later changes to the Drive leave the source as it was.
+// object driveKey. The directory takes the file's modification time, so each
+// replica that applies the change stores the same source. The entry refers to
+// the file's own node, so no bytes are copied, and later changes to the Drive
+// leave the source as it was.
 func StoreSource(ctx context.Context, ws world.WorldState, sourceKey, file, driveKey, path string) error {
 	// Find the file's node in the Drive.
-	ref, err := lookupFileRef(ctx, ws, driveKey, path)
+	ref, modTime, err := lookupFileRef(ctx, ws, driveKey, path)
 	if err != nil {
 		return err
 	}
@@ -78,7 +81,7 @@ func StoreSource(ctx context.Context, ws world.WorldState, sourceKey, file, driv
 		btx, bcs := cs.BuildTransactionAtRef(nil, nil)
 		bcs.SetBlock(&unixfs_block.FSNode{
 			NodeType:    unixfs_block.NodeType_NodeType_DIRECTORY,
-			ModTime:     timestamppb.Now(),
+			ModTime:     timestamppb.New(modTime),
 			Permissions: 0o755,
 			DirectoryEntry: []*unixfs_block.Dirent{{
 				Name: file, NodeRef: ref, NodeType: unixfs_block.NodeType_NodeType_FILE,
@@ -102,21 +105,22 @@ func StoreSource(ctx context.Context, ws world.WorldState, sourceKey, file, driv
 }
 
 // lookupFileRef returns the node of the regular file at the slash-separated
-// path in the UnixFS object key.
-func lookupFileRef(ctx context.Context, ws world.WorldState, key, path string) (*block.BlockRef, error) {
+// path in the UnixFS object key, and the file's modification time.
+func lookupFileRef(ctx context.Context, ws world.WorldState, key, path string) (*block.BlockRef, time.Time, error) {
 	// Open the object as an FSNode tree.
 	fsType, _, err := unixfs_world.LookupFsType(ctx, ws, key)
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, err
 	}
 	obj, err := world.MustGetObject(ctx, ws, key)
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, err
 	}
 	defer world.ReleaseObjectState(obj)
 
 	// Walk the path to the file's entry.
 	var ref *block.BlockRef
+	var modTime time.Time
 	_, _, err = unixfs_world.AccessUnixfsObject(ctx, obj, false, fsType, func(tree *unixfs_block.FSTree) error {
 		names := strings.Split(strings.Trim(path, "/"), "/")
 		for i, name := range names {
@@ -131,12 +135,12 @@ func lookupFileRef(ctx context.Context, ws world.WorldState, key, path string) (
 				if dirent.GetNodeType() != unixfs_block.NodeType_NodeType_FILE {
 					return errors.Errorf("%s: not a regular file", path)
 				}
-				ref = dirent.GetNodeRef().Clone()
+				ref, modTime = dirent.GetNodeRef().Clone(), next.ModTime()
 				return nil
 			}
 			tree = next
 		}
 		return nil
 	}, nil)
-	return ref, err
+	return ref, modTime, err
 }

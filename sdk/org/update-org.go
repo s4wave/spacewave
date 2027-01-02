@@ -5,9 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"strconv"
-	"time"
 
-	timestamppb "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
@@ -102,8 +100,12 @@ func generateInvite(op *CreateOrgInviteOp) (*OrgInvite, error) {
 		token = hex.EncodeToString(b)
 	}
 
-	// Generate the invite ID from the timestamp.
-	id := strconv.FormatInt(time.Now().UnixNano(), 36)
+	// Generate the invite ID from the operation's timestamp, which every replica
+	// applies alike.
+	if err := op.GetTimestamp().Validate(false); err != nil {
+		return nil, world.NewOpRefusedError(errors.Wrap(err, "invite timestamp"))
+	}
+	id := strconv.FormatInt(op.GetTimestamp().AsTime().UnixNano(), 36)
 
 	return &OrgInvite{
 		Id:        id,
@@ -146,10 +148,15 @@ func applyJoinViaInvite(state *OrgState, join *JoinOrgViaInviteOp) error {
 		return world.NewOpRefusedError(errors.New("invalid invite token"))
 	}
 
-	// Check expiry.
+	// Check expiry at the time of the join, so a replica that replays it later
+	// decides alike.
+	joinedAt := join.GetTimestamp()
+	if err := joinedAt.Validate(false); err != nil {
+		return world.NewOpRefusedError(errors.Wrap(err, "join timestamp"))
+	}
 	if invite.GetExpiresAt() != nil {
 		expiresAt := invite.GetExpiresAt().AsTime()
-		if !expiresAt.IsZero() && time.Now().After(expiresAt) {
+		if !expiresAt.IsZero() && joinedAt.AsTime().After(expiresAt) {
 			return world.NewOpRefusedError(errors.New("invite has expired"))
 		}
 	}
@@ -163,10 +170,6 @@ func applyJoinViaInvite(state *OrgState, join *JoinOrgViaInviteOp) error {
 	invite.Uses++
 
 	// Add the account as a member.
-	joinedAt := join.GetTimestamp()
-	if joinedAt == nil {
-		joinedAt = timestamppb.Now()
-	}
 	state.Members = append(state.Members, &OrgMemberInfo{
 		AccountId:   accountID,
 		DisplayRole: OrgRoleMember,

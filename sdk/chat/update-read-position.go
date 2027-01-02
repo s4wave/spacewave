@@ -24,14 +24,18 @@ func (o *UpdateChatReadPositionOp) Validate() error {
 
 // ApplyWorldOp advances the accepted person's receipt in replay order.
 func (o *UpdateChatReadPositionOp) ApplyWorldOp(ctx context.Context, _ *logrus.Entry, ws world.WorldState, sender peer.ID) (bool, error) {
+	// Validate the receipt and resolve its verified reader.
 	if err := o.Validate(); err != nil {
-		return false, err
+		return false, world.NewOpRefusedError(err)
 	}
 	resource, err := newReplayResource(ctx, o.GetObjectKey(), sender)
 	if err != nil {
 		return false, err
 	}
-	return false, resource.applyReadPosition(ctx, ws, o.GetAuthor(), o.GetNextIndex(), o.ThreadRootKey, o.GetTimestamp())
+
+	// Advance the receipt. A failed read waits instead of losing the receipt.
+	err = resource.applyReadPosition(ctx, ws, o.GetAuthor(), o.GetNextIndex(), o.ThreadRootKey, o.GetTimestamp())
+	return err != nil && !world.IsOpRefusedError(err), err
 }
 
 var _ world.AuthenticatedOperation = (*UpdateChatReadPositionOp)(nil)

@@ -44,26 +44,28 @@ func (o *UpdateChatModeratorsOp) Validate() error {
 func (o *UpdateChatModeratorsOp) ApplyWorldOp(ctx context.Context, _ *logrus.Entry, ws world.WorldState, sender peer.ID) (bool, error) {
 	// Validate the change and require the authority that owns the Space.
 	if err := o.Validate(); err != nil {
-		return false, err
+		return false, world.NewOpRefusedError(err)
 	}
 	if _, err := newReplayResource(ctx, o.GetObjectKey(), sender); err != nil {
 		return false, err
 	}
 	if !world.OperationOwnerFromContext(ctx) {
-		return false, ErrChatModeratorsForbidden
+		return false, world.NewOpRefusedError(ErrChatModeratorsForbidden)
 	}
 
 	// Rewrite the channel only when its list changes.
 	channel, err := world.LookupObjectBody[ChatChannel](ctx, ws, o.GetObjectKey())
 	if err != nil {
-		return false, err
+		err = refuseLookup(err)
+		return !world.IsOpRefusedError(err), err
 	}
 	moderators, err := changeModerators(channel.GetModerators(), o.GetAdd(), o.GetRemove())
 	if err != nil || slices.Equal(moderators, channel.GetModerators()) {
-		return false, err
+		return false, world.NewOpRefusedError(err)
 	}
 	channel.Moderators = moderators
-	return false, writeObjectBody(ctx, ws, o.GetObjectKey(), channel)
+	err = writeObjectBody(ctx, ws, o.GetObjectKey(), channel)
+	return err != nil && !world.IsOpRefusedError(err), err
 }
 
 // validateModeratorChange requires a change naming each bounded person ID once.

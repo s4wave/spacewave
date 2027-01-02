@@ -197,7 +197,8 @@ func nextNonEmptyLine(sc *bufio.Scanner) (string, bool) {
 
 // parsePLYVertex decodes one vertex line using the column map in hdr.
 func parsePLYVertex(line string, hdr *plyHeader) (Gaussian, error) {
-	// Parse all declared scalar columns as finite numbers.
+	// Parse all declared scalar columns as finite numbers. A Gaussian holds
+	// float32, so a larger number is not finite there.
 	fields := strings.Fields(line)
 	if len(fields) < hdr.propCount {
 		return Gaussian{}, errors.Errorf("got %d columns, want %d", len(fields), hdr.propCount)
@@ -209,7 +210,7 @@ func parsePLYVertex(line string, hdr *plyHeader) (Gaussian, error) {
 			return 0, false, nil
 		}
 		v, err := strconv.ParseFloat(fields[idx], 64)
-		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		if err != nil || math.IsNaN(v) || math.IsInf(float64(float32(v)), 0) {
 			return 0, true, errors.Errorf("property %q value %q is not a finite number", name, fields[idx])
 		}
 		return v, true, nil
