@@ -1078,6 +1078,11 @@ export interface SpaceBackupProgress {
    * Complete is set when every root is proven.
    */
   complete?: boolean
+  /**
+   * Queued is set while the pass waits for another backup's pass to end. The
+   * counts are zero until it starts.
+   */
+  queued?: boolean
 }
 
 export const SpaceBackupProgress: MessageType<SpaceBackupProgress> =
@@ -1093,6 +1098,7 @@ export const SpaceBackupProgress: MessageType<SpaceBackupProgress> =
       [7, 'proven', 4],
       [8, 'holes', 4, 584],
       [9, 'complete', 8],
+      [10, 'queued', 8],
     ],
   )
 

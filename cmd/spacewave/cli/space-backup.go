@@ -489,6 +489,8 @@ func readSpaceBackups(ctx context.Context, sess *s4wave_session.Session) (*accou
 // spaceBackupStateText describes a backup's state in one line.
 func spaceBackupStateText(state *account_settings.SpaceBackupState) string {
 	switch {
+	case state.GetCopying().GetQueued():
+		return "waiting for another backup to finish"
 	case state.GetCopying() != nil:
 		p := state.GetCopying()
 		return "copying: read " + strconv.FormatUint(p.GetRead(), 10) + " blocks, wrote " +

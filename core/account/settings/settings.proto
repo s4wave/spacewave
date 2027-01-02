@@ -481,6 +481,9 @@ message SpaceBackupProgress {
   map<string, uint64> holes = 8;
   // Complete is set when every root is proven.
   bool complete = 9;
+  // Queued is set while the pass waits for another backup's pass to end. The
+  // counts are zero until it starts.
+  bool queued = 10;
 }
 
 // SpaceBackupIndexInfo names a published backup index.

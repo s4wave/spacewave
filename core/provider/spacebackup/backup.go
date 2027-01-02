@@ -11,6 +11,7 @@ import (
 	"github.com/aperturerobotics/util/routine"
 	"github.com/pkg/errors"
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
+	"golang.org/x/sync/semaphore"
 )
 
 // defaultMinInterval is the minimum interval of an automatic backup
@@ -41,6 +42,8 @@ type backup struct {
 	auto *routine.StateRoutineContainer[bool]
 	// source runs passes and follows the Space's checkpoints.
 	source Source
+	// slot is held while a pass runs, as New describes.
+	slot *semaphore.Weighted
 	// clock is the clock of the automatic schedule.
 	clock clock
 	// save records a settled state, so it survives a restart.
@@ -68,6 +71,7 @@ func newBackup(
 	conf *account_settings.SpaceBackup,
 	saved *account_settings.SpaceBackupState,
 	source Source,
+	slot *semaphore.Weighted,
 	retry *backoff.Backoff,
 	clock clock,
 	save func(context.Context, *account_settings.SpaceBackupState) error,
@@ -94,6 +98,7 @@ func newBackup(
 	b := &backup{
 		state:     ccontainer.NewCContainerVT(initial),
 		source:    source,
+		slot:      slot,
 		clock:     clock,
 		save:      save,
 		notify:    notify,
@@ -209,16 +214,11 @@ func (b *backup) snapshot() *account_settings.SpaceBackupState {
 
 // execute runs the pass of sequence seq and settles its state.
 func (b *backup) execute(ctx context.Context, seq uint64) error {
-	// Read the configuration the pass runs with.
-	var conf *account_settings.SpaceBackup
-	b.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		conf = b.conf.CloneVT()
-	})
-
-	// Run the pass, showing its progress.
-	settled := b.source.RunPass(ctx, conf, func(progress *account_settings.SpaceBackupProgress) {
-		b.publish(seq, &account_settings.SpaceBackupState{State: &account_settings.SpaceBackupState_Copying{Copying: progress}})
-	})
+	// Run the pass in its turn.
+	settled, err := b.runPass(ctx, seq)
+	if err != nil {
+		return err
+	}
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
@@ -229,6 +229,29 @@ func (b *backup) execute(ctx context.Context, seq uint64) error {
 		return nil
 	}
 	return b.save(ctx, settled)
+}
+
+// runPass waits for the slot, runs the pass of sequence seq and returns its
+// settled state. It shows the pass as queued while another backup holds the
+// slot. It fails only when ctx ends before the pass starts.
+func (b *backup) runPass(ctx context.Context, seq uint64) (*account_settings.SpaceBackupState, error) {
+	// Show progress as the state of this pass.
+	show := func(progress *account_settings.SpaceBackupProgress) {
+		b.publish(seq, &account_settings.SpaceBackupState{State: &account_settings.SpaceBackupState_Copying{Copying: progress}})
+	}
+
+	// Take the slot, in the order the passes asked for it.
+	if !b.slot.TryAcquire(1) {
+		show(&account_settings.SpaceBackupProgress{Queued: true})
+		if err := b.slot.Acquire(ctx, 1); err != nil {
+			return nil, err
+		}
+		show(&account_settings.SpaceBackupProgress{})
+	}
+	defer b.slot.Release(1)
+
+	// Run with the configuration as it is now that the wait is over.
+	return b.source.RunPass(ctx, b.config(), show), nil
 }
 
 // publish shows state as the state of pass seq, keeping the newest index

@@ -25,6 +25,7 @@ import (
 	"github.com/s4wave/spacewave/db/volume"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/sirupsen/logrus"
+	"golang.org/x/sync/semaphore"
 )
 
 // Provider implements the local provider.
@@ -88,6 +89,10 @@ type Provider struct {
 	// every placed store of the provider.
 	fillBudget fillBudget
 
+	// backupSlot lets one Space backup pass run at a time across every account
+	// of the provider.
+	backupSlot *semaphore.Weighted
+
 	// fences holds the transfer fences on creates and joins per account.
 	fences sobjectFences
 }
@@ -138,6 +143,7 @@ func NewProvider(
 		localNetwork:       newLocalSessionNetwork(),
 		transportOptions:   slices.Clone(transportOptions),
 		checkpointDeadline: sobject.CheckpointDeadline,
+		backupSlot:         semaphore.NewWeighted(1),
 	}
 	p.linkedCloudAccountLoader = defaultLinkedCloudAccountLoader
 	p.accountRc = keyed.NewKeyedRefCountWithLogger(

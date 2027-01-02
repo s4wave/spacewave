@@ -46,7 +46,7 @@ func (a *ProviderAccount) newSpaceBackups(ctx context.Context) *provider_spaceba
 		store = kvtx_prefixer.NewPrefixer(vol.GetKvtxStore(), []byte(prefix))
 	}
 	source := spaceBackupSource{le: a.le, b: a.t.p.b, account: a, storage: a.storageManager}
-	return provider_spacebackup.New(ctx, a.le, store, source, providerBackoff)
+	return provider_spacebackup.New(ctx, a.le, store, source, a.t.p.backupSlot, providerBackoff)
 }
 
 // SpaceBackups returns the account's Space backups.

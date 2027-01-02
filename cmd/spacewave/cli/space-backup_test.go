@@ -313,3 +313,20 @@ func TestSpaceBackupRunPrettyAndPlain(t *testing.T) {
 		t.Fatal("expected error for unknown --output value")
 	}
 }
+
+// TestSpaceBackupQueuedText checks that a pass waiting for another backup says
+// so, in the one-line text and the live display.
+func TestSpaceBackupQueuedText(t *testing.T) {
+	// Render a queued pass both ways.
+	state := &account_settings.SpaceBackupState{State: &account_settings.SpaceBackupState_Copying{
+		Copying: &account_settings.SpaceBackupProgress{Queued: true},
+	}}
+	const want = "waiting for another backup to finish"
+	if got := spaceBackupStateText(state); got != want {
+		t.Fatalf("text %q, want %q", got, want)
+	}
+	lines := newBackupProgressDisplay(nil, "docs", nil).buildLines(state)
+	if len(lines) != 1 || !strings.Contains(strings.ToLower(lines[0]), want) {
+		t.Fatalf("display %q, want one line with %q", lines, want)
+	}
+}

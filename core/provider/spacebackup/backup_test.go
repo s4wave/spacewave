@@ -11,6 +11,7 @@ import (
 	"github.com/s4wave/spacewave/db/kvtx"
 	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
 	"github.com/sirupsen/logrus"
+	"golang.org/x/sync/semaphore"
 )
 
 // testRetry paces the retries of the tests' backups.
@@ -58,7 +59,7 @@ func TestStartResumesAutomaticBackups(t *testing.T) {
 	var store kvtx.Store = store_kvtx_inmem.NewStore()
 	stopped, stop := context.WithCancel(t.Context())
 	stop()
-	before := New(stopped, logrus.NewEntry(logrus.New()), store, source, testRetry)
+	before := New(stopped, logrus.NewEntry(logrus.New()), store, source, semaphore.NewWeighted(1), testRetry)
 	for _, conf := range []*account_settings.SpaceBackup{
 		{SpaceId: "on", StorageBackendId: "d", Automatic: true},
 		{SpaceId: "off", StorageBackendId: "d"},
@@ -69,7 +70,7 @@ func TestStartResumesAutomaticBackups(t *testing.T) {
 	}
 
 	// Start again over the same registry.
-	New(t.Context(), logrus.NewEntry(logrus.New()), store, source, testRetry).Start()
+	New(t.Context(), logrus.NewEntry(logrus.New()), store, source, semaphore.NewWeighted(1), testRetry).Start()
 	select {
 	case spaceID := <-passes:
 		if spaceID != "on" {
@@ -110,10 +111,10 @@ func TestSpaceBackupRunJoinsAndSettles(t *testing.T) {
 	}
 
 	// Install the backup in the account and start its routines.
-	a := New(ctx, logrus.NewEntry(logrus.New()), nil, nil, testRetry)
+	a := New(ctx, logrus.NewEntry(logrus.New()), nil, nil, semaphore.NewWeighted(1), testRetry)
 	a.backups = make(map[string]*backup)
 	conf := &account_settings.SpaceBackup{Id: "b", SpaceId: "s", StorageBackendId: "d"}
-	b := newBackup(conf, nil, testSource{run: run}, testRetry, systemClock{}, save, a.notify)
+	b := newBackup(conf, nil, testSource{run: run}, semaphore.NewWeighted(1), testRetry, systemClock{}, save, a.notify)
 	a.backups["b"] = b
 	b.setContext(ctx)
 
@@ -274,7 +275,7 @@ func newAutoBackupFixtureAt(
 
 	// Start the backup under the test's lifecycle.
 	save := func(context.Context, *account_settings.SpaceBackupState) error { return nil }
-	f.b = newBackup(conf, nil, testSource{run: run, watch: watch}, testRetry, f.clock, save, func() {})
+	f.b = newBackup(conf, nil, testSource{run: run, watch: watch}, semaphore.NewWeighted(1), testRetry, f.clock, save, func() {})
 	f.b.setContext(t.Context())
 	return f
 }
@@ -635,7 +636,7 @@ func TestSpaceBackupSetValidatesTimeOfDay(t *testing.T) {
 			return context.Cause(ctx)
 		},
 	}
-	r := New(t.Context(), logrus.NewEntry(logrus.New()), store, source, testRetry)
+	r := New(t.Context(), logrus.NewEntry(logrus.New()), store, source, semaphore.NewWeighted(1), testRetry)
 
 	// Reject malformed time-of-day strings before persisting.
 	if _, err := r.Set(t.Context(), &account_settings.SpaceBackup{
@@ -669,5 +670,84 @@ func TestSpaceBackupSetValidatesTimeOfDay(t *testing.T) {
 	}
 	if cleared.GetScheduleTimeOfDay() != "" || cleared.GetMinIntervalSeconds() != uint64(defaultMinInterval/time.Second) {
 		t.Fatalf("cleared %v, want empty schedule_time_of_day and defaultMinInterval", cleared)
+	}
+}
+
+// TestBackupsRunOnePassAtATime checks that two accounts sharing a slot never
+// run two passes together, that the waiting pass shows as queued, that ending
+// its account gives its place up, and that a later pass still gets the slot.
+func TestBackupsRunOnePassAtATime(t *testing.T) {
+	// Report each pass's Space and hold it until the test releases it.
+	started := make(chan string, 4)
+	release := make(chan struct{})
+	source := testSource{
+		run: func(ctx context.Context, conf *account_settings.SpaceBackup, _ func(*account_settings.SpaceBackupProgress)) *account_settings.SpaceBackupState {
+			started <- conf.GetSpaceId()
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+			return upToDate(1, time.Now())
+		},
+	}
+
+	// Add one backup to each of three accounts that share the slot.
+	slot := semaphore.NewWeighted(1)
+	add := func(ctx context.Context, spaceID string) *backup {
+		t.Helper()
+		r := New(ctx, logrus.NewEntry(logrus.New()), store_kvtx_inmem.NewStore(), source, slot, testRetry)
+		conf, err := r.Set(t.Context(), &account_settings.SpaceBackup{SpaceId: spaceID, StorageBackendId: "d"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := r.lookup(t.Context(), conf.GetId())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	closing, closeAccount := context.WithCancel(t.Context())
+	first, closed, last := add(t.Context(), "first"), add(closing, "closed"), add(t.Context(), "last")
+
+	// waitState waits for a backup to reach a state.
+	waitState := func(b *backup, want func(*account_settings.SpaceBackupState) bool) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		if _, err := b.state.WaitValueWithValidator(ctx, func(s *account_settings.SpaceBackupState) (bool, error) {
+			return want(s), nil
+		}, nil); err != nil {
+			t.Fatalf("state %v: %v", b.snapshot(), err)
+		}
+	}
+	queued := func(s *account_settings.SpaceBackupState) bool { return s.GetCopying().GetQueued() }
+	done := func(s *account_settings.SpaceBackupState) bool { return s.GetUpToDate() != nil }
+
+	// Start the first pass, then queue one in each other account.
+	first.request()
+	if got := <-started; got != "first" {
+		t.Fatalf("started %q, want first", got)
+	}
+	closed.request()
+	waitState(closed, queued)
+	last.request()
+	waitState(last, queued)
+
+	// Close the account next in line, then let the first pass end.
+	closeAccount()
+	release <- struct{}{}
+	waitState(first, done)
+
+	// Only the last pass follows.
+	if got := <-started; got != "last" {
+		t.Fatalf("started %q, want last", got)
+	}
+	if queued(last.snapshot()) {
+		t.Fatal("the running pass still shows as queued")
+	}
+	release <- struct{}{}
+	waitState(last, done)
+	if len(started) != 0 {
+		t.Fatalf("the closed account ran %q", <-started)
 	}
 }

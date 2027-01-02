@@ -79,10 +79,12 @@ func (d *backupProgressDisplay) Update(state *account_settings.SpaceBackupState)
 func (d *backupProgressDisplay) buildLines(state *account_settings.SpaceBackupState) []string {
 	// Format the header line for copying, settled success, or settled error.
 	elapsed := max(d.now().Sub(d.start), 0)
+	spin := backupSpinnerFrames[d.frame%len(backupSpinnerFrames)]
 	var lines []string
 	switch {
+	case state.GetCopying().GetQueued():
+		return []string{"\x1b[1;36m" + spin + " Waiting for another backup to finish\x1b[0m"}
 	case state.GetCopying() != nil:
-		spin := backupSpinnerFrames[d.frame%len(backupSpinnerFrames)]
 		lines = append(lines, "\x1b[1;36m"+spin+" Backing up "+d.space+" to Google Drive...\x1b[0m")
 	case state.GetUpToDate() != nil:
 		header := "\x1b[1;32m✓ Up to date:\x1b[0m " + state.GetUpToDate().GetKey()

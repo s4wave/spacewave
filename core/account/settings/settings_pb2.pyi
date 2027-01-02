@@ -348,7 +348,7 @@ class SpaceBackup(_message.Message):
     def __init__(self, id: _Optional[str] = ..., space_id: _Optional[str] = ..., storage_backend_id: _Optional[str] = ..., min_interval_seconds: _Optional[int] = ..., automatic: _Optional[bool] = ..., schedule_time_of_day: _Optional[str] = ...) -> None: ...
 
 class SpaceBackupProgress(_message.Message):
-    __slots__ = ("read", "read_bytes", "held", "written", "written_bytes", "packs", "proven", "holes", "complete")
+    __slots__ = ("read", "read_bytes", "held", "written", "written_bytes", "packs", "proven", "holes", "complete", "queued")
     class HolesEntry(_message.Message):
         __slots__ = ("key", "value")
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -365,6 +365,7 @@ class SpaceBackupProgress(_message.Message):
     PROVEN_FIELD_NUMBER: _ClassVar[int]
     HOLES_FIELD_NUMBER: _ClassVar[int]
     COMPLETE_FIELD_NUMBER: _ClassVar[int]
+    QUEUED_FIELD_NUMBER: _ClassVar[int]
     read: int
     read_bytes: int
     held: int
@@ -374,7 +375,8 @@ class SpaceBackupProgress(_message.Message):
     proven: int
     holes: _containers.ScalarMap[str, int]
     complete: bool
-    def __init__(self, read: _Optional[int] = ..., read_bytes: _Optional[int] = ..., held: _Optional[int] = ..., written: _Optional[int] = ..., written_bytes: _Optional[int] = ..., packs: _Optional[int] = ..., proven: _Optional[int] = ..., holes: _Optional[_Mapping[str, int]] = ..., complete: _Optional[bool] = ...) -> None: ...
+    queued: bool
+    def __init__(self, read: _Optional[int] = ..., read_bytes: _Optional[int] = ..., held: _Optional[int] = ..., written: _Optional[int] = ..., written_bytes: _Optional[int] = ..., packs: _Optional[int] = ..., proven: _Optional[int] = ..., holes: _Optional[_Mapping[str, int]] = ..., complete: _Optional[bool] = ..., queued: _Optional[bool] = ...) -> None: ...
 
 class SpaceBackupIndexInfo(_message.Message):
     __slots__ = ("key", "seqno", "published_unix_seconds")

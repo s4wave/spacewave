@@ -16,6 +16,7 @@ import (
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
 	"github.com/s4wave/spacewave/db/kvtx"
 	"github.com/sirupsen/logrus"
+	"golang.org/x/sync/semaphore"
 )
 
 // configPrefix prefixes the registry rows that hold each backup's
@@ -35,6 +36,8 @@ type Backups struct {
 	store kvtx.Store
 	// source reads the account's Spaces and writes their backups.
 	source Source
+	// slot is held while a pass runs, as New describes.
+	slot *semaphore.Weighted
 	// retry paces the retries of a failed load or pass.
 	retry *backoff.Backoff
 	// loader loads the registry once Start is called.
@@ -50,11 +53,16 @@ type Backups struct {
 
 // New builds the Space backups of an account whose lifecycle is ctx. A nil store
 // is a volume that cannot hold backups, on which every call fails.
-func New(ctx context.Context, le *logrus.Entry, store kvtx.Store, source Source, retry *backoff.Backoff) *Backups {
+//
+// A pass runs only while it holds slot, and waits its turn for it. A pass keeps
+// whole packs of blocks in memory, so accounts of one process share one slot to
+// bound that memory by one pass, however many Spaces they back up.
+func New(ctx context.Context, le *logrus.Entry, store kvtx.Store, source Source, slot *semaphore.Weighted, retry *backoff.Backoff) *Backups {
 	return &Backups{
 		ctx:    ctx,
 		store:  store,
 		source: source,
+		slot:   slot,
 		retry:  retry,
 		loader: routine.NewRoutineContainerWithLogger(le.WithField("routine", "space-backups"), routine.WithRetry(retry)),
 	}
@@ -136,7 +144,7 @@ func (r *Backups) installLocked(id string, conf *account_settings.SpaceBackup, s
 	save := func(ctx context.Context, state *account_settings.SpaceBackupState) error {
 		return r.writeRow(ctx, statePrefix+id, state)
 	}
-	b := newBackup(conf, saved, r.source, r.retry, systemClock{}, save, r.notify)
+	b := newBackup(conf, saved, r.source, r.slot, r.retry, systemClock{}, save, r.notify)
 
 	// Add it to the registry and start its routines.
 	r.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {

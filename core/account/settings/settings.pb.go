@@ -1633,6 +1633,9 @@ type SpaceBackupProgress struct {
 	Holes map[string]uint64 `protobuf:"bytes,8,rep,name=holes,proto3" json:"holes,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"varint,2,opt,name=value,proto3"`
 	// Complete is set when every root is proven.
 	Complete bool `protobuf:"varint,9,opt,name=complete,proto3" json:"complete,omitempty"`
+	// Queued is set while the pass waits for another backup's pass to end. The
+	// counts are zero until it starts.
+	Queued bool `protobuf:"varint,10,opt,name=queued,proto3" json:"queued,omitempty"`
 }
 
 func (x *SpaceBackupProgress) Reset() {
@@ -1700,6 +1703,13 @@ func (x *SpaceBackupProgress) GetHoles() map[string]uint64 {
 func (x *SpaceBackupProgress) GetComplete() bool {
 	if x != nil {
 		return x.Complete
+	}
+	return false
+}
+
+func (x *SpaceBackupProgress) GetQueued() bool {
+	if x != nil {
+		return x.Queued
 	}
 	return false
 }
@@ -2806,6 +2816,7 @@ func (m *SpaceBackupProgress) CloneVT() *SpaceBackupProgress {
 	r.Packs = m.Packs
 	r.Proven = m.Proven
 	r.Complete = m.Complete
+	r.Queued = m.Queued
 	r.Holes = protobuf_go_lite.CloneMap(m.Holes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -4137,6 +4148,9 @@ func (this *SpaceBackupProgress) EqualVT(that *SpaceBackupProgress) bool {
 		return false
 	}
 	if this.Complete != that.Complete {
+		return false
+	}
+	if this.Queued != that.Queued {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -6698,6 +6712,11 @@ func (x *SpaceBackupProgress) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("complete")
 		s.WriteBool(x.Complete)
 	}
+	if x.Queued || s.HasField("queued") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("queued")
+		s.WriteBool(x.Queued)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -6749,6 +6768,9 @@ func (x *SpaceBackupProgress) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "complete":
 			s.AddField("complete")
 			x.Complete = s.ReadBool()
+		case "queued":
+			s.AddField("queued")
+			x.Queued = s.ReadBool()
 		}
 	})
 }
@@ -9218,6 +9240,11 @@ func (m *SpaceBackupProgress) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.Queued {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Queued)
+		i--
+		dAtA[i] = 0x50
+	}
 	if m.Complete {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Complete)
 		i--
@@ -10563,6 +10590,7 @@ func (m *SpaceBackupProgress) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(1, mapEntrySize)
 	}
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Complete)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Queued)
 	n += len(m.unknownFields)
 	return n
 }
@@ -11797,6 +11825,10 @@ func (x *SpaceBackupProgress) MarshalProtoText() string {
 	if x.Complete != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "complete")
 		protobuf_go_lite.TextWriteBool(&sb, x.Complete)
+	}
+	if x.Queued != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "queued")
+		protobuf_go_lite.TextWriteBool(&sb, x.Queued)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -14669,6 +14701,16 @@ func (m *SpaceBackupProgress) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Complete = bool(v)
+		case 10:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Queued", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Queued = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
