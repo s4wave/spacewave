@@ -4,6 +4,7 @@ package kernel
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -188,5 +189,100 @@ func TestHardLinkCounts(t *testing.T) {
 	}
 	if entries, err := host.ReadDir("/obj"); err != nil || len(entries) != 0 {
 		t.Fatalf("the root filesystem still holds %v, err %v", entries, err)
+	}
+}
+
+// checkHostNames checks the root filesystem directory dir holds exactly the
+// names of want, in order.
+func checkHostNames(t *testing.T, host billy.Filesystem, dir string, want ...string) {
+	// List the directory.
+	t.Helper()
+	entries, err := host.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Compare its sorted names.
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, want) {
+		t.Errorf("the root filesystem holds %q in %s, want %q", names, dir, want)
+	}
+}
+
+// TestRenameSecondNameKeepsHostDir checks a file whose second name moved to
+// another directory and went is still found by its first name, so a later link
+// and unlink move it on the root filesystem.
+func TestRenameSecondNameKeepsHostDir(t *testing.T) {
+	// Move the second name to another directory and remove it, then give the
+	// file a new second name and remove the first.
+	p, host := newHostProcess(t, map[string]string{"/a/f": "object", "/b/other": "other"})
+	for _, step := range []struct {
+		name string
+		run  func() uint64
+	}{
+		{"link /a/f to /a/g", func() uint64 { return p.linkResolved("/a/f", "/a/g", false) }},
+		{"rename /a/g to /b/g", func() uint64 { return p.renameResolved(context.Background(), "/a/g", "/b/g") }},
+		{"unlink /b/g", func() uint64 { return p.unlinkResolved("/b/g", false) }},
+		{"link /a/f to /b/h", func() uint64 { return p.linkResolved("/a/f", "/b/h", false) }},
+		{"unlink /a/f", func() uint64 { return p.unlinkResolved("/a/f", false) }},
+	} {
+		if res := step.run(); res != 0 {
+			t.Fatalf("%s = %#x", step.name, res)
+		}
+	}
+
+	// The root filesystem holds the file under the name left alone.
+	checkFiles(t, p, host, map[string]string{"/a/f": "no file", "/b/g": "no file", "/b/h": "object"})
+	checkHostNames(t, host, "/a")
+	checkHostNames(t, host, "/b", "h", "other")
+}
+
+// TestRenameSymlinkOverHostFile checks an in-memory symlink renamed over a root
+// filesystem file takes the file's name off the root filesystem, where the
+// file's other name keeps it.
+func TestRenameSymlinkOverHostFile(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// linked gives the replaced file a second name, /dir/keep.
+		linked bool
+		// keep is what the guest reads at /dir/keep afterwards.
+		keep string
+		// hostNames are the names the root filesystem then holds in /dir.
+		hostNames []string
+	}{
+		{name: "one name", keep: "no file", hostNames: []string{"other"}},
+		{name: "two names", linked: true, keep: "old", hostNames: []string{"keep", "other"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Rename a symlink over the file.
+			p, host := newHostProcess(t, map[string]string{"/dir/target": "old", "/dir/other": "other"})
+			if tc.linked {
+				if res := p.linkResolved("/dir/target", "/dir/keep", false); res != 0 {
+					t.Fatalf("link = %#x", res)
+				}
+			}
+			if res := p.symlinkResolved("/dir/other", "/dir/link"); res != 0 {
+				t.Fatalf("symlink = %#x", res)
+			}
+			if res := p.renameResolved(context.Background(), "/dir/link", "/dir/target"); res != 0 {
+				t.Fatalf("rename = %#x", res)
+			}
+
+			// The symlink has the name in the tree, and the root filesystem
+			// holds only what is left of the file.
+			checkFiles(t, p, nil, map[string]string{"/dir/target": "other"})
+			checkFiles(t, p, host, map[string]string{"/dir/keep": tc.keep})
+			checkHostNames(t, host, "/dir", tc.hostNames...)
+
+			// The old file does not come back once the symlink is gone.
+			if res := p.unlinkResolved("/dir/target", false); res != 0 {
+				t.Fatalf("unlink = %#x", res)
+			}
+			checkFiles(t, p, host, map[string]string{"/dir/target": "no file", "/dir/keep": tc.keep})
+		})
 	}
 }

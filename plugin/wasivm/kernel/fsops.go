@@ -466,39 +466,43 @@ func (p *Process) renameResolved(ctx context.Context, oldResolved, newResolved s
 		return negErrno(EXDEV)
 	}
 
-	// Move the file on the root filesystem, where it replaces a file with no
-	// other name. Any other entry is taken off first. A name that only the
-	// tree holds leaves the file where it is.
+	// Take the target's name off the root filesystem, unless the move below
+	// replaces it there. That needs the root filesystem to hold the entry
+	// under its old name, and the target to be a file with no other name.
 	oldEntry, newEntry := dirEntry{dir: oldParent, name: oldName}, dirEntry{dir: newParent, name: newName}
-	if child.hostPath != "" {
-		moves := child.links == nil || child.links[0] == oldEntry
-		if target != nil && target.hostPath != "" && (!moves || target.links != nil || target.mode&sIFMT == sIFDIR) {
-			if err := vfs.dropHostName(target, newParent, newName); err != nil {
-				return negErrno(EIO)
-			}
-		}
-		if moves {
-			hostPath := hostChildPath(hostDir, newName)
-			if err := vfs.host.Rename(child.hostPath, hostPath); err != nil {
-				return negErrno(EIO)
-			}
-			vfs.moveHostPath(child, hostPath)
-			if child.mode&sIFMT == sIFREG {
-				child.hostLocal = true
-			}
-		}
-		if at := slices.Index(child.links, oldEntry); at >= 0 {
-			child.links[at] = newEntry
+	moves := child.hostPath != "" && (child.links == nil || child.links[0] == oldEntry)
+	if target != nil && target.hostPath != "" && (!moves || target.links != nil || target.mode&sIFMT == sIFDIR) {
+		if err := vfs.dropHostName(target, newParent, newName); err != nil {
+			return negErrno(EIO)
 		}
 	}
 
-	// Move the node in the tree.
+	// Move the entry on the root filesystem when that holds the old name, and
+	// record the new name of a file with several.
+	if moves {
+		hostPath := hostChildPath(hostDir, newName)
+		if err := vfs.host.Rename(child.hostPath, hostPath); err != nil {
+			return negErrno(EIO)
+		}
+		vfs.moveHostPath(child, hostPath)
+		if child.mode&sIFMT == sIFREG {
+			child.hostLocal = true
+		}
+	}
+	if at := slices.Index(child.links, oldEntry); at >= 0 {
+		child.links[at] = newEntry
+	}
+
+	// Move the node in the tree. The parent of a host-backed file stays the
+	// directory that holds it on the root filesystem.
 	if target != nil && target.mode&sIFMT != sIFDIR {
 		target.nlink--
 	}
 	vfs.unlinkChild(oldParent, oldName)
 	newParent.children[newName] = child
-	child.parent = newParent
+	if moves || child.hostPath == "" {
+		child.parent = newParent
+	}
 	return 0
 }
 

@@ -294,11 +294,13 @@ func (v *VFS) dropHostName(node *VNode, dir *VNode, name string) error {
 		node.hostLocal = node.mode&sIFMT == sIFREG
 	}
 
-	// Forget the name.
+	// Forget the name. The parent alone then records the directory of a file
+	// with one name left.
 	if at >= 0 {
 		node.links = slices.Delete(node.links, at, at+1)
 	}
 	if len(node.links) == 1 {
+		node.parent = node.links[0].dir
 		node.links = nil
 	}
 	return nil
