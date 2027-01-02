@@ -289,10 +289,7 @@ func (h *buildPluginHandler) executeSandboxedFrontend(ctx context.Context) error
 				return nil
 			}
 			stopped = true
-			stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sandboxBuildStopTimeout)
-			defer cancel()
-			_, stopErr := rt.Stop(stopCtx, runtimeID)
-			return stopErr
+			return stopConfirmed(ctx, rt, runtimeID)
 		}
 		defer func() { _ = stopSandbox() }()
 

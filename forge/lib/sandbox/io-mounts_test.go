@@ -54,6 +54,12 @@ func TestSandboxTreeIncomplete(t *testing.T) {
 	}
 }
 
+// TestSandboxOutputTooLarge checks that a command cannot make the Worker read a
+// declared output of any size into memory.
+func TestSandboxOutputTooLarge(t *testing.T) {
+	runOutputFixture(t, false, nil, "large")
+}
+
 // runOutputFixture exercises regular failure diagnostics and tree-only success.
 func runOutputFixture(t *testing.T, tree bool, rt forge_sandbox.SandboxRuntime, failure string) {
 	t.Helper()
@@ -100,6 +106,13 @@ func runOutputFixture(t *testing.T, tree bool, rt forge_sandbox.SandboxRuntime, 
 								return false, "", err
 							}
 							return true, "", os.WriteFile(filepath.Join(dir, "kernel"), data, 0o755)
+						}
+						if failure == "large" {
+							name := filepath.Join(m.GetSource(), "result.json")
+							if err := os.WriteFile(name, nil, 0o644); err != nil {
+								return false, "", err
+							}
+							return true, "", os.Truncate(name, 1<<30)
 						}
 						// A partial artifact from a failed command must stay private.
 						if err := os.Mkdir(filepath.Join(m.GetSource(), "images"), 0o755); err != nil {
@@ -178,6 +191,9 @@ func runOutputFixture(t *testing.T, tree bool, rt forge_sandbox.SandboxRuntime, 
 			t.Fatalf("expected failure without publication, got err=%v outputs=%v", err, handle.outputs)
 		}
 		if failure == "missing" && !strings.Contains(err.Error(), "store sandbox output tree") {
+			t.Fatal(err)
+		}
+		if failure == "large" && !strings.Contains(err.Error(), "byte limit") {
 			t.Fatal(err)
 		}
 		if failure == "stop" && !strings.Contains(err.Error(), "sandbox cleanup") && !strings.Contains(err.Error(), "release sandbox capacity") {

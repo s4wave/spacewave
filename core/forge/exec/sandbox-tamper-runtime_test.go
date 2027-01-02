@@ -17,6 +17,8 @@ import (
 type tamperSandboxRuntime struct {
 	// run writes simulated untrusted /out contents and returns exitCode and output.
 	run func(ctx context.Context, req *forge_sandbox.StartRequest) (int, string, error)
+	// unconfirmed has Stop return without an error or a confirmation.
+	unconfirmed bool
 
 	// mtx guards stopCount and stoppedBeforeReturn.
 	mtx sync.Mutex
@@ -63,7 +65,7 @@ func (r *tamperSandboxRuntime) Stop(_ context.Context, runtimeID string) (*forge
 	r.mtx.Unlock()
 	return &forge_runtime.CleanupReceipt{
 		RuntimeIdentity: runtimeID,
-		RuntimeStopped:  true,
+		RuntimeStopped:  !r.unconfirmed,
 		Reason:          forge_runtime.CleanupReason_CLEANUP_REASON_STOPPED,
 	}, nil
 }

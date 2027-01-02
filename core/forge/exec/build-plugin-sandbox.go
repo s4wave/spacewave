@@ -382,10 +382,7 @@ func (h *buildPluginHandler) executeSandboxed(ctx context.Context) error {
 				return nil
 			}
 			stopped = true
-			stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sandboxBuildStopTimeout)
-			defer cancel()
-			_, stopErr := rt.Stop(stopCtx, runtimeID)
-			return stopErr
+			return stopConfirmed(ctx, rt, runtimeID)
 		}
 		defer func() {
 			_ = stopSandbox()
@@ -500,6 +497,7 @@ func (h *buildPluginHandler) ingestSandboxOutput(ctx context.Context, outCursor 
 // logSandboxFailure records a bounded slice of sandbox diagnostic output when
 // the sandbox process exits with an error.
 func (h *buildPluginHandler) logSandboxFailure(ctx context.Context, output string) {
+	// Keep the end of the output, without a character the cut split.
 	trimmed := strings.TrimSpace(output)
 	if trimmed == "" {
 		return
@@ -507,7 +505,7 @@ func (h *buildPluginHandler) logSandboxFailure(ctx context.Context, output strin
 	if len(trimmed) > sandboxBuildErrorLogLimit {
 		trimmed = trimmed[len(trimmed)-sandboxBuildErrorLogLimit:]
 	}
-	_ = h.handle.WriteLog(ctx, "error", trimmed)
+	_ = h.handle.WriteLog(ctx, "error", strings.ToValidUTF8(trimmed, ""))
 }
 
 // sandboxBuildRuntimeID derives a deterministic, filesystem-safe runtime ID

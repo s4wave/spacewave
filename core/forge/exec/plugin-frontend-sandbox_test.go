@@ -146,7 +146,7 @@ func TestSourceRootDiffer(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Seed failed: %v", err)
 	}
-	if _, hasIgnored := differ.current.fileRefs[".bldr/ignored.txt"]; hasIgnored {
+	if _, hasIgnored := differ.current.children[".bldr"]; hasIgnored {
 		t.Fatal("differ seeded reserved .bldr path")
 	}
 

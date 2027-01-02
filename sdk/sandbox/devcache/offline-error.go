@@ -28,7 +28,7 @@ func ClassifyOfflineError(output, repoKey string) error {
 		return nil
 	}
 	if len(detail) > maxOfflineDetailBytes {
-		detail = detail[:maxOfflineDetailBytes] + "..."
+		detail = strings.ToValidUTF8(detail[:maxOfflineDetailBytes], "") + "..."
 	}
 
 	// Build an actionable remediation message naming the repository and fill command.

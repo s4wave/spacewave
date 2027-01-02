@@ -361,7 +361,32 @@ func TestBuildPluginSandboxUntrustedOutputValidation(t *testing.T) {
 		wantErr string
 		// run populates req.MountCursors["/out"] with the untrusted output.
 		run func(t *testing.T, ctx context.Context, req *forge_sandbox.StartRequest) (int, string, error)
+		// unconfirmed leaves the sandbox possibly running after Stop.
+		unconfirmed bool
 	}{
+		{
+			name:        "unconfirmed stop",
+			wantErr:     "did not confirm the stop",
+			unconfirmed: true,
+			run: func(t *testing.T, ctx context.Context, req *forge_sandbox.StartRequest) (int, string, error) {
+				// Produce output that is valid as of now.
+				tmp := t.TempDir()
+				distFS := memfs.New()
+				f, _ := distFS.Create("entry.js")
+				_, _ = f.Write([]byte("export default 1"))
+				_ = f.Close()
+				m := manifest.NewManifest(&manifest.ManifestMeta{
+					ManifestId: "space-colors",
+					BuildType:  string(manifest.BuildType_DEV),
+					PlatformId: "js",
+					Rev:        1,
+				}, "entry.js")
+				if _, err := bldr_sandbox.WriteBundle(ctx, tmp, m, nil, distFS, nil, nil); err != nil {
+					return 1, "", err
+				}
+				return 0, "", copyHostDirToCursor(ctx, tmp, req.MountCursors["/out"])
+			},
+		},
 		{
 			name:    "non-zero exit code",
 			wantErr: "exited with status 2",
@@ -485,6 +510,7 @@ func TestBuildPluginSandboxUntrustedOutputValidation(t *testing.T) {
 				run: func(runCtx context.Context, req *forge_sandbox.StartRequest) (int, string, error) {
 					return tc.run(t, runCtx, req)
 				},
+				unconfirmed: tc.unconfirmed,
 			}
 			reg := NewDefaultRegistryWithSandbox(nil, &SandboxBuildConfig{
 				Runtime: rt,

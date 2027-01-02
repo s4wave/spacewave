@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/db/block"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	forge_lib_util_inputfs "github.com/s4wave/spacewave/forge/lib/util/inputfs"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
@@ -82,7 +83,8 @@ func (c *Controller) prepareIOMounts(ctx context.Context) (
 }
 
 // publishDeclaredOutputs stores declared files and directory trees written under outDir plus a
-// structured exit_code value into the Forge Execution's output set.
+// structured exit_code value into the Forge Execution's output set. A declared
+// file over block.MaxBlockSize fails the execution.
 func (c *Controller) publishDeclaredOutputs(ctx context.Context, outDir string, exitCode int) error {
 	// Skip when no outputs were declared or no output directory was staged.
 	names := c.conf.GetOutputs()
@@ -108,6 +110,9 @@ func (c *Controller) publishDeclaredOutputs(ctx context.Context, outDir string, 
 		}
 		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
 			continue
+		}
+		if info.Size() > block.MaxBlockSize {
+			return errors.Errorf("sandbox output %q is %d bytes, over the %d byte limit", name, info.Size(), block.MaxBlockSize)
 		}
 		data, readErr := os.ReadFile(p)
 		if readErr != nil {

@@ -705,6 +705,10 @@ func (r *Reconciler) startSandbox(ctx context.Context, objKey string, sb *s4wave
 	res, err := rt.Start(ctx, startReq)
 	if err != nil {
 		cursors.release()
+		if ctx.Err() != nil {
+			r.recordInterruptedStart(objKey)
+			return
+		}
 		r.recordFailedGeneration(objKey, gen)
 		r.commitObservation(
 			ctx, objKey, gen,
@@ -824,8 +828,8 @@ func isLiveObservedState(observed s4wave_sandbox.SandboxLifecycleState) bool {
 	}
 }
 
-// consumeSuspendedKey reports whether objKey was stopped by Suspend on this
-// Reconciler and clears its marker so Resume restarts it once.
+// consumeSuspendedKey reports whether Suspend stopped objKey or a cancelled pass
+// was starting it, and clears its marker so the next pass restarts it once.
 func (r *Reconciler) consumeSuspendedKey(objKey string) bool {
 	// Consume the suspended marker under mtx so Resume restarts it once.
 	r.mtx.Lock()
@@ -835,6 +839,15 @@ func (r *Reconciler) consumeSuspendedKey(objKey string) bool {
 	}
 	r.mtx.Unlock()
 	return ok
+}
+
+// recordInterruptedStart remembers that a cancelled pass was starting objKey, so
+// the next pass starts it again. Its BOOTING or RESTORING record would otherwise
+// pass for one that a dead daemon left.
+func (r *Reconciler) recordInterruptedStart(objKey string) {
+	r.mtx.Lock()
+	r.suspendedKeys[objKey] = struct{}{}
+	r.mtx.Unlock()
 }
 
 // isRuntimeLive reports whether runtimeID is still the live, non-ending active
@@ -939,6 +952,10 @@ func (r *Reconciler) restoreSandbox(ctx context.Context, objKey string, sb *s4wa
 	})
 	if err != nil {
 		cursors.release()
+		if ctx.Err() != nil {
+			r.recordInterruptedStart(objKey)
+			return nil
+		}
 		r.recordFailedGeneration(objKey, gen)
 		state := s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED
 		if errors.Is(err, forge_sandbox.ErrAbiMismatch) {
@@ -969,15 +986,6 @@ func (r *Reconciler) registerRunningInstance(
 	res *forge_sandbox.StartResult,
 	cursors *sandboxCursors,
 ) {
-	// Tear down the newly launched runtime immediately if the pass was canceled.
-	if ctx.Err() != nil {
-		if rt != nil {
-			_, _ = rt.Stop(context.WithoutCancel(ctx), runtimeID)
-		}
-		cursors.release()
-		return
-	}
-
 	// Create the instance contexts and register tracking before attaching display.
 	watchCtx, stopWatch := context.WithCancel(context.WithoutCancel(ctx))
 	attachCtx, cancelAttach := context.WithCancel(ctx)
@@ -995,11 +1003,24 @@ func (r *Reconciler) registerRunningInstance(
 		cursors:    cursors,
 	}
 
-	// Track the instance and start exit watching so a guest crash cancels
-	// attachDisplay at once without cycling dead CIDs.
+	// Track the instance, so that whatever ends this pass can stop it.
 	r.mtx.Lock()
 	r.active[objKey] = inst
 	r.mtx.Unlock()
+
+	// Stop the new runtime at once if the pass was cancelled. One that does not
+	// confirm the stop stays tracked and keeps its cursors, so Suspend, Close or
+	// the next pass stops it again.
+	if ctx.Err() != nil {
+		r.recordInterruptedStart(objKey)
+		if err := r.stopInstance(context.WithoutCancel(ctx), inst); err != nil {
+			r.le.WithError(err).Warn("sandbox of a cancelled pass left running")
+		}
+		return
+	}
+
+	// Watch for the exit, so a guest crash cancels attachDisplay at once without
+	// cycling dead CIDs.
 	if res != nil && res.Wait != nil {
 		go r.watchExit(watchCtx, inst, res.Wait, cancelAttach, bootDone)
 	}

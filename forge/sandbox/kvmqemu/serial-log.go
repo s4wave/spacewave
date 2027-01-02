@@ -1,6 +1,7 @@
 package sandbox_kvmqemu
 
 import (
+	"io"
 	"os"
 	"sync"
 )
@@ -61,10 +62,7 @@ func (s *SerialLog) Snapshot() []byte {
 		return nil
 	}
 	if s.filePath != "" {
-		if data, err := os.ReadFile(s.filePath); err == nil && len(data) > 0 {
-			if len(data) > s.maxBytes {
-				return append([]byte(nil), data[len(data)-s.maxBytes:]...)
-			}
+		if data, err := readFileTail(s.filePath, s.maxBytes); err == nil && len(data) > 0 {
 			return data
 		}
 	}
@@ -73,4 +71,23 @@ func (s *SerialLog) Snapshot() []byte {
 	s.mtx.Lock()
 	defer s.mtx.Unlock()
 	return append([]byte(nil), s.buf...)
+}
+
+// readFileTail returns the last maxBytes of the file at filePath, or all of a
+// shorter one. The guest decides how long its serial log grows.
+func readFileTail(filePath string, maxBytes int) ([]byte, error) {
+	// Measure the file.
+	f, err := os.Open(filePath)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	size, err := f.Seek(0, io.SeekEnd)
+	if err != nil {
+		return nil, err
+	}
+
+	// Read its end as of now, though the guest may still append to it.
+	length := min(size, int64(maxBytes))
+	return io.ReadAll(io.NewSectionReader(f, size-length, length))
 }

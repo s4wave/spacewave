@@ -1139,7 +1139,7 @@ func (r *Runtime) Reconcile(
 	return &forge_sandbox.ReconcileResult{Cleanup: receipt}, nil
 }
 
-// CrashLog returns the retained guest serial console log for runtimeID, even
+// CrashLog returns the end of the guest serial console log for runtimeID, even
 // after abrupt SIGKILL termination and Stop cleanup.
 func (r *Runtime) CrashLog(runtimeID string) ([]byte, error) {
 	// Return the live serial ring buffer when the instance is still tracked.
@@ -1155,7 +1155,7 @@ func (r *Runtime) CrashLog(runtimeID string) ([]byte, error) {
 	if !hasLog {
 		logPath = filepath.Join(r.baseDir, sanitizeName(runtimeID), "serial.log")
 	}
-	data, err := os.ReadFile(logPath)
+	data, err := readFileTail(logPath, defaultSerialRingBytes)
 	if err != nil {
 		return nil, errors.Wrap(err, "kvm-qemu: read crash log")
 	}

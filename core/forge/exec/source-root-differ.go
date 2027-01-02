@@ -5,7 +5,6 @@ package space_exec
 import (
 	"context"
 	"io"
-	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -27,13 +26,15 @@ const (
 	maxLiveSourceFileBytes = 32 << 20
 )
 
-// sourceRootSnapshot holds the content-addressed block refs of regular files
-// and directories observed at one accepted Space source root.
-type sourceRootSnapshot struct {
-	// dirRefs maps relative directory path ("" for root) to its block ref.
-	dirRefs map[string]*block.BlockRef
-	// fileRefs maps canonical relative file path to its block ref.
-	fileRefs map[string]*block.BlockRef
+// sourceNode is a regular file or directory of an accepted Space source root. A
+// node is immutable, so successive roots share the subtrees they have in common.
+type sourceNode struct {
+	// ref is the content-addressed block ref, nil if the source has none.
+	ref *block.BlockRef
+	// isDir reports a directory.
+	isDir bool
+	// children maps an entry name of a directory to its node.
+	children map[string]*sourceNode
 }
 
 // sourceRootDiffer computes incremental file edits between accepted Space
@@ -41,18 +42,13 @@ type sourceRootSnapshot struct {
 // Unchanged subtrees and files are skipped in O(1) via their content-addressed
 // block refs, while equal-size same-mtime edits are detected via ref changes.
 type sourceRootDiffer struct {
-	// current holds the last committed source root snapshot.
-	current sourceRootSnapshot
+	// current is the last committed source root, nil before Seed.
+	current *sourceNode
 }
 
 // newSourceRootDiffer constructs an empty source root differ.
 func newSourceRootDiffer() *sourceRootDiffer {
-	return &sourceRootDiffer{
-		current: sourceRootSnapshot{
-			dirRefs:  make(map[string]*block.BlockRef),
-			fileRefs: make(map[string]*block.BlockRef),
-		},
-	}
+	return &sourceRootDiffer{}
 }
 
 // Seed records the initial block refs of rootRef without reading file contents.
@@ -61,16 +57,7 @@ func (d *sourceRootDiffer) Seed(
 	handle forge_target.ExecControllerHandle,
 	rootRef *bucket.ObjectRef,
 ) error {
-	// Walk only directory metadata and file node refs for the initial snapshot.
-	next := sourceRootSnapshot{
-		dirRefs:  make(map[string]*block.BlockRef),
-		fileRefs: make(map[string]*block.BlockRef),
-	}
-	err := handle.AccessStorage(ctx, rootRef, func(cursor *bucket_lookup.Cursor) error {
-		fsys := unixfs_block_fs.NewFS(ctx, unixfs_block.NodeType_NodeType_DIRECTORY, cursor.Clone(), nil)
-		defer fsys.Release()
-		return d.walkSnapshot(ctx, fsys, "", &next, nil)
-	})
+	next, err := walkSourceRoot(ctx, handle, rootRef, nil, nil)
 	if err != nil {
 		return err
 	}
@@ -87,16 +74,8 @@ func (d *sourceRootDiffer) Diff(
 	rootRef *bucket.ObjectRef,
 ) ([]*bldr_sandbox.SandboxSourceChange, func(), error) {
 	// Walk rootRef while skipping any directory or file whose block ref matches current.
-	next := sourceRootSnapshot{
-		dirRefs:  make(map[string]*block.BlockRef, len(d.current.dirRefs)),
-		fileRefs: make(map[string]*block.BlockRef, len(d.current.fileRefs)),
-	}
 	var writes []*bldr_sandbox.SandboxSourceChange
-	err := handle.AccessStorage(ctx, rootRef, func(cursor *bucket_lookup.Cursor) error {
-		fsys := unixfs_block_fs.NewFS(ctx, unixfs_block.NodeType_NodeType_DIRECTORY, cursor.Clone(), nil)
-		defer fsys.Release()
-		return d.walkSnapshot(ctx, fsys, "", &next, &writes)
-	})
+	next, err := walkSourceRoot(ctx, handle, rootRef, d.current, &writes)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -104,11 +83,10 @@ func (d *sourceRootDiffer) Diff(
 	// Emit unlinks before adds and changes in deterministic sorted order so
 	// replacing a file with a directory at the same path in one revision
 	// removes the file before creating its child paths.
-	changes := make([]*bldr_sandbox.SandboxSourceChange, 0, len(writes))
-	for _, oldPath := range slices.Sorted(maps.Keys(d.current.fileRefs)) {
-		if _, ok := next.fileRefs[oldPath]; ok {
-			continue
-		}
+	unlinks := appendRemovedFiles(nil, d.current, next, "")
+	slices.Sort(unlinks)
+	changes := make([]*bldr_sandbox.SandboxSourceChange, 0, len(unlinks)+len(writes))
+	for _, oldPath := range unlinks {
 		changes = append(changes, &bldr_sandbox.SandboxSourceChange{
 			Path: oldPath,
 			Kind: bldr_sandbox.SandboxSourceChangeKind_SANDBOX_SOURCE_CHANGE_KIND_UNLINK,
@@ -121,32 +99,72 @@ func (d *sourceRootDiffer) Diff(
 	return changes, commit, nil
 }
 
-// walkSnapshot recursively walks dirCursor into next. When changes is non-nil,
-// unchanged subtrees and files are copied directly from d.current without
-// reading their children or contents, and added/changed files are read and
+// appendRemovedFiles appends the path of each regular file in prev that next has
+// no regular file for. It descends only into directories that differ.
+func appendRemovedFiles(removed []string, prev, next *sourceNode, nodePath string) []string {
+	// Skip what the two roots share.
+	if prev == nil || prev == next {
+		return removed
+	}
+	if !prev.isDir {
+		if next == nil || next.isDir {
+			removed = append(removed, nodePath)
+		}
+		return removed
+	}
+
+	// Compare each entry of the changed directory.
+	for name, child := range prev.children {
+		var nextChild *sourceNode
+		if next != nil {
+			nextChild = next.children[name]
+		}
+		removed = appendRemovedFiles(removed, child, nextChild, path.Join(nodePath, name))
+	}
+	return removed
+}
+
+// walkSourceRoot runs walkSourceDir on the directory at rootRef.
+func walkSourceRoot(
+	ctx context.Context,
+	handle forge_target.ExecControllerHandle,
+	rootRef *bucket.ObjectRef,
+	prev *sourceNode,
+	changes *[]*bldr_sandbox.SandboxSourceChange,
+) (*sourceNode, error) {
+	// Keep the root the walk returns.
+	var root *sourceNode
+	err := handle.AccessStorage(ctx, rootRef, func(cursor *bucket_lookup.Cursor) error {
+		// Mount the directory while its storage is open and walk it.
+		fsys := unixfs_block_fs.NewFS(ctx, unixfs_block.NodeType_NodeType_DIRECTORY, cursor.Clone(), nil)
+		defer fsys.Release()
+		var err error
+		root, err = walkSourceDir(ctx, fsys, "", prev, changes)
+		return err
+	})
+	return root, err
+}
+
+// walkSourceDir returns the node of the directory at dirCursor. When changes is
+// non-nil, an unchanged subtree of prev, which may be nil, is returned without
+// reading its children or contents, and added or changed files are read and
 // appended to changes.
-func (d *sourceRootDiffer) walkSnapshot(
+func walkSourceDir(
 	ctx context.Context,
 	dirCursor unixfs.FSCursor,
 	dirPath string,
-	next *sourceRootSnapshot,
+	prev *sourceNode,
 	changes *[]*bldr_sandbox.SandboxSourceChange,
-) error {
+) (*sourceNode, error) {
 	// Resolve proxy cursors, inspect the directory ops, and skip unchanged subtrees.
 	ops, releaseOps, err := resolveCursorOps(ctx, dirCursor)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer releaseOps()
-	dirRef := cursorBlockRef(ops)
-	if dirRef != nil {
-		next.dirRefs[dirPath] = dirRef.CloneVT()
-		if changes != nil {
-			if prevRef, ok := d.current.dirRefs[dirPath]; ok && prevRef != nil && prevRef.EqualsRef(dirRef) {
-				d.copyUnchangedSubtree(dirPath, next)
-				return nil
-			}
-		}
+	node := &sourceNode{ref: cursorBlockRef(ops).CloneVT(), isDir: true, children: make(map[string]*sourceNode)}
+	if changes != nil && prev != nil && prev.isDir && prev.ref != nil && prev.ref.EqualsRef(node.ref) {
+		return prev, nil
 	}
 
 	// Collect and sort directory entries for deterministic diff ordering.
@@ -164,7 +182,7 @@ func (d *sourceRootDiffer) walkSnapshot(
 		})
 		return nil
 	}); err != nil {
-		return err
+		return nil, err
 	}
 	slices.SortFunc(items, func(a, b direntItem) int {
 		return strings.Compare(a.name, b.name)
@@ -172,6 +190,7 @@ func (d *sourceRootDiffer) walkSnapshot(
 
 	// Visit each child directory or regular file, ignoring reserved trees and symlinks.
 	for _, item := range items {
+		// Select the entry and its node in the previous root.
 		if item.name == "" || item.name == "." || item.name == ".." {
 			continue
 		}
@@ -181,79 +200,76 @@ func (d *sourceRootDiffer) walkSnapshot(
 		if !item.isDir && !item.isReg {
 			continue
 		}
-		relPath := item.name
-		if dirPath != "" {
-			relPath = path.Join(dirPath, item.name)
+		var prevChild *sourceNode
+		if prev != nil {
+			prevChild = prev.children[item.name]
 		}
+
+		// Record the entry.
 		child, err := ops.Lookup(ctx, item.name)
 		if err != nil {
-			return err
+			return nil, err
 		}
+		visit := visitSourceFile
 		if item.isDir {
-			walkErr := d.walkSnapshot(ctx, child, relPath, next, changes)
-			child.Release()
-			if walkErr != nil {
-				return walkErr
-			}
-			continue
+			visit = walkSourceDir
 		}
-		fileErr := d.visitFile(ctx, child, relPath, next, changes)
+		childNode, err := visit(ctx, child, path.Join(dirPath, item.name), prevChild, changes)
 		child.Release()
-		if fileErr != nil {
-			return fileErr
+		if err != nil {
+			return nil, err
+		}
+		if childNode != nil {
+			node.children[item.name] = childNode
 		}
 	}
-	return nil
+	return node, nil
 }
 
-// visitFile records one regular file block ref and, when diffing against
-// d.current, reads its contents if the file was added or its block ref changed.
-func (d *sourceRootDiffer) visitFile(
+// visitSourceFile returns the node of one regular file, or nil if the sandbox
+// accepts no such path. When diffing against prev, which may be nil, it reads the
+// contents if the file was added or its block ref changed.
+func visitSourceFile(
 	ctx context.Context,
 	fileCursor unixfs.FSCursor,
 	relPath string,
-	next *sourceRootSnapshot,
+	prev *sourceNode,
 	changes *[]*bldr_sandbox.SandboxSourceChange,
-) error {
+) (*sourceNode, error) {
 	// Validate the workspace-relative path and capture the file node ref.
 	normPath, err := bldr_sandbox.NormalizeRelativePath(relPath)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	ops, releaseOps, err := resolveCursorOps(ctx, fileCursor)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer releaseOps()
-	fileRef := cursorBlockRef(ops)
-	if fileRef != nil {
-		next.fileRefs[normPath] = fileRef.CloneVT()
-	} else {
-		next.fileRefs[normPath] = nil
-	}
+	node := &sourceNode{ref: cursorBlockRef(ops).CloneVT()}
 	if changes == nil {
-		return nil
+		return node, nil
 	}
 
 	// Skip reading file bytes when the content-addressed block ref is unchanged.
-	prevRef, existed := d.current.fileRefs[normPath]
-	if existed && prevRef != nil && fileRef != nil && prevRef.EqualsRef(fileRef) {
-		return nil
+	existed := prev != nil && !prev.isDir
+	if existed && prev.ref != nil && prev.ref.EqualsRef(node.ref) {
+		return prev, nil
 	}
 
 	// Read the modified or newly added regular file bytes and permissions.
 	size, err := ops.GetSize(ctx)
 	if err != nil {
-		return errors.Wrapf(err, "stat source file %q", normPath)
+		return nil, errors.Wrapf(err, "stat source file %q", normPath)
 	}
 	if size > maxLiveSourceFileBytes {
-		return errors.Errorf("source file %q exceeds %d byte live sync limit", normPath, maxLiveSourceFileBytes)
+		return nil, errors.Errorf("source file %q exceeds %d byte live sync limit", normPath, maxLiveSourceFileBytes)
 	}
 	data := make([]byte, size)
 	if size > 0 {
 		n, readErr := ops.ReadAt(ctx, 0, data)
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
-			return errors.Wrapf(readErr, "read source file %q", normPath)
+			return nil, errors.Wrapf(readErr, "read source file %q", normPath)
 		}
 		data = data[:n]
 	}
@@ -273,32 +289,7 @@ func (d *sourceRootDiffer) visitFile(
 		Content: data,
 		Mode:    uint32(perm & 0o777),
 	})
-	return nil
-}
-
-// copyUnchangedSubtree carries forward previously recorded directory and file
-// refs under dirPath without reopening unchanged blocks.
-func (d *sourceRootDiffer) copyUnchangedSubtree(dirPath string, next *sourceRootSnapshot) {
-	prefix := ""
-	if dirPath != "" {
-		prefix = dirPath + "/"
-	}
-	for p, ref := range d.current.dirRefs {
-		if dirPath == "" || p == dirPath || strings.HasPrefix(p, prefix) {
-			if ref != nil {
-				next.dirRefs[p] = ref.CloneVT()
-			}
-		}
-	}
-	for p, ref := range d.current.fileRefs {
-		if dirPath == "" || strings.HasPrefix(p, prefix) {
-			if ref != nil {
-				next.fileRefs[p] = ref.CloneVT()
-			} else {
-				next.fileRefs[p] = nil
-			}
-		}
-	}
+	return node, nil
 }
 
 // cursorBlockRef returns the underlying UnixFS block reference when ops is

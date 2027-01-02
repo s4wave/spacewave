@@ -73,6 +73,11 @@ func (q *QMPSnapshotStream) Capture(
 			return errors.Wrap(acceptErr, "accept QMP migration stream")
 		}
 		defer conn.Close()
+
+		// Close the connection when the sibling fails or ctx ends, which ends a
+		// read from a QEMU that stopped sending.
+		stopConn := context.AfterFunc(egCtx, func() { _ = conn.Close() })
+		defer stopConn()
 		s, writeErr := WriteRAMStream(egCtx, conn, q.Store, q.ChunkSize)
 		if writeErr != nil {
 			return writeErr
@@ -138,6 +143,11 @@ func (q *QMPSnapshotStream) Restore(
 			return errors.Wrap(acceptErr, "accept QMP restore stream")
 		}
 		defer conn.Close()
+
+		// Close the connection when the sibling fails or ctx ends, which ends a
+		// write to a QEMU that stopped reading.
+		stopConn := context.AfterFunc(egCtx, func() { _ = conn.Close() })
+		defer stopConn()
 		n, readErr := ReadRAMStream(egCtx, manifest, q.Store, conn)
 		if readErr != nil {
 			return readErr
