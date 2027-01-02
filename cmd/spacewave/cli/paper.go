@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,8 +23,13 @@ import (
 	sdk_engine "github.com/s4wave/spacewave/sdk/world/engine"
 )
 
-// pathWait is how long a list waits for Devices to describe a machine.
-const pathWait = 5 * time.Second
+const (
+	// pathWait is how long a list waits for Devices to describe a machine.
+	pathWait = 5 * time.Second
+	// findWait is how long a search collects the machines that answer. The
+	// first report holds only the quickest ones.
+	findWait = 4 * time.Second
+)
 
 // paperArgs are the flags every printer and scanner command takes.
 type paperArgs struct {
@@ -31,8 +37,18 @@ type paperArgs struct {
 	statePath string
 	// sessionIdx is the daemon session index.
 	sessionIdx uint
-	// spaceID is the Space ID or name.
+	// spaceID is the Space ID or name, and the ID once selected.
 	spaceID string
+
+	// selected is set once selectSpace filled in the fields below.
+	selected bool
+	// session names the Session.
+	session sessionIdentity
+	// sessionKey is the Device key of the Session, or empty when its daemon
+	// runs on another computer.
+	sessionKey string
+	// localKeys contains the Device keys of this computer.
+	localKeys map[string]struct{}
 }
 
 // flags returns the flags followed by more.
@@ -43,8 +59,84 @@ func (a *paperArgs) flags(more ...cli.Flag) []cli.Flag {
 	}), more...)
 }
 
+// selectSpace resolves the Space, asking a person when several fit, and finds
+// out which Devices are this computer. Later calls keep the answer.
+func (a *paperArgs) selectSpace(c *cli.Context) error {
+	// Ask once.
+	if a.selected {
+		return nil
+	}
+
+	// Mount the Session.
+	client, err := connectDaemonFromContext(c.Context, c, a.statePath)
+	if err != nil {
+		return err
+	}
+	defer client.close()
+	sess, err := client.mountSession(c.Context, sessionIndex32(a.sessionIdx))
+	if err != nil {
+		return err
+	}
+	defer sess.Release()
+
+	// Resolve the Space in it.
+	spaceID, err := client.resolveSpaceID(c.Context, sess, a.spaceID)
+	if err != nil {
+		return err
+	}
+	info, err := sess.GetSessionInfo(c.Context)
+	if err != nil {
+		return errors.Wrap(err, "get session info")
+	}
+
+	// A remote daemon's Devices are other computers.
+	if remote, _ := lineageFlagValue(c, "remote-daemon"); remote == "" {
+		if err := a.readLocalKeys(c, info.GetPeerId()); err != nil {
+			return err
+		}
+	}
+	a.spaceID, a.session, a.selected = spaceID, sessionIdentityOf(info.GetSessionRef()), true
+	return nil
+}
+
+// isLocal reports whether the Device at key is this computer.
+func (a *paperArgs) isLocal(key string) bool {
+	_, ok := a.localKeys[key]
+	return ok
+}
+
+// readLocalKeys records the Devices of this computer: the one of its Session
+// peerID, and the one its Device setup enrolled.
+func (a *paperArgs) readLocalKeys(c *cli.Context, peerID string) error {
+	// Name the Session's Device.
+	sessionKey, err := deviceObjectKey(peerID)
+	if err != nil {
+		return err
+	}
+	a.sessionKey, a.localKeys = sessionKey, map[string]struct{}{sessionKey: {}}
+
+	// Name the enrolled Device, when there is one.
+	statePath, _, err := resolveDeviceDaemonPaths(c, a.statePath)
+	if err != nil {
+		return err
+	}
+	record, err := readDeviceSetupRecord(statePath)
+	if err != nil || record.PeerID == "" {
+		return err
+	}
+	setupKey, err := deviceObjectKey(record.PeerID)
+	if err != nil {
+		return err
+	}
+	a.localKeys[setupKey] = struct{}{}
+	return nil
+}
+
 // mount mounts the object whose key resolve returns.
 func (a *paperArgs) mount(c *cli.Context, resolve func(context.Context, *sdk_engine.SDKEngine) (string, error)) (*objectMount, error) {
+	if err := a.selectSpace(c); err != nil {
+		return nil, err
+	}
 	return mountObjectChain(c, a.statePath, fsURI{sessionIdx: sessionIndex32(a.sessionIdx), spaceID: a.spaceID}, resolve)
 }
 
@@ -137,16 +229,48 @@ func (k *paperKind) resolver(query string) func(context.Context, *sdk_engine.SDK
 	}
 }
 
+// paperDeviceArgs are the flags that select the Device whose network a command
+// searches.
+type paperDeviceArgs struct {
+	// device is the label or key, or empty to choose from the Space's Devices.
+	device string
+	// share lets this computer start sharing without asking.
+	share bool
+}
+
+// flags returns the flags.
+func (d *paperDeviceArgs) flags() []cli.Flag {
+	return []cli.Flag{
+		&cli.StringFlag{
+			Name: "device", Aliases: []string{"d"},
+			Usage: "Device whose network to search, by label or key (default: choose from a list)", Destination: &d.device,
+		},
+		&cli.BoolFlag{
+			Name: "share", Usage: "share this computer's printers and scanners with the Space without asking", Destination: &d.share,
+		},
+	}
+}
+
 // openDevice mounts a Device and opens what it finds on its network. It returns
 // the found machines.
-func (k *paperKind) openDevice(c *cli.Context, args *paperArgs, device string) (*objectMount, []foundMachine, error) {
+func (k *paperKind) openDevice(c *cli.Context, args *paperArgs, device *paperDeviceArgs) (*objectMount, []foundMachine, error) {
 	// Mount the Device.
-	if device == "" {
-		return nil, nil, errors.New("--device is required: name the Device whose network to search")
-	}
 	mount, err := args.mount(c, func(ctx context.Context, engine *sdk_engine.SDKEngine) (string, error) {
-		key, _, err := resolveDeviceInWorld(ctx, engine, device)
-		return key, err
+		// Take the Device that the flag names.
+		if device.device != "" {
+			key, _, err := resolveDeviceInWorld(ctx, engine, device.device)
+			return key, err
+		}
+
+		// Choose from the others, or only from this computer when it is to share.
+		entries, err := listDevicesInWorld(ctx, engine)
+		if err != nil {
+			return "", err
+		}
+		if device.share {
+			entries = slices.DeleteFunc(entries, func(e deviceEntry) bool { return !args.isLocal(e.key) })
+		}
+		return chooseDevice(entries, args.isLocal)
 	})
 	if err != nil {
 		return nil, nil, err
@@ -154,6 +278,11 @@ func (k *paperKind) openDevice(c *cli.Context, args *paperArgs, device string) (
 
 	// Ask it for its machines.
 	found, err := func() ([]foundMachine, error) {
+		// Start sharing, or explain how.
+		if err := k.requireSharing(c, args, mount, device.share); err != nil {
+			return nil, err
+		}
+
 		// Open the services the Device shares, only for this question.
 		access, err := s4wave_device.NewSRPCDeviceResourceServiceClient(mount.TypedClient).
 			AccessPaper(c.Context, &s4wave_device.AccessPaperRequest{})
@@ -188,6 +317,9 @@ func (k *paperKind) newListCommand() *cli.Command {
 		Flags: args.flags(),
 		Action: func(c *cli.Context) error {
 			// Read the objects of the Space.
+			if err := args.selectSpace(c); err != nil {
+				return err
+			}
 			engine, release, _, err := mountSpaceWorldEngine(c.Context, c, args.statePath, args.sessionIdx, args.spaceID)
 			if err != nil {
 				return err
@@ -226,14 +358,14 @@ func (k *paperKind) newListCommand() *cli.Command {
 // newFindCommand lists what a Device finds on its network.
 func (k *paperKind) newFindCommand() *cli.Command {
 	var args paperArgs
-	var device string
+	var device paperDeviceArgs
 	return &cli.Command{
 		Name:  "find",
 		Usage: "list the " + k.noun + "s that a Device finds on its network",
-		Flags: args.flags(newPaperDeviceFlag(&device)),
+		Flags: args.flags(device.flags()...),
 		Action: func(c *cli.Context) error {
 			// Search the Device's network, then show each machine's ID for add.
-			mount, found, err := k.openDevice(c, &args, device)
+			mount, found, err := k.openDevice(c, &args, &device)
 			if err != nil {
 				return err
 			}
@@ -251,34 +383,28 @@ func (k *paperKind) newFindCommand() *cli.Command {
 // newAddCommand adds a machine that a Device finds to the Space.
 func (k *paperKind) newAddCommand() *cli.Command {
 	var args paperArgs
-	var device, name string
+	var device paperDeviceArgs
+	var name string
 	return &cli.Command{
 		Name:      "add",
 		Usage:     "add a " + k.noun + " to the Space; other Devices that reach it connect on their own",
-		ArgsUsage: "NAME-OR-ID",
-		Flags: args.flags(newPaperDeviceFlag(&device), &cli.StringFlag{
+		ArgsUsage: "[NAME-OR-ID]",
+		Flags: args.flags(append(device.flags(), &cli.StringFlag{
 			Name: "name", Usage: "display name (default: the " + k.noun + "'s own)", Destination: &name,
-		}),
+		})...),
 		Action: func(c *cli.Context) error {
-			// Find the one machine the argument names.
-			query := c.Args().First()
-			if query == "" {
-				return errors.Errorf("name the %s to add, as 'spacewave %s find' shows it", k.noun, k.noun)
-			}
-			mount, found, err := k.openDevice(c, &args, device)
+			// Find the machines, and keep the one the person names or chooses.
+			mount, found, err := k.openDevice(c, &args, &device)
 			if err != nil {
 				return err
 			}
 			defer mount.release()
-			found = slices.DeleteFunc(found, func(m foundMachine) bool {
-				return m.identity.GetId() != query && !strings.EqualFold(m.identity.GetName(), query)
-			})
-			if len(found) != 1 {
-				return errors.Errorf("the Device finds %d %ss called %q", len(found), k.noun, query)
+			identity, err := k.chooseMachine(found, c.Args().First())
+			if err != nil {
+				return err
 			}
 
 			// Add it with the Device's Connection.
-			identity := found[0].identity
 			key := s4wave_paper.MachineKey(k.noun, cmp.Or(identity.GetUuid(), ulid.NewULID()))
 			op := k.newCreateOp(key, cmp.Or(name, identity.GetName()), mount.ObjectKey, identity)
 			if err := applyWorldOp(c, mount.Engine, op); err != nil {
@@ -304,16 +430,56 @@ func (p *machinePath) describe() string {
 	}
 }
 
-// newPaperDeviceFlag selects the Device whose network a command searches.
-func newPaperDeviceFlag(device *string) cli.Flag {
-	return &cli.StringFlag{
-		Name: "device", Aliases: []string{"d"}, Usage: "Device whose network to search, by label or key", Destination: device,
+// chooseMachine returns the found machine that query names by name or ID. An
+// empty query selects the only one, or asks a person.
+func (k *paperKind) chooseMachine(found []foundMachine, query string) (*paper.Identity, error) {
+	// Match the query against each machine.
+	matches := slices.DeleteFunc(slices.Clone(found), func(m foundMachine) bool {
+		return query != "" && m.identity.GetId() != query && !strings.EqualFold(m.identity.GetName(), query)
+	})
+	if len(matches) == 1 {
+		return matches[0].identity, nil
 	}
+	if query != "" || len(found) == 0 {
+		return nil, errors.Errorf("the Device finds %d %ss%s", len(matches), k.noun, quotedSuffix(query))
+	}
+
+	// Ask which one.
+	names := make([]string, 0, len(found))
+	for _, m := range found {
+		names = append(names, m.identity.GetName())
+	}
+	index, err := chooseItem(k.noun, names)
+	if err != nil {
+		return nil, err
+	}
+	return found[index].identity, nil
+}
+
+// quotedSuffix returns the words that say what a search was for.
+func quotedSuffix(query string) string {
+	if query == "" {
+		return ""
+	}
+	return " called " + strconv.Quote(query)
 }
 
 // stateLabel returns a machine's state as a word.
 func stateLabel(state paper.State) string {
 	return strings.ToLower(strings.TrimPrefix(state.String(), "STATE_"))
+}
+
+// lastFound collects the reports of watch for findWait and returns the last.
+func lastFound(ctx context.Context, watch func(ctx context.Context, emit func([]foundMachine)) error) ([]foundMachine, error) {
+	// Keep the newest report until the time is up.
+	waitCtx, cancel := context.WithTimeout(ctx, findWait)
+	defer cancel()
+	var last []foundMachine
+	err := watch(waitCtx, func(found []foundMachine) { last = found })
+	if waitCtx.Err() != nil && ctx.Err() == nil {
+		return last, nil
+	}
+	return last, err
 }
 
 // readSettled reads snapshots until every path in one is known, or the wait
