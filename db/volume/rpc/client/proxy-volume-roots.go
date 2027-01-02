@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strconv"
 
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/volume"
@@ -175,7 +176,7 @@ func (v *ProxyVolume) PrepareStagedBlockBatch(ctx context.Context, stage string,
 	if err != nil {
 		return nil, err
 	}
-	return resp.GetExisted(), nil
+	return answers(resp.GetExisted(), len(entries))
 }
 
 // ReleaseStageRoots drops the stage's holds on refs.
@@ -196,7 +197,7 @@ func (v *ProxyVolume) HoldStageCompleteRoots(ctx context.Context, stage string, 
 	if err != nil {
 		return nil, err
 	}
-	return resp.GetComplete(), nil
+	return answers(resp.GetComplete(), len(refs))
 }
 
 // HeldRoots returns block.ErrHeldUnknown: the volume RPC does not serve the
@@ -217,7 +218,21 @@ func (v *ProxyVolume) RootsComplete(ctx context.Context, refs []*block.BlockRef)
 	if err != nil {
 		return nil, err
 	}
-	return resp.GetComplete(), nil
+	return answers(resp.GetComplete(), len(refs))
+}
+
+// ErrAnswerMismatch is returned when a batch response does not answer each item
+// of its request once.
+var ErrAnswerMismatch = errors.New("proxy volume: answers do not match the items asked about")
+
+// answers returns got, the remote's answers to a batch of want items, or
+// ErrAnswerMismatch when it does not answer each item once. A caller reads the
+// answers by item, and an answer may say that a block needs no write.
+func answers(got []bool, want int) ([]bool, error) {
+	if len(got) != want {
+		return nil, errors.Join(ErrAnswerMismatch, errors.New(strconv.Itoa(len(got))+" answers to "+strconv.Itoa(want)+" items"))
+	}
+	return got, nil
 }
 
 // _ is a type assertion

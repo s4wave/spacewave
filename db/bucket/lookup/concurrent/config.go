@@ -47,6 +47,7 @@ func (b NotFoundBehavior) Validate() error {
 	switch b {
 	case NotFoundBehavior_NotFoundBehavior_NONE:
 	case NotFoundBehavior_NotFoundBehavior_LOOKUP_DIRECTIVE:
+	case NotFoundBehavior_NotFoundBehavior_LOOKUP_DIRECTIVE_WAIT:
 	default:
 		return errors.Errorf("unknown not found behavior: %s", b.String())
 	}

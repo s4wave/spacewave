@@ -64,8 +64,8 @@ type Index struct {
 	log uint64
 	// logSize is the length of the log file taking records.
 	logSize int64
-	// err fails every later commit once a log write fails, since the log may
-	// end in a torn record.
+	// err fails every later commit once a log write or a flush fails, as stop
+	// describes.
 	err error
 	// man is the last written manifest.
 	man manifest
@@ -236,10 +236,12 @@ func (i *Index) commit(ctx context.Context, next memtable.Snapshot, ops []memtab
 	// Flush the earlier writes on the device, which the record may reference,
 	// so a crash during the record's own flush never keeps the record without
 	// them. The barrier costs nothing on a device with no unflushed writes, and
-	// an atomic flush of the record keeps them without it.
+	// an atomic flush of the record keeps them without it. A failed barrier may
+	// have lost an earlier ordered record, and recovery stops at the gap, so it
+	// stops the index as a failed Sync does.
 	if !ordered && !i.atomicFlush {
 		if err := i.dev.Write(ctx, nil, true); err != nil {
-			return errors.Wrap(err, "flush before log")
+			return i.stop(ctx, errors.Wrap(err, "flush before log"))
 		}
 	}
 
@@ -247,11 +249,7 @@ func (i *Index) commit(ctx context.Context, next memtable.Snapshot, ops []memtab
 	rec := appendRecord(nil, seq, ops)
 	w := device.Write{Name: fileName(logPrefix, log), Offset: off, Data: rec}
 	if err := i.dev.Write(ctx, []device.Write{w}, !ordered); err != nil {
-		err = errors.Wrap(err, "write log")
-		i.mtx.Lock()
-		i.err = err
-		i.mtx.Unlock()
-		return err
+		return i.stop(ctx, errors.Wrap(err, "write log"))
 	}
 
 	// Advance the log and record this commit's durability position.
@@ -381,6 +379,26 @@ func (i *Index) checkpoint(ctx context.Context, table memtable.Snapshot, seq, lo
 	return nil
 }
 
+// stop fails every later commit with err, a failed device write, and returns
+// err. The log may then end in a torn or lost record, and recovery drops every
+// record after it.
+//
+// An error of ctx itself stops only its caller. The device lost nothing, and the
+// next record takes the same sequence and offset, so it replaces whatever a
+// cancelled write left there.
+func (i *Index) stop(ctx context.Context, err error) error {
+	// Leave the index writable when only the caller ended.
+	if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
+		return err
+	}
+
+	// Fail the later commits.
+	i.mtx.Lock()
+	i.err = err
+	i.mtx.Unlock()
+	return err
+}
+
 // Sync makes every completed ordered commit durable with one device flush.
 func (i *Index) Sync(ctx context.Context) error {
 	// A failed log write may have torn the log, so nothing more is durable.
@@ -392,15 +410,9 @@ func (i *Index) Sync(ctx context.Context) error {
 	}
 
 	// An empty flushing write returns once every earlier write is durable. A
-	// failed flush may have lost written data, so it stops the index. A
-	// cancelled wait writes nothing, so it stops only its caller.
+	// failed flush may have lost written data, so it stops the index.
 	if err := i.dev.Write(ctx, nil, true); err != nil {
-		if ctxErr := ctx.Err(); ctxErr == nil || !errors.Is(err, ctxErr) {
-			i.mtx.Lock()
-			i.err = err
-			i.mtx.Unlock()
-		}
-		return err
+		return i.stop(ctx, err)
 	}
 	i.mtx.Lock()
 	i.durable = max(i.durable, position)

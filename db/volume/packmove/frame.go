@@ -2,9 +2,11 @@ package packmove
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/binary"
 	"hash/crc32"
 	"io"
+	"math"
 
 	"github.com/pkg/errors"
 )
@@ -113,16 +115,25 @@ func (fr *frameReader) next() (frame, error) {
 	if kind != framePending && kind != frameCommit {
 		return frame{}, errTornFrame
 	}
-	length, err := binary.ReadUvarint(fr.r)
-	if err != nil {
-		return frame{}, tornOnEOF(err)
+	head, err := fr.r.Peek(binary.MaxVarintLen64)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return frame{}, err
+	}
+	length, n := binary.Uvarint(head)
+	if n <= 0 || length > math.MaxInt64 {
+		return frame{}, errTornFrame
+	}
+	if _, err := fr.r.Discard(n); err != nil {
+		return frame{}, err
 	}
 
-	// Read the payload and its checksum.
-	payload := make([]byte, length)
-	if _, err := io.ReadFull(fr.r, payload); err != nil {
+	// Read the payload and its checksum. A torn length can name any size, so the
+	// buffer grows with the bytes the log holds.
+	var buf bytes.Buffer
+	if _, err := io.CopyN(&buf, fr.r, int64(length)); err != nil {
 		return frame{}, tornOnEOF(err)
 	}
+	payload := buf.Bytes()
 	var sum [4]byte
 	if _, err := io.ReadFull(fr.r, sum[:]); err != nil {
 		return frame{}, tornOnEOF(err)

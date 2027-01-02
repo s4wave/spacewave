@@ -30,7 +30,8 @@ type Controller struct {
 	mtx sync.Mutex
 	// closed indicates close was called.
 	closed bool
-	// refs is the list of refs to dispose on close.
+	// refs releases the directives of the last Execute, on the next Execute or
+	// on close.
 	refs []func()
 }
 
@@ -125,20 +126,18 @@ func (c *Controller) Execute(ctx context.Context) error {
 		handleErr(nil)
 	}
 
-	// Retain directive references until the controller closes or is already closed.
+	// Retain the directives in place of an earlier Execute's, which ended in an
+	// error, or release them when the controller already closed.
 	if len(refs) != 0 {
 		c.le.Infof("applied %d bucket configs", len(refs)/2)
 	}
 	c.mtx.Lock()
-	closed := c.closed
-	if !closed {
-		c.refs = append(c.refs, refs...)
+	if !c.closed {
+		c.refs, refs = refs, c.refs
 	}
 	c.mtx.Unlock()
-	if closed {
-		for _, ref := range refs {
-			ref()
-		}
+	for _, release := range refs {
+		release()
 	}
 
 	// Wait for cancellation, the first application error, or completion.
@@ -161,12 +160,15 @@ func (c *Controller) HandleDirective(
 // Close releases any resources used by the controller.
 // Error indicates any issue encountered releasing resources.
 func (c *Controller) Close() error {
+	// Take the retained directives, and have a running Execute release its own.
 	c.mtx.Lock()
-	defer c.mtx.Unlock()
+	refs := c.refs
+	c.closed, c.refs = true, nil
+	c.mtx.Unlock()
 
-	// Release every retained directive reference during controller close.
-	for _, r := range c.refs {
-		r()
+	// Release them outside the lock.
+	for _, release := range refs {
+		release()
 	}
 	return nil
 }

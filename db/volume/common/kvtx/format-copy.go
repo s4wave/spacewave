@@ -340,7 +340,9 @@ func (w *copyWriter) omitted(key []byte) []byte {
 }
 
 // checkHeld asks drop which held blocks the copy leaves out, and adds the
-// rest to the next commit with their values read from stx.
+// rest to the next commit with their values read from stx. It commits each
+// time migrateBatchBytes of values are read, so the held blocks are never all
+// in memory or in one transaction.
 func (w *copyWriter) checkHeld(ctx context.Context, stx kvtx.Tx) error {
 	// Skip a batch that holds no blocks.
 	if len(w.held) == 0 {
@@ -381,15 +383,19 @@ func (w *copyWriter) checkHeld(ctx context.Context, stx kvtx.Tx) error {
 		}
 		value = bytes.Clone(value)
 		w.add(CopyKey{Key: key, Value: value})
-		if w.kept == nil {
-			continue
+		if w.kept != nil {
+			extra, err := w.kept(ctx, stx, refs[i], value)
+			if err != nil {
+				return err
+			}
+			for _, k := range extra {
+				w.add(k)
+			}
 		}
-		extra, err := w.kept(ctx, stx, refs[i], value)
-		if err != nil {
-			return err
-		}
-		for _, k := range extra {
-			w.add(k)
+		if w.size >= migrateBatchBytes {
+			if err := w.commitKeys(ctx); err != nil {
+				return err
+			}
 		}
 	}
 	w.held = w.held[:0]

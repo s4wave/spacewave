@@ -6,12 +6,18 @@ import (
 	"github.com/s4wave/spacewave/db/coord"
 )
 
+// lease is the write lease of one scope. Until released it holds state locked,
+// which keeps state in the coordinator.
 type lease struct {
-	c        *Coordinator
-	scope    coord.Scope
-	state    *scopeState
+	// c is the coordinator whose mutex guards the lease.
+	c *Coordinator
+	// scope is the locked scope, and state its state.
+	scope coord.Scope
+	state *scopeState
+	// released reports whether Release ran.
 	released bool
-	done     chan struct{}
+	// done is closed by Release.
+	done chan struct{}
 }
 
 // Done returns a channel closed by Release. The in-memory lease cannot be
@@ -40,7 +46,7 @@ func (l *lease) Refresh(ctx context.Context) (*coord.Snapshot, error) {
 	defer l.c.mu.Unlock()
 
 	// Require the lease to retain the current scope lock.
-	if l.released || l.state != l.c.getScopeLocked(l.scope) || !l.state.locked {
+	if l.released {
 		return nil, coord.ErrLeaseReleased
 	}
 	return l.state.snapshot(l.scope), nil
@@ -61,7 +67,7 @@ func (l *lease) Publish(ctx context.Context, event coord.Event) (*coord.Snapshot
 	defer l.c.mu.Unlock()
 
 	// Require the lease to retain the current scope lock.
-	if l.released || l.state != l.c.getScopeLocked(l.scope) || !l.state.locked {
+	if l.released {
 		return nil, coord.ErrLeaseReleased
 	}
 
@@ -95,18 +101,19 @@ func (l *lease) Release(context.Context) error {
 	}
 	l.released = true
 	close(l.done)
-	if l.state == l.c.getScopeLocked(l.scope) && l.state.locked {
-		l.state.locked = false
-		l.state.publishLocked(coord.Event{
-			ProcessID:     l.scope.ParticipantID,
-			VolumeID:      l.scope.VolumeID,
-			ObjectStoreID: l.scope.ObjectStoreID,
-			Generation:    l.state.generation,
-			Unlocked:      true,
-		})
-		l.c.cond.Broadcast()
-	}
+	l.state.locked = false
+	l.state.publishLocked(coord.Event{
+		ProcessID:     l.scope.ParticipantID,
+		VolumeID:      l.scope.VolumeID,
+		ObjectStoreID: l.scope.ObjectStoreID,
+		Generation:    l.state.generation,
+		Unlocked:      true,
+	})
 
+	// Wake every waiter of this scope, so those that stay behind ask the next
+	// holder, or forget the scope when none waits.
+	l.state.unlocked.Broadcast()
+	l.c.dropIdleLocked(l.scope, l.state)
 	return nil
 }
 

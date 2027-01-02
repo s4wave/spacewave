@@ -9,19 +9,20 @@ import (
 
 // Coordinator coordinates ObjectStore access within one process.
 type Coordinator struct {
-	mu       sync.Mutex
-	cond     *sync.Cond
-	scopes   map[scopeKey]*scopeState
+	// mu guards the fields below and every scopeState.
+	mu sync.Mutex
+	// scopes holds the scopes in use, and those with published state. A scope
+	// absent from it is unlocked, at generation zero and has no root.
+	scopes map[scopeKey]*scopeState
+	// watchSeq is the id of the last watch.
 	watchSeq uint64
 }
 
 // NewCoordinator builds an in-memory coordinator.
 func NewCoordinator() *Coordinator {
-	c := &Coordinator{
+	return &Coordinator{
 		scopes: make(map[scopeKey]*scopeState),
 	}
-	c.cond = sync.NewCond(&c.mu)
-	return c
 }
 
 // Capability reports in-memory coordination support.
@@ -33,8 +34,10 @@ func (c *Coordinator) Capability(ctx context.Context, scope coord.Scope) (*coord
 
 	// Snapshot the current scope generation under the coordinator lock.
 	c.mu.Lock()
-	state := c.getScopeLocked(scope)
-	generation := state.generation
+	var generation uint64
+	if state := c.scopes[newScopeKey(scope)]; state != nil {
+		generation = state.generation
+	}
 	c.mu.Unlock()
 
 	return &coord.Capability{
@@ -59,9 +62,12 @@ func (c *Coordinator) Snapshot(ctx context.Context, scope coord.Scope) (*coord.S
 
 	// Copy the scope snapshot while holding the state lock.
 	c.mu.Lock()
-	snapshot := c.getScopeLocked(scope).snapshot(scope)
-	c.mu.Unlock()
-	return snapshot, nil
+	defer c.mu.Unlock()
+	state := c.scopes[newScopeKey(scope)]
+	if state == nil {
+		state = &scopeState{}
+	}
+	return state.snapshot(scope), nil
 }
 
 // Watch returns coordination events after afterGeneration.
@@ -87,7 +93,7 @@ func (c *Coordinator) Watch(ctx context.Context, scope coord.Scope, afterGenerat
 	state := c.getScopeLocked(scope)
 	state.watchers[watch.id] = watch
 	if state.generation > afterGeneration {
-		watch.sendLocked(state.snapshotEvent(scope))
+		watch.sendLocked(state.snapshotEvent(scope), state.root)
 	}
 	c.mu.Unlock()
 
@@ -129,8 +135,7 @@ func (c *Coordinator) TryAcquireWriteLease(ctx context.Context, scope coord.Scop
 	}
 
 	// Grant the scope lock to a new write lease.
-	state.locked = true
-	return &lease{c: c, scope: scope, state: state, done: make(chan struct{})}, true, nil
+	return c.grantLocked(scope, state), true, nil
 }
 
 // WaitAcquireWriteLease waits until the logical write lease is available.
@@ -143,45 +148,76 @@ func (c *Coordinator) WaitAcquireWriteLease(ctx context.Context, scope coord.Sco
 		return nil, coord.ErrScopeEmpty
 	}
 
+	// Count this waiter, so the scope stays while it waits.
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	state := c.getScopeLocked(scope)
+	state.waiters++
+	defer func() {
+		state.waiters--
+		c.dropIdleLocked(scope, state)
+	}()
+
 	// Wake the condition wait when the context is canceled.
 	cancelWake := context.AfterFunc(ctx, func() {
 		c.mu.Lock()
-		c.cond.Broadcast()
+		state.unlocked.Broadcast()
 		c.mu.Unlock()
 	})
 	defer cancelWake()
 
-	// Wait for the scope lock and recheck context after each wakeup.
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	state := c.getScopeLocked(scope)
+	// Wait for the scope lock, asking each holder for it once, and recheck the
+	// context after each wakeup.
+	var asked uint64
 	for state.locked {
-		state.publishLocked(coord.Event{
-			ProcessID:     scope.ParticipantID,
-			VolumeID:      scope.VolumeID,
-			ObjectStoreID: scope.ObjectStoreID,
-			Generation:    state.generation,
-			WantLock:      true,
-		})
-		c.cond.Wait()
+		if asked != state.grants {
+			asked = state.grants
+			state.publishLocked(coord.Event{
+				ProcessID:     scope.ParticipantID,
+				VolumeID:      scope.VolumeID,
+				ObjectStoreID: scope.ObjectStoreID,
+				Generation:    state.generation,
+				WantLock:      true,
+			})
+		}
+		state.unlocked.Wait()
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 	}
 
 	// Grant the scope lock to a new write lease.
-	state.locked = true
-	return &lease{c: c, scope: scope, state: state, done: make(chan struct{})}, nil
+	return c.grantLocked(scope, state), nil
 }
 
+// grantLocked gives the unlocked scope to a new write lease.
+func (c *Coordinator) grantLocked(scope coord.Scope, state *scopeState) *lease {
+	state.locked = true
+	state.grants++
+	return &lease{c: c, scope: scope, state: state, done: make(chan struct{})}
+}
+
+// getScopeLocked returns the state of scope, adding it when absent. A caller
+// that adds a scope locks it, watches it or waits on it, and calls
+// dropIdleLocked when it stops.
 func (c *Coordinator) getScopeLocked(scope coord.Scope) *scopeState {
 	key := newScopeKey(scope)
 	state := c.scopes[key]
 	if state == nil {
-		state = newScopeState()
+		state = newScopeState(&c.mu)
 		c.scopes[key] = state
 	}
 	return state
+}
+
+// dropIdleLocked forgets scope when nobody uses state and nothing was published
+// to it, so that a new state equals it. Callers lock a scope per key, and the
+// keys are unbounded. A published generation must never go back to zero, so a
+// scope that has one stays.
+func (c *Coordinator) dropIdleLocked(scope coord.Scope, state *scopeState) {
+	if key := newScopeKey(scope); state.idle() && c.scopes[key] == state {
+		delete(c.scopes, key)
+	}
 }
 
 // _ is a type assertion

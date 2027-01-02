@@ -293,8 +293,10 @@ func WriteTransformConf(
 	return bk.PutBlock(ctx, dat, opts)
 }
 
-// FetchTransformConf fetches a transform config, or returns nil when the
-// block is not found.
+// FetchTransformConf fetches a transform config. It returns an error wrapping
+// block.ErrNotFound when the block is not found, and never a nil config: a
+// caller would read a missing config as the empty one, which describes raw
+// blocks, and would then store new blocks of an encrypted object in the clear.
 func FetchTransformConf(
 	ctx context.Context,
 	bk block.StoreOps,
@@ -307,7 +309,7 @@ func FetchTransformConf(
 		return nil, err
 	}
 	if !ok {
-		return nil, nil
+		return nil, pkgerrors.Wrap(block.NotFoundError(tconfRef), "fetch transform config")
 	}
 
 	// Decode the transform configuration block with the current transformer.

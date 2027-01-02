@@ -1,8 +1,10 @@
 package volume_rpc_client
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -341,5 +343,61 @@ func TestProxyVolumeStoredStoreIsVolume(t *testing.T) {
 	}
 	if ok, err := view.GetBlockExists(ctx, ref); err != nil || !ok {
 		t.Fatalf("stored block missing from the stored view: %v, %v", ok, err)
+	}
+}
+
+// shortAnswerClient answers each batch request for one item fewer than it
+// asked about.
+type shortAnswerClient struct {
+	volume_rpc.SRPCProxyVolumeClient
+}
+
+// RootsComplete answers all refs but the last.
+func (shortAnswerClient) RootsComplete(_ context.Context, req *volume_rpc.RefsRequest) (*volume_rpc.RootsCompleteResponse, error) {
+	return &volume_rpc.RootsCompleteResponse{Complete: make([]bool, len(req.GetRefs())-1)}, nil
+}
+
+// HoldStageCompleteRoots answers all refs but the last.
+func (shortAnswerClient) HoldStageCompleteRoots(_ context.Context, req *volume_rpc.StageRefsRequest) (*volume_rpc.RootsCompleteResponse, error) {
+	return &volume_rpc.RootsCompleteResponse{Complete: make([]bool, len(req.GetRefs())-1)}, nil
+}
+
+// PrepareStagedBlockBatch answers all entries but the last.
+func (shortAnswerClient) PrepareStagedBlockBatch(_ context.Context, req *volume_rpc.PrepareStagedBlockBatchRequest) (*volume_rpc.PrepareStagedBlockBatchResponse, error) {
+	return &volume_rpc.PrepareStagedBlockBatchResponse{Existed: make([]bool, len(req.GetEntries())-1)}, nil
+}
+
+// TestProxyVolumeChecksAnswerCounts checks that a batch the remote answers in
+// part is an error: callers index the answers by item.
+func TestProxyVolumeChecksAnswerCounts(t *testing.T) {
+	// Ask about two blocks.
+	vol := &ProxyVolume{client: shortAnswerClient{}}
+	entries := make([]*block.PutBatchEntry, 2)
+	refs := make([]*block.BlockRef, 2)
+	for i := range entries {
+		data := []byte("block " + strconv.Itoa(i))
+		ref, err := block.BuildBlockRef(data, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries[i], refs[i] = &block.PutBatchEntry{Ref: ref, Data: data}, ref
+	}
+
+	// Check each batch call.
+	for _, call := range []struct {
+		name string
+		run  func() ([]bool, error)
+	}{
+		{"RootsComplete", func() ([]bool, error) { return vol.RootsComplete(t.Context(), refs) }},
+		{"HoldStageCompleteRoots", func() ([]bool, error) {
+			return vol.HoldStageCompleteRoots(t.Context(), "stage", refs)
+		}},
+		{"PrepareStagedBlockBatch", func() ([]bool, error) {
+			return vol.PrepareStagedBlockBatch(t.Context(), "stage", entries)
+		}},
+	} {
+		if got, err := call.run(); !errors.Is(err, ErrAnswerMismatch) {
+			t.Errorf("%s = %d answers to 2 items, %v; want %v", call.name, len(got), err, ErrAnswerMismatch)
+		}
 	}
 }

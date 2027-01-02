@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"testing"
+	"time"
 
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/s4wave/spacewave/db/coord"
@@ -70,5 +71,46 @@ func TestCoordinatorLeaseCallsKeepOrigin(t *testing.T) {
 		if got != originID {
 			t.Fatalf("lease call %d origin = %q, want %q", i, got, originID)
 		}
+	}
+}
+
+// eventStream delivers one coordinator event per Recv until its context ends.
+type eventStream struct {
+	volume_rpc.SRPCProxyVolume_WatchCoordinatorEventsClient
+	ctx context.Context
+}
+
+// Context returns the stream's context.
+func (s *eventStream) Context() context.Context { return s.ctx }
+
+// Recv returns the next event, or the context's error once it ended.
+func (s *eventStream) Recv() (*volume_rpc.WatchCoordinatorEventsResponse, error) {
+	if err := s.ctx.Err(); err != nil {
+		return nil, err
+	}
+	return &volume_rpc.WatchCoordinatorEventsResponse{}, nil
+}
+
+// TestWatchEndsWithItsContext checks that a watch whose context ends while an
+// unread event waits ends its receive loop, without a Close.
+func TestWatchEndsWithItsContext(t *testing.T) {
+	// Receive events that nothing reads.
+	ctx, cancel := context.WithCancel(t.Context())
+	w := &watch{
+		stream:  &eventStream{ctx: ctx},
+		cancel:  cancel,
+		events:  make(chan coord.Event),
+		closing: make(chan struct{}),
+		done:    make(chan struct{}),
+	}
+	go w.receive()
+
+	// End the context and wait for the loop.
+	time.Sleep(20 * time.Millisecond)
+	cancel()
+	select {
+	case <-w.done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the receive loop outlived its context")
 	}
 }

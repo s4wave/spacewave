@@ -2,7 +2,7 @@ package volume_rpc_client
 
 import (
 	"context"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"github.com/aperturerobotics/starpc/rpcstream"
@@ -151,43 +151,40 @@ func (t *proxyVolumeTracker) executeOnce(ctx context.Context, le *logrus.Entry, 
 		}
 	}()
 
-	// Define the proxy volume controller routine.
-	var currVolInfo atomic.Pointer[volume.VolumeInfo]
-	startRoutine := func(ctx context.Context, volInfo *volume.VolumeInfo) {
-		// lookup configured volume id aliases
+	// Run one proxy volume controller at a time. stop ends the running one and
+	// waits for it, so it never publishes itself over the next one.
+	var running sync.WaitGroup
+	stop := func() {}
+	start := func(volInfo *volume.VolumeInfo) {
+		proxyCtx, cancel := context.WithCancel(ctx)
+		stop = func() { cancel(); running.Wait() }
 		volumeIDAlias := t.c.cc.GetVolumeAliases()[volInfo.GetVolumeId()]
-		err := t.execProxyVolumeController(ctx, volInfo, volumeIDAlias.GetFrom(), volClient, success)
-		if err != nil && currVolInfo.Load() == volInfo {
-			select {
-			case errCh <- err:
-			default:
+		running.Go(func() {
+			err := t.execProxyVolumeController(proxyCtx, volInfo, volumeIDAlias.GetFrom(), volClient, success)
+			if err != nil && proxyCtx.Err() == nil {
+				select {
+				case errCh <- err:
+				default:
+				}
 			}
-		}
+		})
 	}
+	defer func() { stop() }()
 
-	// Cancel the proxy volume controller routine on exit.
-	var proxyCtxCancel context.CancelFunc
-	defer func() {
-		if proxyCtxCancel != nil {
-			proxyCtxCancel()
-		}
-	}()
-
-	// wait for volume info changes
-	// if the info changes, restart the routine.
+	// Restart the controller when the volume info changes. Without a volume
+	// there is nothing to serve, so callers wait for the next one.
+	var volInfo *volume.VolumeInfo
 	for {
-		prevVolInfo := currVolInfo.Load()
-		updVolInfo, err := volInfoCtr.WaitValueChange(ctx, prevVolInfo, errCh)
-		currVolInfo.Store(updVolInfo)
-		if proxyCtxCancel != nil {
-			proxyCtxCancel()
-		}
+		volInfo, err = volInfoCtr.WaitValueChange(ctx, volInfo, errCh)
+		stop()
 		if err != nil {
 			return err
 		}
-		var proxyCtx context.Context
-		proxyCtx, proxyCtxCancel = context.WithCancel(ctx)
-		go startRoutine(proxyCtx, updVolInfo)
+		if volInfo == nil {
+			t.proxyVolCtr.SetValue(nil)
+			continue
+		}
+		start(volInfo)
 	}
 }
 

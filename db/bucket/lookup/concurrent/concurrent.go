@@ -137,7 +137,7 @@ func (c *LookupController) lookupBlock(
 	// if timeout not found is set, transform DeadlineExceeded to not found.
 	if opts.TimeoutNotFound {
 		defer func() {
-			if retErr == context.DeadlineExceeded {
+			if errors.Is(retErr, context.DeadlineExceeded) {
 				retRes, retErr = nil, nil
 			}
 		}()
@@ -239,7 +239,7 @@ func (c *LookupController) lookupBlock(
 	if waitCh != nil {
 		select {
 		case <-reqCtx.Done():
-			return nil, context.Canceled
+			return nil, reqCtx.Err()
 		case <-waitCh:
 		}
 	}
@@ -527,7 +527,7 @@ func (c *LookupController) LookupBlockExistsBatch(
 	// Convert an expired batch lookup into missing-reference results if requested.
 	if opts.TimeoutNotFound {
 		defer func() {
-			if retErr == context.DeadlineExceeded {
+			if errors.Is(retErr, context.DeadlineExceeded) {
 				retErr = nil
 				retFound = make([]bool, len(refs))
 			}
@@ -675,6 +675,11 @@ func (c *LookupController) putBlockAllVolumes(
 			}:
 			}
 		}(h)
+	}
+
+	// A write no bucket took must not read as a stored block.
+	if br == 0 {
+		return nil, false, errors.Wrap(bucket.ErrBucketNotFound, c.conf.GetBucketConf().GetId())
 	}
 
 	// Gather bucket references and retain the first write failure.

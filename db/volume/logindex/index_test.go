@@ -3,6 +3,7 @@ package logindex
 import (
 	"bytes"
 	"context"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -360,3 +361,129 @@ func TestWaitDurable(t *testing.T) {
 
 // _ is a type assertion
 var _ device.AtomicFlusher = (*atomicDevice)(nil)
+
+// refusingDevice is an in-memory device that fails writes with the error fail
+// returns, without applying them.
+type refusingDevice struct {
+	*device.Memory
+	// fail returns the error of the next write, or nil to serve it.
+	fail func(writes []device.Write, flush bool) error
+}
+
+// Write serves the write unless fail refuses it.
+func (d *refusingDevice) Write(ctx context.Context, writes []device.Write, flush bool) error {
+	if d.fail != nil {
+		if err := d.fail(writes, flush); err != nil {
+			return err
+		}
+	}
+	return d.Memory.Write(ctx, writes, flush)
+}
+
+// commitKey commits key to i, ordered or durably, and returns the commit's
+// error.
+func commitKey(t *testing.T, ctx context.Context, i *Index, key string, ordered bool) error {
+	t.Helper()
+	tx, err := i.NewTransaction(t.Context(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	if err := tx.Set(t.Context(), []byte(key), []byte(key)); err != nil {
+		t.Fatal(err)
+	}
+	if ordered {
+		return kvtx.CommitOrdered(ctx, tx)
+	}
+	return tx.Commit(ctx)
+}
+
+// hasKeys reports which of keys a reopened index holds.
+func hasKeys(t *testing.T, d device.Device, keys ...string) []bool {
+	t.Helper()
+
+	// Recover the index from the device.
+	i, err := Open(t.Context(), d, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.Close()
+
+	// Look up every key.
+	tx, err := i.NewTransaction(t.Context(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	found := make([]bool, len(keys))
+	for n, key := range keys {
+		if _, found[n], err = tx.Get(t.Context(), []byte(key)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return found
+}
+
+// TestFailedBarrierStopsIndex checks that a commit whose barrier flush failed
+// stops the index. The flush may have lost the earlier ordered record, and a
+// later commit reported durable behind that gap would be dropped by recovery.
+func TestFailedBarrierStopsIndex(t *testing.T) {
+	// Commit one ordered record, then fail the flush before a durable one.
+	ctx := t.Context()
+	d := &refusingDevice{Memory: device.NewMemory()}
+	i, err := Open(ctx, d, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := commitKey(t, ctx, i, "ordered", true); err != nil {
+		t.Fatal(err)
+	}
+	lost := errors.New("flush lost")
+	d.fail = func(writes []device.Write, flush bool) error {
+		if flush && len(writes) == 0 {
+			return lost
+		}
+		return nil
+	}
+	if err := commitKey(t, ctx, i, "barrier", false); !errors.Is(err, lost) {
+		t.Fatalf("commit after a lost flush = %v, want %v", err, lost)
+	}
+
+	// Refuse every later commit, even once the device works again.
+	d.fail = nil
+	if err := commitKey(t, ctx, i, "later", false); !errors.Is(err, lost) {
+		t.Fatalf("commit behind a lost record = %v, want %v", err, lost)
+	}
+}
+
+// TestCancelledCommitKeepsIndex checks that a commit whose context ended fails
+// alone: the next commit succeeds and recovery keeps it.
+func TestCancelledCommitKeepsIndex(t *testing.T) {
+	// Cancel an ordered and a durable commit between two that succeed.
+	d := device.NewMemory()
+	i, err := Open(t.Context(), d, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := commitKey(t, t.Context(), i, "first", false); err != nil {
+		t.Fatal(err)
+	}
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, ordered := range []bool{true, false} {
+		if err := commitKey(t, canceled, i, "canceled", ordered); !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled commit = %v, want %v", err, context.Canceled)
+		}
+	}
+	if err := commitKey(t, t.Context(), i, "last", false); err != nil {
+		t.Fatalf("commit after a canceled one: %v", err)
+	}
+	if err := i.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Recover exactly the commits that succeeded.
+	if got := hasKeys(t, d, "first", "canceled", "last"); !slices.Equal(got, []bool{true, false, true}) {
+		t.Fatalf("recovered first, canceled, last = %v", got)
+	}
+}

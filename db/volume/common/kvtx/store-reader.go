@@ -338,7 +338,13 @@ func (r storeReader) GetStoredBlockBatch(ctx context.Context, refs []*block.Bloc
 			return nil
 		})
 	}
-	return eg.Wait()
+	if err := eg.Wait(); err != nil {
+		return err
+	}
+
+	// Report a context that ended between chunks: the refs of the chunks left
+	// out reached no fn.
+	return context.Cause(ctx)
 }
 
 // GetBlockExists reports whether the store holds ref, answering

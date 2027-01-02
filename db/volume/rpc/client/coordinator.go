@@ -237,6 +237,8 @@ func (w *watch) receive() {
 		case w.events <- event:
 		case <-w.closing:
 			return
+		case <-w.stream.Context().Done():
+			return
 		}
 	}
 }

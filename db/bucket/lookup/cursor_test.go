@@ -413,3 +413,40 @@ func testTransformConf(t *testing.T) *block_transform.Config {
 	}
 	return conf
 }
+
+// TestCursorMissingTransformConfFails checks that following a ref whose
+// transform conf block is missing fails. A cursor without the transform would
+// return encoded bytes as data, and store new blocks unencoded.
+func TestCursorMissingTransformConfFails(t *testing.T) {
+	// Name the conf block by ref without storing it.
+	ctx := t.Context()
+	store := block_mock.NewMockStore(0)
+	conf := testTransformConf(t)
+	envelope, err := MarshalTransformConf(conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	confRef, err := block.BuildBlockRef(envelope, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	objRef := &bucket.ObjectRef{TransformConfRef: confRef}
+	cursor := NewCursor(ctx, nil, logrus.NewEntry(logrus.New()), transform_all.BuildFactorySet(), store, nil, nil, nil, nil)
+
+	// The follow fails and says which block is missing.
+	if _, err := cursor.FollowRef(ctx, objRef); !errors.Is(err, block.ErrNotFound) {
+		t.Fatalf("FollowRef = %v, want ErrNotFound", err)
+	}
+
+	// The same ref follows once the conf is stored.
+	if _, _, err := WriteTransformConf(ctx, store, nil, nil, conf); err != nil {
+		t.Fatal(err)
+	}
+	followed, err := cursor.FollowRef(ctx, objRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if followed.GetTransformer() == nil {
+		t.Fatal("followed cursor has no transformer")
+	}
+}
