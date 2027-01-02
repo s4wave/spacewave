@@ -3,7 +3,9 @@
 package spacewave_cli
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/pkg/errors"
@@ -108,4 +110,57 @@ func resolveDeviceInWorld(ctx context.Context, engine *sdk_engine.SDKEngine, que
 		return "", nil, errors.Errorf("ambiguous device prefix %q (%d matches)", q, len(prefixMatches))
 	}
 	return "", nil, errors.Errorf("device %q not found", q)
+}
+
+// chooseDevice returns the key of the only Device among entries, or asks the
+// person at the terminal. The list starts with this computer, which isLocal
+// reports by key, and then the Devices that are online.
+func chooseDevice(entries []deviceEntry, isLocal func(key string) bool) (string, error) {
+	// Put the likely choices first.
+	if len(entries) == 0 {
+		return "", errors.New("this computer is not a Device of the Space: add it with 'spacewave device policy space add --space SPACE'")
+	}
+	isOnline := func(e deviceEntry) bool {
+		return e.device.GetLastStatus().GetLiveness() == s4wave_device.DeviceLiveness_DEVICE_LIVENESS_ONLINE
+	}
+	rank := func(e deviceEntry) int {
+		switch {
+		case isLocal(e.key):
+			return 0
+		case isOnline(e):
+			return 1
+		default:
+			return 2
+		}
+	}
+	sorted := slices.SortedStableFunc(slices.Values(entries), func(a, b deviceEntry) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)),
+			cmp.Compare(strings.ToLower(deviceName(a.key, a.device)), strings.ToLower(deviceName(b.key, b.device))))
+	})
+	if len(sorted) == 1 {
+		return sorted[0].key, nil
+	}
+
+	// Describe each one.
+	items := make([]string, 0, len(sorted))
+	for _, e := range sorted {
+		item := deviceName(e.key, e.device)
+		switch {
+		case isLocal(e.key):
+			item += " (this computer)"
+		case !isOnline(e):
+			item += " (offline)"
+		}
+		items = append(items, item)
+	}
+	index, err := chooseItem("Device", items)
+	if err != nil {
+		return "", err
+	}
+	return sorted[index].key, nil
+}
+
+// deviceName returns the label of a Device, or its key when it has none.
+func deviceName(key string, device *s4wave_device.Device) string {
+	return cmp.Or(device.GetLabel(), key)
 }

@@ -13,12 +13,12 @@ AirPrint and AirScan. The Device needs no driver.
 
 ## Share a Device's printers and scanners
 
-1. On the Device, allow the node type:
-   `spacewave device policy node-type add paper`.
-2. In the Space, open a Flowgraph, add a **Printers & Scanners** node and place
-   it on the Device.
+On the Device, run `spacewave printer find`, choose the Device and answer
+**y** to **Share them**. Only the person at a computer can share what is near
+it. In a script, pass `--share` instead.
 
-To stop sharing, remove the node.
+This places a **Printers & Scanners** node on the Device in a Flowgraph of the
+Space. To stop sharing, remove that node.
 
 ## Add a printer or scanner
 
@@ -57,11 +57,15 @@ them.
 ## From the command line
 
 ```sh
-spacewave printer find --device "Studio Mac"
-spacewave printer add --device "Studio Mac" "Office printer"
+spacewave printer find
+spacewave printer add
 spacewave printer print --pages 1-2,5 --duplex report.pdf
 spacewave scanner scan -o signed.pdf
 ```
+
+`find` and `add` ask which Device to search, and `add` asks which machine to
+add. To skip the questions, name them:
+`spacewave printer add --device "Studio Mac" "Office printer"`.
 
 `scanner scan` asks before each page. In a script, scan the first page with
 `--one` and each further page with `--append`. `printer ls` and `scanner ls`

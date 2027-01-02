@@ -237,7 +237,7 @@ func (r *DeviceResource) AccessPaper(ctx context.Context, _ *AccessPaperRequest)
 	}
 	capability := device.FindSelectablePaper()
 	if capability == nil {
-		return nil, errors.New("the Device does not share printers and scanners: place a paper node on it")
+		return nil, errors.New("the Device does not share printers and scanners: run 'spacewave printer find --share' on it")
 	}
 	endpoint, err := NewEndpoint(device, capability)
 	if err != nil {

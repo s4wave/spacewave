@@ -34,23 +34,25 @@ var printerKind = &paperKind{
 		return printer.GetName(), err
 	},
 	find: func(ctx context.Context, client srpc.Client) ([]foundMachine, error) {
-		// The first report comes once the Device searched its network.
-		watch, err := paper_printer.NewSRPCPrinterServiceClient(client).WatchPrinters(ctx, &paper_printer.WatchPrintersRequest{})
-		if err != nil {
-			return nil, err
-		}
-		defer watch.Close()
-		response, err := watch.Recv()
-		if err != nil {
-			return nil, err
-		}
-
-		// Translate each printer.
-		var found []foundMachine
-		for _, printer := range response.GetPrinters() {
-			found = append(found, foundMachine{identity: printer.GetIdentity(), state: printer.GetState()})
-		}
-		return found, nil
+		return lastFound(ctx, func(ctx context.Context, emit func([]foundMachine)) error {
+			// Watch the Device's printers.
+			watch, err := paper_printer.NewSRPCPrinterServiceClient(client).WatchPrinters(ctx, &paper_printer.WatchPrintersRequest{})
+			if err != nil {
+				return err
+			}
+			defer watch.Close()
+			for {
+				response, err := watch.Recv()
+				if err != nil {
+					return err
+				}
+				found := make([]foundMachine, 0, len(response.GetPrinters()))
+				for _, printer := range response.GetPrinters() {
+					found = append(found, foundMachine{identity: printer.GetIdentity(), state: printer.GetState()})
+				}
+				emit(found)
+			}
+		})
 	},
 	newCreateOp: func(key, name, deviceKey string, identity *paper.Identity) world.Operation {
 		return &s4wave_paper.CreatePrinterOp{

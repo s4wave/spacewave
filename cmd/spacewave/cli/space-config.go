@@ -168,13 +168,25 @@ func pickSpaceInteractively(spaces []*s4wave_space_core.SpaceSoListEntry) (strin
 	}
 
 	// Run the interactive selector on stderr/stdin.
-	idx, _, err := (&promptui.Select{
-		Label: "Select a Space",
-		Items: items,
-		Size:  min(len(items), 12),
-	}).Run()
+	idx, err := chooseItem("Space", items)
 	if err != nil {
-		return "", errors.Wrap(err, "select space")
+		return "", err
 	}
 	return sorted[idx].GetEntry().GetRef().GetProviderResourceRef().GetId(), nil
+}
+
+// chooseItem asks the person at the terminal to select one of items, each a
+// noun such as "Space", and returns its index. Without a terminal the error
+// lists the choices.
+func chooseItem(noun string, items []string) (int, error) {
+	if !isInteractiveTerminal() {
+		return 0, errors.Errorf("name one %s of: %s", noun, strings.Join(items, ", "))
+	}
+	idx, _, err := (&promptui.Select{
+		Label:  "Select a " + noun,
+		Items:  items,
+		Size:   min(len(items), 12),
+		Stdout: os.Stderr,
+	}).Run()
+	return idx, errors.Wrapf(err, "select a %s", noun)
 }
