@@ -141,43 +141,34 @@ func (r *ChatResource) UpdateModerators(ctx context.Context, req *spacewave_chat
 // the owner's authority even when nothing changes, and commits only a change.
 // It releases its transaction before the caller fences storage.
 func (r *ChatResource) commitModerators(ctx context.Context, req *spacewave_chat_rpc.UpdateModeratorsRequest) ([]string, bool, error) {
-	// Require authenticated write authority.
-	if r.engine == nil {
-		return nil, false, errors.New("chat resource is read-only")
-	}
-	if r.localPeerID == "" || r.personID == "" {
-		return nil, false, ErrChatAuthorIdentityRequired
-	}
+	// Apply the change and note whether the list moved.
+	var moderators []string
+	var changed bool
+	err := r.write(ctx, func(ctx context.Context, ws world.WorldState) (bool, error) {
+		// Apply the change to the current list.
+		prior, err := world.LookupObjectBody[ChatChannel](ctx, ws, r.objectKey)
+		if err != nil {
+			return false, err
+		}
+		before := slices.Clone(prior.GetModerators())
+		op := &UpdateChatModeratorsOp{ObjectKey: r.objectKey, Add: req.GetAdd(), Remove: req.GetRemove()}
+		if _, _, err := ws.ApplyWorldOp(ctx, op, r.device); err != nil {
+			return false, err
+		}
 
-	// Apply the change in a write transaction.
-	tx, err := r.engine.NewTransaction(ctx, true)
+		// Commit only a list that changed.
+		channel, err := world.LookupObjectBody[ChatChannel](ctx, ws, r.objectKey)
+		if err != nil {
+			return false, err
+		}
+		moderators = slices.Clone(channel.GetModerators())
+		changed = !slices.Equal(moderators, before)
+		return changed, nil
+	})
 	if err != nil {
 		return nil, false, err
 	}
-	defer tx.Discard()
-	prior, err := world.LookupObjectBody[ChatChannel](ctx, tx, r.objectKey)
-	if err != nil {
-		return nil, false, err
-	}
-	op := &UpdateChatModeratorsOp{ObjectKey: r.objectKey, Add: req.GetAdd(), Remove: req.GetRemove()}
-	ctx = world.WithOperationPerson(ctx, r.personID)
-	if _, _, err := tx.ApplyWorldOp(ctx, op, r.device); err != nil {
-		return nil, false, err
-	}
-
-	// Commit only a list that changed.
-	channel, err := world.LookupObjectBody[ChatChannel](ctx, tx, r.objectKey)
-	if err != nil {
-		return nil, false, err
-	}
-	moderators := slices.Clone(channel.GetModerators())
-	if slices.Equal(moderators, prior.GetModerators()) {
-		return moderators, false, nil
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, false, err
-	}
-	return moderators, true, nil
+	return moderators, changed, nil
 }
 
 var _ world.AuthenticatedOperation = (*UpdateChatModeratorsOp)(nil)

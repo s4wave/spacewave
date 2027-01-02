@@ -432,70 +432,55 @@ func (r *ChatResource) SendMessage(
 
 // commitMessage releases its transaction before the caller fences storage.
 func (r *ChatResource) commitMessage(ctx context.Context, req *spacewave_chat_rpc.SendMessageRequest) (*spacewave_chat_rpc.SendMessageResponse, error) {
-	// Require authenticated write authority before examining a send identity.
-	if r.engine == nil {
-		return nil, errors.New("chat resource is read-only")
-	}
-	if r.localPeerID == "" || r.personID == "" {
-		return nil, ErrChatAuthorIdentityRequired
+	// Give every append a stable identity before submitting it for replay.
+	request := req.CloneVT()
+	keyed := request.GetTransactionId() != "" || request.GetEnvelope().SizeVT() != 0
+	if !keyed {
+		request.TransactionId = ulid.NewULID()
 	}
 
 	// Prepare the intent locally. Shared replay assigns its final history
 	// position.
-	wtx, err := r.engine.NewTransaction(ctx, true)
-	if err != nil {
-		return nil, err
-	}
-	defer wtx.Discard()
+	var messageKey string
+	err := r.write(ctx, func(ctx context.Context, ws world.WorldState) (bool, error) {
+		// An unchanged unkeyed state write keeps the existing message identity.
+		if !keyed && req.GetContent().GetStateChange() != nil {
+			content, err := normalizeSendMessageContent(req)
+			if err != nil {
+				return false, err
+			}
+			_, acceptedKey, err := r.resolveMessageState(ctx, ws, req, content)
+			if err != nil {
+				return false, err
+			}
+			if acceptedKey != "" {
+				messageKey = acceptedKey
+				return false, nil
+			}
+		}
 
-	// An unchanged unkeyed state write keeps the existing message identity.
-	if req.GetTransactionId() == "" && req.GetEnvelope().SizeVT() == 0 && req.GetContent().GetStateChange() != nil {
-		content, err := normalizeSendMessageContent(req)
+		// Replay allocates the accepted position from current World history.
+		seqno, err := ws.GetSeqno(ctx)
 		if err != nil {
-			return nil, err
+			return false, err
 		}
-		_, acceptedKey, err := r.resolveMessageState(ctx, wtx, req, content)
+		op := &SendChatMessageOp{
+			ObjectKey: r.objectKey,
+			Request:   request,
+			Timestamp: timestamppb.Now(),
+		}
+		nextSeqno, _, err := ws.ApplyWorldOp(ctx, op, r.device)
 		if err != nil {
-			return nil, err
+			return false, err
 		}
-		if acceptedKey != "" {
-			return &spacewave_chat_rpc.SendMessageResponse{MessageKey: acceptedKey}, nil
-		}
-	}
 
-	// Give every append a stable identity before submitting it for replay.
-	request := req.CloneVT()
-	if request.GetTransactionId() == "" && request.GetEnvelope().SizeVT() == 0 {
-		request.TransactionId = ulid.NewULID()
-	}
-	seqno, err := wtx.GetSeqno(ctx)
+		// A retry has an existing key and needs no new World publication.
+		messageKey, err = sendMessageKey(r.objectKey, r.localPeerID, request)
+		return nextSeqno != seqno, err
+	})
 	if err != nil {
 		return nil, err
 	}
-
-	// Replay allocates the accepted position from current World history.
-	op := &SendChatMessageOp{
-		ObjectKey: r.objectKey,
-		Request:   request,
-		Timestamp: timestamppb.Now(),
-	}
-	ctx = world.WithOperationPerson(ctx, r.personID)
-	nextSeqno, _, err := wtx.ApplyWorldOp(ctx, op, r.device)
-	if err != nil {
-		return nil, err
-	}
-
-	// A retry has an existing key and needs no new World publication.
-	messageKey, err := sendMessageKey(r.objectKey, r.localPeerID, request)
-	if err != nil {
-		return nil, err
-	}
-	if nextSeqno != seqno {
-		if err := wtx.Commit(ctx); err != nil {
-			return nil, err
-		}
-	}
-
 	return &spacewave_chat_rpc.SendMessageResponse{MessageKey: messageKey}, nil
 }
 
@@ -524,39 +509,25 @@ func (r *ChatResource) AttachEnvelope(ctx context.Context, req *spacewave_chat_r
 
 // commitEnvelope applies an attachment and releases its transaction before the caller fences storage.
 func (r *ChatResource) commitEnvelope(ctx context.Context, req *spacewave_chat_rpc.AttachEnvelopeRequest) (*spacewave_chat_rpc.AttachEnvelopeResponse, error) {
-	// Require authenticated write authority.
-	if r.engine == nil {
-		return nil, errors.New("chat resource is read-only")
-	}
-	if r.localPeerID == "" || r.personID == "" {
-		return nil, ErrChatAuthorIdentityRequired
-	}
+	// Attach the envelope, or return the one the message holds.
+	var message *ChatMessage
+	err := r.write(ctx, func(ctx context.Context, ws world.WorldState) (bool, error) {
+		// An envelope the message already holds stands without a World mutation.
+		var err error
+		message, err = world.LookupObjectBody[ChatMessage](ctx, ws, req.GetMessageKey())
+		if err != nil || message.GetEnvelope().SizeVT() != 0 {
+			return false, err
+		}
 
-	// An envelope the message already holds stands without a World mutation.
-	tx, err := r.engine.NewTransaction(ctx, true)
+		// Apply the attachment as a replayable operation and read the stored envelope.
+		op := &AttachChatEnvelopeOp{ObjectKey: r.objectKey, MessageKey: req.GetMessageKey(), Envelope: req.GetEnvelope()}
+		if _, _, err := ws.ApplyWorldOp(ctx, op, r.device); err != nil {
+			return false, err
+		}
+		message, err = world.LookupObjectBody[ChatMessage](ctx, ws, req.GetMessageKey())
+		return true, err
+	})
 	if err != nil {
-		return nil, err
-	}
-	defer tx.Discard()
-	message, err := world.LookupObjectBody[ChatMessage](ctx, tx, req.GetMessageKey())
-	if err != nil {
-		return nil, err
-	}
-	if message.GetEnvelope().SizeVT() != 0 {
-		return &spacewave_chat_rpc.AttachEnvelopeResponse{Envelope: message.GetEnvelope().CloneVT()}, nil
-	}
-
-	// Apply the attachment as a replayable operation and return the stored envelope.
-	op := &AttachChatEnvelopeOp{ObjectKey: r.objectKey, MessageKey: req.GetMessageKey(), Envelope: req.GetEnvelope()}
-	ctx = world.WithOperationPerson(ctx, r.personID)
-	if _, _, err := tx.ApplyWorldOp(ctx, op, r.device); err != nil {
-		return nil, err
-	}
-	message, err = world.LookupObjectBody[ChatMessage](ctx, tx, req.GetMessageKey())
-	if err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return &spacewave_chat_rpc.AttachEnvelopeResponse{Envelope: message.GetEnvelope().CloneVT()}, nil
@@ -1060,48 +1031,44 @@ func (r *ChatResource) commitReadPosition(
 	}
 	key := readPositionKey(r.personID, req.GetAuthor())
 
-	// Read the current position inside the write transaction.
-	tx, err := r.engine.NewTransaction(ctx, true)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Discard()
-	channel, err := world.LookupObjectBody[ChatChannel](ctx, tx, r.objectKey)
-	if err != nil {
-		return nil, err
-	}
-	if req.GetNextIndex() > channel.GetMessageCount() {
-		return nil, errors.New("read position exceeds channel message count")
-	}
-
-	// A receipt that does not advance its timeline returns the retained position.
-	prior := channel.GetReadPositions()[key]
-	if req.GetNextIndex() <= readPositionIndex(prior, req.ThreadRootKey) {
-		position := prior.CloneVT()
-		if position == nil {
-			position = &chat_state.ChatReadPosition{}
+	// Advance the position, or return the retained one.
+	var position *chat_state.ChatReadPosition
+	err := r.write(ctx, func(ctx context.Context, ws world.WorldState) (bool, error) {
+		// Read the current position inside the write transaction.
+		channel, err := world.LookupObjectBody[ChatChannel](ctx, ws, r.objectKey)
+		if err != nil {
+			return false, err
 		}
-		return &spacewave_chat_rpc.UpdateReadPositionResponse{Position: position}, nil
-	}
+		if req.GetNextIndex() > channel.GetMessageCount() {
+			return false, errors.New("read position exceeds channel message count")
+		}
 
-	// Apply the advance as a replayable operation and return the committed position.
-	op := &UpdateChatReadPositionOp{
-		ObjectKey:     r.objectKey,
-		NextIndex:     req.GetNextIndex(),
-		Timestamp:     timestamppb.Now(),
-		ThreadRootKey: req.ThreadRootKey,
-		Author:        req.GetAuthor(),
-	}
-	ctx = world.WithOperationPerson(ctx, r.personID)
-	if _, _, err := tx.ApplyWorldOp(ctx, op, r.device); err != nil {
-		return nil, err
-	}
-	channel, err = world.LookupObjectBody[ChatChannel](ctx, tx, r.objectKey)
+		// A receipt that does not advance its timeline returns the retained position.
+		prior := channel.GetReadPositions()[key]
+		if req.GetNextIndex() <= readPositionIndex(prior, req.ThreadRootKey) {
+			position = prior.CloneVT()
+			if position == nil {
+				position = &chat_state.ChatReadPosition{}
+			}
+			return false, nil
+		}
+
+		// Apply the advance as a replayable operation and read the new position.
+		op := &UpdateChatReadPositionOp{
+			ObjectKey:     r.objectKey,
+			NextIndex:     req.GetNextIndex(),
+			Timestamp:     timestamppb.Now(),
+			ThreadRootKey: req.ThreadRootKey,
+			Author:        req.GetAuthor(),
+		}
+		if _, _, err := ws.ApplyWorldOp(ctx, op, r.device); err != nil {
+			return false, err
+		}
+		channel, err = world.LookupObjectBody[ChatChannel](ctx, ws, r.objectKey)
+		position = channel.GetReadPositions()[key].CloneVT()
+		return true, err
+	})
 	if err != nil {
-		return nil, err
-	}
-	position := channel.GetReadPositions()[key].CloneVT()
-	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return &spacewave_chat_rpc.UpdateReadPositionResponse{Position: position}, nil
