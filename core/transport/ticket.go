@@ -20,6 +20,9 @@ import (
 // signalTicketTimeout bounds one signaling ticket HTTP exchange.
 const signalTicketTimeout = 15 * time.Second
 
+// maxSignalTicketSize bounds the ticket response the peer reads.
+const maxSignalTicketSize = 64 * 1024
+
 // errSignalTicketUnauthorized matches a ticket refusal the peer gives up on.
 var errSignalTicketUnauthorized = errors.New("signal ticket unauthorized")
 
@@ -129,9 +132,12 @@ func acquireSignalTicket(
 	}
 
 	// Decode the binary signal ticket response and require its token.
-	data, err := io.ReadAll(resp.Body)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxSignalTicketSize+1))
 	if err != nil {
 		return "", errors.Wrap(err, "read signal ticket response")
+	}
+	if len(data) > maxSignalTicketSize {
+		return "", errors.Errorf("signal ticket response exceeds %d bytes", maxSignalTicketSize)
 	}
 	var result api.SignalTicketResponse
 	if err := result.UnmarshalVT(data); err != nil {

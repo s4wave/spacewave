@@ -22,6 +22,7 @@ func NewFactory(b bus.Bus) controller.Factory {
 			return &Config{}
 		},
 		func(le *logrus.Entry, b bus.Bus, cc *Config) (controller.Controller, error) {
+			// Serve bus lookups on the configured address.
 			srv := &http.Server{
 				Addr: cc.GetAddr(),
 				Handler: bifrost_http.NewBusHandler(
@@ -31,7 +32,9 @@ func NewFactory(b bus.Bus) controller.Factory {
 				),
 				ReadHeaderTimeout: time.Second * 10,
 			}
-			return NewController(le, srv), nil
+
+			// Serve https when the config names a certificate and key.
+			return NewControllerWithTLS(le, srv, cc.GetCertFile(), cc.GetKeyFile()), nil
 		},
 	)
 }

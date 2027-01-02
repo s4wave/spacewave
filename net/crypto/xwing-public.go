@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 
+	"github.com/aperturerobotics/util/scrub"
 	"github.com/pkg/errors"
 )
 
@@ -65,6 +66,7 @@ func (k *XWingPublicKey) Equals(o KemPubKey) bool {
 func (k *XWingPublicKey) Encapsulate() ([]byte, []byte, error) {
 	// Encapsulate to both ML-KEM-768 and ephemeral X25519.
 	mlkemSS, mlkemCT := k.mlkemEK.Encapsulate()
+	defer scrub.Scrub(mlkemSS)
 	ephSK, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
 		return nil, nil, errors.Wrap(err, "xwing x25519 generate ephemeral key")
@@ -73,6 +75,7 @@ func (k *XWingPublicKey) Encapsulate() ([]byte, []byte, error) {
 	if err != nil {
 		return nil, nil, errors.Wrap(err, "xwing x25519 ecdh")
 	}
+	defer scrub.Scrub(x25519SS)
 	x25519CT := ephSK.PublicKey().Bytes()
 
 	// Concatenate ciphertexts and derive the combined shared secret.

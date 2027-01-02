@@ -12,8 +12,10 @@ import (
 type establishLinkHandler struct {
 	// c is the controller.
 	c *Controller
-	// ref is the reference.
+	// ref is the reference, nil until it is added. Guarded by c.bcast.
 	ref directive.Reference
+	// disposed is set once the directive is disposed. Guarded by c.bcast.
+	disposed bool
 }
 
 // newEstablishLinkHandler constructs a new establishLinkHandler.
@@ -25,14 +27,24 @@ func newEstablishLinkHandler(c *Controller) *establishLinkHandler {
 
 // handleEstablishLink handles an EstablishLink directive.
 func (c *Controller) handleEstablishLink(ctx context.Context, di directive.Instance) {
+	// Watch the directive's links without keeping the directive alive.
 	handler := newEstablishLinkHandler(c)
 	ref := di.AddReference(ctx, handler, true)
 	if ref == nil {
 		return
 	}
+
+	// Keep the reference until the controller closes or the directive is
+	// disposed, which may already have happened.
 	c.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
+		if handler.disposed {
+			return
+		}
 		handler.ref = ref
-		c.cleanupRefs = append(c.cleanupRefs, ref)
+		if c.cleanupRefs == nil {
+			c.cleanupRefs = make(map[directive.Reference]struct{})
+		}
+		c.cleanupRefs[ref] = struct{}{}
 	})
 }
 
@@ -88,21 +100,9 @@ func (e *establishLinkHandler) HandleValueRemoved(inst directive.Instance, val d
 // Disposal will occur if Close() is called on the directive instance.
 func (e *establishLinkHandler) HandleInstanceDisposed(inst directive.Instance) {
 	e.c.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-		eref := e.ref
-		if eref == nil {
-			return
-		}
+		e.disposed = true
+		delete(e.c.cleanupRefs, e.ref)
 		e.ref = nil
-		for i, ref := range e.c.cleanupRefs {
-			if ref == eref {
-				a := e.c.cleanupRefs
-				a[i] = a[len(a)-1]
-				a[len(a)-1] = nil
-				a = a[:len(a)-1]
-				e.c.cleanupRefs = a
-				break
-			}
-		}
 	})
 }
 

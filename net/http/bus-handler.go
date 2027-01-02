@@ -34,7 +34,7 @@ func (h *BusHandler) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		h.b,
 		req.Method,
 		req.URL,
-		"",
+		h.clientID,
 		h.notFoundIfIdle,
 		nil,
 	)

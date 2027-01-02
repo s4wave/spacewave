@@ -156,11 +156,18 @@ func (c *Controller) handleConn(ctx context.Context, conn manet.Conn) {
 		return
 	}
 
-	// Proxy the network connection through the mounted stream.
+	// Close both ends when the controller stops. Closing them ends the proxy.
 	strm := mstrm.GetStream()
+	stop := context.AfterFunc(ctx, func() {
+		_ = conn.Close()
+		_ = strm.Close()
+	})
+
+	// Proxy the network connection through the mounted stream.
 	ioproxy.ProxyStreams(conn, strm, func() {
+		stop()
 		rel()
-		conn.Close()
+		_ = conn.Close()
 	})
 }
 

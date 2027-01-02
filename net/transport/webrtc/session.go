@@ -726,11 +726,15 @@ type session struct {
 	// remoteICE applies remote ICE candidates of the active generation.
 	remoteICE remoteICECandidateApplier
 
-	// pendingRemoteIce holds remote ICE candidates received before their
-	// generation could accept them, tagged with the offer id they arrived
-	// under.
+	// pendingRemoteIce holds the latest maxPendingRemoteIce remote ICE
+	// candidates received before their generation could accept them, tagged
+	// with the offer id they arrived under.
 	pendingRemoteIce []pendingRemoteCandidate
 }
+
+// maxPendingRemoteIce bounds the remote ICE candidates a session buffers. A
+// peer gathers far fewer for one offer.
+const maxPendingRemoteIce = 256
 
 // newSession constructs a new session.
 func (s *sessionTracker) newSession(ctx context.Context) (*session, <-chan struct{}, error) {
@@ -1742,6 +1746,11 @@ func (s *sessionTracker) ingestRemoteSignal(
 					le.WithError(err).Debug("skipping rejected remote ice candidate")
 				}
 			} else {
+				// Drop the oldest candidate of a remote that never sends its
+				// description.
+				if len(sess.pendingRemoteIce) >= maxPendingRemoteIce {
+					sess.pendingRemoteIce = slices.Delete(sess.pendingRemoteIce, 0, 1)
+				}
 				sess.pendingRemoteIce = append(sess.pendingRemoteIce, pendingRemoteCandidate{
 					candidate: *ice,
 					offerID:   append([]byte(nil), currRxIce.GetOfferId()...),

@@ -64,6 +64,10 @@ type Signaling struct {
 	mtx sync.Mutex
 	// tickets holds each unused ticket by its token.
 	tickets map[string]ticket
+	// issued lists the tokens of tickets oldest first. Every ticket lives
+	// ticketLifetime, so they expire in this order. A redeemed token stays
+	// listed until it would have expired.
+	issued []string
 	// peers counts each key's open peer sockets.
 	peers map[peer.ID]int
 }
@@ -126,22 +130,14 @@ func (s *Signaling) ServeTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Issue a random single-use token, dropping expired ones.
+	// Issue a random single-use token.
 	var token [24]byte
 	if _, err := rand.Read(token[:]); err != nil {
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
 	encoded := base64.RawURLEncoding.EncodeToString(token[:])
-	now := time.Now()
-	s.mtx.Lock()
-	for key, issued := range s.tickets {
-		if now.After(issued.expires) {
-			delete(s.tickets, key)
-		}
-	}
-	s.tickets[encoded] = ticket{peer: pid, expires: now.Add(ticketLifetime)}
-	s.mtx.Unlock()
+	s.addTicket(encoded, pid, time.Now())
 
 	// Answer in the binary form the peer decodes.
 	data, err := (&api.SignalTicketResponse{Token: encoded}).MarshalVT()
@@ -151,6 +147,28 @@ func (s *Signaling) ServeTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	_, _ = w.Write(data)
+}
+
+// addTicket records a ticket issued to pid at now and drops the expired ones.
+// Each ticket is listed and dropped once, so a burst of requests costs the same
+// however many tickets are live.
+func (s *Signaling) addTicket(token string, pid peer.ID, now time.Time) {
+	// Drop the redeemed and expired tokens at the front of the issue order.
+	s.mtx.Lock()
+	defer s.mtx.Unlock()
+	for len(s.issued) != 0 {
+		oldest, ok := s.tickets[s.issued[0]]
+		if ok && !now.After(oldest.expires) {
+			break
+		}
+		delete(s.tickets, s.issued[0])
+		s.issued[0] = ""
+		s.issued = s.issued[1:]
+	}
+
+	// List the new ticket last.
+	s.tickets[token] = ticket{peer: pid, expires: now.Add(ticketLifetime)}
+	s.issued = append(s.issued, token)
 }
 
 // ServeSocket redeems a ticket and serves its holder's signaling RPCs until

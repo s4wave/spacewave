@@ -66,8 +66,9 @@ func TestRemovePeerChannels(t *testing.T) {
 	m := newTestFloodSub(t)
 	a := pubsub.PeerLinkTuple{PeerID: peer.ID("a"), LinkID: 1}
 	b := pubsub.PeerLinkTuple{PeerID: peer.ID("b"), LinkID: 2}
-	m.peerChannels["x"] = map[pubsub.PeerLinkTuple]struct{}{a: {}}
-	m.peerChannels["y"] = map[pubsub.PeerLinkTuple]struct{}{a: {}, b: {}}
+	m.addPeerChannelLocked(a, "x")
+	m.addPeerChannelLocked(a, "y")
+	m.addPeerChannelLocked(b, "y")
 
 	// Remove the first peer from every channel subscription.
 	m.removePeerChannelsLocked(a)

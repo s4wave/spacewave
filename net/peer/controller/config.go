@@ -35,9 +35,11 @@ func (c *Config) EqualsConfig(c2 config.Config) bool {
 		return false
 	}
 
-	// Accept identical private key encodings without parsing them.
+	// Accept identical private key encodings without parsing them. Without a
+	// private key, the public key and peer ID name the peer.
 	if c.GetPrivKey() == oc.GetPrivKey() {
-		return true
+		return c.GetPrivKey() != "" ||
+			(c.GetPubKey() == oc.GetPubKey() && c.GetPeerId() == oc.GetPeerId())
 	}
 
 	// Parse this configuration private key for an identity comparison.
@@ -52,7 +54,8 @@ func (c *Config) EqualsConfig(c2 config.Config) bool {
 		return false
 	}
 
-	return pk2.Equals(pk1)
+	// A configuration with a private key never equals one without.
+	return pk1 != nil && pk2 != nil && pk2.Equals(pk1)
 }
 
 // Validate validates the configuration.

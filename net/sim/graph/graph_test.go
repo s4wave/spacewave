@@ -100,3 +100,22 @@ func TestSimpleGraph(t *testing.T) {
 	assertNetworkCrossCommunication(true)
 	assertLinkedPeerCount(p2, 3)
 }
+
+// TestAllEdgesListsEachEdgeOnce checks that an edge both of its endpoints
+// record is listed once.
+func TestAllEdgesListsEachEdgeOnce(t *testing.T) {
+	// Connect three nodes in a line.
+	g := NewGraph()
+	a, b, c := g.BuildNode(), g.BuildNode(), g.BuildNode()
+	g.AddEdge(g.BuildEdge(a, b))
+	g.AddEdge(g.BuildEdge(c, b))
+
+	// List the edges in order.
+	edges := g.AllEdges()
+	if len(edges) != 2 {
+		t.Fatalf("the graph lists %d edges, want 2", len(edges))
+	}
+	if edges[0].From() != a || edges[1].From() != c {
+		t.Fatalf("the edges start at %d and %d, want %d and %d", edges[0].From().ID(), edges[1].From().ID(), a.ID(), c.ID())
+	}
+}

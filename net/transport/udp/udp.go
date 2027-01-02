@@ -73,6 +73,7 @@ func NewUDP(
 		staticPeerMap,
 	)
 	if err != nil {
+		_ = pc.Close()
 		return nil, err
 	}
 

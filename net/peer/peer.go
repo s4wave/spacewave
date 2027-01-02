@@ -121,7 +121,7 @@ func NewPeerWithBundle(bundle *PeerKeyBundle) (Peer, error) {
 	if err != nil {
 		return nil, err
 	}
-	id, err := IDFromBundle(bundle)
+	id, err := BundleHashID(bundle)
 	if err != nil {
 		return nil, err
 	}

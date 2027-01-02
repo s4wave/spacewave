@@ -186,40 +186,32 @@ func (s *streamHandler) handlePublish(pkts []*peer.SignedMsg) {
 
 // handleSubscriptions processes subscription packet data.
 func (s *streamHandler) handleSubscriptions(subs []*SubscriptionOpts) {
+	// Ignore a stream that was replaced or removed. Nothing would remove the
+	// subscriptions it added.
 	s.m.mtx.Lock()
 	defer s.m.mtx.Unlock()
-	defer s.m.peerChanges.HoldLock(func(notify func(), _ func() <-chan struct{}) { notify() })
+	if s.m.peers[s.tpl] != s {
+		return
+	}
 
+	// Record the peer's changes and wake readiness consumers.
+	defer s.m.peerChanges.HoldLock(func(notify func(), _ func() <-chan struct{}) { notify() })
 	for _, sub := range subs {
 		chid := sub.GetChannelId()
 		if chid == "" {
 			continue
 		}
 		le := s.le.WithField("channel-id", chid)
-		if sub.GetSubscribe() {
-			cm, ok := s.m.peerChannels[chid]
-			if !ok {
-				cm = make(map[pubsub.PeerLinkTuple]struct{})
-				s.m.peerChannels[chid] = cm
-			}
-			if _, ok := cm[s.tpl]; !ok {
-				le.
-					WithField("tpl-peer-id", s.tpl.PeerID.String()).
-					Debug("peer subscribed to channel")
-				cm[s.tpl] = struct{}{}
-			}
-		} else {
-			tm, ok := s.m.peerChannels[chid]
-			if !ok {
-				continue
-			}
-			if _, ok := tm[s.tpl]; ok {
+		if !sub.GetSubscribe() {
+			if s.m.removePeerChannelLocked(s.tpl, chid) {
 				le.Debug("peer unsubscribed from channel")
-				delete(tm, s.tpl)
 			}
-			if len(tm) == 0 {
-				delete(s.m.peerChannels, chid)
-			}
+			continue
+		}
+		if s.m.addPeerChannelLocked(s.tpl, chid) {
+			le.
+				WithField("tpl-peer-id", s.tpl.PeerID.String()).
+				Debug("peer subscribed to channel")
 		}
 	}
 }

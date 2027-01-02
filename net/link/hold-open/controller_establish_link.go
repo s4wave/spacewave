@@ -22,11 +22,18 @@ func (c *Controller) handleEstablishLink(
 		return
 	}
 
-	// Store the reference for cleanup and disposal.
+	// Store the reference for cleanup, unless the directive was disposed
+	// meanwhile.
 	handler.mtx.Lock()
+	defer handler.mtx.Unlock()
+	if handler.disposed {
+		return
+	}
 	handler.ref = ref
-	handler.mtx.Unlock()
 	c.mtx.Lock()
-	c.cleanupRefs = append(c.cleanupRefs, ref)
-	c.mtx.Unlock()
+	defer c.mtx.Unlock()
+	if c.cleanupRefs == nil {
+		c.cleanupRefs = make(map[directive.Reference]struct{})
+	}
+	c.cleanupRefs[ref] = struct{}{}
 }

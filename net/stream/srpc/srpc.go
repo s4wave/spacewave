@@ -60,6 +60,11 @@ func NewMultiOpenStreamFunc(
 		// Try each configured destination until one establishes a stream.
 		var lastErr error
 		for _, destPeer := range destPeers {
+			// Stop once the caller gives up.
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+
 			// Create the attempt context with the configured timeout policy.
 			var estCtx context.Context
 			var estCtxCancel context.CancelFunc

@@ -15,6 +15,7 @@ import (
 	"io"
 
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
+	"github.com/aperturerobotics/util/scrub"
 	"github.com/pkg/errors"
 )
 
@@ -53,7 +54,8 @@ type Key interface {
 	// Equals checks whether two PubKeys are the same.
 	Equals(Key) bool
 
-	// Raw returns the raw bytes of the key (not wrapped in the protobuf).
+	// Raw returns a copy of the raw bytes of the key (not wrapped in the
+	// protobuf). The caller may overwrite it.
 	//
 	// This function is the inverse of {Priv,Pub}KeyUnmarshaler.
 	Raw() ([]byte, error)
@@ -155,10 +157,14 @@ func UnmarshalPrivateKey(data []byte) (PrivKey, error) {
 
 // MarshalPrivateKey converts a key object into its protobuf serialized form.
 func MarshalPrivateKey(k PrivKey) ([]byte, error) {
+	// Read the raw key, and scrub this copy once it is encoded.
 	data, err := k.Raw()
 	if err != nil {
 		return nil, err
 	}
+	defer scrub.Scrub(data)
+
+	// Encode the key with its type.
 	return (&PrivateKey{
 		KeyType: k.Type(),
 		Data:    data,

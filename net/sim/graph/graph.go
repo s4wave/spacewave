@@ -186,12 +186,17 @@ func (g *Graph) AllNodes() []Node {
 // AllEdges returns the set of all edges in the graph, ordered by endpoint
 // IDs.
 func (g *Graph) AllEdges() []Edge {
+	// Collect each edge once, although both of its endpoints list it.
 	edges := make([]Edge, 0)
-	for _, neighbors := range g.adj {
+	for id, neighbors := range g.adj {
 		for _, e := range neighbors {
-			edges = append(edges, e)
+			if e.From().ID() == id {
+				edges = append(edges, e)
+			}
 		}
 	}
+
+	// Order the edges by their endpoints.
 	slices.SortFunc(edges, func(a, b Edge) int {
 		if a.From().ID() != b.From().ID() {
 			return int(a.From().ID() - b.From().ID())

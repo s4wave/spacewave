@@ -638,8 +638,14 @@ type wpaCtrl struct {
 	timeout    time.Duration
 	onEvent    func(string)
 
-	cmdMtx   sync.Mutex
-	replyCh  chan string
+	// cmdMtx serializes requests and guards unanswered.
+	cmdMtx sync.Mutex
+	// unanswered is set while the reply to an abandoned request may still
+	// arrive.
+	unanswered bool
+	// replyCh receives command replies from readLoop.
+	replyCh chan string
+
 	stopOnce sync.Once
 	stopCh   chan struct{}
 }
@@ -704,11 +710,33 @@ func (c *wpaCtrl) request(ctx context.Context, cmd string) (string, error) {
 	// Serialize requests so each reply matches its command.
 	c.cmdMtx.Lock()
 	defer c.cmdMtx.Unlock()
+	timer := time.NewTimer(c.timeout)
+	defer timer.Stop()
+
+	// Discard the late reply to a request whose caller gave up. Replies carry no
+	// ID, so it would answer this command instead. One that does not arrive
+	// within the timeout counts as lost.
+	if c.unanswered {
+		_, err := c.awaitReply(ctx, timer.C)
+		if err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
+			return "", err
+		}
+		c.unanswered = false
+		timer.Reset(c.timeout)
+	}
+
+	// Send the command and wait for its reply.
 	if _, err := c.conn.WriteToUnix([]byte(cmd), c.remoteAddr); err != nil {
 		return "", err
 	}
-	timer := time.NewTimer(c.timeout)
-	defer timer.Stop()
+	reply, err := c.awaitReply(ctx, timer.C)
+	c.unanswered = err != nil
+	return reply, err
+}
+
+// awaitReply returns the next command reply, or os.ErrDeadlineExceeded when
+// timeout fires first.
+func (c *wpaCtrl) awaitReply(ctx context.Context, timeout <-chan time.Time) (string, error) {
 	select {
 	case reply := <-c.replyCh:
 		return reply, nil
@@ -716,7 +744,7 @@ func (c *wpaCtrl) request(ctx context.Context, cmd string) (string, error) {
 		return "", ctx.Err()
 	case <-c.stopCh:
 		return "", net.ErrClosed
-	case <-timer.C:
+	case <-timeout:
 		return "", os.ErrDeadlineExceeded
 	}
 }

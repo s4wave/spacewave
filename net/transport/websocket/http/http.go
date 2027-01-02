@@ -153,11 +153,12 @@ func (t *WebSocketHttp) HandleDirective(ctx context.Context, di directive.Instan
 // ResolveLookupHTTPHandler resolves the LookupHTTPHandler directive conditionally.
 // Returns nil, nil if no handlers matched.
 func (t *WebSocketHttp) ResolveLookupHTTPHandler(ctx context.Context, dir bifrost_http.LookupHTTPHandler) ([]directive.Resolver, error) {
-	handler, _ := bifrost_http.MatchServeMuxPattern(t.mux, dir)
-	if handler == nil {
+	// Leave a URL without a registered pattern to other handlers. The mux
+	// answers it with a not-found handler and an empty pattern.
+	handler, pattern := bifrost_http.MatchServeMuxPattern(t.mux, dir)
+	if pattern == "" {
 		return nil, nil
 	}
-
 	return directive.R(bifrost_http.NewLookupHTTPHandlerResolver(handler), nil)
 }
 

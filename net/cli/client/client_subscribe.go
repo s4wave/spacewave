@@ -104,18 +104,25 @@ func (a *ClientArgs) RunSubscribe(_ *cli.Context) error {
 			pubCtxCancel()
 		}
 
+		// Report input that could not be read, such as an overlong line.
+		if err := scan.Err(); err != nil {
+			errCh <- errors.Wrap(err, "read input line")
+			return
+		}
+
 		// End the subscription command after all stdin publications finish.
 		if dataRecv {
 			errCh <- io.EOF
 		}
 	}()
 
-	// Receive subscription responses for the command to display.
+	// Receive subscription responses for the command to display until the
+	// stream ends.
 	recvCh := make(chan *pubsub_api.SubscribeResponse, 10)
 	go func() {
 		for {
 			msg, err := client.Recv()
-			if err != nil && err != context.Canceled && err != io.EOF {
+			if err != nil {
 				errCh <- err
 				return
 			}

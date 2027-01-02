@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"io"
 
+	"github.com/aperturerobotics/util/scrub"
 	"github.com/pkg/errors"
 )
 
@@ -37,6 +38,7 @@ type XWingPrivateKey struct {
 func GenerateXWingKey(src io.Reader) (KemPrivKey, KemPubKey, error) {
 	// Read a fresh 32-byte seed and expand the X-Wing key pair.
 	var seed [XWingSeedSize]byte
+	defer scrub.Scrub(seed[:])
 	if _, err := io.ReadFull(src, seed[:]); err != nil {
 		return nil, nil, err
 	}
@@ -56,6 +58,7 @@ func UnmarshalXWingPrivateKey(data []byte) (KemPrivKey, error) {
 
 	// Expand the 32-byte seed with SHAKE256 into 64 bytes (ML-KEM-768 seed) + 32 bytes (X25519 key).
 	expanded := sha3.SumSHAKE256(data, mlkem.SeedSize+32)
+	defer scrub.Scrub(expanded)
 	mlkemDK, err := mlkem.NewDecapsulationKey768(expanded[:mlkem.SeedSize])
 	if err != nil {
 		return nil, errors.Wrap(err, "derive xwing mlkem768 key")
@@ -118,11 +121,14 @@ func (k *XWingPrivateKey) Decapsulate(ciphertext []byte) ([]byte, error) {
 	mlkemCT := ciphertext[:mlkem.CiphertextSize768]
 	x25519CT := ciphertext[mlkem.CiphertextSize768:]
 
-	// Decapsulate both components and combine their shared secrets.
+	// Decapsulate the ML-KEM-768 component.
 	mlkemSS, err := k.mlkemDK.Decapsulate(mlkemCT)
 	if err != nil {
 		return nil, errors.Wrap(err, "xwing mlkem768 decapsulate")
 	}
+	defer scrub.Scrub(mlkemSS)
+
+	// Agree on the X25519 component and combine both shared secrets.
 	ephPK, err := ecdh.X25519().NewPublicKey(x25519CT)
 	if err != nil {
 		return nil, errors.Wrap(err, "xwing x25519 parse ephemeral public key")
@@ -131,6 +137,7 @@ func (k *XWingPrivateKey) Decapsulate(ciphertext []byte) ([]byte, error) {
 	if err != nil {
 		return nil, errors.Wrap(err, "xwing x25519 ecdh")
 	}
+	defer scrub.Scrub(x25519SS)
 	return xwingCombiner(mlkemSS, x25519SS, x25519CT, k.pub.x25519PK.Bytes()), nil
 }
 

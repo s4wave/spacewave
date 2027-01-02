@@ -1,9 +1,9 @@
 package envelope
 
 import (
-	"bytes"
 	"encoding/hex"
 	"io"
+	"math"
 
 	"github.com/aperturerobotics/util/scrub"
 	"github.com/cloudflare/circl/group"
@@ -29,45 +29,51 @@ func BuildEnvelope(
 	keypairs []crypto.PubKey,
 	config *EnvelopeConfig,
 ) (*Envelope, error) {
-	// Validate the payload, recipients, and grant configuration.
+	// Record each recipient's public key in the envelope.
+	envKeypairs := make([]*EnvelopeKeypair, len(keypairs))
+	for i, kp := range keypairs {
+		raw, err := keypem.MarshalPubKeyPem(kp)
+		if err != nil {
+			return nil, err
+		}
+		envKeypairs[i] = &EnvelopeKeypair{PubKey: raw}
+	}
+
+	// Seal each grant to the signing keys of its recipients.
+	return sealEnvelope(rnd, context, payload, envKeypairs, config, func(idx uint32, encCtx string, data []byte) ([]byte, error) {
+		return peer.EncryptToPubKey(keypairs[idx], encCtx, data)
+	})
+}
+
+// sealGrantFunc encrypts one grant's shares to the recipient at keypair index
+// idx under encCtx.
+type sealGrantFunc func(idx uint32, encCtx string, data []byte) ([]byte, error)
+
+// sealEnvelope encrypts payload under a fresh master secret, splits the secret
+// into the shares config grants, and seals each grant with sealGrant to its
+// recipients among keypairs.
+func sealEnvelope(
+	rnd io.Reader,
+	context string,
+	payload []byte,
+	keypairs []*EnvelopeKeypair,
+	config *EnvelopeConfig,
+	sealGrant sealGrantFunc,
+) (*Envelope, error) {
+	// Require a payload, recipients, and grants the recipients can unlock.
 	if len(payload) == 0 {
 		return nil, ErrEmptyPayload
 	}
 	if len(keypairs) == 0 {
 		return nil, ErrNoKeypairs
 	}
-	if config == nil || len(config.GetGrantConfigs()) == 0 {
-		return nil, ErrNoGrants
-	}
-
-	// Read the envelope threshold and grants for share allocation.
-	threshold := config.GetThreshold()
-	grants := config.GetGrantConfigs()
-
-	// Validate keypair indexes and compute total shares.
-	var totalShares uint32
-	for _, gc := range grants {
-		sc := gc.GetShareCount()
-		if sc == 0 {
-			sc = 1
-		}
-		totalShares += sc
-		for _, idx := range gc.GetKeypairIndexes() {
-			if int(idx) >= len(keypairs) {
-				return nil, ErrInvalidKeypairIndex
-			}
-		}
-	}
-	if config.GetTotalShares() > 0 {
-		totalShares = config.GetTotalShares()
-	}
-	if threshold > 0 && totalShares < threshold+1 {
-		return nil, ErrInvalidThreshold
+	shareCount, err := countShares(config, len(keypairs))
+	if err != nil {
+		return nil, err
 	}
 
 	// Generate random Ristretto255 scalar as the master secret.
-	g := group.Ristretto255
-	secret := g.RandomNonZeroScalar(rnd)
+	secret := group.Ristretto255.RandomNonZeroScalar(rnd)
 	secretBytes, err := secret.MarshalBinary()
 	if err != nil {
 		return nil, err
@@ -101,109 +107,107 @@ func BuildEnvelope(
 	// Split secret into Shamir shares via CIRCL.
 	// threshold=0: degree-0 polynomial, any single share suffices.
 	// threshold=N: N+1 shares needed to recover.
-	ss := secretsharing.New(rnd, uint(threshold), secret)
-	shares := ss.Share(uint(totalShares))
+	threshold := config.GetThreshold()
+	shares := secretsharing.New(rnd, uint(threshold), secret).Share(uint(shareCount))
 
-	// Distribute shares across grants and encrypt each to its keypairs.
-	shareIdx := 0
+	// Give each grant the next shares and seal them to its recipients.
+	grants := config.GetGrantConfigs()
 	envGrants := make([]*EnvelopeGrant, len(grants))
 	for gi, gc := range grants {
-		sc := int(gc.GetShareCount())
-		if sc == 0 {
-			sc = 1
-		}
-
-		inner := &EnvelopeGrantInner{}
-		for j := 0; j < sc && shareIdx < len(shares); j++ {
-			sid, err := shares[shareIdx].ID.MarshalBinary()
-			if err != nil {
-				return nil, err
-			}
-			sval, err := shares[shareIdx].Value.MarshalBinary()
-			if err != nil {
-				return nil, err
-			}
-			inner.Shares = append(inner.Shares, &EnvelopeShare{Id: sid, Value: sval})
-			shareIdx++
-		}
-
-		innerData, err := inner.MarshalVT()
+		n := min(grantShareCount(gc), uint64(len(shares)))
+		grantShares := shares[:n]
+		shares = shares[n:]
+		envGrants[gi], err = buildGrant(grantShares, gc, buildGrantEncContext(envelopeID, context, gi), sealGrant)
 		if err != nil {
 			return nil, err
 		}
-
-		kpIndexes := gc.GetKeypairIndexes()
-		ciphertexts := make([][]byte, len(kpIndexes))
-		encCtx := buildGrantEncContext(envelopeID, context, gi)
-		for ci, kpIdx := range kpIndexes {
-			ct, err := peer.EncryptToPubKey(keypairs[kpIdx], encCtx, innerData)
-			if err != nil {
-				scrub.Scrub(innerData)
-				return nil, err
-			}
-			ciphertexts[ci] = ct
-		}
-		scrub.Scrub(innerData)
-
-		envGrants[gi] = &EnvelopeGrant{
-			KeypairIndexes: kpIndexes,
-			Ciphertexts:    ciphertexts,
-		}
 	}
-
-	// Build keypair entries and assemble the envelope.
-	envKeypairs := make([]*EnvelopeKeypair, len(keypairs))
-	for i, kp := range keypairs {
-		raw, err := keypem.MarshalPubKeyPem(kp)
-		if err != nil {
-			return nil, err
-		}
-		envKeypairs[i] = &EnvelopeKeypair{PubKey: raw}
-	}
-
 	return &Envelope{
 		EnvelopeId:  envelopeID,
 		ContextHash: hashContext(context),
 		Threshold:   threshold,
 		Ciphertext:  ciphertext,
 		Grants:      envGrants,
-		Keypairs:    envKeypairs,
+		Keypairs:    keypairs,
 	}, nil
 }
 
-// matchPrivKeys finds which envelope keypairs each private key corresponds to.
-// Returns a map from envelope keypair index to the matching private key.
-func matchPrivKeys(env *Envelope, privKeys []crypto.PrivKey) (map[int]crypto.PrivKey, error) {
-	// Pre-compute PEM bytes for each private key's public key.
-	type privEntry struct {
-		pem []byte
-		key crypto.PrivKey
+// countShares returns the number of shares config hands out among
+// keypairCount recipients. It refuses a grant to an unknown recipient and a
+// threshold that every grant together could not meet.
+func countShares(config *EnvelopeConfig, keypairCount int) (uint32, error) {
+	// Sum the grants' shares in 64 bits, so that large counts cannot wrap.
+	grants := config.GetGrantConfigs()
+	if len(grants) == 0 {
+		return 0, ErrNoGrants
 	}
-	privEntries := make([]privEntry, 0, len(privKeys))
-	for _, priv := range privKeys {
-		pem, err := keypem.MarshalPubKeyPem(priv.GetPublic())
-		if err != nil {
-			continue
-		}
-		privEntries = append(privEntries, privEntry{pem: pem, key: priv})
-	}
-
-	// Match envelope recipients to private keys by their public key encoding.
-	result := make(map[int]crypto.PrivKey)
-	for ki, ekp := range env.GetKeypairs() {
-		pubBytes := ekp.GetPubKey()
-		for _, pe := range privEntries {
-			if bytes.Equal(pubBytes, pe.pem) {
-				result[ki] = pe.key
-				break
+	var count uint64
+	for _, gc := range grants {
+		count += grantShareCount(gc)
+		for _, idx := range gc.GetKeypairIndexes() {
+			if uint64(idx) >= uint64(keypairCount) { //nolint:gosec // a length is never negative
+				return 0, ErrInvalidKeypairIndex
 			}
 		}
 	}
 
-	// Scrub temporary public key encodings after matching recipients.
-	for i := range privEntries {
-		scrub.Scrub(privEntries[i].pem)
+	// A configured total limits the shares but adds none beyond the grants.
+	if total := config.GetTotalShares(); total != 0 {
+		count = min(count, uint64(total))
 	}
+	if count <= uint64(config.GetThreshold()) || count > math.MaxUint32 {
+		return 0, ErrInvalidThreshold
+	}
+	return uint32(count), nil
+}
 
-	return result, nil
+// grantShareCount returns the number of shares gc asks for, one by default.
+func grantShareCount(gc *EnvelopeGrantConfig) uint64 {
+	return max(uint64(gc.GetShareCount()), 1)
+}
+
+// buildGrant seals shares to each recipient of gc under encCtx.
+func buildGrant(
+	shares []secretsharing.Share,
+	gc *EnvelopeGrantConfig,
+	encCtx string,
+	sealGrant sealGrantFunc,
+) (*EnvelopeGrant, error) {
+	// Encode the shares, and scrub the plaintext once the grant is sealed.
+	inner := &EnvelopeGrantInner{Shares: make([]*EnvelopeShare, 0, len(shares))}
+	defer scrubShares(inner)
+	for _, share := range shares {
+		id, err := share.ID.MarshalBinary()
+		if err != nil {
+			return nil, err
+		}
+		value, err := share.Value.MarshalBinary()
+		if err != nil {
+			return nil, err
+		}
+		inner.Shares = append(inner.Shares, &EnvelopeShare{Id: id, Value: value})
+	}
+	data, err := inner.MarshalVT()
+	if err != nil {
+		return nil, err
+	}
+	defer scrub.Scrub(data)
+
+	// Seal the encoded shares to each recipient.
+	kpIndexes := gc.GetKeypairIndexes()
+	ciphertexts := make([][]byte, len(kpIndexes))
+	for i, idx := range kpIndexes {
+		ciphertexts[i], err = sealGrant(idx, encCtx, data)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return &EnvelopeGrant{KeypairIndexes: kpIndexes, Ciphertexts: ciphertexts}, nil
+}
+
+// scrubShares zeroes the plaintext share values in inner.
+func scrubShares(inner *EnvelopeGrantInner) {
+	for _, share := range inner.GetShares() {
+		scrub.Scrub(share.GetValue())
+	}
 }

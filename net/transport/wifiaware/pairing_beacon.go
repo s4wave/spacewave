@@ -13,6 +13,10 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+// maxPairingDials bounds the peers one pairing beacon dials. Anyone in radio
+// range can advertise any number of peer IDs.
+const maxPairingDials = 64
+
 // ErrPairingBeaconTimeout is returned when an explicit nearby pairing beacon
 // expires without establishing a direct PathLocal link.
 var ErrPairingBeaconTimeout = errors.New("nearby pairing beacon timed out")
@@ -159,7 +163,7 @@ func RunPairingBeacon(ctx context.Context, le *logrus.Entry, conf PairingBeaconC
 			if conf.Role != PairingRoleJoin {
 				continue
 			}
-			if _, seen := dialed[adv.PeerID]; seen {
+			if _, seen := dialed[adv.PeerID]; seen || len(dialed) >= maxPairingDials {
 				continue
 			}
 			dialed[adv.PeerID] = struct{}{}

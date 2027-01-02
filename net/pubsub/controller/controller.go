@@ -48,8 +48,8 @@ type Controller struct {
 
 	// bcast guards below fields.
 	bcast broadcast.Broadcast
-	// cleanupRefs are the refs to cleanup.
-	cleanupRefs []directive.Reference
+	// cleanupRefs is the set of refs to release when the controller closes.
+	cleanupRefs map[directive.Reference]struct{}
 	// incLinks are links that need to be established.
 	incLinks []link.MountedLink
 	// links are tracked links.
@@ -223,10 +223,10 @@ func (c *Controller) HandleDirective(ctx context.Context, di directive.Instance)
 // Close releases any resources used by the controller.
 // Error indicates any issue encountered releasing.
 func (c *Controller) Close() error {
+	// Detach the directive references and stop the link trackers.
+	var refs map[directive.Reference]struct{}
 	c.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-		for _, ref := range c.cleanupRefs {
-			ref.Release()
-		}
+		refs = c.cleanupRefs
 		c.cleanupRefs = nil
 		for k, l := range c.links {
 			l.ctxCancel()
@@ -234,6 +234,13 @@ func (c *Controller) Close() error {
 		}
 	})
 
+	// Release the references outside the lock. Releasing one can run the
+	// directive's pending callbacks, which take the lock.
+	for ref := range refs {
+		ref.Release()
+	}
+
+	// Close the PubSub and withdraw it from callers.
 	_ = c.pubSubCtr.SwapValue(func(val *pubsub.PubSub) *pubsub.PubSub {
 		if val != nil {
 			(*val).Close()

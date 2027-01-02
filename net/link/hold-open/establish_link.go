@@ -16,8 +16,6 @@ type establishLinkHandler struct {
 	c *Controller
 	// le is the logger.
 	le *logrus.Entry
-	// ref is the reference.
-	ref directive.Reference
 	// peerID is the peer id in the directive.
 	peerID peer.ID
 	// di is the directive instance.
@@ -25,8 +23,13 @@ type establishLinkHandler struct {
 	// ctx is the handler context the hold-open reference is asked from.
 	ctx context.Context
 
-	// mtx guards the fields below.
+	// mtx guards the fields below. It is taken before the controller's mtx.
 	mtx sync.Mutex
+	// ref is the weak reference that watches the directive, nil until it is
+	// added.
+	ref directive.Reference
+	// disposed is set once the directive is disposed.
+	disposed bool
 	// valCount is the number of added values.
 	valCount int
 	// holding is set while the handler wants a non-weak reference.
@@ -125,27 +128,15 @@ func (e *establishLinkHandler) HandleValueRemoved(inst directive.Instance, val d
 func (e *establishLinkHandler) HandleInstanceDisposed(inst directive.Instance) {
 	// Detach the controller reference and any rigid value reference.
 	e.mtx.Lock()
-	eref := e.ref
-	if eref == nil {
-		e.mtx.Unlock()
-		return
-	}
+	ref := e.ref
 	e.ref = nil
+	e.disposed = true
 	e.releaseHold()
 	e.mtx.Unlock()
 
 	// Remove the disposed reference from controller cleanup state.
 	e.c.mtx.Lock()
-	for i, ref := range e.c.cleanupRefs {
-		if ref == eref {
-			a := e.c.cleanupRefs
-			a[i] = a[len(a)-1]
-			a[len(a)-1] = nil
-			a = a[:len(a)-1]
-			e.c.cleanupRefs = a
-			break
-		}
-	}
+	delete(e.c.cleanupRefs, ref)
 	e.c.mtx.Unlock()
 }
 

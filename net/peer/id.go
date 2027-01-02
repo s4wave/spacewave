@@ -18,6 +18,9 @@ const (
 	// an IDENTITY multihash (matching libp2p: Ed25519 is 36 bytes; larger keys
 	// such as ML-DSA-65 use SHA-256 multihashes).
 	maxInlineKeyBytes = 42
+	// maxIDB58Len is the longest base58 peer ID that is decoded. The longest ID
+	// that IDFromPublicKey returns encodes to 61 characters.
+	maxIDB58Len = 128
 )
 
 // ID is a peer identifier derived from a public key's multihash.
@@ -120,6 +123,11 @@ func IDFromBytes(b []byte) (ID, error) {
 
 // IDB58Decode returns a base58-decoded peer ID.
 func IDB58Decode(s string) (ID, error) {
+	// Refuse an oversized ID, since decoding takes time quadratic in its length.
+	if len(s) > maxIDB58Len {
+		return "", errors.Errorf("failed to parse peer ID: length %d exceeds %d", len(s), maxIDB58Len)
+	}
+
 	// Decode the base58 representation before validating its multihash.
 	m, err := b58.Decode(s)
 	if err != nil {

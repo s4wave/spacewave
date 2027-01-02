@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 
+	"github.com/pkg/errors"
 	"github.com/quic-go/quic-go"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
@@ -45,7 +46,8 @@ type Transport struct {
 	quicTpt *quic.Transport
 }
 
-// NewTransport constructs a new packet-conn based transport.
+// NewTransport constructs a new packet-conn based transport. The transport
+// closes pc. On error, pc is left for the caller to close.
 func NewTransport(
 	ctx context.Context,
 	le *logrus.Entry,
@@ -151,12 +153,12 @@ func (t *Transport) Execute(ctx context.Context) error {
 		Info("starting to listen with quic + tls")
 
 	// Configure TLS to accept incoming sessions from any peer.
+	defer t.pc.Close()
 	tlsConf := transport_quic.BuildIncomingTlsConf(t.GetIdentity(), "")
 	ln, err := t.quicTpt.Listen(tlsConf, t.quicConfig)
 	if err != nil {
 		return err
 	}
-	defer t.pc.Close()
 	defer ln.Close()
 
 	// Accept sessions and register each resulting link.
@@ -182,8 +184,11 @@ func (t *Transport) GetPeerDialer(ctx context.Context, peerID peer.ID) (*dialer.
 	return t.staticPeerMap[peerID.String()], nil
 }
 
-// Close closes the transport, returning any errors closing.
+// Close closes the packet conn, which Execute closes too when it returns.
 func (t *Transport) Close() error {
+	if err := t.pc.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		return err
+	}
 	return nil
 }
 

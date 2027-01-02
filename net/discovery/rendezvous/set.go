@@ -1,6 +1,7 @@
 package rendezvous
 
 import (
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -23,6 +24,9 @@ type tokenSnapshot struct {
 // atomic pointer load and one map lookup; writers swap the whole snapshot on
 // a mount, unmount, key-epoch rotation, or epoch tick.
 type Set struct {
+	// writeMtx serializes Rebuild and Refresh, so a Refresh that started from an
+	// older table never replaces the one a Rebuild published meanwhile.
+	writeMtx sync.Mutex
 	// snap holds the current immutable tokenSnapshot.
 	snap atomic.Pointer[tokenSnapshot]
 	// bcast wakes watchers after Rebuild or Refresh publishes a new snapshot.
@@ -45,6 +49,10 @@ func NewSet() *Set {
 // [epoch-1, epoch, epoch+1] at the given time. Rebuild runs outside every
 // stream and request path.
 func (s *Set) Rebuild(t time.Time, entries []Entry) {
+	// Publish after any Refresh of the table this one replaces.
+	s.writeMtx.Lock()
+	defer s.writeMtx.Unlock()
+
 	// Derive each entry's subkeys and its three live tokens. A source key too
 	// short to carry entropy contributes no tokens.
 	e := EpochAt(t)
@@ -76,6 +84,10 @@ func (s *Set) Rebuild(t time.Time, entries []Entry) {
 // Refresh advances the published [epoch-1, epoch, epoch+1] token window to t
 // using the already-derived token subkeys when the epoch has moved.
 func (s *Set) Refresh(t time.Time) {
+	// Keep the table unchanged between reading and replacing it.
+	s.writeMtx.Lock()
+	defer s.writeMtx.Unlock()
+
 	// Skip the rebuild when the current snapshot already covers t's epoch.
 	snap := s.snap.Load()
 	e := EpochAt(t)

@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 
 	"github.com/aperturerobotics/cli"
 	"github.com/aperturerobotics/controllerbus/controller/loader"
 	"github.com/aperturerobotics/controllerbus/controller/resolver"
+	manet "github.com/aperturerobotics/go-multiaddr/net"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/net/core"
 	"github.com/s4wave/spacewave/net/keypem/keyfile"
@@ -86,7 +89,45 @@ func main() {
 	}
 }
 
+// targetMultiaddr returns the TCP multiaddr of the http or https service at
+// target, resolving its host name.
+func targetMultiaddr(target string) (string, error) {
+	// Read the host and port, which defaults to the scheme's port.
+	u, err := url.Parse(target)
+	if err != nil {
+		return "", err
+	}
+	port := u.Port()
+	switch {
+	case u.Hostname() == "":
+		return "", errors.Errorf("target %q has no host", target)
+	case u.Scheme != "http" && u.Scheme != "https":
+		return "", errors.Errorf("target %q is not an http address", target)
+	case port == "":
+		port = u.Scheme
+	}
+
+	// Resolve the address and convert it.
+	addr, err := net.ResolveTCPAddr("tcp", net.JoinHostPort(u.Hostname(), port))
+	if err != nil {
+		return "", err
+	}
+	targetMa, err := manet.FromNetAddr(addr)
+	if err != nil {
+		return "", err
+	}
+	return targetMa.String(), nil
+}
+
+// run starts the backend's transports and forwards streams to the target until
+// ctx is canceled.
 func run(ctx context.Context, le *logrus.Entry) error {
+	// Parse the target before starting any controller.
+	targetMa, err := targetMultiaddr(targetAddr)
+	if err != nil {
+		return errors.Wrap(err, "parse target address")
+	}
+
 	// Create the Controller Bus
 	b, sr, err := core.NewCoreBus(ctx, le)
 	if err != nil {
@@ -207,7 +248,7 @@ func run(ctx context.Context, le *logrus.Entry) error {
 		b,
 		resolver.NewLoadControllerWithConfig(&stream_forwarding.Config{
 			ProtocolId:      protocolID,
-			TargetMultiaddr: "/ip4/127.0.0.1/tcp/8080",
+			TargetMultiaddr: targetMa,
 		}),
 		nil,
 	)

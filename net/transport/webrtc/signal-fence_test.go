@@ -242,6 +242,38 @@ func TestIngestBuffersCandidatesUntilOfferLands(t *testing.T) {
 	}
 }
 
+// TestIngestBoundsBufferedCandidates asserts a remote that sends candidates
+// without ever sending its offer cannot grow the buffer without limit, and that
+// the latest candidates are the ones kept.
+func TestIngestBoundsBufferedCandidates(t *testing.T) {
+	// Send more candidates than one offer gathers, the last under its own id.
+	pc, err := pion_webrtc.NewPeerConnection(pion_webrtc.Configuration{})
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	t.Cleanup(func() { pc.Close() })
+	f := newFenceIngest(pc, false)
+	last := offerDigest("last")
+	for i := range 1000 {
+		id := offerDigest("earlier")
+		if i == 999 {
+			id = last
+		}
+		if err := f.ingest(nil, newTestIce(t, id)); err != nil {
+			t.Fatal(err.Error())
+		}
+	}
+
+	// The buffer is bounded and ends with the last candidate.
+	buffered := f.sess.pendingRemoteIce
+	if len(buffered) == 0 || len(buffered) > 256 {
+		t.Fatalf("the session buffers %d candidates, want 1 to 256", len(buffered))
+	}
+	if !bytes.Equal(buffered[len(buffered)-1].offerID, last) {
+		t.Fatal("the latest candidate was dropped")
+	}
+}
+
 // TestAnswererReplaysRetainedAnswerOnDuplicateOffer asserts that the
 // byte-identical offer an answerer already answered gets the retained answer
 // replayed with the same generation identity, and leaves Pion state untouched.

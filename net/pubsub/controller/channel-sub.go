@@ -14,6 +14,9 @@ type resolveBuildChannelSub struct {
 	c   *Controller
 	di  directive.Instance
 	d   pubsub.BuildChannelSubscription
+
+	// relPrev releases the subscription of the previous Resolve call, if any.
+	relPrev func()
 }
 
 // emittedSubscription is a wrapped subscription with proxied calls.
@@ -60,8 +63,14 @@ func (r *resolveBuildChannelSub) Resolve(
 	ctx context.Context,
 	handler directive.ResolverHandler,
 ) error {
-	// Resolve the PubSub instance before replacing channel subscription values.
+	// Release the subscription a previous call published.
 	handler.ClearValues()
+	if r.relPrev != nil {
+		r.relPrev()
+		r.relPrev = nil
+	}
+
+	// Wait for the PubSub that will carry the subscription.
 	ps, err := r.c.GetPubSub(ctx)
 	if err != nil {
 		return err
@@ -92,9 +101,11 @@ func (r *resolveBuildChannelSub) Resolve(
 		val.Release()
 		return nil
 	}
-	r.di.AddDisposeCallback(func() {
+	relDispose := r.di.AddDisposeCallback(val.Release)
+	r.relPrev = func() {
+		relDispose()
 		val.Release()
-	})
+	}
 	return nil
 }
 

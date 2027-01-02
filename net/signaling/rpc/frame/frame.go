@@ -19,6 +19,10 @@ import (
 // ReadLimit is the largest frame either side accepts.
 const ReadLimit = 256 * 1024
 
+// MaxStreams is the largest number of streams a connection holds open before it
+// refuses the streams the remote opens.
+const MaxStreams = 1024
+
 // ErrTextFrame is returned when the remote sends a text message.
 var ErrTextFrame = errors.New("signaling websocket expects binary frames")
 
@@ -111,13 +115,14 @@ func (c *Conn) readPump(accept AcceptFunc) error {
 }
 
 // handleFrame delivers one frame. A packet the stream rejects closes the
-// stream from both sides.
+// stream from both sides. A frame that would open stream zero or exceed
+// MaxStreams is dropped.
 func (c *Conn) handleFrame(frame *Frame, accept AcceptFunc) {
 	// Only the read pump sets handlers, so accept runs outside the lock.
 	id := frame.GetStreamId()
 	c.mtx.Lock()
 	s := c.streams[id]
-	opened := s == nil && accept != nil && !frame.GetClose()
+	opened := s == nil && accept != nil && !frame.GetClose() && id != 0 && len(c.streams) < MaxStreams
 	if opened {
 		s = &stream{}
 		c.streams[id] = s

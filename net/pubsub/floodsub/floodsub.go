@@ -58,6 +58,8 @@ type FloodSub struct {
 	channels map[string]map[*subscription]struct{}
 	// peerChannels tracks which topics each peer is subscribed to.
 	peerChannels map[string]map[pubsub.PeerLinkTuple]struct{}
+	// channelsByPeer lists the topics that peerChannels records for each peer.
+	channelsByPeer map[pubsub.PeerLinkTuple]map[string]struct{}
 
 	// incSessions are sessions that were just added and haven't been executed yet.
 	// if !streamHandler.initiator -> push to peers map when executing
@@ -91,7 +93,8 @@ func NewFloodSub(
 		publishCh: make(chan *publishChMsg, 16),
 		seen:      newSeenMessages(),
 
-		peerChannels: make(map[string]map[pubsub.PeerLinkTuple]struct{}),
+		peerChannels:   make(map[string]map[pubsub.PeerLinkTuple]struct{}),
+		channelsByPeer: make(map[pubsub.PeerLinkTuple]map[string]struct{}),
 	}, nil
 }
 
@@ -255,14 +258,57 @@ func (m *FloodSub) execPublish(prevHopPeerID peer.ID, pubMsg *publishChMsg) {
 	}
 }
 
+// addPeerChannelLocked records that a peer subscribed to chid and reports
+// whether the subscription is new. Expects m.mtx to be held.
+func (m *FloodSub) addPeerChannelLocked(tpl pubsub.PeerLinkTuple, chid string) bool {
+	// Record the peer under the channel.
+	peers := m.peerChannels[chid]
+	if peers == nil {
+		peers = make(map[pubsub.PeerLinkTuple]struct{})
+		m.peerChannels[chid] = peers
+	}
+	if _, ok := peers[tpl]; ok {
+		return false
+	}
+	peers[tpl] = struct{}{}
+
+	// Record the channel under the peer.
+	channels := m.channelsByPeer[tpl]
+	if channels == nil {
+		channels = make(map[string]struct{})
+		m.channelsByPeer[tpl] = channels
+	}
+	channels[chid] = struct{}{}
+	return true
+}
+
+// removePeerChannelLocked removes a peer's subscription to chid and reports
+// whether there was one. Expects m.mtx to be held.
+func (m *FloodSub) removePeerChannelLocked(tpl pubsub.PeerLinkTuple, chid string) bool {
+	// Remove the peer from the channel.
+	peers := m.peerChannels[chid]
+	if _, ok := peers[tpl]; !ok {
+		return false
+	}
+	delete(peers, tpl)
+	if len(peers) == 0 {
+		delete(m.peerChannels, chid)
+	}
+
+	// Remove the channel from the peer.
+	channels := m.channelsByPeer[tpl]
+	delete(channels, chid)
+	if len(channels) == 0 {
+		delete(m.channelsByPeer, tpl)
+	}
+	return true
+}
+
 // removePeerChannelsLocked removes a peer from all peer channel subscriptions.
-// Expects m.mtx to be held.
+// It visits only that peer's channels. Expects m.mtx to be held.
 func (m *FloodSub) removePeerChannelsLocked(tpl pubsub.PeerLinkTuple) {
-	for chid, cm := range m.peerChannels {
-		delete(cm, tpl)
-		if len(cm) == 0 {
-			delete(m.peerChannels, chid)
-		}
+	for chid := range m.channelsByPeer[tpl] {
+		m.removePeerChannelLocked(tpl, chid)
 	}
 }
 

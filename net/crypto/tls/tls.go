@@ -381,10 +381,14 @@ func keyToCertificateWithBundle(sk crypto.PrivKey, certTmpl *x509.Certificate, b
 			return nil, err
 		}
 	}
-	certTmpl.ExtraExtensions = append(certTmpl.ExtraExtensions, extension)
+
+	// Add the peer identity extension to a copy of the template, which the
+	// caller may share between identities.
+	tmpl := *certTmpl
+	tmpl.ExtraExtensions = append(slices.Clone(certTmpl.ExtraExtensions), extension)
 
 	// Issue the self-signed certificate with the peer identity extension.
-	certDER, err := x509.CreateCertificate(rand.Reader, certTmpl, certTmpl, certPubKey, certKey)
+	certDER, err := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, certPubKey, certKey)
 	if err != nil {
 		return nil, err
 	}

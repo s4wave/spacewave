@@ -28,8 +28,8 @@ type Controller struct {
 
 	// mtx guards cleanupRefs.
 	mtx sync.Mutex
-	// cleanupRefs are released when the controller is closed.
-	cleanupRefs []directive.Reference
+	// cleanupRefs is the set of refs to release when the controller closes.
+	cleanupRefs map[directive.Reference]struct{}
 }
 
 // NewController constructs a new peer controller.
@@ -81,7 +81,7 @@ func (c *Controller) Close() error {
 	c.mtx.Unlock()
 
 	// Release every detached directive reference outside the controller lock.
-	for _, ref := range refs {
+	for ref := range refs {
 		ref.Release()
 	}
 	return nil

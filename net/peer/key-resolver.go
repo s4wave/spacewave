@@ -49,7 +49,7 @@ func (r *MemoryKeyResolver) RegisterBundle(bundle *PeerKeyBundle) (ID, error) {
 	if err != nil {
 		return "", err
 	}
-	id, err := IDFromBundle(bundle)
+	id, err := BundleHashID(bundle)
 	if err != nil {
 		return "", err
 	}

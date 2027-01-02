@@ -111,14 +111,15 @@ func (m *SignedMsg) ExtractPubKey() (crypto.PubKey, ID, error) {
 //
 // encContext must match the context used when creating the signature.
 func (m *SignedMsg) ExtractAndVerify(encContext string) (crypto.PubKey, ID, error) {
-	// Validate the message body, sender identity, and signature.
+	// Require a message body, a sender identity and signature bytes. Extracting
+	// the key below verifies any key bundle, so Validate would verify it twice.
 	if len(m.GetData()) == 0 {
 		return nil, "", ErrEmptyBody
 	}
 	if len(m.GetFromPeerId()) == 0 {
 		return nil, "", ErrEmptyPeerID
 	}
-	if err := m.GetSignature().Validate(); err != nil {
+	if err := m.GetSignature().validateSigData(); err != nil {
 		return nil, "", errors.Wrap(err, "message signature")
 	}
 

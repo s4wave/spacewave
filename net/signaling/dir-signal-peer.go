@@ -71,9 +71,8 @@ func ExSignalPeer(
 		return nil, nil, err
 	}
 
-	// Release an idle directive that produced no session.
+	// ExecWaitValue released the idle directive that produced no session.
 	if estl == nil {
-		ref.Release()
 		return nil, nil, nil
 	}
 

@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"io"
 
+	"github.com/aperturerobotics/util/scrub"
 	"github.com/pkg/errors"
 )
 
@@ -20,6 +21,7 @@ type MLDSA65PrivateKey struct {
 func GenerateMLDSA65Key(src io.Reader) (PrivKey, PubKey, error) {
 	// Read a fresh 32-byte seed and derive the ML-DSA-65 key pair.
 	var seed [mldsa.PrivateKeySize]byte
+	defer scrub.Scrub(seed[:])
 	if _, err := io.ReadFull(src, seed[:]); err != nil {
 		return nil, nil, err
 	}

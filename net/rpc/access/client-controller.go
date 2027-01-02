@@ -23,8 +23,8 @@ type ClientController struct {
 	svc AccessClientFunc
 	// waitAck waits for an ack from the remote before starting a proxied rpc.
 	waitAck bool
-	// backoff configures retries of the proxied directive.
-	backoff backoff.BackOff
+	// newBackoff constructs the retry backoff of one proxied directive.
+	newBackoff func() backoff.BackOff
 
 	// clientRc manages a shared reference to the access service client.
 	clientRc *refcount.RefCount[SRPCAccessRpcServiceClient]
@@ -61,7 +61,9 @@ func NewAccessClientFunc(svc SRPCAccessRpcServiceClient) AccessClientFunc {
 // if waitAck is set, waits for ack from the remote before starting the proxied rpc.
 // note: usually the caller does not need waitAck set to true.
 //
-// if backoff is nil, uses a default backoff for retrying the rpc call.
+// newBackoff constructs the backoff for retrying the rpc call of one directive.
+// Directives resolve concurrently, so each needs its own backoff. If newBackoff
+// is nil, uses a default backoff.
 func NewClientController(
 	le *logrus.Entry,
 	info *controller.Info,
@@ -69,14 +71,19 @@ func NewClientController(
 	serviceIDRe *regexp.Regexp,
 	serverIDRe *regexp.Regexp,
 	waitAck bool,
-	bo backoff.BackOff,
+	newBackoff func() backoff.BackOff,
 ) *ClientController {
-	if bo == nil {
-		exb := backoff.NewExponentialBackOff()
-		exb.MaxElapsedTime = 0
-		exb.MaxInterval = time.Second * 5
-		bo = exb
+	// Retry forever with a short maximum interval by default.
+	if newBackoff == nil {
+		newBackoff = func() backoff.BackOff {
+			exb := backoff.NewExponentialBackOff()
+			exb.MaxElapsedTime = 0
+			exb.MaxInterval = time.Second * 5
+			return exb
+		}
 	}
+
+	// Build the controller and share one access client between its lookups.
 	c := &ClientController{
 		le:          le,
 		info:        info,
@@ -84,7 +91,7 @@ func NewClientController(
 		serviceIDRe: serviceIDRe,
 		serverIDRe:  serverIDRe,
 		waitAck:     waitAck,
-		backoff:     bo,
+		newBackoff:  newBackoff,
 	}
 	c.clientRc = refcount.NewRefCount(
 		nil, false, nil, nil,
@@ -114,7 +121,7 @@ func (c *ClientController) Execute(ctx context.Context) error {
 func (c *ClientController) HandleDirective(ctx context.Context, di directive.Instance) ([]directive.Resolver, error) {
 	switch dir := di.GetDirective().(type) {
 	case bifrost_rpc.LookupRpcService:
-		// filter by regex
+		// Skip services and servers this controller does not proxy.
 		if c.serviceIDRe != nil {
 			serviceID := dir.LookupRpcServiceID()
 			if serviceID != "" && !c.serviceIDRe.MatchString(serviceID) {
@@ -128,15 +135,13 @@ func (c *ClientController) HandleDirective(ctx context.Context, di directive.Ins
 			}
 		}
 
-		// only returns an error if the RPC call failed.
-		// if the service doesn't exist on the remote, the resolver
-		// returns no error.
+		// Retry only when the RPC call fails. The resolver returns no error
+		// if the service doesn't exist on the remote.
 		res := directive.NewRetryResolver(c.le, NewLookupRpcServiceResolver(
 			dir,
 			c.AccessClient,
 			c.waitAck,
-		), c.backoff)
-
+		), c.newBackoff())
 		return directive.R(res, nil)
 	}
 	return nil, nil

@@ -32,17 +32,21 @@ func NewController(
 	bus bus.Bus,
 	conf *Config,
 ) *Controller {
-	// Validate() checks the service ID regex. Both parse errors are ignored
-	// here.
+	// Read the ID filters. Config.Validate checks the service ID regex. Both
+	// parse errors are ignored here.
 	serviceIdRe, _ := conf.ParseServiceIdRe()
 	serverIdRe, _ := conf.ParseServerIdRe()
+
+	// Give each proxied lookup its own backoff when the config sets one.
+	var newBackoff func() backoff.BackOff
+	if boc := conf.GetBackoff(); !boc.GetEmpty() {
+		newBackoff = boc.Construct
+	}
+
+	// Build the client controller over the plugin's access service.
 	c := &Controller{
 		bus:  bus,
 		conf: conf,
-	}
-	var bo backoff.BackOff
-	if boc := conf.GetBackoff(); !boc.GetEmpty() {
-		bo = boc.Construct()
 	}
 	c.ClientController = bifrost_rpc_access.NewClientController(
 		le,
@@ -55,7 +59,7 @@ func NewController(
 		serviceIdRe,
 		serverIdRe,
 		false,
-		bo,
+		newBackoff,
 	)
 	return c
 }

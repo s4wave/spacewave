@@ -29,6 +29,8 @@ type Conn struct {
 	ar       sync.Pool          // packet arena holding *[]byte
 	rd       *deadline.Deadline // read deadline, applied to pending reads
 	packetCh chan *[]byte       // packet ch
+	restMtx  sync.Mutex         // guards rest
+	rest     []byte             // received bytes the last Read had no room for
 	closeErr error
 }
 
@@ -75,6 +77,15 @@ func (p *Conn) RemoteAddr() net.Addr {
 // Read can be made to time out and return an error after a fixed
 // time limit. See SetDeadline and SetReadDeadline.
 func (p *Conn) Read(b []byte) (n int, err error) {
+	// Return the rest of a payload that the previous buffer could not hold.
+	p.restMtx.Lock()
+	n = copy(b, p.rest)
+	p.rest = p.rest[n:]
+	p.restMtx.Unlock()
+	if n != 0 || len(b) == 0 {
+		return n, nil
+	}
+
 	// Wait for a payload, observing deadline changes while blocked.
 	pktBufp, ok, err := readPacket(p.rd, p.packetCh)
 	if err != nil {
@@ -88,15 +99,17 @@ func (p *Conn) Read(b []byte) (n int, err error) {
 		return 0, err
 	}
 
-	// Copy the payload into the caller's buffer and release its arena slot.
+	// Copy the payload into the caller's buffer, keep what does not fit for the
+	// next Read, and release its arena slot.
 	pkt := *pktBufp
-	pl := len(pkt)
-	copy(b, pkt)
-	p.putArenaBuf(pktBufp)
-	if len(b) < pl {
-		return len(b), io.ErrShortBuffer
+	n = copy(b, pkt)
+	if n < len(pkt) {
+		p.restMtx.Lock()
+		p.rest = append(p.rest, pkt[n:]...)
+		p.restMtx.Unlock()
 	}
-	return pl, nil
+	p.putArenaBuf(pktBufp)
+	return n, nil
 }
 
 // Write writes data to the connection.

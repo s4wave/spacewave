@@ -51,64 +51,71 @@ func (h *HTTPHandler) SetContext(ctx context.Context) {
 
 // ServeHTTP serves a http request.
 func (h *HTTPHandler) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
-	// Resolve the current handler and retry if it is released before commit.
+	// Retry while the handler is released before it commits a response.
+	for h.serveAttempt(rw, req) {
+	}
+}
+
+// serveAttempt serves req with the current handler. It reports whether the
+// handler was released before it committed a response, so that its replacement
+// can serve the request instead.
+func (h *HTTPHandler) serveAttempt(rw http.ResponseWriter, req *http.Request) (retry bool) {
+	// Resolve the current handler within the resolve timeout.
 	ctx := req.Context()
-	for {
-		var released sync.Once
-		releasedCh := make(chan struct{})
-		resolveCtx, resolveCancel := buildHTTPHandlerResolveContext(ctx)
-		access, accessRel, err := h.rc.ResolveWithReleased(resolveCtx, func() {
-			released.Do(func() {
-				close(releasedCh)
-			})
+	var released sync.Once
+	releasedCh := make(chan struct{})
+	resolveCtx, resolveCancel := buildHTTPHandlerResolveContext(ctx)
+	defer resolveCancel()
+	access, accessRel, err := h.rc.ResolveWithReleased(resolveCtx, func() {
+		released.Do(func() {
+			close(releasedCh)
 		})
-		resolveCancel()
+	})
 
-		// Return resolution failures to the requesting client.
-		if err != nil {
-			if resolveCtx.Err() != nil &&
-				(errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
-				err = errors.Wrap(context.Cause(resolveCtx), errHTTPHandlerResolveTimeout.Error())
-			}
-			rw.WriteHeader(500)
-
-			_, _ = rw.Write([]byte(err.Error())) //nolint:gosec // internal error, not user-controlled
-			return
+	// Return resolution failures to the requesting client.
+	if err != nil {
+		if resolveCtx.Err() != nil &&
+			(errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+			err = errors.Wrap(context.Cause(resolveCtx), errHTTPHandlerResolveTimeout.Error())
 		}
+		rw.WriteHeader(500)
+		_, _ = rw.Write([]byte(err.Error())) //nolint:gosec // internal error, not user-controlled
+		return false
+	}
 
-		// Return not-found when no handler is currently available.
-		if access == nil {
-			rw.WriteHeader(404)
-			_, _ = rw.Write([]byte("404 not found"))
-			accessRel()
-			return
-		}
+	// Release the handler even when it panics, as httputil.ReverseProxy does
+	// to abort a response.
+	defer accessRel()
 
-		// Serve through a cancellable context that tracks handler release.
-		serveCtx, serveCancel := context.WithCancel(ctx)
-		stateRw := newResponseStateWriter(rw)
-		go func() {
-			select {
-			case <-ctx.Done():
-			case <-serveCtx.Done():
-			case <-releasedCh:
-				serveCancel()
-			}
-		}()
+	// Return not-found when no handler is currently available.
+	if access == nil {
+		rw.WriteHeader(404)
+		_, _ = rw.Write([]byte("404 not found"))
+		return false
+	}
 
-		// Release the handler and preserve committed responses.
-		access.ServeHTTP(stateRw, req.WithContext(serveCtx))
-		serveCancel()
-		accessRel()
-		if ctx.Err() != nil || stateRw.Committed() {
-			return
-		}
+	// Cancel the request when the handler is released.
+	serveCtx, serveCancel := context.WithCancel(ctx)
+	defer serveCancel()
+	go func() {
 		select {
+		case <-serveCtx.Done():
 		case <-releasedCh:
-			continue
-		default:
-			return
+			serveCancel()
 		}
+	}()
+
+	// Serve the request, keeping any response the handler committed.
+	stateRw := newResponseStateWriter(rw)
+	access.ServeHTTP(stateRw, req.WithContext(serveCtx))
+	if ctx.Err() != nil || stateRw.Committed() {
+		return false
+	}
+	select {
+	case <-releasedCh:
+		return true
+	default:
+		return false
 	}
 }
 

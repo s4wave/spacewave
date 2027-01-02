@@ -79,6 +79,7 @@ func DeriveKey(context string, salt []byte, privKey crypto.PrivKey, out []byte) 
 	}
 
 	// Mix the derivation context into the shared material.
+	defer scrub.Scrub(material)
 	contextb := []byte(context)
 	for i := range material {
 		material[i] = material[i] ^ contextb[i%len(contextb)]
@@ -122,6 +123,7 @@ func DeriveKey(context string, salt []byte, privKey crypto.PrivKey, out []byte) 
 func DeriveEd25519Key(context string, salt []byte, privKey crypto.PrivKey) (crypto.PrivKey, crypto.PubKey, error) {
 	// Allocate the seed that will hold the derived Ed25519 key material.
 	seed := make([]byte, ed25519.SeedSize)
+	defer scrub.Scrub(seed)
 	if err := DeriveKey(context, salt, privKey, seed); err != nil {
 		return nil, nil, err
 	}

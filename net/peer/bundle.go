@@ -33,7 +33,7 @@ func GeneratePQIdentity(src io.Reader) (crypto.PrivKey, crypto.KemPrivKey, *Peer
 	if err != nil {
 		return nil, nil, nil, "", err
 	}
-	id, err := IDFromBundle(bundle)
+	id, err := BundleHashID(bundle)
 	if err != nil {
 		return nil, nil, nil, "", err
 	}

@@ -1,7 +1,9 @@
 package rwc
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"net"
 	"testing"
 
@@ -60,5 +62,36 @@ func TestConn(t *testing.T) {
 			len(data),
 			string(outData),
 		)
+	}
+}
+
+// TestConnReadKeepsRemainder checks that a Read into a small buffer leaves the
+// rest of the received bytes for the next one.
+func TestConnReadKeepsRemainder(t *testing.T) {
+	// Receive a payload larger than the read buffer.
+	c1, c2 := net.Pipe()
+	conn := NewConn(t.Context(), c2, nil, nil, 0)
+	defer conn.Close()
+	data := []byte("a payload longer than the buffer")
+	go func() {
+		_, _ = c1.Write(data)
+		_ = c1.Close()
+	}()
+
+	// Read it five bytes at a time.
+	var got []byte
+	buf := make([]byte, 5)
+	for {
+		n, err := conn.Read(buf)
+		got = append(got, buf[:n]...)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !bytes.Equal(got, data) {
+		t.Fatalf("read %q, want %q", got, data)
 	}
 }

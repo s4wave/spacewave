@@ -129,34 +129,32 @@ func (c *DiscoveryController) Execute(ctx context.Context) error {
 	}
 	defer wg.Wait()
 
-	// Publish initial beacons and cancel them when discovery stops.
-	cancelPubs := c.republish(ctx)
+	// Withdraw the published beacons when discovery stops.
+	var cancelPubs []func()
 	defer func() {
 		for _, fn := range cancelPubs {
 			fn()
 		}
 	}()
 
-	// Refresh publications on rendezvous set changes or periodic epoch ticks.
+	// Publish beacons now and after each rendezvous set change or epoch tick.
+	// Waiting for a change starts before the set is read, so a change made
+	// while publishing publishes again.
 	//gostyle:timer external
 	ticker := time.NewTicker(publishRefreshInterval)
 	defer ticker.Stop()
 	for {
+		c.set.Refresh(time.Now())
 		changeCh := c.set.WaitChange()
+		for _, fn := range cancelPubs {
+			fn()
+		}
+		cancelPubs = c.republish(ctx)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-changeCh:
-			for _, fn := range cancelPubs {
-				fn()
-			}
-			cancelPubs = c.republish(ctx)
 		case <-ticker.C:
-			c.set.Refresh(time.Now())
-			for _, fn := range cancelPubs {
-				fn()
-			}
-			cancelPubs = c.republish(ctx)
 		}
 	}
 }

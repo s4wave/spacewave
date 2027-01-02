@@ -6,6 +6,7 @@ import (
 	"io"
 
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
+	"github.com/aperturerobotics/util/scrub"
 	"github.com/pkg/errors"
 )
 
@@ -32,7 +33,8 @@ type KemPubKey interface {
 type KemPrivKey interface {
 	// Type returns the protobuf KEM type.
 	Type() KemType
-	// Raw returns the raw decapsulation key bytes (seed or private key).
+	// Raw returns a copy of the raw decapsulation key bytes (seed or private
+	// key). The caller may overwrite it.
 	Raw() ([]byte, error)
 	// Equals reports whether two KEM private keys are equal.
 	Equals(KemPrivKey) bool
@@ -147,10 +149,14 @@ func DecapsulationKeyFromProto(pmes *DecapsulationKey) (KemPrivKey, error) {
 
 // MarshalDecapsulationKey marshals a KemPrivKey to protobuf bytes.
 func MarshalDecapsulationKey(k KemPrivKey) ([]byte, error) {
+	// Read the raw key, and scrub this copy once it is encoded.
 	pmes, err := DecapsulationKeyToProto(k)
 	if err != nil {
 		return nil, err
 	}
+	defer scrub.Scrub(pmes.GetData())
+
+	// Encode the key with its type.
 	return pmes.MarshalVT()
 }
 

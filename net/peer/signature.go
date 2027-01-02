@@ -89,11 +89,8 @@ func NewSignatureWithHashedData(
 // Validate checks the signature object (but not the signature itself).
 func (s *Signature) Validate() error {
 	// Validate the hash type and signature bytes.
-	if err := s.GetHashType().Validate(); err != nil {
+	if err := s.validateSigData(); err != nil {
 		return err
-	}
-	if len(s.GetSigData()) == 0 {
-		return ErrSignatureInvalid
 	}
 
 	// Validate the embedded public key when present.
@@ -115,6 +112,17 @@ func (s *Signature) Validate() error {
 		if parsedPub != nil && !bundlePub.Equals(parsedPub) {
 			return errors.New("signature pub_key does not match key_bundle")
 		}
+	}
+	return nil
+}
+
+// validateSigData checks the hash type and that the signature is not empty.
+func (s *Signature) validateSigData() error {
+	if err := s.GetHashType().Validate(); err != nil {
+		return err
+	}
+	if len(s.GetSigData()) == 0 {
+		return ErrSignatureInvalid
 	}
 	return nil
 }
@@ -176,7 +184,7 @@ func (s *Signature) Signer() (crypto.PubKey, ID, error) {
 		if !bundlePub.Equals(pubKey) {
 			return nil, "", errors.New("signature public key does not match key bundle")
 		}
-		signer, err := IDFromBundle(bundle)
+		signer, err := BundleHashID(bundle)
 		if err != nil {
 			return nil, "", errors.Wrap(err, "invalid bundle peer ID in signature")
 		}

@@ -2,8 +2,12 @@ package bifrost_rpc_access
 
 import (
 	b58 "github.com/mr-tron/base58/base58"
+	"github.com/pkg/errors"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
 )
+
+// maxComponentIDLen is the longest component ID that is decoded.
+const maxComponentIDLen = 4096
 
 // NewLookupRpcServiceRequest constructs a new LookupRpcServiceRequest.
 func NewLookupRpcServiceRequest(serviceID, serverID string) *LookupRpcServiceRequest {
@@ -39,6 +43,12 @@ func (r *LookupRpcServiceRequest) MarshalComponentID() (string, error) {
 
 // UnmarshalComponentID unmarshals the component ID.
 func (r *LookupRpcServiceRequest) UnmarshalComponentID(componentID string) error {
+	// Refuse an oversized ID, since decoding takes time quadratic in its length.
+	if len(componentID) > maxComponentIDLen {
+		return errors.Errorf("component id length %d exceeds %d", len(componentID), maxComponentIDLen)
+	}
+
+	// Decode the base58 request.
 	data, err := b58.Decode(componentID)
 	if err != nil {
 		return err

@@ -3,6 +3,7 @@ package keypem
 import (
 	"encoding/pem"
 
+	"github.com/aperturerobotics/util/scrub"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
@@ -80,11 +81,14 @@ func MarshalPrivKeyPem(key crypto.PrivKey) ([]byte, error) {
 
 // marshalSigningPrivKeyPem encodes only the primary signing private key block.
 func marshalSigningPrivKeyPem(key crypto.PrivKey) ([]byte, error) {
+	// Marshal the key, and scrub this copy once the PEM holds it.
 	dat, err := crypto.MarshalPrivateKey(key)
 	if err != nil {
 		return nil, err
 	}
+	defer scrub.Scrub(dat)
 
+	// Encode the key as one PEM block.
 	return pem.EncodeToMemory(&pem.Block{
 		Type:  PrivPemType,
 		Bytes: dat,
@@ -149,6 +153,7 @@ func MarshalIdentityPem(
 		if err != nil {
 			return nil, errors.Wrap(err, "marshal kem private key")
 		}
+		defer scrub.Scrub(kemData)
 		out = append(out, pem.EncodeToMemory(&pem.Block{
 			Type:  KemPrivPemType,
 			Bytes: kemData,
