@@ -17,13 +17,17 @@ import (
 
 // Server exposes an srpc.Mux over WebSocket for browser E2E tests.
 type Server struct {
-	le         *logrus.Entry
-	mux        srpc.Mux
-	listener   net.Listener
-	httpServer *http.Server
+	le  *logrus.Entry
+	mux srpc.Mux
 
-	mu      sync.Mutex
-	running bool
+	// mu guards the running server's fields.
+	mu sync.Mutex
+	// httpServer is the running HTTP server, or nil when stopped.
+	httpServer *http.Server
+	// cancel ends the running server's WebSocket sessions.
+	cancel context.CancelFunc
+	// port is the running server's port, or 0 when stopped.
+	port int
 }
 
 // NewServer creates a new Server with the given mux.
@@ -34,15 +38,24 @@ func NewServer(le *logrus.Entry, mux srpc.Mux) *Server {
 	}
 }
 
-// Start starts the WebSocket server on an available loopback port.
+// Start starts the WebSocket server on an available loopback port. Sessions end
+// when ctx is canceled or Stop is called.
 func (s *Server) Start(ctx context.Context) (int, error) {
-	// Serialize startup with Stop and reject a duplicate listener.
+	// Serialize startup with Stop.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	// Reject a duplicate start without replacing the active listener.
-	if s.running {
+	if s.httpServer != nil {
 		return 0, errors.New("server already running")
+	}
+
+	// Serve the RPC mux at the browser WebSocket endpoint.
+	handler, err := srpc.NewHTTPServer(s.mux, "/ws", &websocket.AcceptOptions{
+		InsecureSkipVerify: true, // browser tests accept clients from ephemeral origins.
+	})
+	if err != nil {
+		return 0, errors.Wrap(err, "failed to create HTTP server")
 	}
 
 	// Bind an ephemeral loopback listener for the browser client.
@@ -50,67 +63,51 @@ func (s *Server) Start(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, errors.Wrap(err, "failed to create listener")
 	}
-	s.listener = listener
 
-	// Capture the assigned port for the test client.
-	addr := listener.Addr().(*net.TCPAddr)
-	port := addr.Port
-
-	// Serve the RPC mux at the browser WebSocket endpoint.
-	httpServer, err := srpc.NewHTTPServer(s.mux, "/ws", &websocket.AcceptOptions{
-		InsecureSkipVerify: true, // browser tests accept clients from ephemeral origins.
-	})
-	if err != nil {
-		listener.Close()
-		return 0, errors.Wrap(err, "failed to create HTTP server")
-	}
-
-	// Configure and start the HTTP server on the listener.
-	s.httpServer = &http.Server{
-		Handler:           httpServer,
+	// Configure the HTTP server. Shutdown does not track upgraded connections,
+	// so the sessions take a context that Stop cancels.
+	serveCtx, cancel := context.WithCancel(ctx)
+	httpServer := &http.Server{
+		Handler:           handler,
 		ReadHeaderTimeout: time.Second * 30,
+		BaseContext:       func(net.Listener) context.Context { return serveCtx },
 	}
-	s.running = true
+	s.httpServer = httpServer
+	s.cancel = cancel
+	s.port = listener.Addr().(*net.TCPAddr).Port
 
 	// Serve requests until Stop shuts down the HTTP server.
+	s.le.Infof("browser test server listening on port %d", s.port)
 	go func() {
-		s.le.Infof("browser test server listening on port %d", port)
-		if err := s.httpServer.Serve(listener); err != nil && err != http.ErrServerClosed {
+		if err := httpServer.Serve(listener); err != nil && err != http.ErrServerClosed {
 			s.le.Errorf("HTTP server error: %v", err)
 		}
 	}()
 
-	return port, nil
+	return s.port, nil
 }
 
-// Stop stops the server.
+// Stop ends every session and stops the server.
 func (s *Server) Stop(ctx context.Context) error {
-	// Serialize shutdown with Start and leave an idle server unchanged.
+	// Serialize shutdown with Start.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// Leave the server unchanged when it has not been started.
-	if !s.running {
+	// Leave the server unchanged when it is not running.
+	if s.httpServer == nil {
 		return nil
 	}
 
-	// Mark the server stopped before shutting down its listener.
-	s.running = false
-
-	// Shut down the HTTP server and its active connections.
-	if s.httpServer != nil {
-		return s.httpServer.Shutdown(ctx)
-	}
-	return nil
+	// Mark the server stopped, then end its sessions and its listener.
+	httpServer, cancel := s.httpServer, s.cancel
+	s.httpServer, s.cancel, s.port = nil, nil, 0
+	cancel()
+	return httpServer.Shutdown(ctx)
 }
 
 // GetPort returns the port the server is listening on, or 0 if not running.
 func (s *Server) GetPort() int {
-	// Read the assigned port while startup and shutdown are excluded.
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.listener == nil {
-		return 0
-	}
-	return s.listener.Addr().(*net.TCPAddr).Port
+	return s.port
 }

@@ -165,3 +165,66 @@ func TestRunnerRecordsSkipAndFailureReasons(t *testing.T) {
 		t.Fatalf("failed row = %+v", got)
 	}
 }
+
+func TestRunnerSkipsUnsupportedSessionBoundary(t *testing.T) {
+	// Reject the session reset the scenario declares.
+	rt := &recordingRuntime{testRuntime: testRuntime{name: "debugsock"}, reset: func(runtime.SessionRequirement) error {
+		return runtime.Unsupported("reset session", "attached to a live install")
+	}}
+	registry := NewRegistry(Scenario{Name: "fresh", Tags: []string{"drive"}, Session: runtime.SessionFreshInstall, Run: func(context.Context, runtime.Runtime) error {
+		t.Error("scenario ran without its session boundary")
+		return nil
+	}})
+
+	// The scenario is a skip with the runtime's reason, not a failure.
+	report := registry.Run(t.Context(), rt, []string{"drive"})
+	if got := report.Row("fresh", "debugsock"); got.Status != StatusSkip || got.Reason != "attached to a live install" {
+		t.Fatalf("fresh row = %+v, want SKIP", got)
+	}
+}
+
+func TestRunnerStartsNothingAfterCancel(t *testing.T) {
+	// Cancel the run from its first scenario.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	registry := NewRegistry(
+		Scenario{Name: "first", Tags: []string{"drive"}, Run: func(context.Context, runtime.Runtime) error {
+			cancel()
+			return nil
+		}},
+		Scenario{Name: "second", Tags: []string{"drive"}, Run: func(context.Context, runtime.Runtime) error {
+			t.Error("scenario started after the run was canceled")
+			return nil
+		}},
+	)
+
+	// The remaining scenario fails with the cancellation and captures nothing.
+	report := registry.RunFiltered(ctx, testRuntime{name: "devwasm"}, RunOptions{OnFailure: func(name string, _ error) {
+		t.Errorf("captured artifacts for %s after cancellation", name)
+	}})
+	if got := report.Row("first", "devwasm"); got.Status != StatusPass {
+		t.Errorf("first row = %+v, want PASS", got)
+	}
+	if got := report.Row("second", "devwasm"); got.Status != StatusFail || got.Reason != context.Canceled.Error() {
+		t.Errorf("second row = %+v, want FAIL with the cancellation", got)
+	}
+}
+
+func TestCheckSelectionRejectsSelectorsThatMatchNothing(t *testing.T) {
+	registry := NewRegistry(CatalogScenarios()...)
+	for _, tt := range []struct {
+		name string
+		opts RunOptions
+		ok   bool
+	}{
+		{"everything", RunOptions{}, true},
+		{"tag and globs", RunOptions{Tags: []string{"drive"}, Patterns: []string{"routes.*", "quickstart.create.drive", "smoke"}}, true},
+		{"unknown tag", RunOptions{Tags: []string{"drive", "drvie"}}, false},
+		{"unknown name", RunOptions{Patterns: []string{"routes.*", "route.reach"}}, false},
+		{"malformed glob", RunOptions{Patterns: []string{"routes.["}}, false},
+	} {
+		if err := registry.CheckSelection(tt.opts); (err == nil) != tt.ok {
+			t.Errorf("%s: err = %v, want ok = %t", tt.name, err, tt.ok)
+		}
+	}
+}

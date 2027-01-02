@@ -8,6 +8,7 @@
 package drivebench
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -164,6 +165,10 @@ func marshalJSONAnyValue(arena *fastjson.Arena, value any) *fastjson.Value {
 	case uint64:
 		return arena.NewNumberString(strconv.FormatUint(typed, 10))
 	case float64:
+		// JSON has no token for the NaN and infinities a browser can report.
+		if math.IsNaN(typed) || math.IsInf(typed, 0) {
+			return arena.NewNull()
+		}
 		return arena.NewNumberString(strconv.FormatFloat(typed, 'f', -1, 64))
 	case []any:
 		return marshalJSONArrayValue(arena, typed)

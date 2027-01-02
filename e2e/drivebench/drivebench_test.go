@@ -3,6 +3,7 @@
 package drivebench
 
 import (
+	"math"
 	"os"
 	"testing"
 
@@ -310,6 +311,43 @@ func TestWriteRunKeepsOperationShapeAndProfileOptional(t *testing.T) {
 	}
 }
 
+func TestWriteRunWritesNonFiniteDetailAsNull(t *testing.T) {
+	// Write a run whose browser mark carries numbers JSON cannot hold.
+	mark := StartupMark{Label: "runtime.ready", Detail: map[string]any{
+		"ratio": math.NaN(),
+		"limit": math.Inf(1),
+		"floor": math.Inf(-1),
+		"bytes": float64(12),
+	}}
+	runPath, err := WriteRun(t.TempDir(), Run{Browser: Browser{StartupMarks: []StartupMark{mark}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Parse the saved artifact.
+	data, err := os.ReadFile(runPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parser fastjson.Parser
+	value, err := parser.ParseBytes(data)
+	if err != nil {
+		t.Fatalf("parse run: %v", err)
+	}
+
+	// The unrepresentable numbers are null and the finite one is kept.
+	detail := value.Get("browser").GetArray("startupMarks")[0].Get("detail")
+	for _, key := range []string{"ratio", "limit", "floor"} {
+		if got := detail.Get(key); got == nil || got.Type() != fastjson.TypeNull {
+			t.Errorf("detail %s = %v, want null", key, got)
+		}
+	}
+	if got := detail.GetInt("bytes"); got != 12 {
+		t.Errorf("detail bytes = %d, want 12", got)
+	}
+}
+
+// startupMarkWithInactiveBridge returns a mark whose detail holds a false value.
 func startupMarkWithInactiveBridge() StartupMark {
 	return StartupMark{
 		Label:    "runtime.opfs-bridge-ready",

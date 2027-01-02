@@ -160,6 +160,17 @@ func Boot(ctx context.Context, le *logrus.Entry, opts ...Option) (_ *Harness, re
 	}
 	preserveStartupBuildCache := resolveStartupBuildCache(envStartupBuildCache, o.preserveStartupBuildCache)
 
+	// Resolve the browser settings before claiming a state root, so a rejected
+	// setting leaves nothing behind.
+	workerMode, err := ResolveE2EWasmWorkerMode(o.workerMode)
+	if err != nil {
+		return nil, err
+	}
+	chromiumPolicy, err := e2eharness.NewChromiumLaunchPolicy(le)
+	if err != nil {
+		return nil, err
+	}
+
 	// Build the state roots and reap stale cache-off roots.
 	stateRoot, err := buildHarnessStateRoot(repoRoot, preserveStartupBuildCache)
 	if err != nil {
@@ -175,11 +186,7 @@ func Boot(ctx context.Context, le *logrus.Entry, opts ...Option) (_ *Harness, re
 	}
 	reapHarnessCacheOffStateRoots(le, filepath.Dir(stateRoot), stateRoot, stableStateRoot, stateRootOwner)
 
-	// Resolve the worker mode and claim the state root.
-	workerMode, err := ResolveE2EWasmWorkerMode(o.workerMode)
-	if err != nil {
-		return nil, err
-	}
+	// Claim the state root.
 	if err := os.MkdirAll(stateRoot, 0o755); err != nil {
 		return nil, errors.Wrap(err, "create state root")
 	}
@@ -214,12 +221,6 @@ func Boot(ctx context.Context, le *logrus.Entry, opts ...Option) (_ *Harness, re
 	}
 	if preserveStartupBuildCache {
 		le.WithField("state-root", stateRoot).Info("preserving e2e wasm startup build cache")
-	}
-
-	// Load the Chromium launch policy.
-	chromiumPolicy, err := e2eharness.NewChromiumLaunchPolicy(le)
-	if err != nil {
-		return nil, err
 	}
 
 	// Cancel the harness with the parent context and set the manifest wait.

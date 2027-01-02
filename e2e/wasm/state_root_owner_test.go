@@ -9,6 +9,8 @@ import (
 	"time"
 
 	bldr_statepath "github.com/s4wave/spacewave/bldr/statepath"
+	e2eharness "github.com/s4wave/spacewave/e2e/harness"
+	"github.com/sirupsen/logrus"
 )
 
 const harnessStateRootDeadPID = 999999999
@@ -35,6 +37,26 @@ func TestHarnessStateRootOwnerMarkerRoundTrip(t *testing.T) {
 	}
 	if got != owner {
 		t.Fatalf("owner marker round trip = %+v, want %+v", got, owner)
+	}
+}
+
+func TestHarnessStateRootRejectedPolicyClaimsNone(t *testing.T) {
+	// Boot with a browser setting the launch policy rejects.
+	t.Setenv(e2eharness.ChromiumGPUEnv, "not-a-policy")
+	repoRoot := t.TempDir()
+	h, err := Boot(t.Context(), logrus.NewEntry(logrus.New()), WithRepoRoot(repoRoot))
+	if err == nil {
+		h.Release()
+		t.Fatal("boot accepted an unknown chromium policy")
+	}
+
+	// The failed boot claimed no state root.
+	roots, err := filepath.Glob(filepath.Join(repoRoot, ".bldr", "*", "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(roots) != 0 {
+		t.Fatalf("failed boot left state roots %v", roots)
 	}
 }
 

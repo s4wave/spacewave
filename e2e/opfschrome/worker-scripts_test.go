@@ -297,14 +297,14 @@ const indexHTML = `<!doctype html>
 `
 
 // workerJS loads the compiled Go program inside a disposable worker.
-const workerJS = `importScripts(/wasm_exec.js)
+const workerJS = `importScripts('/wasm_exec.js')
 
 let __opfsChrometestCurrentArgs = null
 function __opfsChrometestErrorText(reason) {
-  if (reason && typeof reason === object && typeof reason.stack === string) {
+  if (reason && typeof reason === 'object' && typeof reason.stack === 'string') {
     return reason.stack
   }
-  if (reason && typeof reason === object && typeof reason.message === string) {
+  if (reason && typeof reason === 'object' && typeof reason.message === 'string') {
     return reason.message
   }
   return String(reason)
@@ -312,15 +312,15 @@ function __opfsChrometestErrorText(reason) {
 function __opfsChrometestPostUnhandled(reason) {
   const args = __opfsChrometestCurrentArgs ?? {}
   self.postMessage({
-    kind: result,
-    scenario: args.scenario ?? ,
+    kind: 'result',
+    scenario: args.scenario ?? '',
     worker: args.worker ?? 0,
     ok: false,
     error: __opfsChrometestErrorText(reason),
   })
 }
 self.onerror = (message, source, lineno, colno, error) => {
-  __opfsChrometestPostUnhandled(error || (String(message) +  at  + source + : + lineno + : + colno))
+  __opfsChrometestPostUnhandled(error || (String(message) + ' at ' + source + ':' + lineno + ':' + colno))
   return true
 }
 self.onunhandledrejection = (event) => {
@@ -332,16 +332,16 @@ self.onmessage = async (event) => {
   __opfsChrometestCurrentArgs = args
   const go = new Go()
   go.argv = [
-    testprog,
-    args.scenario ?? ,
-    args.root ?? ,
+    'testprog',
+    args.scenario ?? '',
+    args.root ?? '',
     String(args.worker ?? 0),
     String(args.workers ?? 1),
     String(args.iterations ?? 1),
     String(args.batch ?? 1),
   ]
   self.__OPFS_CHROMETEST_ARGS = go.argv
-  const res = await WebAssembly.instantiateStreaming(fetch(/testprog.wasm), go.importObject)
+  const res = await WebAssembly.instantiateStreaming(fetch('/testprog.wasm'), go.importObject)
   await go.run(res.instance)
 }
 `

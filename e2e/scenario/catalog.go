@@ -3,6 +3,7 @@ package scenario
 import (
 	"context"
 	"path"
+	"slices"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/e2e/runtime"
@@ -156,62 +157,89 @@ func matchesSelection(s Scenario, opts RunOptions) bool {
 	return false
 }
 
-// RunFiltered executes scenarios selected by opts.Tags or opts.Patterns in
-// declaration order, invoking opts.OnFailure on any non-skip failure.
-func (r *Registry) RunFiltered(ctx context.Context, rt runtime.Runtime, opts RunOptions) Report {
-	// Snapshot the catalog and build initial NOT RUN report rows.
-	scenarios := r.All()
-	selectedScenarios := make([]Scenario, 0, len(scenarios))
-	report := Report{Rows: make([]Row, len(scenarios))}
-	for index, s := range scenarios {
-		report.Rows[index] = Row{
-			Scenario: s.Name,
-			Runtime:  rt.Name(),
-			Status:   StatusNotRun,
-			Reason:   "not selected",
+// CheckSelection returns an error when a tag or name pattern in opts selects no
+// scenario, so a mistyped selector does not pass as an empty run.
+func (r *Registry) CheckSelection(opts RunOptions) error {
+	// Require each tag to belong to a scenario.
+	tags := make(map[string]struct{})
+	for _, s := range r.scenarios {
+		for _, tag := range s.Tags {
+			tags[tag] = struct{}{}
 		}
-		if matchesSelection(s, opts) {
-			selectedScenarios = append(selectedScenarios, s)
+	}
+	for _, tag := range opts.Tags {
+		if _, ok := tags[tag]; !ok {
+			return errors.Errorf("no scenario has tag %q", tag)
 		}
 	}
 
-	// Execute selected scenarios with declared session boundaries and failure hooks.
-	for _, s := range selectedScenarios {
-		row := Row{Scenario: s.Name, Runtime: rt.Name()}
-		if s.Session != runtime.SessionAny {
-			if err := rt.ResetSession(s.Session); err != nil {
-				if runtime.IsUnsupported(err) {
-					row.Status = StatusSkip
-					row.Reason = runtime.SkipReason(err)
-				} else {
-					row.Status = StatusFail
-					row.Reason = errors.Wrapf(err, "reset %s", s.Session).Error()
-					if opts.OnFailure != nil {
-						opts.OnFailure(s.Name, err)
-					}
-				}
-				report.setRow(row)
-				continue
-			}
-		}
-
-		// Record pass, skip, or fail and trigger artifact capture on real failures.
-		if err := s.Run(ctx, rt); err != nil {
-			if runtime.IsUnsupported(err) {
-				row.Status = StatusSkip
-				row.Reason = runtime.SkipReason(err)
-			} else {
-				row.Status = StatusFail
-				row.Reason = err.Error()
-				if opts.OnFailure != nil {
-					opts.OnFailure(s.Name, err)
-				}
-			}
-			report.setRow(row)
+	// Require each pattern to be well formed and to select a scenario.
+	for _, pattern := range opts.Patterns {
+		if r.matchesPattern(pattern) {
 			continue
 		}
-		row.Status = StatusPass
-		report.setRow(row)
+		if _, err := path.Match(pattern, ""); err != nil {
+			return errors.Wrapf(err, "scenario pattern %q", pattern)
+		}
+		return errors.Errorf("no scenario matches %q", pattern)
+	}
+	return nil
+}
+
+// matchesPattern reports whether pattern selects at least one scenario.
+func (r *Registry) matchesPattern(pattern string) bool {
+	opts := RunOptions{Patterns: []string{pattern}}
+	return slices.ContainsFunc(r.scenarios, func(s Scenario) bool { return matchesSelection(s, opts) })
+}
+
+// RunFiltered executes scenarios selected by opts.Tags or opts.Patterns in
+// declaration order, invoking opts.OnFailure on any non-skip failure. Once ctx
+// ends, it fails the remaining selected scenarios without starting them.
+func (r *Registry) RunFiltered(ctx context.Context, rt runtime.Runtime, opts RunOptions) Report {
+	// Run each selected scenario and record why the others did not run.
+	report := Report{Rows: make([]Row, 0, len(r.scenarios))}
+	for _, s := range r.All() {
+		row := Row{Scenario: s.Name, Runtime: rt.Name(), Status: StatusNotRun, Reason: "not selected"}
+		if matchesSelection(s, opts) {
+			row.Status, row.Reason = runScenario(ctx, rt, s, opts.OnFailure)
+		}
+		report.Rows = append(report.Rows, row)
 	}
 	return report
+}
+
+// runScenario applies the session boundary of s, runs it, and returns its
+// outcome and the reason for a skip or failure. It calls onFailure, when set,
+// with the cause of a failure the runtime can still be inspected for.
+func runScenario(
+	ctx context.Context,
+	rt runtime.Runtime,
+	s Scenario,
+	onFailure func(scenarioName string, err error),
+) (Status, string) {
+	// A canceled run starts nothing more.
+	if err := ctx.Err(); err != nil {
+		return StatusFail, err.Error()
+	}
+
+	// Reset the declared session boundary, then run the scenario.
+	var err error
+	if s.Session != runtime.SessionAny {
+		err = errors.Wrapf(rt.ResetSession(s.Session), "reset %s", s.Session)
+	}
+	if err == nil {
+		err = s.Run(ctx, rt)
+	}
+
+	// Classify the result.
+	if err == nil {
+		return StatusPass, ""
+	}
+	if runtime.IsUnsupported(err) {
+		return StatusSkip, runtime.SkipReason(err)
+	}
+	if onFailure != nil {
+		onFailure(s.Name, err)
+	}
+	return StatusFail, err.Error()
 }

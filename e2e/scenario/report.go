@@ -30,15 +30,6 @@ func (r Report) String() string {
 	return b.String()
 }
 
-func (r *Report) setRow(row Row) {
-	for index := range r.Rows {
-		if r.Rows[index].Scenario == row.Scenario && r.Rows[index].Runtime == row.Runtime {
-			r.Rows[index] = row
-			return
-		}
-	}
-}
-
 // Row returns a report row, or a zero row when it is absent.
 func (r Report) Row(scenario string, runtimeName string) Row {
 	for _, row := range r.Rows {

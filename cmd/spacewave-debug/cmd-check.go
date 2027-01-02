@@ -68,6 +68,15 @@ func buildCheckCommand() *cli.Command {
 				return nil
 			}
 
+			// Reject a selector that matches nothing before booting a runtime.
+			opts := scenario.RunOptions{
+				Tags:     scenario.ParseTags(tagsRaw),
+				Patterns: c.Args().Slice(),
+			}
+			if err := registry.CheckSelection(opts); err != nil {
+				return err
+			}
+
 			// Prepare the requested runtime adapter.
 			ctx := c.Context
 			var rt runtime.Runtime
@@ -99,17 +108,13 @@ func buildCheckCommand() *cli.Command {
 				artifactsDir = filepath.Join(".tmp", "spacewave-debug-check", time.Now().Format("20060102-150405"))
 			}
 			var artifactPaths []string
-			opts := scenario.RunOptions{
-				Tags:     scenario.ParseTags(tagsRaw),
-				Patterns: c.Args().Slice(),
-				OnFailure: func(name string, cause error) {
-					if debugAdapter == nil {
-						return
-					}
-					if outDir, err := debugAdapter.CaptureFailureArtifacts(artifactsDir, name, cause); err == nil {
-						artifactPaths = append(artifactPaths, outDir)
-					}
-				},
+			opts.OnFailure = func(name string, cause error) {
+				if debugAdapter == nil {
+					return
+				}
+				if outDir, err := debugAdapter.CaptureFailureArtifacts(artifactsDir, name, cause); err == nil {
+					artifactPaths = append(artifactPaths, outDir)
+				}
 			}
 			report := registry.RunFiltered(ctx, rt, opts)
 			_, _ = os.Stdout.WriteString(report.String())

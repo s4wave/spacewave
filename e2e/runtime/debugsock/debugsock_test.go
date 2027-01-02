@@ -4,13 +4,16 @@ package debugsock
 
 import (
 	"context"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/aperturerobotics/fastjson"
+	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/e2e/runtime"
 	s4wave_debug "github.com/s4wave/spacewave/sdk/debug"
@@ -103,5 +106,108 @@ func TestAdapterCoreActionsAndFailureArtifacts(t *testing.T) {
 	}
 	if !strings.Contains(string(domBytes), "getting-started.md") {
 		t.Fatalf("unexpected dom.html: %s", string(domBytes))
+	}
+}
+
+// socketBridge answers EvalJS over a real socket, failing the first probes the
+// way a reloading page does.
+type socketBridge struct {
+	s4wave_debug.SRPCDebugBridgeServiceServer
+	// failures counts the readiness probes still to fail.
+	failures atomic.Int32
+}
+
+// EvalJS accepts the reload and fails the readiness probes that follow it.
+func (b *socketBridge) EvalJS(_ context.Context, req *s4wave_debug.EvalJSRequest) (*s4wave_debug.EvalJSResponse, error) {
+	if strings.Contains(req.GetCode(), "readyState") && b.failures.Add(-1) >= 0 {
+		return &s4wave_debug.EvalJSResponse{Error: "page is reloading"}, nil
+	}
+	return &s4wave_debug.EvalJSResponse{Result: `"complete"`}, nil
+}
+
+func TestReloadKeepsOneConnection(t *testing.T) {
+	// Serve a bridge whose page fails its first three readiness probes.
+	bridge := &socketBridge{}
+	bridge.failures.Store(3)
+	mux := srpc.NewMux()
+	if err := s4wave_debug.SRPCRegisterDebugBridgeService(mux, bridge); err != nil {
+		t.Fatal(err)
+	}
+	sockPath := filepath.Join(t.TempDir(), "s.sock")
+	lis, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lis.Close()
+
+	// Report when each accepted connection ends.
+	var accepted atomic.Int32
+	ended := make(chan struct{}, 64)
+	go func() {
+		for {
+			conn, err := lis.Accept()
+			if err != nil {
+				return
+			}
+			accepted.Add(1)
+			go func() {
+				if mc, err := srpc.NewMuxedConn(conn, false, nil); err == nil {
+					_ = srpc.NewServer(mux).AcceptMuxedConn(t.Context(), mc)
+				}
+				ended <- struct{}{}
+			}()
+		}
+	}()
+
+	// Reload through the default reconnect, then close the adapter.
+	adapter, err := Dial(t.Context(), sockPath, Options{Timeout: 10 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.ReloadPage(); err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Every connection the adapter opened ends with it.
+	opened := accepted.Load()
+	if opened < 2 {
+		t.Fatalf("adapter opened %d connections, want a reconnect", opened)
+	}
+	timeout := time.After(5 * time.Second)
+	for i := range opened {
+		select {
+		case <-ended:
+		case <-timeout:
+			t.Fatalf("adapter left %d of %d connections open", opened-i, opened)
+		}
+	}
+}
+
+func TestReloadWaitsForNewDocument(t *testing.T) {
+	// The old document answers three probes before it goes away.
+	var marked bool
+	var probes int
+	stub := &stubEvalClient{fn: func(code string) (string, error) {
+		if strings.Contains(code, "location.reload") {
+			marked = strings.Contains(code, "__s4waveReloadPending = true")
+			return "reloading", nil
+		}
+		probes++
+		if marked && probes <= 3 {
+			return `"stale"`, nil
+		}
+		return `"complete"`, nil
+	}}
+
+	// An adapter without a reconnect still waits for the new document.
+	adapter := New(t.Context(), stub, Options{Timeout: 10 * time.Second})
+	if err := adapter.ReloadPage(); err != nil {
+		t.Fatal(err)
+	}
+	if probes != 4 {
+		t.Fatalf("reload returned after %d probes, want the 4th, from the new document", probes)
 	}
 }

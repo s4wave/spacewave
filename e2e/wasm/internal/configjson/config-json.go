@@ -4,7 +4,6 @@ package configjson
 
 import (
 	"slices"
-	"strconv"
 
 	"github.com/aperturerobotics/fastjson"
 )
@@ -48,7 +47,7 @@ func appendCanonicalJSON(dst []byte, value *fastjson.Value) []byte {
 		}
 		return append(dst, ']')
 	case fastjson.TypeString:
-		return strconv.AppendQuote(dst, string(value.GetStringBytes()))
+		return appendCanonicalString(dst, string(value.GetStringBytes()))
 	case fastjson.TypeNumber:
 		return append(dst, value.GetNumberAsStringBytes()...)
 	case fastjson.TypeTrue:
@@ -74,9 +73,16 @@ func appendCanonicalObject(dst []byte, obj *fastjson.Object) []byte {
 		if i != 0 {
 			dst = append(dst, ',')
 		}
-		dst = strconv.AppendQuote(dst, key)
+		dst = appendCanonicalString(dst, key)
 		dst = append(dst, ':')
 		dst = appendCanonicalJSON(dst, obj.Get(key))
 	}
 	return append(dst, '}')
+}
+
+// appendCanonicalString appends s as a JSON string. Go quoting is not JSON: it
+// writes escapes such as \x01 and \a that a JSON parser rejects.
+func appendCanonicalString(dst []byte, s string) []byte {
+	var arena fastjson.Arena
+	return arena.NewString(s).MarshalTo(dst)
 }

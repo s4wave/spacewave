@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/e2e/runtime"
 )
 
@@ -112,53 +111,9 @@ func selected(s Scenario, tags []string) bool {
 	return false
 }
 
-// Run executes selected scenarios in declaration order and emits NOT RUN rows
-// for the rest. Declared session boundaries reset only the scenario that owns
-// them. Warm scenarios inherit the current runtime state.
+// Run executes the scenarios that carry one of tags in declaration order and
+// emits NOT RUN rows for the rest. Declared session boundaries reset only the
+// scenario that owns them. Warm scenarios inherit the current runtime state.
 func (r *Registry) Run(ctx context.Context, rt runtime.Runtime, tags []string) Report {
-	// Snapshot the catalog and allocate the report rows.
-	scenarios := r.All()
-	selectedScenarios := make([]Scenario, 0, len(scenarios))
-	report := Report{Rows: make([]Row, len(scenarios))}
-
-	// Initialize report rows and select scenarios matching the requested tags.
-	for index, s := range scenarios {
-		report.Rows[index] = Row{
-			Scenario: s.Name,
-			Runtime:  rt.Name(),
-			Status:   StatusNotRun,
-			Reason:   "tag not selected",
-		}
-		if selected(s, tags) {
-			selectedScenarios = append(selectedScenarios, s)
-		}
-	}
-
-	// Reset session boundaries and execute each selected scenario.
-	for _, s := range selectedScenarios {
-		row := Row{Scenario: s.Name, Runtime: rt.Name()}
-		if s.Session != runtime.SessionAny {
-			if err := rt.ResetSession(s.Session); err != nil {
-				row.Status = StatusFail
-				row.Reason = errors.Wrapf(err, "reset %s", s.Session).Error()
-				report.setRow(row)
-				continue
-			}
-		}
-
-		// Record failure, skip, or success for the scenario run.
-		if err := s.Run(ctx, rt); err != nil {
-			row.Status = StatusFail
-			row.Reason = err.Error()
-			if runtime.IsUnsupported(err) {
-				row.Status = StatusSkip
-				row.Reason = runtime.SkipReason(err)
-			}
-			report.setRow(row)
-			continue
-		}
-		row.Status = StatusPass
-		report.setRow(row)
-	}
-	return report
+	return r.RunFiltered(ctx, rt, RunOptions{Tags: tags})
 }

@@ -40,38 +40,48 @@ type Adapter struct {
 	reconnect func(ctx context.Context) (EvalClient, error)
 }
 
-// Dial connects to the Unix domain socket at sockPath and returns an Adapter.
+// Dial connects to the Unix domain socket at sockPath and returns an Adapter
+// that owns the connection.
 func Dial(ctx context.Context, sockPath string, opts Options) (*Adapter, error) {
-	// Dial the debug bridge Unix socket and wrap it in an SRPC client.
-	conn, err := net.Dial("unix", sockPath)
+	// Connect before building the adapter that owns the connection.
+	conn, client, err := dialBridge(ctx, sockPath)
 	if err != nil {
-		return nil, errors.Wrapf(err, "dial debug socket %s", sockPath)
+		return nil, err
 	}
-	srpcClient, err := srpc.NewClientWithConn(conn, true, nil)
-	if err != nil {
-		_ = conn.Close()
-		return nil, errors.Wrap(err, "create debug bridge srpc client")
-	}
+	a := New(ctx, client, opts)
+	a.conn = conn
 
-	// Build the adapter and retain the reconnect callback for ReloadPage.
-	if opts.ReloadReconnect == nil {
-		opts.ReloadReconnect = func(_ context.Context) (EvalClient, error) {
-			// Redial the debug bridge Unix socket after a page reload.
-			nextConn, dialErr := net.Dial("unix", sockPath)
-			if dialErr != nil {
-				return nil, dialErr
+	// Redial after a page reload unless the caller reconnects itself.
+	if a.reconnect == nil {
+		a.reconnect = func(ctx context.Context) (EvalClient, error) {
+			// Replace the owned connection, so a retry never strands one.
+			conn, client, err := dialBridge(ctx, sockPath)
+			if err != nil {
+				return nil, err
 			}
-			nextSRPC, srpcErr := srpc.NewClientWithConn(nextConn, true, nil)
-			if srpcErr != nil {
-				_ = nextConn.Close()
-				return nil, srpcErr
-			}
-			return s4wave_debug.NewSRPCDebugBridgeServiceClient(nextSRPC), nil
+			_ = a.Close()
+			a.conn = conn
+			return client, nil
 		}
 	}
-	a := New(ctx, s4wave_debug.NewSRPCDebugBridgeServiceClient(srpcClient), opts)
-	a.conn = conn
 	return a, nil
+}
+
+// dialBridge connects to the debug bridge at sockPath. The caller closes the
+// connection.
+func dialBridge(ctx context.Context, sockPath string) (net.Conn, EvalClient, error) {
+	// Dial the debug bridge Unix socket and wrap it in an SRPC client.
+	var dialer net.Dialer
+	conn, err := dialer.DialContext(ctx, "unix", sockPath)
+	if err != nil {
+		return nil, nil, errors.Wrapf(err, "dial debug socket %s", sockPath)
+	}
+	client, err := srpc.NewClientWithConn(conn, true, nil)
+	if err != nil {
+		_ = conn.Close()
+		return nil, nil, errors.Wrap(err, "create debug bridge srpc client")
+	}
+	return conn, s4wave_debug.NewSRPCDebugBridgeServiceClient(client), nil
 }
 
 // New constructs an Adapter over an existing EvalClient.
@@ -107,8 +117,13 @@ func (a *Adapter) Close() error {
 
 // eval executes JS in the live page and returns the stringified result.
 func (a *Adapter) eval(code string) (string, error) {
-	// Bound each EvalJS RPC by the adapter timeout.
-	ctx, cancel := context.WithTimeout(a.ctx, a.timeout)
+	return a.evalWithin(a.timeout, code)
+}
+
+// evalWithin is eval with a bound of its own on the RPC.
+func (a *Adapter) evalWithin(timeout time.Duration, code string) (string, error) {
+	// Run the RPC within the bound and report an error the page threw.
+	ctx, cancel := context.WithTimeout(a.ctx, timeout)
 	defer cancel()
 	resp, err := a.client.EvalJS(ctx, &s4wave_debug.EvalJSRequest{Code: code})
 	if err != nil {
@@ -484,39 +499,58 @@ func (a *Adapter) BackgroundTab(runtime.Tab) error {
 	return runtime.Unsupported("background tab", "debugsock controls a single attached browser tab")
 }
 
-// ReloadPage reloads the attached browser tab and re-attaches once the debug
-// bridge responds again.
+// ReloadPage reloads the attached browser tab and waits until the debug bridge
+// answers from the reloaded document.
 func (a *Adapter) ReloadPage() error {
-	// Schedule window.location.reload() on the next microtask so EvalJS answers first.
-	if _, err := a.eval(`(() => { queueMicrotask(() => window.location.reload()); return 'reloading'; })()`); err != nil {
+	// Mark the current document, then reload on the next microtask so EvalJS
+	// answers first.
+	if _, err := a.eval(`(() => {
+		globalThis.__s4waveReloadPending = true;
+		queueMicrotask(() => window.location.reload());
+		return 'reloading';
+	})()`); err != nil {
 		return errors.Wrap(err, "trigger page reload")
 	}
 
-	// Reconnect if a dialer is configured and confirm the reloaded tab responds.
-	if a.reconnect != nil {
-		deadline := time.NewTimer(a.timeout)
-		defer deadline.Stop()
-		backoff := 150 * time.Millisecond
-		for {
-			if next, err := a.reconnect(a.ctx); err == nil {
-				a.client = next
-				if _, pingErr := a.eval(`document.readyState`); pingErr == nil {
-					return nil
-				}
-			}
-			wait := time.NewTimer(backoff) //gostyle:timer deadline
-			select {
-			case <-a.ctx.Done():
-				wait.Stop()
-				return a.ctx.Err()
-			case <-deadline.C:
-				wait.Stop()
-				return errors.New("timed out waiting for debug bridge after page reload")
-			case <-wait.C:
-			}
+	// Retry until a document without the mark answers.
+	deadline := time.NewTimer(a.timeout)
+	defer deadline.Stop()
+	for {
+		if a.pingReloaded() {
+			return nil
+		}
+		wait := time.NewTimer(150 * time.Millisecond) //gostyle:timer deadline
+		select {
+		case <-a.ctx.Done():
+			wait.Stop()
+			return a.ctx.Err()
+		case <-deadline.C:
+			wait.Stop()
+			return errors.New("timed out waiting for debug bridge after page reload")
+		case <-wait.C:
 		}
 	}
-	return nil
+}
+
+// reloadPingTimeout bounds one readiness probe. A probe the old document
+// accepted and never answered must not use up the whole reload wait.
+const reloadPingTimeout = 2 * time.Second
+
+// pingReloaded reconnects when configured and reports whether a document other
+// than the one ReloadPage marked answers.
+func (a *Adapter) pingReloaded() bool {
+	// Replace the client when the adapter knows how to reconnect.
+	if a.reconnect != nil {
+		next, err := a.reconnect(a.ctx)
+		if err != nil {
+			return false
+		}
+		a.client = next
+	}
+
+	// The marked document is still going away.
+	state, err := a.evalWithin(min(a.timeout, reloadPingTimeout), `globalThis.__s4waveReloadPending ? 'stale' : document.readyState`)
+	return err == nil && strings.Trim(state, `"`) != "stale"
 }
 
 // RestartWorkerHost is unsupported over the live tab debug socket.
