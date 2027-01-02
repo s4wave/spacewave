@@ -324,6 +324,8 @@ func (b *loadedBucket) execLookupController(
 						b.lookupCtrlRef = lc
 						b.bucketHandleSetPushed = false
 						if lc != nil {
+							// A replacement waits for handles its predecessor got.
+							b.bucketHandleSetDirty = true
 							b.le.Debug("lookup controller ready")
 							b.pushLookup(lc)
 						} else {

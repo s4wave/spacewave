@@ -1,6 +1,7 @@
 package buffered_reader_at
 
 import (
+	"cmp"
 	"errors"
 	"io"
 	"slices"
@@ -33,11 +34,13 @@ type BufferedReaderAt struct {
 
 // cacheRange represents a range of cached data.
 type cacheRange struct {
+	start  int64         // start is the offset the load asked for.
 	offset int64         // offset is the start offset of the cache range.
 	size   int64         // size is the size of the cache range.
 	data   []byte        // data holds the actual cached data.
 	done   chan struct{} // done signals completion of the read operation.
 	err    error         // err holds any error encountered during the read.
+	eof    bool          // eof means the source ends where the range ends.
 }
 
 // NewBufferedReaderAt creates a new BufferedReaderAt with the specified page
@@ -58,83 +61,91 @@ func (br *BufferedReaderAt) alignOffset(offset int64) int64 {
 	return (offset / br.pageSize) * br.pageSize
 }
 
-// ReadAt reads from the underlying io.ReaderAt into p, implementing caching, page alignment, and preventing overlapping cache pages.
-// Supports concurrent requests.
+// ReadAt reads from the underlying io.ReaderAt into p, implementing caching,
+// page alignment, and preventing overlapping cache pages. It returns io.EOF
+// when the source ends before p is full. Supports concurrent requests.
 func (br *BufferedReaderAt) ReadAt(p []byte, off int64) (n int, err error) {
-	// Track the unread portion of the caller's request.
-	remaining := len(p)
+	// A negative offset has no page.
+	if off < 0 {
+		return 0, errors.New("negative offset")
+	}
 
-	// Resolve and copy each aligned cache range.
-	for remaining > 0 {
+	// Copy each cached range until the request is complete.
+	for n < len(p) {
+		// Wait for the range that covers the next unread byte.
 		currentOffset := off + int64(n)
-		startOffset := br.alignOffset(currentOffset)
-		endOffset := currentOffset + int64(remaining)
-		if endOffset%br.pageSize != 0 {
-			endOffset = br.alignOffset(endOffset) + br.pageSize
-		}
-		desiredSize := endOffset - startOffset
-
-		// Find or create the cache range covering the current offset.
-		br.mtx.Lock()
-
-		// Using binary search to find the insertion index or existing range
-		insertIndex := sort.Search(len(br.cache), func(i int) bool {
-			return br.cache[i].offset >= startOffset
-		})
-
-		var matchedRange *cacheRange = nil
-
-		if insertIndex > 0 && br.cache[insertIndex-1].offset+br.cache[insertIndex-1].size > currentOffset {
-			// Case: the previous range before insertIndex encompasses currentOffset.
-			matchedRange = br.cache[insertIndex-1]
-		} else if insertIndex < len(br.cache) && br.cache[insertIndex].offset == startOffset {
-			// Case: the matched insertIndex contains the offset.
-			matchedRange = br.cache[insertIndex]
-		}
-
-		if matchedRange == nil {
-			// Adjust the size of the new range if it overlaps with the next one
-			if insertIndex < len(br.cache) {
-				nextRange := br.cache[insertIndex]
-				if startOffset+desiredSize > nextRange.offset {
-					desiredSize = nextRange.offset - startOffset
-				}
-			}
-
-			matchedRange = &cacheRange{
-				offset: startOffset,
-				size:   desiredSize,
-				done:   make(chan struct{}),
-			}
-			br.cache = slices.Insert(br.cache, insertIndex, matchedRange)
-
-			go br.loadCacheRange(matchedRange)
-		}
-		br.mtx.Unlock()
-
-		// Wait for the cache range to finish loading.
-		<-matchedRange.done // Wait for the read to complete
-
+		matchedRange, loads := br.acquireCacheRange(currentOffset, int64(len(p)-n))
+		<-matchedRange.done
 		if matchedRange.err != nil {
-			return n, matchedRange.err // Return the error if any
+			return n, matchedRange.err
 		}
-
-		// Copy the requested bytes from the completed range.
-		copyStart := int(currentOffset - matchedRange.offset)
-		if copyStart < 0 {
-			// range returned was after the requested starting point
-			return n, errors.New("incorrect range of data returned")
-		}
-		if len(matchedRange.data) <= copyStart {
+		if len(matchedRange.data) == 0 {
 			return n, errors.New("shorter range of data returned than expected")
 		}
 
-		copied := copy(p[n:], matchedRange.data[copyStart:])
-		n += copied
-		remaining -= copied
+		// Copy the bytes the range holds.
+		copyStart := currentOffset - matchedRange.offset
+		rangeLen := int64(len(matchedRange.data))
+		if copyStart >= 0 && copyStart < rangeLen {
+			n += copy(p[n:], matchedRange.data[copyStart:])
+			continue
+		}
+		if copyStart >= rangeLen && matchedRange.eof {
+			return n, io.EOF
+		}
+
+		// The source returned another range than the load asked for. The next
+		// lookup loads the bytes that follow a short range, and a load for another
+		// reader says nothing about this offset. A source that answers this
+		// reader's own load with nothing at its start would be asked forever.
+		if loads && (copyStart < 0 || matchedRange.offset+rangeLen <= matchedRange.start) {
+			return n, errors.New("incorrect range of data returned")
+		}
+	}
+	return n, nil
+}
+
+// acquireCacheRange returns the range that covers offset, starting to load one
+// when none does, which loads reports. A new range covers the pages of the
+// length bytes at offset and never overlaps its neighbors. An offset past the
+// end of the source gets the range that ends there.
+func (br *BufferedReaderAt) acquireCacheRange(offset, length int64) (nr *cacheRange, loads bool) {
+	// Find the first range that starts after the offset.
+	br.mtx.Lock()
+	defer br.mtx.Unlock()
+	nextIndex := sort.Search(len(br.cache), func(i int) bool {
+		return br.cache[i].offset > offset
+	})
+
+	// Use the range before it when it reaches the offset. Otherwise start after
+	// that range, which holds the beginning of the page.
+	startOffset := br.alignOffset(offset)
+	if nextIndex > 0 {
+		prev := br.cache[nextIndex-1]
+		prevEnd := prev.offset + prev.size
+		if prevEnd > offset || prev.eof {
+			return prev, false
+		}
+		startOffset = max(startOffset, prevEnd)
 	}
 
-	return n, err
+	// Load whole pages up to the next range.
+	endOffset := offset + length
+	if endOffset%br.pageSize != 0 {
+		endOffset = br.alignOffset(endOffset) + br.pageSize
+	}
+	if nextIndex < len(br.cache) {
+		endOffset = min(endOffset, br.cache[nextIndex].offset)
+	}
+	nr = &cacheRange{
+		start:  startOffset,
+		offset: startOffset,
+		size:   endOffset - startOffset,
+		done:   make(chan struct{}),
+	}
+	br.cache = slices.Insert(br.cache, nextIndex, nr)
+	go br.loadCacheRange(nr)
+	return nr, true
 }
 
 // loadCacheRange fetches nr from the underlying reader and publishes the result.
@@ -155,6 +166,10 @@ func (br *BufferedReaderAt) loadCacheRange(nr *cacheRange) {
 		data = readData
 	}
 
+	// Only ReadAt reports where the source ends. A slice read may return io.EOF
+	// with a whole response that stops at the end of the range it was asked for.
+	var ended bool
+
 	// if !sliceReaderOk or if the slice reader returned len(0) try ReadAt
 	if !sliceReaderOk || (len(data) == 0 && readErr == nil) {
 		dataOffset = nr.offset
@@ -162,6 +177,7 @@ func (br *BufferedReaderAt) loadCacheRange(nr *cacheRange) {
 		var readN int
 		readN, readErr = br.reader.ReadAt(data, nr.offset)
 		data = data[:min(readN, len(data))]
+		ended = readErr == io.EOF
 	}
 
 	// Publish range metadata under the same lock used by cache lookup.
@@ -170,6 +186,7 @@ func (br *BufferedReaderAt) loadCacheRange(nr *cacheRange) {
 	nr.offset = dataOffset
 	nr.size = int64(len(data))
 	nr.data = data
+	nr.eof = ended
 	if readErr != nil && (readErr != io.EOF || len(data) == 0) {
 		nr.err = readErr
 	}
@@ -184,7 +201,7 @@ func (br *BufferedReaderAt) loadCacheRange(nr *cacheRange) {
 		}
 	} else if offsetChanged {
 		slices.SortFunc(br.cache, func(a, b *cacheRange) int {
-			return int(a.offset - b.offset)
+			return cmp.Compare(a.offset, b.offset)
 		})
 	}
 

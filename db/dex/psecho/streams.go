@@ -110,6 +110,9 @@ func (c *Controller) runIncomingStream(ctx context.Context, key sessionKey) erro
 	defer lnkRef.Release()
 	defer ms.GetStream().Close()
 
+	// Close the stream when ctx ends, since a read on it does not watch ctx.
+	defer context.AfterFunc(ctx, func() { ms.GetStream().Close() })()
+
 	// Receive requested blocks through the configured exchange session.
 	sess := dex_session.NewDexSession(
 		ms.GetStream(),
@@ -179,6 +182,9 @@ func (c *Controller) runOutgoingStream(ctx context.Context, key sessionKey) erro
 	}
 	defer rel()
 	defer ms.GetStream().Close()
+
+	// Close the stream when ctx ends, since a write on it does not watch ctx.
+	defer context.AfterFunc(ctx, func() { ms.GetStream().Close() })()
 
 	// Send queued blocks through the configured exchange session.
 	sess := dex_session.NewDexSession(

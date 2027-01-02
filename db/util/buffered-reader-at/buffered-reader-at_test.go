@@ -1,6 +1,7 @@
 package buffered_reader_at
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"sync"
@@ -102,6 +103,71 @@ func TestReadAtRetriesFailedRange(t *testing.T) {
 	for idx, value := range buf {
 		if value != byte(idx+3) {
 			t.Fatalf("unexpected range: %v", buf)
+		}
+	}
+}
+
+// growingReader is a source that answers a read with only the bytes it has so
+// far, without reporting its end.
+type growingReader struct {
+	// data is the whole content.
+	data []byte
+	// limit is how much of a read it answers.
+	limit int
+}
+
+// ReadAt reads at most limit bytes.
+func (r *growingReader) ReadAt(p []byte, off int64) (int, error) {
+	// Report the end only past it.
+	if off >= int64(len(r.data)) {
+		return 0, io.EOF
+	}
+	return copy(p[:min(len(p), r.limit)], r.data[off:]), nil
+}
+
+// TestReadAtEndsWithSource checks reads that cross or start past the end of the
+// source, before and after its last page is cached.
+func TestReadAtEndsWithSource(t *testing.T) {
+	// Serve ten bytes in pages of four.
+	reader := NewBufferedReaderAt(bytes.NewReader([]byte("0123456789")), 4)
+	for range 2 {
+		for _, tc := range []struct {
+			off  int64
+			size int
+			want string
+			err  error
+		}{
+			{0, 4, "0123", nil},
+			{6, 4, "6789", nil},
+			{6, 8, "6789", io.EOF},
+			{9, 2, "9", io.EOF},
+			{10, 1, "", io.EOF},
+			{400, 1, "", io.EOF},
+		} {
+			buf := make([]byte, tc.size)
+			n, err := reader.ReadAt(buf, tc.off)
+			if string(buf[:n]) != tc.want || err != tc.err {
+				t.Fatalf("read %d at %d = %q, %v, want %q, %v", tc.size, tc.off, buf[:n], err, tc.want, tc.err)
+			}
+		}
+	}
+
+	// Refuse an offset before the start.
+	if _, err := reader.ReadAt(make([]byte, 1), -1); err == nil || err == io.EOF {
+		t.Fatalf("read at -1 = %v", err)
+	}
+}
+
+// TestReadAtContinuesShortRange checks that a source which answers a page only
+// in part is asked for the rest.
+func TestReadAtContinuesShortRange(t *testing.T) {
+	// Read everything from a source that returns three bytes at a time.
+	data := []byte("the quick brown fox jumps over the lazy dog")
+	reader := NewBufferedReaderAt(&growingReader{data: data, limit: 3}, 16)
+	for range 2 {
+		buf := make([]byte, len(data))
+		if n, err := reader.ReadAt(buf, 0); err != nil || !bytes.Equal(buf[:n], data) {
+			t.Fatalf("read = %q, %v", buf[:n], err)
 		}
 	}
 }

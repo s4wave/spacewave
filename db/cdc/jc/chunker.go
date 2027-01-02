@@ -66,22 +66,29 @@ func (c *Chunker) Reset() {
 	*c = Chunker{jc: c.jc, reader: c.reader, buf: c.buf}
 }
 
-// boundaryReady reports whether the buffered window already holds a complete chunk.
-func (c *Chunker) boundaryReady() bool {
-	available := c.bufLen - c.bufPos
-	if available < c.jc.minSize {
-		return false
-	}
-	return available >= c.jc.maxSize || c.jc.Algorithm(c.buf[c.bufPos:c.bufLen], available) < available
-}
-
 // Next returns the position and length of the next chunk of data. If an error
 // occurs while reading, the error is returned. Afterwards, the state of the
 // current chunk is undefined. When the last chunk has been returned, all
 // subsequent calls yield an io.EOF error.
 func (c *Chunker) Next(data []byte) (Chunk, error) {
-	// Fill the window until it holds a boundary, the buffer is full, or the reader ends.
-	for !c.eof && !c.boundaryReady() {
+	// Fill the window until it holds a boundary, maxSize bytes, or the reader
+	// ends. A search rescans the window from minSize, so after one that found no
+	// boundary the next waits until the window doubled: short reads then cost
+	// one pass over the chunk in all, rather than one pass each. A boundary's
+	// place depends only on the bytes before it, never on when it was searched.
+	var chunkSize int
+	searchAt := c.jc.targetSize + 1
+	for {
+		// Search the window once it is long enough to hold a boundary.
+		available := c.bufLen - c.bufPos
+		if c.eof || available >= searchAt {
+			chunkSize = c.jc.Algorithm(c.buf[c.bufPos:c.bufLen], available)
+			if c.eof || chunkSize < available || available >= c.jc.maxSize {
+				break
+			}
+			searchAt = min(2*available, c.jc.maxSize)
+		}
+
 		// Compact once a quarter of the buffer is consumed, everything has
 		// been emitted, or the buffer is full. A full buffer must compact so
 		// the window holds all maxSize bytes a boundary may need.
@@ -90,8 +97,8 @@ func (c *Chunker) Next(data []byte) (Chunk, error) {
 			c.bufPos = 0
 		}
 
-		// A full buffer at position zero holds maxSize+minSize bytes, which
-		// boundaryReady always accepts, so reaching here is an invariant
+		// A full buffer at position zero holds maxSize+minSize bytes, which the
+		// search above always cuts, so reaching here is an invariant
 		// violation. Fail instead of cutting a chunk the content did not
 		// define, which would break deduplication.
 		if c.bufLen == len(c.buf) {
@@ -108,13 +115,11 @@ func (c *Chunker) Next(data []byte) (Chunk, error) {
 		}
 	}
 
-	// Find the boundary, copying into data when it is large enough and
-	// otherwise exposing the internal buffer, which the caller must not modify.
-	available := c.bufLen - c.bufPos
-	if available == 0 {
+	// Take the chunk, copying into data when it is large enough and otherwise
+	// exposing the internal buffer, which the caller must not modify.
+	if c.bufLen == c.bufPos {
 		return Chunk{}, io.EOF
 	}
-	chunkSize := c.jc.Algorithm(c.buf[c.bufPos:c.bufLen], available)
 	chunkData := c.buf[c.bufPos : c.bufPos+chunkSize]
 	if len(data) >= chunkSize {
 		chunkData = data[:copy(data, chunkData)]

@@ -4,9 +4,9 @@ package opfs
 
 import (
 	"context"
-	"encoding/binary"
 	"io"
 	"io/fs"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall/js"
@@ -24,22 +24,6 @@ const (
 	jsErrorCodeQuotaExceeded
 
 	browserDriverFileChunkSize = 1 << 20
-)
-
-type opfsHelperResult struct {
-	values     []int
-	valueCount int
-	value0     int
-	value1     int
-	err        error
-	rejected   bool
-	errCode    int
-}
-
-var (
-	opfsHelperMu     sync.Mutex
-	opfsHelperNextID int
-	opfsHelperOps    = map[int]chan opfsHelperResult{}
 )
 
 var (
@@ -445,25 +429,32 @@ func (f *AsyncFile) ReadAt(p []byte, off int64) (int, error) {
 	return f.owner().readAsyncFileAt(f, p, off)
 }
 
+// readAsyncFileAt reads a range of the file's current content.
 func (BrowserDriver) readAsyncFileAt(f *AsyncFile, p []byte, off int64) (int, error) {
+	// Refuse a negative offset, which Blob.slice counts from the end.
+	if off < 0 {
+		return 0, errors.Errorf("negative read offset %d in %s", off, f.name)
+	}
+
+	// Find the range within the current file.
 	file, err := AwaitPromise(jsutil.Call(f.handle, "getFile"))
 	if err != nil {
 		return 0, errors.Wrap(err, "getFile")
 	}
-
 	size := file.Get("size").Int()
 	if off >= int64(size) {
 		return 0, io.EOF
 	}
-
 	end := min(off+int64(len(p)), int64(size))
 
+	// Read the range in the browser.
 	blob := jsutil.Call(file, "slice", off, end)
 	ab, err := AwaitPromise(jsutil.Call(blob, "arrayBuffer"))
 	if err != nil {
 		return 0, errors.Wrap(err, "arrayBuffer")
 	}
 
+	// Copy it out of the browser.
 	arr := jsutil.NewUint8Array(ab)
 	n := arr.Get("length").Int()
 	js.CopyBytesToGo(p[:n], arr)
@@ -496,10 +487,18 @@ func (f *AsyncFile) WriteAtContext(ctx context.Context, p []byte, off int64) (in
 	return f.owner().writeAsyncFileAt(ctx, f, p, off)
 }
 
+// writeAsyncFileAt replaces a range of the file through one writable draft.
 func (BrowserDriver) writeAsyncFileAt(ctx context.Context, f *AsyncFile, p []byte, off int64) (int, error) {
+	// Refuse a negative offset, which would otherwise write at the start.
+	if off < 0 {
+		return 0, errors.Errorf("negative write offset %d in %s", off, f.name)
+	}
+
+	// Trace the write.
 	ctx, task := trace.NewTask(ctx, "hydra/opfs/async-file/write-at")
 	defer task.End()
 
+	// Open a draft that starts as a copy of the file.
 	writeCtx, writeTask := trace.NewTask(ctx, "hydra/opfs/async-file/write-at/create-writable")
 	writable, err := openWritable(f.handle, true)
 	writeTask.End()
@@ -507,6 +506,7 @@ func (BrowserDriver) writeAsyncFileAt(ctx context.Context, f *AsyncFile, p []byt
 		return 0, err
 	}
 
+	// Move to the written range.
 	if off > 0 {
 		_, seekTask := trace.NewTask(writeCtx, "hydra/opfs/async-file/write-at/seek")
 		_, err := AwaitPromise(jsutil.Call(writable, "seek", off))
@@ -519,9 +519,9 @@ func (BrowserDriver) writeAsyncFileAt(ctx context.Context, f *AsyncFile, p []byt
 		}
 	}
 
+	// Write the bytes into the draft.
 	arr := jsutil.NewUint8Array(len(p))
 	js.CopyBytesToJS(arr, p)
-
 	writeDataCtx, writeDataTask := trace.NewTask(writeCtx, "hydra/opfs/async-file/write-at/write")
 	_, err = AwaitPromise(jsutil.Call(writable, "write", arr))
 	writeDataTask.End()
@@ -532,6 +532,7 @@ func (BrowserDriver) writeAsyncFileAt(ctx context.Context, f *AsyncFile, p []byt
 		return 0, errors.Wrap(err, "write")
 	}
 
+	// Commit the draft over the file.
 	_, closeTask := trace.NewTask(writeDataCtx, "hydra/opfs/async-file/write-at/close-writable")
 	_, err = AwaitPromise(jsutil.Call(writable, "close"))
 	closeTask.End()
@@ -542,68 +543,6 @@ func (BrowserDriver) writeAsyncFileAt(ctx context.Context, f *AsyncFile, p []byt
 		return len(p), errors.Wrap(err, "close writable")
 	}
 	return len(p), nil
-}
-
-func invokeOPFSIntHelper(call func(opID int)) (int, error) {
-	values, err := invokeOPFSHelper(call)
-	if err != nil || len(values) == 0 {
-		return 0, err
-	}
-	return values[0], nil
-}
-
-func invokeOPFSHelper(call func(opID int)) ([]int, error) {
-	opID, ch := registerOPFSHelperOp()
-	defer unregisterOPFSHelperOp(opID)
-
-	call(opID)
-	result := <-ch
-	if result.err != nil {
-		return nil, result.err
-	}
-	if result.rejected {
-		return nil, newJSErrorCode(result.errCode)
-	}
-	if result.values != nil {
-		return result.values, nil
-	}
-	switch result.valueCount {
-	case 0:
-		return nil, nil
-	case 1:
-		return []int{result.value0}, nil
-	default:
-		return []int{result.value0, result.value1}, nil
-	}
-}
-
-func registerOPFSHelperOp() (int, chan opfsHelperResult) {
-	ch := make(chan opfsHelperResult, 1)
-	opfsHelperMu.Lock()
-	opfsHelperNextID++
-	if opfsHelperNextID == 0 {
-		opfsHelperNextID++
-	}
-	opID := opfsHelperNextID
-	opfsHelperOps[opID] = ch
-	opfsHelperMu.Unlock()
-	return opID, ch
-}
-
-func unregisterOPFSHelperOp(opID int) {
-	opfsHelperMu.Lock()
-	delete(opfsHelperOps, opID)
-	opfsHelperMu.Unlock()
-}
-
-func completeOPFSHelperOp(opID int, result opfsHelperResult) {
-	opfsHelperMu.Lock()
-	ch := opfsHelperOps[opID]
-	delete(opfsHelperOps, opID)
-	opfsHelperMu.Unlock()
-	if ch != nil {
-		ch <- result
-	}
 }
 
 // Seek sets the offset for the next Read or Write.
@@ -683,48 +622,38 @@ func (BrowserDriver) closeAsyncFile(f *AsyncFile) error {
 
 // WriteFile creates or overwrites a file in the given directory.
 //
-// Small writes perform the truncate, write, and close in a single
-// createWritable session with keepExistingData=false: the draft starts empty,
-// the write at offset 0 produces the new contents, and close() commits a file
-// of exactly len(data) bytes (any prior file content is replaced). Large
-// writes use chunked commits to avoid holding a large Blob.
+// The write runs in one createWritable session whose draft starts empty, so
+// close commits exactly data and a failed write leaves the prior file intact.
 func WriteFile(dir js.Value, name string, data []byte) error {
 	return DefaultDriver.WriteFile(dir, name, data)
 }
 
 // WriteFile creates or overwrites a file in the given directory.
 func (d BrowserDriver) WriteFile(dir js.Value, name string, data []byte) error {
-	if len(data) > browserDriverFileChunkSize {
-		return d.writeFileChunked(dir, name, data)
-	}
-
-	opts := jsutil.NewObject()
-	opts.Set("create", true)
-	fileHandle, err := AwaitPromise(jsutil.Call(dir, "getFileHandle", name, opts))
-	if err != nil {
-		return errors.Wrap(err, "getFileHandle")
-	}
-	writable, err := openWritable(fileHandle, false)
+	// Open one draft for the whole file.
+	w, err := d.CreateWriteStream(dir, name)
 	if err != nil {
 		return err
 	}
-	if len(data) > 0 {
-		arr := jsutil.NewUint8Array(len(data))
-		js.CopyBytesToJS(arr, data)
-		if _, err := AwaitPromise(jsutil.Call(writable, "write", arr)); err != nil {
-			if _, abortErr := AwaitPromise(jsutil.Call(writable, "abort")); abortErr != nil {
-				return errors.Wrapf(err, "abort failed write: %v", abortErr)
-			}
-			return errors.Wrap(err, "write")
+
+	// Copy the data to the draft in chunks, so the page never holds a second
+	// whole copy, then commit it.
+	for chunk := range slices.Chunk(data, browserDriverFileChunkSize) {
+		if _, err = w.Write(chunk); err != nil {
+			break
 		}
 	}
-	if _, err := AwaitPromise(jsutil.Call(writable, "close")); err != nil {
-		if _, abortErr := AwaitPromise(jsutil.Call(writable, "abort")); abortErr != nil {
-			return errors.Wrapf(err, "abort failed close: %v", abortErr)
-		}
-		return errors.Wrap(err, "close writable")
+	if err == nil {
+		err = w.Close()
 	}
-	return nil
+
+	// Discard the draft of a write that failed.
+	if err != nil {
+		if abortErr := w.Abort(); abortErr != nil {
+			return errors.Wrapf(err, "abort failed write: %v", abortErr)
+		}
+	}
+	return err
 }
 
 // CreateWriteStream creates or replaces a file and opens one streaming writer.
@@ -821,24 +750,6 @@ func (d BrowserDriver) ReadFile(dir js.Value, name string) ([]byte, error) {
 	return buf, nil
 }
 
-func (d BrowserDriver) writeFileChunked(dir js.Value, name string, data []byte) error {
-	f, err := d.CreateAsyncFile(dir, name)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	if err := f.Truncate(0); err != nil {
-		return err
-	}
-	for off := 0; off < len(data); off += browserDriverFileChunkSize {
-		end := min(off+browserDriverFileChunkSize, len(data))
-		if _, err := f.WriteAt(data[off:end], int64(off)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // DeleteEntry removes a file or directory entry from the parent directory.
 // Returns a "not found" JSError if the entry does not exist.
 func DeleteEntry(dir js.Value, name string, recursive bool) error {
@@ -920,31 +831,6 @@ func (BrowserDriver) ListDirectory(dir js.Value) ([]string, error) {
 		entry := nextResult.Get("value")
 		name := entry.Index(0).String()
 		names = append(names, name)
-	}
-	return names, nil
-}
-
-func decodeHelperNameList(buf []byte) ([]string, error) {
-	if len(buf) < 4 {
-		return nil, errors.New("opfs list directory helper returned truncated name count")
-	}
-	count := int(binary.BigEndian.Uint32(buf[:4]))
-	names := make([]string, 0, count)
-	buf = buf[4:]
-	for range count {
-		if len(buf) < 4 {
-			return nil, errors.New("opfs list directory helper returned truncated name length")
-		}
-		size := int(binary.BigEndian.Uint32(buf[:4]))
-		buf = buf[4:]
-		if size > len(buf) {
-			return nil, errors.New("opfs list directory helper returned truncated name bytes")
-		}
-		names = append(names, string(buf[:size]))
-		buf = buf[size:]
-	}
-	if len(buf) != 0 {
-		return nil, errors.New("opfs list directory helper returned trailing bytes")
 	}
 	return names, nil
 }

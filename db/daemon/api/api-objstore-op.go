@@ -1,6 +1,7 @@
 package hydra_api
 
 import (
+	"bytes"
 	"context"
 	"errors"
 
@@ -69,7 +70,7 @@ func (a *API) ObjectStoreOp(
 	case ObjectStoreOp_ObjectStoreOp_LIST_KEYS:
 		var keys [][]byte
 		err = tx.ScanPrefix(ctx, reqKey, func(key, _ []byte) error {
-			keys = append(keys, key)
+			keys = append(keys, bytes.Clone(key))
 			return nil
 		})
 		resp.Keys = keys

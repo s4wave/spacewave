@@ -3,6 +3,7 @@
 package opfs
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"slices"
@@ -396,5 +397,69 @@ func TestGetDirectoryPath(t *testing.T) {
 	}
 	if string(data) != "ok" {
 		t.Fatalf("got %q, expected %q", data, "ok")
+	}
+}
+
+// TestWriteFileLarge replaces a file with one of several chunks and checks
+// that the new content is exact.
+func TestWriteFileLarge(t *testing.T) {
+	// Open a test directory.
+	root, err := GetRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer DeleteEntry(root, "test-large", true) //nolint
+	dir, err := GetDirectory(root, "test-large", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Replace a longer file with a shorter one.
+	for _, size := range []int{3*browserDriverFileChunkSize + 7, browserDriverFileChunkSize + 1, 0} {
+		data := make([]byte, size)
+		for i := range data {
+			data[i] = byte(i * 31 >> 8)
+		}
+		if err := WriteFile(dir, "file", data); err != nil {
+			t.Fatal(err)
+		}
+		got, err := ReadFile(dir, "file")
+		if err != nil || !bytes.Equal(got, data) {
+			t.Fatalf("read %d bytes, %v; want %d", len(got), err, size)
+		}
+	}
+}
+
+// TestAsyncFileRefusesNegativeOffset checks that a negative offset neither
+// reads the end of the file nor writes at its start.
+func TestAsyncFileRefusesNegativeOffset(t *testing.T) {
+	// Write a file.
+	root, err := GetRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer DeleteEntry(root, "test-negative", true) //nolint
+	dir, err := GetDirectory(root, "test-negative", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteFile(dir, "file", []byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+
+	// Refuse both directions.
+	f, err := OpenAsyncFile(dir, "file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if n, err := f.ReadAt(make([]byte, 2), -2); err == nil {
+		t.Errorf("read %d bytes at -2", n)
+	}
+	if n, err := f.WriteAt([]byte("x"), -2); err == nil {
+		t.Errorf("wrote %d bytes at -2", n)
+	}
+	if got, err := ReadFile(dir, "file"); err != nil || string(got) != "hello" {
+		t.Errorf("file is %q, %v", got, err)
 	}
 }

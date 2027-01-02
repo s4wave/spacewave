@@ -110,12 +110,9 @@ func (c *Controller) HandleDirective(ctx context.Context, di directive.Instance)
 }
 
 // Close releases any resources used by the controller.
-// Error indicates any issue encountered releasing resources.
+// Error indicates any issue encountered releasing resources. Execute owns the
+// listener and releases it when its context ends.
 func (c *Controller) Close() error {
-	// nil references to help GC along
-	c.le = nil
-	c.bus = nil
-
 	return nil
 }
 

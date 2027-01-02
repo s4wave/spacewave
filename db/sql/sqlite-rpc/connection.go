@@ -58,6 +58,10 @@ func (c *connection) BeginTx(ctx context.Context, opts driver.TxOptions) (driver
 		Sql:  beginSQL,
 	})
 	if err != nil {
+		// A canceled call may still have begun the transaction. The pool reuses
+		// this connection, so end it there. Without a transaction the rollback
+		// fails and changes nothing.
+		_ = (&transaction{conn: c}).Rollback()
 		return nil, errors.Wrap(err, "sqlite-rpc: begin")
 	}
 	return &transaction{conn: c}, nil

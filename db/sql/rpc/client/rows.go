@@ -77,6 +77,7 @@ func (r *rows) Next(dest []driver.Value) error {
 			Body: &sql_rpc.SqlQueryRequest_Next{Next: 1},
 		}); err != nil {
 			r.closed = true
+			_ = r.client.Close()
 			return mapTxError(err)
 		}
 
@@ -107,6 +108,7 @@ func (r *rows) Next(dest []driver.Value) error {
 		batch := resp.GetBatch()
 		if batch == nil {
 			r.closed = true
+			_ = r.client.Close()
 			return errors.New("sql rpc: expected query batch or closed")
 		}
 		r.buffer = append(r.buffer, batch.GetRows()...)

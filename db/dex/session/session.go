@@ -29,6 +29,10 @@ const defaultMaxBlockSize = block.MaxBlockSize
 // buffer.
 const sendBatchBytes = 256 << 10
 
+// errEmptyChunk reports a chunk that carries no data and does not end its
+// transfer. A peer could send them forever without reaching the declared size.
+var errEmptyChunk = errors.New("empty chunk before the end of the transfer")
+
 // DexSession wraps a stream/packet.Session for chunked block transfer.
 type DexSession struct {
 	sess      *stream_packet.Session
@@ -159,6 +163,9 @@ func (d *DexSession) ReceiveBlock(maxBlockSize uint64) (uint64, *block.BlockRef,
 	if init.GetRef().GetEmpty() {
 		return init.GetRequestId(), nil, nil, errors.New("init message missing block ref")
 	}
+	if err := init.GetRef().Validate(false); err != nil {
+		return init.GetRequestId(), nil, nil, errors.Wrap(err, "init message block ref")
+	}
 	if init.GetCancel() {
 		return init.GetRequestId(), init.GetRef(), nil, errors.New("received cancel instead of init")
 	}
@@ -192,6 +199,9 @@ func (d *DexSession) ReceiveBlock(maxBlockSize uint64) (uint64, *block.BlockRef,
 		}
 		if msg.GetError() != "" {
 			return requestID, ref, nil, errors.New(msg.GetError())
+		}
+		if len(msg.GetData()) == 0 && !msg.GetComplete() {
+			return requestID, ref, nil, errEmptyChunk
 		}
 		if size := uint64(len(data) + len(msg.GetData())); size > totalSize {
 			return requestID, ref, nil, errors.Errorf(

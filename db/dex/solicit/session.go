@@ -27,9 +27,12 @@ type peerSession struct {
 
 	sess       *stream_packet.Session
 	runRoutine *routine.RoutineContainer
-	onExit     func()
-	nextID     atomic.Uint32
-	closed     atomic.Bool
+	// unwatch releases the watch that closes the session when the context given
+	// to start ends. It is set before run.
+	unwatch func() bool
+	onExit  func()
+	nextID  atomic.Uint32
+	closed  atomic.Bool
 	// pathClass is the link path class the session's stream crosses, read
 	// once at construction.
 	pathClass link.Path
@@ -182,7 +185,12 @@ func newPeerSession(
 	return s
 }
 
+// start runs the session until ctx ends or its stream closes. When ctx ends, it
+// closes the stream, since a read on it does not watch ctx and the peer would
+// keep asking a session that no longer answers. run may never begin when ctx
+// ends first, so start sets this up. Call it once.
 func (s *peerSession) start(ctx context.Context) {
+	s.unwatch = context.AfterFunc(ctx, func() { s.closeWith(ctx.Err()) })
 	s.runRoutine.SetContext(ctx, false)
 }
 
@@ -193,6 +201,8 @@ func (s *peerSession) run(ctx context.Context) {
 	// Mark the session closed, wake pending requests, and stop handlers on
 	// exit.
 	defer func() {
+		// Release the context watch, then everything that waits on the session.
+		s.unwatch()
 		s.closed.Store(true)
 		s.sess.Close()
 		s.wakePending()
@@ -592,8 +602,8 @@ func (s *peerSession) buildResponse(ctx context.Context, req *DexMessage) (resp 
 	resp = &DexMessage{RequestId: req.GetRequestId(), IsResponse: true}
 
 	// Reject a block request that cannot identify stored data.
-	if ref == nil || ref.GetEmpty() {
-		resp.Error = "empty block ref"
+	if err := ref.Validate(false); err != nil {
+		resp.Error = err.Error()
 		return resp, false
 	}
 
@@ -1010,15 +1020,22 @@ func (s *peerSession) requestBlock(ctx context.Context, ref *block.BlockRef, hop
 // and, while it is open, tells the peer to stop serving it, so the peer does
 // not spend its upload on responses nobody reads.
 func (s *peerSession) openRequest(ctx context.Context, req *DexMessage, limit int) (*pendingRequest, func(open bool), error) {
-	// Register the pending request before sending it.
-	id := s.nextID.Add(1)
-	req.RequestId = id
+	// Refuse a request on a closed session.
 	p := &pendingRequest{wake: make(chan struct{}, 1), limit: maxMessageSize + limit}
 	s.mtx.Lock()
 	if s.closed.Load() {
 		s.mtx.Unlock()
 		return nil, nil, errSessionClosed
 	}
+
+	// Register the pending request before sending it, under an id no pending
+	// request holds: the count wraps, and a second request under one id would
+	// take the first one's answer.
+	id := s.nextID.Add(1)
+	for s.pending[id] != nil {
+		id = s.nextID.Add(1)
+	}
+	req.RequestId = id
 	s.pending[id] = p
 	s.rate.begin(time.Now())
 	s.mtx.Unlock()
@@ -1036,7 +1053,9 @@ func (s *peerSession) openRequest(ctx context.Context, req *DexMessage, limit in
 	finish := func(open bool) {
 		// Release the registration and the progress count.
 		s.mtx.Lock()
-		delete(s.pending, id)
+		if s.pending[id] == p {
+			delete(s.pending, id)
+		}
 		if len(s.pending) == 0 {
 			s.rate.stop()
 		}

@@ -2,6 +2,7 @@ package psecho
 
 import (
 	"context"
+	"maps"
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
@@ -231,9 +232,26 @@ func (c *Controller) Execute(ctx context.Context) error {
 	// Start the want-list publish loop.
 	go c.publishLoop(ctx, sub)
 
-	// Wait for controller cancellation.
+	// Wait for controller cancellation, and close the streams that no routine
+	// claims after it.
 	<-ctx.Done()
+	c.closeQueuedStreams()
 	return ctx.Err()
+}
+
+// closeQueuedStreams closes the incoming streams that no routine has claimed.
+func (c *Controller) closeQueuedStreams() {
+	// Take the whole queue.
+	var queued map[sessionKey]link.MountedStream
+	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		queued = maps.Clone(c.incoming)
+		clear(c.incoming)
+	})
+
+	// Close each stream outside the lock.
+	for _, ms := range queued {
+		ms.GetStream().Close()
+	}
 }
 
 // publishLoop publishes the want list when a want is added, and again on each
@@ -366,10 +384,11 @@ func (c *Controller) handleIncomingMessage(
 		}
 		rp.lastTS = ts
 
-		// Replace wantlist with snapshot from message.
+		// Replace wantlist with snapshot from message, without the refs that
+		// name no block: one would fail the batch check of all the others.
 		rp.wantRefs = make(map[string]*block.BlockRef, len(msg.GetWantRefs()))
 		for _, ref := range msg.GetWantRefs() {
-			if ref.GetEmpty() {
+			if ref.Validate(false) != nil {
 				continue
 			}
 			rp.wantRefs[ref.MarshalString()] = ref
