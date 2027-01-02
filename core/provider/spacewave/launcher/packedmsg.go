@@ -89,7 +89,7 @@ func EncodeSignedDistConfig(peerPriv crypto.PrivKey, distConf *DistConfig) ([]by
 	}
 
 	// Compress
-	cmp := s2.EncodeBest(nil, data)
+	cmp := s2.EncodeBest(nil, data) //nolint:staticcheck // S2 format required for compatibility with released launchers reading DistConfig.
 	scrub.Scrub(data)
 	data = cmp
 

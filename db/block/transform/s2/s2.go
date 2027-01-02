@@ -37,11 +37,11 @@ func NewS2(c *Config) (*S2, error) {
 func (s *S2) EncodeBlock(data []byte) ([]byte, error) {
 	switch {
 	case s.best:
-		return s2.EncodeBest(nil, data), nil
+		return s2.EncodeBest(nil, data), nil //nolint:staticcheck // S2 block format required for compatibility with released peers and stored blocks.
 	case s.better:
-		return s2.EncodeBetter(nil, data), nil
+		return s2.EncodeBetter(nil, data), nil //nolint:staticcheck // S2 block format required for compatibility with released peers and stored blocks.
 	default:
-		return s2.Encode(nil, data), nil
+		return s2.Encode(nil, data), nil //nolint:staticcheck // S2 block format required for compatibility with released peers and stored blocks.
 	}
 }
 

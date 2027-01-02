@@ -81,7 +81,7 @@ func sealLegacyEd25519(t testing.TB, tPubKey ed25519.PublicKey, context string, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return aead.Seal(prefix, nonce, s2.EncodeBetter(nil, msgSrc), msgPubKey)
+	return aead.Seal(prefix, nonce, s2.EncodeBetter(nil, msgSrc), msgPubKey) //nolint:staticcheck // Reproduces legacy S2-compressed sealed grants.
 }
 
 // legacyGrant issues inner to the holder of toPub, signed by signer, sealed

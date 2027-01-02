@@ -104,7 +104,7 @@ func EncryptToEd25519(
 	}
 
 	// compress the message
-	msg := s2.EncodeBetter(nil, msgSrc)
+	msg := s2.EncodeBetter(nil, msgSrc) //nolint:staticcheck // S2 format required for compatibility with released peers and stored envelopes.
 
 	// build the seed for the message prefix: blake3(context, tPubKey+msgNonce[:4])
 	seedHasher = blake3.NewDeriveKey("bifrost/peer encrypt curve25519 prefix " + context)

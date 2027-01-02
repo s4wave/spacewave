@@ -35,18 +35,6 @@
       "description": "patches/orga@4.7.1.patch parses wrapped Org links and large documents; port it before leaving orga 4.",
       "matchPackageNames": ["orga"],
       "allowedVersions": "<5"
-    },
-    {
-      "description": "klauspost/compress 1.21 deprecates the s2 encoders for MinLZ, a format released peers and stores cannot read; plan that migration before leaving 1.20.",
-      "matchManagers": ["gomod"],
-      "matchPackageNames": ["github.com/klauspost/compress"],
-      "allowedVersions": "<1.21.0"
-    },
-    {
-      "description": "goscript 0.6.12 through 0.6.14 reject struct values passed to atomic.Pointer calls in the emitted TypeScript.",
-      "matchManagers": ["gomod"],
-      "matchPackageNames": ["github.com/s4wave/goscript"],
-      "allowedVersions": "!/^v?0\\.6\\.1[2-4]$/"
     }
   ]
 }

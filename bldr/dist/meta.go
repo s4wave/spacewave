@@ -116,7 +116,7 @@ func (m *DistMeta) Validate() error {
 // The dist meta uses s2 compression.
 func (m *DistMeta) MarshalB58() string {
 	dat, _ := m.MarshalVT()
-	dat = s2.EncodeBest(nil, dat)
+	dat = s2.EncodeBest(nil, dat) //nolint:staticcheck // S2 format required for compatibility with released launchers reading DistMeta.
 	return b58.Encode(dat)
 }
 
