@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"strconv"
 	"strings"
 
+	"github.com/ghodss/yaml"
 	"github.com/pkg/errors"
 	space_world "github.com/s4wave/spacewave/core/space/world"
 	"github.com/s4wave/spacewave/db/world"
@@ -15,8 +17,13 @@ import (
 	sdk_engine "github.com/s4wave/spacewave/sdk/world/engine"
 )
 
-// listObjectsPageSize is the number of objects requested per ListObjects page.
-const listObjectsPageSize = 500
+const (
+	// listObjectsPageSize is the number of objects requested per ListObjects page.
+	listObjectsPageSize = 500
+	// defaultObjectListLimit is the default maximum number of objects listed by
+	// space objects list before truncating.
+	defaultObjectListLimit = 500
+)
 
 // objectLister reads one page of World object metadata, as SDKTx does.
 type objectLister interface {
@@ -71,23 +78,56 @@ func withObjectLister(ctx context.Context, engine *sdk_engine.SDKEngine, fn func
 	return fn(sdkTx)
 }
 
-// eachObjectPage calls fn with each bounded page of objects under prefix in key
-// order, holding one page at a time. It stops at the first error.
-func eachObjectPage(ctx context.Context, lister objectLister, prefix string, fn func([]*world_types.ObjectMetadata) error) error {
+// eachObjectPage calls fn with each bounded page of objects and type
+// registrations under prefix in key order, holding one page at a time. When
+// limit is positive, it stops after limit objects and reports whether more
+// objects exist beyond the limit.
+func eachObjectPage(
+	ctx context.Context,
+	lister objectLister,
+	prefix string,
+	limit int,
+	fn func([]*space_world.WorldContentsObject, []*space_world.WorldContentsObjectType) error,
+) (bool, error) {
 	var startAfter string
+	emitted := 0
 	for {
-		// Read the next page.
-		objects, _, more, err := lister.ListObjects(ctx, prefix, "", startAfter, listObjectsPageSize)
+		// Read the next page, bounded to the remaining limit plus one lookahead.
+		pageSize := uint32(listObjectsPageSize)
+		if limit > 0 {
+			want := limit - emitted + 1
+			if want < listObjectsPageSize {
+				pageSize = uint32(want)
+			}
+		}
+		objects, _, more, err := lister.ListObjects(ctx, prefix, "", startAfter, pageSize)
 		if err != nil {
-			return errors.Wrap(err, "list objects")
+			return false, errors.Wrap(err, "list objects")
 		}
 
-		// Hand it over, then continue after its last key.
-		if err := fn(objects); err != nil {
-			return err
+		// Split type registrations from objects and cap objects to the remaining limit.
+		objs, types := splitObjectPage(objects)
+		truncated := false
+		if limit > 0 {
+			remaining := limit - emitted
+			if len(objs) > remaining {
+				objs = objs[:remaining]
+				truncated = true
+			}
+			emitted += len(objs)
+		}
+
+		// Hand over non-empty slices, then stop if truncated or at the end.
+		if len(objs) > 0 || len(types) > 0 {
+			if err := fn(objs, types); err != nil {
+				return false, err
+			}
+		}
+		if truncated {
+			return true, nil
 		}
 		if !more || len(objects) == 0 {
-			return nil
+			return false, nil
 		}
 		startAfter = objects[len(objects)-1].ObjectKey
 	}
@@ -116,14 +156,20 @@ func splitObjectPage(page []*world_types.ObjectMetadata) ([]*space_world.WorldCo
 // collectWorldContents reads every object under prefix into one listing, for
 // callers that need the whole set.
 func collectWorldContents(ctx context.Context, lister objectLister, prefix string) (*space_world.WorldContents, error) {
+	wc, _, err := collectWorldContentsLimited(ctx, lister, prefix, 0)
+	return wc, err
+}
+
+// collectWorldContentsLimited reads up to limit objects under prefix into one
+// listing. Zero means no limit.
+func collectWorldContentsLimited(ctx context.Context, lister objectLister, prefix string, limit int) (*space_world.WorldContents, bool, error) {
 	wc := &space_world.WorldContents{}
-	err := eachObjectPage(ctx, lister, prefix, func(page []*world_types.ObjectMetadata) error {
-		objs, types := splitObjectPage(page)
+	truncated, err := eachObjectPage(ctx, lister, prefix, limit, func(objs []*space_world.WorldContentsObject, types []*space_world.WorldContentsObjectType) error {
 		wc.Objects = append(wc.Objects, objs...)
 		wc.ObjectTypes = append(wc.ObjectTypes, types...)
 		return nil
 	})
-	return wc, err
+	return wc, truncated, err
 }
 
 // listWorldContents reads the objects under prefix one bounded page at a time,
@@ -144,52 +190,91 @@ func listWorldContents(ctx context.Context, engine *sdk_engine.SDKEngine, prefix
 // A failure leaves the rows already written, and a JSON document unfinished.
 // YAML sorts the document's keys, so it is collected and written once. With
 // rootRefs the table adds each object's root ref, read in the same
-// transaction.
-func streamWorldContents(ctx context.Context, w io.Writer, engine *sdk_engine.SDKEngine, prefix, outputFormat string, rootRefs bool) error {
+// transaction. When limit is positive, it stops after limit objects and writes
+// a truncation hint to errW if more objects exist.
+func streamWorldContents(ctx context.Context, w, errW io.Writer, engine *sdk_engine.SDKEngine, prefix, outputFormat string, rootRefs bool, limit int) error {
 	return withObjectLister(ctx, engine, func(tx *sdk_engine.SDKTx) error {
 		var roots objectRootRef
 		if rootRefs {
 			roots = txRootRef(tx)
 		}
-		return streamObjects(ctx, w, tx, prefix, outputFormat, roots)
+		return streamObjects(ctx, w, errW, tx, prefix, outputFormat, roots, limit)
 	})
 }
 
-// streamObjects writes the objects l lists under prefix in outputFormat. A
-// non-nil roots adds the ROOT REF column, which only the table has.
-func streamObjects(ctx context.Context, w io.Writer, l objectLister, prefix, outputFormat string, roots objectRootRef) error {
+// streamObjects writes the objects l lists under prefix in outputFormat. When
+// limit is positive, it stops after limit objects and writes a truncation hint
+// to errW if more objects exist. A non-nil roots adds the ROOT REF column,
+// which only the table has.
+func streamObjects(ctx context.Context, w, errW io.Writer, l objectLister, prefix, outputFormat string, roots objectRootRef, limit int) error {
 	// Refuse the root column in the formats that have no place for it.
 	if roots != nil && (outputFormat == "json" || outputFormat == "yaml") {
 		return errors.New("--root-refs prints only the table output")
 	}
 
-	// Write the format.
+	// Write the requested format and record whether the limit truncated it.
+	var truncated bool
+	var err error
 	switch outputFormat {
 	case "json":
-		return streamWorldContentsJSON(ctx, w, l, prefix)
+		truncated, err = streamWorldContentsJSON(ctx, w, l, prefix, limit)
 	case "yaml":
-		wc, err := collectWorldContents(ctx, l, prefix)
-		if err != nil {
-			return err
-		}
-		data, err := wc.MarshalJSON()
-		if err != nil {
-			return err
-		}
-		return formatOutput(data, outputFormat)
+		truncated, err = writeWorldContentsYAML(ctx, w, l, prefix, limit)
+	default:
+		truncated, err = streamWorldContentsTable(ctx, w, l, prefix, roots, limit)
 	}
-	return streamWorldContentsTable(ctx, w, l, prefix, roots)
+	if err != nil {
+		return err
+	}
+	if truncated {
+		return writeObjectListLimitHint(errW, limit)
+	}
+	return nil
+}
+
+// writeObjectListLimitHint writes the truncation notice to w when a limited
+// listing stopped before the end of the World.
+func writeObjectListLimitHint(w io.Writer, limit int) error {
+	if w == nil || limit <= 0 {
+		return nil
+	}
+	_, err := io.WriteString(
+		w,
+		"showing first "+strconv.Itoa(limit)+" objects; pass --all to list all objects or --limit N / --prefix PREFIX to narrow\n",
+	)
+	return err
+}
+
+// writeWorldContentsYAML collects the WorldContents under prefix up to limit
+// objects and writes the document to w as YAML.
+func writeWorldContentsYAML(ctx context.Context, w io.Writer, l objectLister, prefix string, limit int) (bool, error) {
+	// Collect the objects so YAML can sort the document keys.
+	wc, truncated, err := collectWorldContentsLimited(ctx, l, prefix, limit)
+	if err != nil {
+		return false, err
+	}
+	data, err := wc.MarshalJSON()
+	if err != nil {
+		return false, err
+	}
+
+	// Convert the JSON document to YAML and write it to w.
+	yamlData, err := yaml.JSONToYAML(data)
+	if err != nil {
+		return false, errors.Wrap(err, "convert json to yaml")
+	}
+	_, err = w.Write(yamlData)
+	return truncated, err
 }
 
 // streamWorldContentsTable writes each page's objects as table rows, with the
 // header before the first row, and "no objects" when there are none. A
 // non-nil roots fills a third column with each object's root ref.
-func streamWorldContentsTable(ctx context.Context, w io.Writer, l objectLister, prefix string, roots objectRootRef) error {
+func streamWorldContentsTable(ctx context.Context, w io.Writer, l objectLister, prefix string, roots objectRootRef, limit int) (bool, error) {
 	// Write each page's rows as the page arrives.
 	wrote := false
-	err := eachObjectPage(ctx, l, prefix, func(page []*world_types.ObjectMetadata) error {
+	truncated, err := eachObjectPage(ctx, l, prefix, limit, func(objs []*space_world.WorldContentsObject, _ []*space_world.WorldContentsObjectType) error {
 		// Skip a page of only type registrations.
-		objs, _ := splitObjectPage(page)
 		if len(objs) == 0 {
 			return nil
 		}
@@ -222,22 +307,21 @@ func streamWorldContentsTable(ctx context.Context, w io.Writer, l objectLister, 
 
 	// Say so when no page held an object.
 	if err != nil || wrote {
-		return err
+		return truncated, err
 	}
 	_, err = io.WriteString(w, "no objects\n")
-	return err
+	return truncated, err
 }
 
 // streamWorldContentsJSON writes the WorldContents document as one line. Each
 // page's objects join the "objects" array as they arrive, and the type
 // registrations, few and ordered after the objects, close the document.
-func streamWorldContentsJSON(ctx context.Context, w io.Writer, l objectLister, prefix string) error {
+func streamWorldContentsJSON(ctx context.Context, w io.Writer, l objectLister, prefix string, limit int) (bool, error) {
 	// Write each page's objects into the open array.
 	objects := 0
 	var types []*space_world.WorldContentsObjectType
-	err := eachObjectPage(ctx, l, prefix, func(page []*world_types.ObjectMetadata) error {
+	truncated, err := eachObjectPage(ctx, l, prefix, limit, func(objs []*space_world.WorldContentsObject, pageTypes []*space_world.WorldContentsObjectType) error {
 		// Keep the types for the end, and skip a page with no objects.
-		objs, pageTypes := splitObjectPage(page)
 		types = append(types, pageTypes...)
 		if len(objs) == 0 {
 			return nil
@@ -263,7 +347,7 @@ func streamWorldContentsJSON(ctx context.Context, w io.Writer, l objectLister, p
 		return err
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	// Close the objects array, then add the types and close the document.
@@ -278,7 +362,7 @@ func streamWorldContentsJSON(ctx context.Context, w io.Writer, l objectLister, p
 		for i, t := range types {
 			data, err := t.MarshalJSON()
 			if err != nil {
-				return err
+				return false, err
 			}
 			if i > 0 {
 				buf.WriteByte(',')
@@ -293,5 +377,5 @@ func streamWorldContentsJSON(ctx context.Context, w io.Writer, l objectLister, p
 	}
 	buf.WriteString("}\n")
 	_, err = w.Write(buf.Bytes())
-	return err
+	return truncated, err
 }

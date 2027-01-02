@@ -11,7 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aperturerobotics/cli"
+	"github.com/ghodss/yaml"
 	"github.com/pkg/errors"
+	space_world "github.com/s4wave/spacewave/core/space/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 )
 
@@ -27,6 +30,8 @@ type fakeLister struct {
 	calls int
 	// starts records each read's startAfter.
 	starts []string
+	// limits records each read's requested page size.
+	limits []uint32
 }
 
 // ListObjects returns the next page, or the injected failure.
@@ -35,6 +40,7 @@ func (f *fakeLister) ListObjects(ctx context.Context, prefix, delimiter, startAf
 	i := f.calls
 	f.calls++
 	f.starts = append(f.starts, startAfter)
+	f.limits = append(f.limits, limit)
 	if f.before != nil {
 		f.before(i)
 	}
@@ -117,7 +123,7 @@ func TestStreamObjectsBeforeLastPage(t *testing.T) {
 			}
 
 			// Stream both pages.
-			if err := streamObjects(ctx, w, l, "", format, nil); err != nil {
+			if err := streamObjects(ctx, w, nil, l, "", format, nil, 0); err != nil {
 				t.Fatal(err)
 			}
 
@@ -161,7 +167,7 @@ func TestStreamObjectsTable(t *testing.T) {
 			// Stream the pages as a table.
 			var buf bytes.Buffer
 			l := &fakeLister{failAt: -1, pages: tt.pages}
-			if err := streamObjects(context.Background(), &buf, l, "", "text", nil); err != nil {
+			if err := streamObjects(context.Background(), &buf, nil, l, "", "text", nil, 0); err != nil {
 				t.Fatal(err)
 			}
 
@@ -190,7 +196,7 @@ func TestStreamObjectsRootRefs(t *testing.T) {
 
 	// Stream the table and stop at the failed read after the first page.
 	var buf bytes.Buffer
-	err := streamObjects(context.Background(), &buf, &fakeLister{failAt: -1, pages: pages}, "", "text", roots)
+	err := streamObjects(context.Background(), &buf, nil, &fakeLister{failAt: -1, pages: pages}, "", "text", roots, 0)
 	if err == nil || !strings.Contains(err.Error(), "gone") {
 		t.Fatalf("streaming returned %v, want the root read failure", err)
 	}
@@ -201,7 +207,7 @@ func TestStreamObjectsRootRefs(t *testing.T) {
 	// Refuse JSON and YAML before reading a page.
 	for _, format := range []string{"json", "yaml"} {
 		l := &fakeLister{failAt: -1, pages: pages}
-		if err := streamObjects(context.Background(), &buf, l, "", format, roots); err == nil || l.calls != 0 {
+		if err := streamObjects(context.Background(), &buf, nil, l, "", format, roots, 0); err == nil || l.calls != 0 {
 			t.Fatalf("%s with root refs returned %v after %d reads, want a refusal before any", format, err, l.calls)
 		}
 	}
@@ -234,7 +240,7 @@ func TestStreamObjectsJSON(t *testing.T) {
 
 			// Stream the same pages.
 			var buf bytes.Buffer
-			if err := streamObjects(context.Background(), &buf, &fakeLister{failAt: -1, pages: tt.pages}, "", "json", nil); err != nil {
+			if err := streamObjects(context.Background(), &buf, nil, &fakeLister{failAt: -1, pages: tt.pages}, "", "json", nil, 0); err != nil {
 				t.Fatal(err)
 			}
 			if buf.String() != string(want)+"\n" {
@@ -252,7 +258,7 @@ func TestStreamObjectsPageError(t *testing.T) {
 			// Stream pages whose second read fails.
 			var buf bytes.Buffer
 			l := &fakeLister{failAt: 1, pages: [][]*world_types.ObjectMetadata{objPage("a", 2, "t"), objPage("b", 2, "t")}}
-			err := streamObjects(context.Background(), &buf, l, "", format, nil)
+			err := streamObjects(context.Background(), &buf, nil, l, "", format, nil, 0)
 			if err == nil || !strings.Contains(err.Error(), "list objects: boom") {
 				t.Fatalf("error %v, want list objects: boom", err)
 			}
@@ -279,5 +285,218 @@ func TestCollectWorldContentsPages(t *testing.T) {
 	}
 	if len(wc.GetObjects()) != 3 || len(wc.GetObjectTypes()) != 1 || wc.GetObjects()[2].GetObjectKey() != "b-0" {
 		t.Fatalf("collected %d objects and %d types", len(wc.GetObjects()), len(wc.GetObjectTypes()))
+	}
+}
+
+// TestStreamWorldContentsLimit checks truncation, early stopping, stderr hint
+// placement, and unlimited listing across text, JSON, and YAML formats.
+func TestStreamWorldContentsLimit(t *testing.T) {
+	// Verify truncation stops early and keeps JSON and YAML stdout valid.
+	wantHint := "showing first 3 objects; pass --all to list all objects or --limit N / --prefix PREFIX to narrow\n"
+	for _, format := range []string{"text", "json", "yaml"} {
+		t.Run("truncate_"+format, func(t *testing.T) {
+			// Serve three pages where the third must never be read.
+			pages := [][]*world_types.ObjectMetadata{
+				objPage("a", 2, "t"),
+				objPage("b", 3, "u"),
+				objPage("c", 5, "v"),
+			}
+			l := &fakeLister{failAt: -1, pages: pages}
+			var out, errOut bytes.Buffer
+			if err := streamObjects(t.Context(), &out, &errOut, l, "", format, nil, 3); err != nil {
+				t.Fatal(err)
+			}
+
+			// Confirm early stop after seeing the 4th object and bounded page sizes.
+			if l.calls != 2 {
+				t.Fatalf("lister calls = %d, want 2 (stopped before third page)", l.calls)
+			}
+			if len(l.limits) != 2 || l.limits[0] != 4 || l.limits[1] != 2 {
+				t.Fatalf("page limits = %v, want [4 2]", l.limits)
+			}
+			if errOut.String() != wantHint {
+				t.Fatalf("stderr = %q, want %q", errOut.String(), wantHint)
+			}
+
+			// Verify stdout contains only the first 3 objects in valid format.
+			switch format {
+			case "text":
+				want := "KEY  TYPE\na-0  t\na-1  t\nb-0  u\n"
+				if out.String() != want {
+					t.Fatalf("text stdout = %q, want %q", out.String(), want)
+				}
+			case "json":
+				var wc space_world.WorldContents
+				if err := wc.UnmarshalJSON(out.Bytes()); err != nil {
+					t.Fatalf("invalid json stdout %q: %v", out.String(), err)
+				}
+				if len(wc.GetObjects()) != 3 || wc.GetObjects()[2].GetObjectKey() != "b-0" {
+					t.Fatalf("json objects = %v, want 3 ending at b-0", wc.GetObjects())
+				}
+			case "yaml":
+				jsonData, err := yaml.YAMLToJSON(out.Bytes())
+				if err != nil {
+					t.Fatalf("invalid yaml stdout %q: %v", out.String(), err)
+				}
+				var wc space_world.WorldContents
+				if err := wc.UnmarshalJSON(jsonData); err != nil {
+					t.Fatalf("unmarshal yaml->json %q: %v", string(jsonData), err)
+				}
+				if len(wc.GetObjects()) != 3 || wc.GetObjects()[2].GetObjectKey() != "b-0" {
+					t.Fatalf("yaml objects = %v, want 3 ending at b-0", wc.GetObjects())
+				}
+			}
+		})
+	}
+
+	// Verify exact-limit listings emit no hint, even when followed by type registrations.
+	t.Run("exact_limit_with_trailing_types", func(t *testing.T) {
+		pages := [][]*world_types.ObjectMetadata{
+			objPage("a", 3, "t"),
+			typePage("x"),
+		}
+		l := &fakeLister{failAt: -1, pages: pages}
+		var out, errOut bytes.Buffer
+		if err := streamObjects(t.Context(), &out, &errOut, l, "", "text", nil, 3); err != nil {
+			t.Fatal(err)
+		}
+		if errOut.Len() != 0 {
+			t.Fatalf("unexpected stderr hint %q", errOut.String())
+		}
+		if l.calls != 2 || l.limits[1] != 1 {
+			t.Fatalf("calls=%d limits=%v, want 2 calls with lookahead limit 1", l.calls, l.limits)
+		}
+	})
+
+	// Verify limit=0 (--all) lists every page without a truncation hint.
+	t.Run("all_unlimited", func(t *testing.T) {
+		pages := [][]*world_types.ObjectMetadata{
+			objPage("a", 2, "t"),
+			objPage("b", 2, "u"),
+		}
+		l := &fakeLister{failAt: -1, pages: pages}
+		var out, errOut bytes.Buffer
+		if err := streamObjects(t.Context(), &out, &errOut, l, "", "text", nil, 0); err != nil {
+			t.Fatal(err)
+		}
+		if l.calls != 2 || errOut.Len() != 0 {
+			t.Fatalf("calls=%d stderr=%q, want 2 calls and empty stderr", l.calls, errOut.String())
+		}
+		if !strings.Contains(out.String(), "b-1") {
+			t.Fatalf("stdout %q missing last object", out.String())
+		}
+	})
+
+	// Verify --root-refs only reads root refs for objects within the limit.
+	t.Run("root_refs_stops_at_limit", func(t *testing.T) {
+		var rootCalls []string
+		roots := func(_ context.Context, key string) (string, error) {
+			rootCalls = append(rootCalls, key)
+			return "ref-" + key, nil
+		}
+		pages := [][]*world_types.ObjectMetadata{objPage("a", 5, "t")}
+		l := &fakeLister{failAt: -1, pages: pages}
+		var out, errOut bytes.Buffer
+		if err := streamObjects(t.Context(), &out, &errOut, l, "", "text", roots, 2); err != nil {
+			t.Fatal(err)
+		}
+		if len(rootCalls) != 2 || rootCalls[0] != "a-0" || rootCalls[1] != "a-1" {
+			t.Fatalf("rootCalls = %v, want [a-0 a-1]", rootCalls)
+		}
+		if !strings.Contains(errOut.String(), "showing first 2 objects;") {
+			t.Fatalf("stderr = %q, want truncation hint for 2", errOut.String())
+		}
+	})
+}
+
+// TestObjectListArgs checks positional [SPACE], --space, --limit, and --all
+// flag parsing and validation on space objects list.
+func TestObjectListArgs(t *testing.T) {
+	// Verify valid argument and flag combinations through the real command tree.
+	validCases := []struct {
+		name      string
+		args      []string
+		wantSpace string
+		wantLimit int
+	}{
+		{"default", []string{"objects", "list"}, "", defaultObjectListLimit},
+		{"positional space", []string{"objects", "list", "skiffos"}, "skiffos", defaultObjectListLimit},
+		{"flag space", []string{"objects", "--space", "skiffos", "list"}, "skiffos", defaultObjectListLimit},
+		{"matching flag and positional", []string{"objects", "--space", "skiffos", "list", "skiffos"}, "skiffos", defaultObjectListLimit},
+		{"custom limit", []string{"objects", "list", "--limit", "25", "skiffos"}, "skiffos", 25},
+		{"zero limit", []string{"objects", "list", "--limit", "0"}, "", 0},
+		{"all flag", []string{"objects", "list", "--all", "skiffos"}, "skiffos", 0},
+	}
+	for _, tt := range validCases {
+		t.Run(tt.name, func(t *testing.T) {
+			// Wire the object command with a probe action that invokes parseObjectListArgs.
+			var statePath string
+			var sessionIdx uint
+			var spaceID string
+			var gotSpace string
+			var gotLimit int
+			listCmd := buildObjectListCommand(&statePath, &sessionIdx, &spaceID)
+			listCmd.Action = func(c *cli.Context) error {
+				var err error
+				gotSpace, gotLimit, err = parseObjectListArgs(c, spaceID)
+				return err
+			}
+			objCmd := &cli.Command{
+				Name:    "object",
+				Aliases: []string{"objects"},
+				Flags: []cli.Flag{
+					&cli.StringFlag{
+						Name:        "space-id",
+						Aliases:     []string{"space"},
+						Destination: &spaceID,
+					},
+				},
+				Subcommands: []*cli.Command{listCmd},
+			}
+
+			// Run the CLI app with the test arguments.
+			app := &cli.App{Name: "spacewave", Commands: []*cli.Command{objCmd}}
+			if err := app.RunContext(t.Context(), append([]string{"spacewave"}, tt.args...)); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if gotSpace != tt.wantSpace || gotLimit != tt.wantLimit {
+				t.Fatalf("got (space=%q, limit=%d), want (%q, %d)", gotSpace, gotLimit, tt.wantSpace, tt.wantLimit)
+			}
+		})
+	}
+
+	// Verify invalid argument and flag combinations fail before connecting to a daemon.
+	errCases := []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{
+			"conflicting flag and positional",
+			[]string{"objects", "--space", "skiffos", "list", "other"},
+			"pass the Space either with --space or as a positional argument, not both",
+		},
+		{
+			"more than one positional space",
+			[]string{"objects", "list", "skiffos", "extra"},
+			"name at most one Space",
+		},
+		{
+			"negative limit",
+			[]string{"objects", "list", "--limit", "-1"},
+			"--limit must be 0 or greater",
+		},
+	}
+	for _, tt := range errCases {
+		t.Run(tt.name, func(t *testing.T) {
+			// Run the real newObjectCommand so validation runs before daemon connection.
+			var statePath string
+			var sessionIdx uint
+			app := &cli.App{Name: "spacewave", Commands: []*cli.Command{newObjectCommand(&statePath, &sessionIdx)}}
+			err := app.RunContext(t.Context(), append([]string{"spacewave"}, tt.args...))
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("err = %v, want substring %q", err, tt.wantErr)
+			}
+		})
 	}
 }

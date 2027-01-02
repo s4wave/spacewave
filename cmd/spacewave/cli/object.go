@@ -49,12 +49,22 @@ func newObjectCommand(statePath *string, sessionIdx *uint) *cli.Command {
 // buildObjectListCommand builds the object list subcommand.
 func buildObjectListCommand(statePath *string, sessionIdx *uint, spaceID *string) *cli.Command {
 	return &cli.Command{
-		Name:  "list",
-		Usage: "list objects in a space (key + type)",
+		Name:      "list",
+		Usage:     "list objects in a space (key + type)",
+		ArgsUsage: "[SPACE]",
 		Flags: []cli.Flag{
 			&cli.StringFlag{
 				Name:  "prefix",
 				Usage: "list only object keys that start with this prefix",
+			},
+			&cli.IntFlag{
+				Name:  "limit",
+				Value: defaultObjectListLimit,
+				Usage: "maximum number of objects to list (0 for all)",
+			},
+			&cli.BoolFlag{
+				Name:  "all",
+				Usage: "list all objects without a limit",
 			},
 			&cli.BoolFlag{
 				Name:    "watch",
@@ -67,11 +77,17 @@ func buildObjectListCommand(statePath *string, sessionIdx *uint, spaceID *string
 			},
 		},
 		Action: func(c *cli.Context) error {
+			// Validate the Space argument and object limit before connecting.
+			targetSpace, limit, err := parseObjectListArgs(c, *spaceID)
+			if err != nil {
+				return err
+			}
+
 			// Mount the session, Space and World engine.
 			ctx := c.Context
 			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
 				// Resolve the Space and access its World engine.
-				sid, err := client.resolveSpaceID(ctx, sess, *spaceID)
+				sid, err := client.resolveSpaceID(ctx, sess, targetSpace)
 				if err != nil {
 					return err
 				}
@@ -93,7 +109,7 @@ func buildObjectListCommand(statePath *string, sessionIdx *uint, spaceID *string
 					if err != nil {
 						return errors.Wrap(err, "get world seqno")
 					}
-					if err := streamWorldContents(ctx, os.Stdout, engine, prefix, outputFormat, rootRefs); err != nil {
+					if err := streamWorldContents(ctx, os.Stdout, os.Stderr, engine, prefix, outputFormat, rootRefs, limit); err != nil {
 						return err
 					}
 					if !watch {
@@ -111,6 +127,34 @@ func buildObjectListCommand(statePath *string, sessionIdx *uint, spaceID *string
 			})
 		},
 	}
+}
+
+// parseObjectListArgs validates and extracts the target Space and object limit
+// from the object list command context.
+func parseObjectListArgs(c *cli.Context, flagSpace string) (string, int, error) {
+	// Reject more than one positional Space name.
+	if c.NArg() > 1 {
+		return "", 0, errors.New("name at most one Space")
+	}
+
+	// Use the positional Space when given, rejecting a conflicting --space flag.
+	targetSpace := flagSpace
+	if posSpace := c.Args().First(); posSpace != "" {
+		if flagSpace != "" && flagSpace != posSpace {
+			return "", 0, errors.New("pass the Space either with --space or as a positional argument, not both")
+		}
+		targetSpace = posSpace
+	}
+
+	// Validate --limit and disable the cap when --all is set.
+	limit := c.Int("limit")
+	if limit < 0 {
+		return "", 0, errors.New("--limit must be 0 or greater")
+	}
+	if c.Bool("all") {
+		limit = 0
+	}
+	return targetSpace, limit, nil
 }
 
 // buildObjectInfoCommand builds the object info subcommand.
