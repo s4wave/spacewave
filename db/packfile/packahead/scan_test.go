@@ -82,3 +82,34 @@ func TestScanRecordsBounds(t *testing.T) {
 		t.Fatalf("record at the bound = %d values to %d, %v", values, end, err)
 	}
 }
+
+// TestScanRecordsFullReadWithEOF checks that the last value of a pack log is
+// read from a reader that reports the end of the file with it. A recovery scan
+// that took the io.EOF for damage would leave the last batch behind.
+func TestScanRecordsFullReadWithEOF(t *testing.T) {
+	// Write a pack log of one batch, whose last value ends the file.
+	ctx := t.Context()
+	dir := t.TempDir()
+	l, err := Open(ctx, dir, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Append(ctx, []Block{testBlock(t, 0, 64), testBlock(t, 1, 64)}); err != nil {
+		t.Fatal(err)
+	}
+	l.Close()
+	data, err := os.ReadFile(filepath.Join(dir, openName(1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Both values are read, to the end of the file.
+	var values int
+	end, err := ScanRecords(ctx, eofReaderAt(data), int64(len(data)), 1<<20, func(_, _ []byte) error {
+		values++
+		return nil
+	})
+	if err != nil || values != 2 || end != int64(len(data)) {
+		t.Fatalf("scan = %d values to %d, %v; want 2 to %d", values, end, err, len(data))
+	}
+}

@@ -30,15 +30,37 @@ func (e *PackReader) fetchSpans(ctx context.Context, start, end int64) ([]*span,
 	return spans, nil
 }
 
-// fetchRange drives a transport fetch to cover off, bounded by readEnd.
+// fetchRange drives transport fetches to cover off, bounded by readEnd.
 //
 // It returns an immutable span covering off or an error. The span stays readable
 // after cache eviction, so callers consume it without a second cache lookup.
+func (e *PackReader) fetchRange(ctx context.Context, off, readEnd int64) (*span, error) {
+	// Fetch again after a response cut before off, as a dropped connection
+	// leaves one. Each further fetch must end later than the one before, so a
+	// transport that makes no progress ends the read.
+	for reached := int64(-1); ; {
+		sp, err := e.joinFetch(ctx, off, readEnd)
+		if err != nil {
+			return nil, err
+		}
+		if off < sp.end() {
+			return sp, nil
+		}
+		if sp.end() <= reached {
+			return nil, io.EOF
+		}
+		reached = sp.end()
+	}
+}
+
+// joinFetch returns a resident span covering off, or waits for one transport
+// fetch over off. A short response may end at or before off.
+//
 // Concurrent callers for overlapping offsets fold onto the same in-flight
 // fetch via the loading map, guaranteeing one transport call per uncovered
 // span. Transport work belongs to the PackReader, so canceling the caller
 // that starts a fetch does not cancel another caller waiting for it.
-func (e *PackReader) fetchRange(ctx context.Context, off, readEnd int64) (*span, error) {
+func (e *PackReader) joinFetch(ctx context.Context, off, readEnd int64) (*span, error) {
 	// Record the requested interval and reject canceled demand before fetching.
 	ctx, task := trace.NewTask(ctx, "provider/spacewave/packfile/range-fetch")
 	defer task.End()
@@ -143,7 +165,7 @@ func (e *PackReader) fetchRange(ctx context.Context, off, readEnd int64) (*span,
 			trace.Log(ctx, "result", "wait-error")
 			return nil, load.err
 		}
-		if load.sp == nil || off < load.sp.off || off >= load.sp.end() {
+		if load.sp == nil || off < load.sp.off {
 			trace.Log(ctx, "result", "wait-empty-response")
 			return nil, io.EOF
 		}

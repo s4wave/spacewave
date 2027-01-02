@@ -75,12 +75,13 @@ func (v *ManifestSnapshot) WithoutTrash() *ManifestSnapshot {
 		return v
 	}
 
-	// Drop them from a copy of the tree.
-	entries := v.entries.Copy()
+	// Drop them from copies of both trees.
+	entries, ids := v.entries.Copy(), v.ids.Copy()
 	for _, item := range trash {
 		entries.Delete(item)
+		ids.Delete(item)
 	}
-	return &ManifestSnapshot{store: v.store, entries: entries}
+	return &ManifestSnapshot{store: v.store, entries: entries, ids: ids}
 }
 
 // GetBlockExistsBatch probes only packs present when the snapshot was captured.

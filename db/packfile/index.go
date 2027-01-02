@@ -1,7 +1,9 @@
 package packfile
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"io"
 	"math"
 	"strconv"
@@ -10,9 +12,19 @@ import (
 	"github.com/pkg/errors"
 )
 
+// ErrNoTrailer is returned for a packfile of no bytes. Even a packfile with no
+// blocks holds its trailer, so a file or a catalog entry of no bytes is a lost
+// or unwritten packfile, and never one that is known to hold no blocks.
+var ErrNoTrailer = errors.New("packfile of no bytes has no trailer")
+
 // ReadIndex reads the key index of a packfile of size bytes from ra, without
 // its block values. The entries are in key order.
 func ReadIndex(ra io.ReaderAt, size uint64) ([]*kvfile.IndexEntry, error) {
+	// A packfile always ends with its trailer.
+	if size == 0 {
+		return nil, ErrNoTrailer
+	}
+
 	// Read the index at the tail of the packfile.
 	_, tail, err := kvfile.ReadIndexTail(ra, size)
 	if err != nil {
@@ -61,9 +73,13 @@ const maxIndexEntrySize = 2048
 // the block count. When the tail starts below what was read, each further
 // read takes only the missing prefix, sized by the kvfile trailer, so a tail
 // costs at most three reads and at most maxIndexEntrySize bytes beyond the
-// tail and the first read.
+// tail and the first read. A trailer that places the tail further back than
+// its entry count can fill is refused before those bytes are read.
 func ReadIndexTail(ctx context.Context, size, firstRead uint64, read func(ctx context.Context, off int64, length int) ([]byte, error)) ([]byte, error) {
-	// Offsets into the packfile are int64.
+	// A packfile ends with its trailer, and offsets into it are int64.
+	if size == 0 {
+		return nil, ErrNoTrailer
+	}
 	if size > math.MaxInt64 {
 		return nil, errors.Errorf("packfile size %d overflows int64", size)
 	}
@@ -84,6 +100,19 @@ func ReadIndexTail(ctx context.Context, size, firstRead uint64, read func(ctx co
 			return nil, errors.Wrap(err, "locate packfile index")
 		case start >= base:
 			return suffix[start-base:], nil
+		}
+
+		// Refuse a tail longer than its entry count can fill. Until the
+		// count is read, the missing prefix only reaches it.
+		if n := len(suffix); n >= 8 {
+			count := binary.LittleEndian.Uint64(suffix[n-8:])
+			maxTail, err := kvfile.MaxIndexTailSize(count)
+			if err != nil {
+				return nil, errors.Wrap(err, "bound packfile index")
+			}
+			if size-start > maxTail+maxIndexEntrySize {
+				return nil, errors.Errorf("packfile index tail of %d bytes is too long for %d entries", size-start, count)
+			}
 		}
 
 		// Prepend the missing prefix [start, base).
@@ -154,13 +183,42 @@ func (m *suffixMiss) Error() string {
 // ScanIndexTail calls fn with each index entry of the packfile of size bytes
 // whose index tail is tail, in key order, without collecting them. fn must copy
 // what it keeps of the entry.
+//
+// It fails before passing on an entry no writer makes: keys ascend strictly,
+// each value lies before the index tail, and the values together are no longer
+// than the bytes before it. A writer appends each value once, so entries that
+// name more bytes than that overlap. Callers sum and read the values the
+// entries name, and a small packfile could otherwise name unbounded bytes.
 func ScanIndexTail(tail []byte, size uint64, fn func(*kvfile.IndexEntry) error) error {
+	// A packfile always ends with its trailer.
+	if size == 0 {
+		return ErrNoTrailer
+	}
+
 	// Open a reader over the tail alone, then scan its entries.
 	rd, err := kvfile.BuildReaderWithIndexTail(tail, size)
 	if err != nil {
 		return errors.Wrap(err, "open packfile index")
 	}
-	err = rd.ScanPrefixEntries(nil, func(ie *kvfile.IndexEntry, _ int) error {
+	left := size - uint64(len(tail))
+	valuesEnd := left
+	var prev []byte
+	err = rd.ScanPrefixEntries(nil, func(ie *kvfile.IndexEntry, idx int) error {
+		// Refuse a key that does not follow the one before it.
+		if idx != 0 && bytes.Compare(ie.GetKey(), prev) <= 0 {
+			return errors.Errorf("packfile index entry %d is out of key order", idx)
+		}
+		prev = append(prev[:0], ie.GetKey()...)
+
+		// Refuse a value that reaches into the index tail, or one that
+		// takes the values past the bytes that can hold them.
+		if ie.GetOffset() > valuesEnd || ie.GetSize() > valuesEnd-ie.GetOffset() {
+			return errors.Errorf("packfile entry of %d bytes at %d exceeds its bounds", ie.GetSize(), ie.GetOffset())
+		}
+		if ie.GetSize() > left {
+			return errors.New("packfile index entries overlap")
+		}
+		left -= ie.GetSize()
 		return fn(ie)
 	})
 	if err != nil {

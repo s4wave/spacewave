@@ -36,7 +36,7 @@ func ScanRecords(ctx context.Context, ra io.ReaderAt, size, maxBytes int64, fn f
 
 		// Read the header, then the whole record it bounds.
 		var header [recordHeaderLen]byte
-		if _, err := ra.ReadAt(header[:], at); err != nil {
+		if err := readAtFull(ra, header[:], at); err != nil {
 			return at, errors.Wrap(err, "read batch record")
 		}
 		if !bytes.HasPrefix(header[:], []byte(recordMagic)) {
@@ -50,7 +50,7 @@ func ScanRecords(ctx context.Context, ra io.ReaderAt, size, maxBytes int64, fn f
 			return at, errors.Wrapf(ErrRecordTooLarge, "batch record of %d bytes exceeds %d", recLen, maxBytes)
 		}
 		rec := make([]byte, recLen)
-		if _, err := ra.ReadAt(rec, at); err != nil {
+		if err := readAtFull(ra, rec, at); err != nil {
 			return at, errors.Wrap(err, "read batch record")
 		}
 		entries, _, n, dataCRC, end, err := parseRecord(rec, at, size-at)
@@ -77,7 +77,7 @@ func ScanRecords(ctx context.Context, ra io.ReaderAt, size, maxBytes int64, fn f
 				return at, errors.Errorf("batch value of %d bytes exceeds %d", e.size, maxBytes)
 			}
 			value := make([]byte, e.size)
-			if _, err := ra.ReadAt(value, e.off); err != nil {
+			if err := readAtFull(ra, value, e.off); err != nil {
 				return at, errors.Wrap(err, "read batch value")
 			}
 			if err := fn(e.key, value); err != nil {
@@ -96,7 +96,7 @@ func checksumRange(ra io.ReaderAt, off, n int64) (uint32, error) {
 	var sum uint32
 	for n > 0 {
 		part := buf[:min(n, int64(len(buf)))]
-		if _, err := ra.ReadAt(part, off); err != nil {
+		if err := readAtFull(ra, part, off); err != nil {
 			return 0, errors.Wrap(err, "read batch values")
 		}
 		sum = crc32.Update(sum, crcTable, part)

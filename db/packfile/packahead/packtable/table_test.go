@@ -312,13 +312,22 @@ func TestLoadScratchCapDropsOversized(t *testing.T) {
 		t.Fatalf("oversized scratch was pooled: %T", got)
 	}
 
-	// Verify a bounded scratch is accepted and reset before returning to the pool.
-	bounded := &loadScratch{
-		words: make([]words, 4, maxPooledLoadScratchEntries),
-		order: make([]int, 4, maxPooledLoadScratchEntries),
+	// Verify a bounded scratch is accepted and reset before returning to the
+	// pool. The race detector makes a pool drop some puts at random, so put it
+	// until the pool keeps it.
+	var got *loadScratch
+	var bounded *loadScratch
+	for range 100 {
+		bounded = &loadScratch{
+			words: make([]words, 4, maxPooledLoadScratchEntries),
+			order: make([]int, 4, maxPooledLoadScratchEntries),
+		}
+		putLoadScratch(bounded)
+		if got, _ = loadScratches.Get().(*loadScratch); got != nil {
+			break
+		}
 	}
-	putLoadScratch(bounded)
-	if got, _ := loadScratches.Get().(*loadScratch); got != bounded || len(got.words) != 0 || len(got.order) != 0 {
+	if got != bounded || len(got.words) != 0 || len(got.order) != 0 {
 		t.Fatalf("bounded scratch not pooled/reset cleanly: got=%v", got)
 	}
 }
