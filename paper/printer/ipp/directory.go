@@ -17,8 +17,6 @@ import (
 const (
 	// serviceType is the DNS-SD type of IPP printers.
 	serviceType = "_ipp._tcp"
-	// DefaultCUPS is where a computer's own CUPS server listens.
-	DefaultCUPS = "http://localhost:631"
 	// queuesEvery is how often the CUPS queues are listed again, since a
 	// person may add one at any time.
 	//
@@ -30,19 +28,21 @@ const (
 // printers on its local network. A printer that has both appears once, as its
 // queue, which accepts more formats.
 type Directory struct {
-	// client sends the HTTP requests of every printer.
+	// client sends the HTTP requests of the network's printers.
 	client *http.Client
+	// cupsClient sends the HTTP requests of the CUPS queues.
+	cupsClient *http.Client
 	// cups is the URL of the CUPS server.
 	cups string
 	// browse reports the services on the local network.
 	browse func(ctx context.Context, serviceType string, emit func([]*dnssd.Service) error) error
 }
 
-// NewDirectory finds printers through the CUPS server at the URL cups, such as
-// DefaultCUPS, and on the local network. A Device without CUPS finds only the
-// network's printers.
-func NewDirectory(client *http.Client, cups string) *Directory {
-	return &Directory{client: client, cups: cups, browse: dnssd.Browse}
+// NewDirectory finds the local network's printers through client, and the
+// queues of the CUPS server at the URL cups, such as DefaultCUPS, through
+// cupsClient. A Device without CUPS finds only the network's printers.
+func NewDirectory(client, cupsClient *http.Client, cups string) *Directory {
+	return &Directory{client: client, cupsClient: cupsClient, cups: cups, browse: dnssd.Browse}
 }
 
 // Watch reports the printers each time a queue or network printer changes.
@@ -97,7 +97,7 @@ func (d *Directory) listQueues(ctx context.Context) []*Printer {
 	defer cancel()
 	request := newRequest(opCUPSGetPrinters)
 	addRequested(request, []string{"printer-name", "printer-info", "device-uri"})
-	reply, err := send(ctx, d.client, d.cups+"/", request, nil, 0)
+	reply, err := send(ctx, d.cupsClient, d.cups+"/", request, nil, 0)
 	if err != nil {
 		return nil
 	}
@@ -118,7 +118,7 @@ func (d *Directory) listQueues(ctx context.Context) []*Printer {
 		taken[uuid] = struct{}{}
 		path := "/printers/" + url.PathEscape(name)
 		queues = append(queues, &Printer{
-			client: d.client,
+			client: d.cupsClient,
 			identity: &paper.Identity{
 				Id: cmp.Or(uuid, "queue/"+name), Uuid: uuid, Name: cmp.Or(group.String("printer-info"), name),
 			},
@@ -169,13 +169,15 @@ func (d *Directory) newNetworkPrinter(service *dnssd.Service) *Printer {
 }
 
 // deviceUUID returns the printer UUID in a queue's device URI, such as
-// "dnssd://Office._ipp._tcp.local/?uuid=...", or "".
+// "dnssd://Front%20Office._ipp._tcp.local/?uuid=...", or "". It reads only the
+// query, since url.Parse refuses a host with an escaped space.
 func deviceUUID(deviceURI string) string {
-	parsed, err := url.Parse(deviceURI)
+	_, query, _ := strings.Cut(deviceURI, "?")
+	values, err := url.ParseQuery(query)
 	if err != nil {
 		return ""
 	}
-	return paper_lan.NormalizeUUID(parsed.Query().Get("uuid"))
+	return paper_lan.NormalizeUUID(values.Get("uuid"))
 }
 
 // printersKey joins what identifies and addresses each printer, so an equal
