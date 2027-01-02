@@ -9,6 +9,7 @@ import (
 	"go/ast"
 	"go/constant"
 	"go/types"
+	"slices"
 	"strings"
 
 	"github.com/golangci/plugin-module-register/register"
@@ -78,39 +79,14 @@ const (
 var baseCtors = map[string]bool{"NewGraphQuad": true, "NewGraphQuadWithKeys": true}
 
 func run(pass *analysis.Pass) (any, error) {
-	// Export a fact for each function that wraps a quad constructor.
-	for _, file := range pass.Files {
-		for _, decl := range file.Decls {
-			fd, ok := decl.(*ast.FuncDecl)
-			if !ok || fd.Body == nil || len(fd.Body.List) != 1 {
-				continue
-			}
-			ret, ok := fd.Body.List[0].(*ast.ReturnStmt)
-			if !ok || len(ret.Results) != 1 {
-				continue
-			}
-			call, ok := ret.Results[0].(*ast.CallExpr)
-			if !ok {
-				continue
-			}
-			ctor := lookupCtor(pass, call)
-			if ctor == nil {
-				continue
-			}
-			fn, ok := pass.TypesInfo.Defs[fd.Name].(*types.Func)
-			if !ok {
-				continue
-			}
-			params := paramIndexes(pass, fd)
-			fact := &quadCtor{
-				Subj: forward(pass, call, ctor.Subj, params),
-				Pred: forward(pass, call, ctor.Pred, params),
-				Obj:  forward(pass, call, ctor.Obj, params),
-			}
-			if fact.Subj != argSet && fact.Obj != argSet && fact.Pred != argEmpty {
-				pass.ExportObjectFact(fn, fact)
-			}
-		}
+	// Export a fact for each function that wraps a quad constructor. A wrapper
+	// can call one declared after it, so retry the rest until none is new.
+	wrappers := findWrappers(pass)
+	for pending := len(wrappers) + 1; len(wrappers) < pending; {
+		pending = len(wrappers)
+		wrappers = slices.DeleteFunc(wrappers, func(w wrapper) bool {
+			return exportCtor(pass, w)
+		})
 	}
 
 	// Report each construction that fixes the predicate alone.
@@ -132,14 +108,71 @@ func run(pass *analysis.Pass) (any, error) {
 				argValue(pass, call, ctor.Obj) == argEmpty &&
 				argValue(pass, call, ctor.Pred) != argEmpty {
 				pass.Report(analysis.Diagnostic{
-					Pos:     call.Pos(),
-					Message: "graph quad fixes only the predicate, so a lookup with it scans every quad with that predicate in the World; link each member to an index object and look up by the index object",
+					Pos: call.Pos(),
+					Message: "graph quad fixes only the predicate, so a lookup with it scans every quad with that predicate in the World; " +
+						"link each member to an index object and look up by the index object",
 				})
 			}
 			return true
 		})
 	}
 	return nil, nil
+}
+
+// wrapper is a function whose body only returns the result of one call.
+type wrapper struct {
+	// decl declares the function.
+	decl *ast.FuncDecl
+	// call is the call it returns.
+	call *ast.CallExpr
+}
+
+// findWrappers lists the package's functions that only return a call.
+func findWrappers(pass *analysis.Pass) []wrapper {
+	var wrappers []wrapper
+	for _, file := range pass.Files {
+		for _, decl := range file.Decls {
+			fd, ok := decl.(*ast.FuncDecl)
+			if !ok || fd.Body == nil || len(fd.Body.List) != 1 {
+				continue
+			}
+			ret, ok := fd.Body.List[0].(*ast.ReturnStmt)
+			if !ok || len(ret.Results) != 1 {
+				continue
+			}
+			if call, ok := ret.Results[0].(*ast.CallExpr); ok {
+				wrappers = append(wrappers, wrapper{decl: fd, call: call})
+			}
+		}
+	}
+	return wrappers
+}
+
+// exportCtor exports the fact of a wrapper whose call is a known quad
+// constructor. It returns false while the call is not known to be one.
+func exportCtor(pass *analysis.Pass, w wrapper) bool {
+	// Resolve the constructor and the wrapper's own function.
+	ctor := lookupCtor(pass, w.call)
+	if ctor == nil {
+		return false
+	}
+	fn, ok := pass.TypesInfo.Defs[w.decl.Name].(*types.Func)
+	if !ok {
+		return true
+	}
+
+	// Record where each quad field comes from, unless the wrapper fixes the
+	// subject or the object itself.
+	params := paramIndexes(pass, w.decl)
+	fact := &quadCtor{
+		Subj: forward(pass, w.call, ctor.Subj, params),
+		Pred: forward(pass, w.call, ctor.Pred, params),
+		Obj:  forward(pass, w.call, ctor.Obj, params),
+	}
+	if fact.Subj != argSet && fact.Obj != argSet && fact.Pred != argEmpty {
+		pass.ExportObjectFact(fn, fact)
+	}
+	return true
 }
 
 // lookupCtor returns the quad constructor that call calls, or nil.

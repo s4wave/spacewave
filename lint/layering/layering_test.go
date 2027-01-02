@@ -56,6 +56,12 @@ import _ "github.com/s4wave/spacewave/bldr/util/runtimeenv"
 	writeFile(t, root, "db/outer/outer.go", `package outer
 import _ "github.com/s4wave/spacewave/db/inner"
 `)
+	writeFile(t, root, "root.go", `package spacewave
+import _ "github.com/s4wave/spacewave/bldr/util/runtimeenv"
+`)
+	writeFile(t, root, "db/viaroot/viaroot.go", `package viaroot
+import _ "github.com/s4wave/spacewave"
+`)
 	writeFile(t, root, "media/ok/ok.go", "package ok\n")
 	writeFile(t, root, "media/badcore/bad.go", `package badcore
 import _ "github.com/s4wave/spacewave/core/helper"
@@ -89,7 +95,7 @@ import _ "github.com/s4wave/spacewave/bldr/plugin/pluginid"
 		t.Fatalf("check synthetic module: %v", err)
 	}
 
-	// Verify exactly the eleven expected violations are reported and valid packages pass.
+	// Verify exactly the twelve expected violations are reported and valid packages pass.
 	got := make(map[string]string, len(violations))
 	for _, v := range violations {
 		got[v.Source] = v.String()
@@ -99,6 +105,7 @@ import _ "github.com/s4wave/spacewave/bldr/plugin/pluginid"
 		"sdk/transitivebad":    "sdk-no-build-tool: sdk/transitivebad reaches bldr/plugin/compiler/js via sdk/transitivebad -> core/helper -> bldr/plugin/compiler/js",
 		"db/inner":             "db-no-bldr: db/inner reaches bldr/util/runtimeenv via db/inner -> bldr/util/runtimeenv",
 		"db/outer":             "db-no-bldr: db/outer reaches bldr/util/runtimeenv via db/outer -> db/inner -> bldr/util/runtimeenv",
+		"db/viaroot":           "db-no-bldr: db/viaroot reaches bldr/util/runtimeenv via db/viaroot -> . -> bldr/util/runtimeenv",
 		"media/badcore":        "media-no-core-or-bldr: media/badcore reaches core/helper via media/badcore -> core/helper",
 		"media/badbldr":        "media-no-core-or-bldr: media/badbldr reaches bldr/plugin/pluginid via media/badbldr -> bldr/plugin/pluginid",
 		"media/badtest":        "media-no-core-or-bldr: media/badtest reaches core/helper via media/badtest -> core/helper",

@@ -258,24 +258,25 @@ func recordFileImports(
 		return err
 	}
 	pkg := filepath.ToSlash(relDir)
-	if pkg == "." {
-		pkg = ""
-	}
 	if edges[pkg] == nil {
 		edges[pkg] = make(map[string]struct{})
 	}
 
-	// Record every internal import within the Spacewave module.
+	// Record every internal import within the Spacewave module. The module's
+	// root package is ".", as in a relative directory path.
 	prefix := modulePath + "/"
 	for _, spec := range parsed.Imports {
 		impPath, err := strconv.Unquote(spec.Path.Value)
 		if err != nil {
 			continue
 		}
-		if !strings.HasPrefix(impPath, prefix) {
+		target, ok := strings.CutPrefix(impPath, prefix)
+		if impPath == modulePath {
+			target, ok = ".", true
+		}
+		if !ok {
 			continue
 		}
-		target := strings.TrimPrefix(impPath, prefix)
 		if target != pkg {
 			edges[pkg][target] = struct{}{}
 		}

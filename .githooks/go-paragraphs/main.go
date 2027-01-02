@@ -41,7 +41,7 @@ var hunkHeader = regexp.MustCompile(`^@@ -\S+ \+(\d+)(?:,(\d+))? @@`)
 
 func main() {
 	// List the staged non-test Go files that a commit adds or modifies.
-	names, err := git("diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR", "--", "*.go", ":!*_test.go")
+	names, err := git("diff", "--cached", "-M", "--name-only", "-z", "--diff-filter=ACMR", "--", "*.go", ":!*_test.go")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
@@ -56,11 +56,12 @@ func main() {
 
 	// Check each file's staged contents against its changed lines.
 	failed := false
+	sources := make(renameSources)
 	for name := range strings.SplitSeq(names, "\x00") {
 		if name == "" {
 			continue
 		}
-		problems, err := checkFile(name, merged)
+		problems, err := checkFile(name, merged, sources)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
@@ -71,7 +72,8 @@ func main() {
 		}
 	}
 	if failed {
-		fmt.Fprintln(os.Stderr, "Go function bodies you changed need code paragraphs: a purpose comment above each action and one blank line between actions (see AGENTS.md).")
+		fmt.Fprintln(os.Stderr, "Go function bodies you changed need code paragraphs: "+
+			"a purpose comment above each action and one blank line between actions (see AGENTS.md).")
 		os.Exit(1)
 	}
 }
@@ -114,14 +116,15 @@ func mergeHeads() ([]string, error) {
 }
 
 // checkFile returns the line-prefixed violations in the changed functions of
-// one staged file, where merged lists the commits a merge brings in.
-func checkFile(name string, merged []string) ([]string, error) {
+// one staged file, where merged lists the commits a merge brings in and sources
+// caches the renames the commit stages.
+func checkFile(name string, merged []string, sources renameSources) ([]string, error) {
 	// Read the staged blob and the lines the commit changes in it.
 	blob, err := git("show", ":"+name)
 	if err != nil {
 		return nil, err
 	}
-	changed, err := changedLines(name, merged)
+	changed, err := changedLines(name, merged, sources)
 	if err != nil {
 		return nil, err
 	}
@@ -139,20 +142,24 @@ func checkFile(name string, merged []string) ([]string, error) {
 		endingAt[fset.Position(group.End()).Line] = group
 	}
 
-	// Check every function body that has a changed line of its own.
+	// Collect the function bodies in source order.
 	var bodies []*ast.BlockStmt
 	ast.Inspect(file, func(node ast.Node) bool {
 		switch fn := node.(type) {
 		case *ast.FuncDecl:
-			bodies = append(bodies, fn.Body)
+			if fn.Body != nil {
+				bodies = append(bodies, fn.Body)
+			}
 		case *ast.FuncLit:
 			bodies = append(bodies, fn.Body)
 		}
 		return true
 	})
+
+	// Check every body that has a changed line of its own.
 	var problems []string
-	for _, body := range bodies {
-		if body != nil && ownsChange(fset, body, bodies, changed) {
+	for i, body := range bodies {
+		if ownsChange(fset, bodies[i:], changed) {
 			problems = append(problems, checkBody(fset, endingAt, body)...)
 		}
 	}
@@ -162,16 +169,16 @@ func checkFile(name string, merged []string) ([]string, error) {
 // changedLines returns the new-file line numbers the staged file adds or
 // modifies against HEAD and against every commit in merged. A line taken
 // unchanged from any parent is that parent's change, not the commit's.
-func changedLines(name string, merged []string) (map[int]bool, error) {
+func changedLines(name string, merged []string, sources renameSources) (map[int]bool, error) {
 	// Mark the lines that differ from HEAD.
-	changed, err := diffLines(name)
+	changed, err := diffLines(name, "", sources)
 	if err != nil {
 		return nil, err
 	}
 
 	// Keep only the lines that also differ from each merged commit.
 	for _, rev := range merged {
-		other, err := diffLines(name, rev)
+		other, err := diffLines(name, rev, sources)
 		if err != nil {
 			return nil, err
 		}
@@ -184,12 +191,59 @@ func changedLines(name string, merged []string) (map[int]bool, error) {
 	return changed, nil
 }
 
+// renameSources maps each revision to the old path of every file the index
+// renames relative to that revision, keyed by the new path. An empty revision
+// is HEAD, left unnamed because the first commit of a repository has none.
+type renameSources map[string]map[string]string
+
+// source returns the path name had in rev when the index renames it, or an
+// empty string.
+func (r renameSources) source(name, rev string) (string, error) {
+	// Answer from the renames already read for rev.
+	if renames, ok := r[rev]; ok {
+		return renames[name], nil
+	}
+
+	// List the renames as a status, an old path and a new path each.
+	args := []string{"diff", "--cached", "-M", "--name-status", "-z", "--diff-filter=R"}
+	if rev != "" {
+		args = append(args, rev)
+	}
+	out, err := git(append(args, "--", "*.go")...)
+	if err != nil {
+		return "", err
+	}
+
+	// Index the old paths by new path and keep them for the next file.
+	renames := make(map[string]string)
+	fields := strings.Split(out, "\x00")
+	for ; len(fields) >= 3; fields = fields[3:] {
+		renames[fields[2]] = fields[1]
+	}
+	r[rev] = renames
+	return renames[name], nil
+}
+
 // diffLines returns the new-file line numbers of the staged diff of name
-// against rev, or against HEAD when rev is omitted.
-func diffLines(name string, rev ...string) (map[int]bool, error) {
+// against rev, or against HEAD when rev is empty. A file the index renames is
+// compared with its old path, so its unchanged lines stay unchanged.
+func diffLines(name, rev string, sources renameSources) (map[int]bool, error) {
+	// Name both sides of a rename, or git reports the whole file as added.
+	paths := []string{"--", name}
+	source, err := sources.source(name, rev)
+	if err != nil {
+		return nil, err
+	}
+	if source != "" {
+		paths = append(paths, source)
+	}
+
 	// Read the staged diff without context lines.
-	args := append([]string{"diff", "--cached", "-U0", "--no-color"}, rev...)
-	diff, err := git(append(args, "--", name)...)
+	args := []string{"diff", "--cached", "-M", "-U0", "--no-color"}
+	if rev != "" {
+		args = append(args, rev)
+	}
+	diff, err := git(append(args, paths...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -213,26 +267,30 @@ func diffLines(name string, rev ...string) (map[int]bool, error) {
 	return changed, nil
 }
 
-// ownsChange reports whether a changed line lies in body and outside every
-// function literal nested in it.
-func ownsChange(fset *token.FileSet, body *ast.BlockStmt, bodies []*ast.BlockStmt, changed map[int]bool) bool {
-	first, last := fset.Position(body.Pos()).Line, fset.Position(body.End()).Line
-	for line := first; line <= last; line++ {
-		if !changed[line] {
-			continue
+// ownsChange reports whether a changed line lies in the first of bodies and
+// outside every function literal nested in it. The bodies are in source order,
+// so the nested literals directly follow the first body.
+func ownsChange(fset *token.FileSet, bodies []*ast.BlockStmt, changed map[int]bool) bool {
+	// Check the lines before each nested literal, then step over it.
+	body := bodies[0]
+	line := fset.Position(body.Pos()).Line
+	for _, nested := range bodies[1:] {
+		if nested.Pos() >= body.End() {
+			break
 		}
-		nested := false
-		for _, other := range bodies {
-			if other == nil || other == body {
-				continue
-			}
-			from, to := fset.Position(other.Pos()).Line, fset.Position(other.End()).Line
-			if from >= first && to <= last && from <= line && line <= to {
-				nested = true
-				break
-			}
+		if anyChanged(changed, line, fset.Position(nested.Pos()).Line) {
+			return true
 		}
-		if !nested {
+		line = max(line, fset.Position(nested.End()).Line+1)
+	}
+	return anyChanged(changed, line, fset.Position(body.End()).Line+1)
+}
+
+// anyChanged reports whether changed holds a line from first up to but not
+// including end.
+func anyChanged(changed map[int]bool, first, end int) bool {
+	for line := first; line < end; line++ {
+		if changed[line] {
 			return true
 		}
 	}

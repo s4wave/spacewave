@@ -29,7 +29,7 @@ type Client struct {
 	// reader scans JSON response lines from stdout.
 	reader *bufio.Reader
 	// stderr captures any diagnostic output emitted by the oracle.
-	stderr bytes.Buffer
+	stderr stderrBuffer
 	// mtx serializes request/response exchanges and shutdown.
 	mtx sync.Mutex
 	// closed records whether Close has already terminated the process.
