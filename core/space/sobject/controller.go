@@ -54,6 +54,14 @@ func NewFactory(b bus.Bus) controller.Factory {
 	)
 }
 
+// HandlesBodyType reports whether Controller resolves MountSharedObjectBody
+// for bodyType. Callers pass !HandlesBodyType(bodyType) as returnIfIdle so
+// ExMountSharedObjectBody waits while Controller starts or restarts for
+// built-in Space body types and returns idle immediately for unknown types.
+func HandlesBodyType(bodyType string) bool {
+	return bodyType == space.SpaceBodyType || bodyType == cdn_sharedobject.CdnBodyType
+}
+
 // HandleDirective asks if the handler can resolve the directive.
 func (c *Controller) HandleDirective(ctx context.Context, di directive.Instance) ([]directive.Resolver, error) {
 	switch dir := di.GetDirective().(type) {

@@ -2,6 +2,7 @@ package resource_sobject
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -719,6 +720,169 @@ func TestMountSharedObjectBodyReleaseClosesRegisteredSpaceServices(t *testing.T)
 		t.Fatalf("expected underlying body release count 1, got %d", handler.releaseCt.Load())
 	}
 }
+
+// TestMountSharedObjectBodyWaitsForStartingSpaceBodyHandler checks that
+// MountSharedObjectBody waits for a starting Space body handler after the
+// directive goes idle, while rejecting an unsupported body type on a live bus
+// without hanging.
+func TestMountSharedObjectBodyWaitsForStartingSpaceBodyHandler(t *testing.T) {
+	// Require native body mounting for the directive lifecycle test.
+	if !testMountSharedObjectBodyAvailable {
+		t.Skip("native body mounting is unavailable under goscript")
+	}
+
+	// Start a testbed without any Space body handler registered yet.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	tb, err := testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Release()
+	ref := &sobject.SharedObjectRef{
+		ProviderResourceRef: &provider.ProviderResourceRef{
+			Id:                "so-starting",
+			ProviderId:        "local",
+			ProviderAccountId: "acct",
+		},
+		BlockStoreId: "store-starting",
+	}
+	so := &testMountedSharedObject{id: "so-starting", b: tb.Bus}
+
+	// An unsupported body type on a live bus must return a typed health error immediately.
+	unsupportedCtx, unsupportedCancel := context.WithTimeout(ctx, 2*time.Second)
+	defer unsupportedCancel()
+	unsupportedResCtx := &testResourceClientContext{}
+	unsupportedRes := &SharedObjectResource{
+		le:            tb.Logger,
+		b:             tb.Bus,
+		sharedObject:  so,
+		meta:          &sobject.SharedObjectMeta{BodyType: "weird.body"},
+		ref:           ref,
+		sessionPeerID: "session-peer",
+	}
+	unsupportedResp, err := unsupportedRes.MountSharedObjectBody(
+		resource_server.WithResourceClientContext(unsupportedCtx, unsupportedResCtx),
+		&s4wave_sobject.MountSharedObjectBodyRequest{},
+	)
+	if err != nil {
+		t.Fatalf("MountSharedObjectBody(weird.body) error = %v", err)
+	}
+	if unsupportedResp.GetHealth() == nil || unsupportedResp.GetHealth().GetError() != "unsupported shared object type: weird.body" {
+		t.Fatalf("MountSharedObjectBody(weird.body) = %v, want unsupported body type health", unsupportedResp)
+	}
+
+	// Observe the Space body mount directive while the handler is still absent.
+	observer := &testMountBodyObserver{seen: make(chan struct{})}
+	removeObserver, err := tb.Bus.AddHandler(observer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer removeObserver()
+
+	// Start mounting the Space body before registering the Space body handler.
+	resourceCtx := &testResourceClientContext{}
+	r := &SharedObjectResource{
+		le:            tb.Logger,
+		b:             tb.Bus,
+		sharedObject:  so,
+		meta:          &sobject.SharedObjectMeta{BodyType: space.SpaceBodyType},
+		ref:           ref,
+		sessionPeerID: "session-peer",
+	}
+	type mountResult struct {
+		resp *s4wave_sobject.MountSharedObjectBodyResponse
+		err  error
+	}
+	doneCh := make(chan mountResult, 1)
+	go func() {
+		resp, err := r.MountSharedObjectBody(
+			resource_server.WithResourceClientContext(ctx, resourceCtx),
+			&s4wave_sobject.MountSharedObjectBodyRequest{},
+		)
+		doneCh <- mountResult{resp: resp, err: err}
+	}()
+
+	// Wait until MountSharedObjectBody reaches the bus and goes idle with zero resolvers.
+	select {
+	case <-observer.seen:
+	case res := <-doneCh:
+		t.Fatalf("MountSharedObjectBody returned before observing directive: resp=%v err=%v", res.resp, res.err)
+	case <-ctx.Done():
+		t.Fatalf("timed out waiting for MountSharedObjectBody directive: %v", ctx.Err())
+	}
+	var idleOnce sync.Once
+	idleCh := make(chan struct{})
+	removeIdle := observer.inst.AddIdleCallback(func(isIdle bool, _ []error) {
+		if isIdle {
+			idleOnce.Do(func() { close(idleCh) })
+		}
+	})
+	defer removeIdle()
+	select {
+	case <-idleCh:
+	case res := <-doneCh:
+		t.Fatalf("MountSharedObjectBody returned before directive went idle: resp=%v err=%v", res.resp, res.err)
+	case <-ctx.Done():
+		t.Fatalf("timed out waiting for MountSharedObjectBody to go idle: %v", ctx.Err())
+	}
+
+	// Register the Space body handler after the directive has gone idle.
+	handler := &testBodyMountHandler{
+		bodyType:  space.SpaceBodyType,
+		ref:       ref,
+		so:        so,
+		body:      &testSpaceBody{ref: ref, so: so},
+		releaseCh: make(chan struct{}, 1),
+	}
+	removeHandler, err := tb.Bus.AddHandler(handler)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer removeHandler()
+
+	// Verify MountSharedObjectBody completes with a mounted Space resource.
+	select {
+	case res := <-doneCh:
+		if res.err != nil {
+			t.Fatalf("MountSharedObjectBody() error = %v", res.err)
+		}
+		if res.resp.GetResourceId() == 0 {
+			t.Fatalf("expected mounted Space resource id, got %v", res.resp)
+		}
+		if !resourceCtx.ReleaseResource(res.resp.GetResourceId()) {
+			t.Fatal("expected mounted Space resource release")
+		}
+	case <-ctx.Done():
+		t.Fatalf("MountSharedObjectBody did not complete after handler attached: %v", ctx.Err())
+	}
+}
+
+// testMountBodyObserver captures the first MountSharedObjectBody directive
+// instance without resolving it.
+type testMountBodyObserver struct {
+	// once closes seen on the first MountSharedObjectBody directive.
+	once sync.Once
+	// seen closes once inst is populated.
+	seen chan struct{}
+	// inst holds the captured directive instance.
+	inst directive.Instance
+}
+
+// HandleDirective captures the first MountSharedObjectBody directive instance.
+func (o *testMountBodyObserver) HandleDirective(_ context.Context, di directive.Instance) ([]directive.Resolver, error) {
+	if _, ok := di.GetDirective().(sobject.MountSharedObjectBody); !ok {
+		return nil, nil
+	}
+	o.once.Do(func() {
+		o.inst = di
+		close(o.seen)
+	})
+	return nil, nil
+}
+
+// _ is a type assertion
+var _ directive.Handler = (*testMountBodyObserver)(nil)
 
 // _ is a type assertion
 var _ s4wave_sobject.SRPCSharedObjectResourceService_WatchSharedObjectHealthStream = (*testSharedObjectHealthStream)(nil)

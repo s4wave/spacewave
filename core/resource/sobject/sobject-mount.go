@@ -11,6 +11,7 @@ import (
 	resource_world "github.com/s4wave/spacewave/core/resource/world"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/space"
+	space_sobject "github.com/s4wave/spacewave/core/space/sobject"
 	resource_server "github.com/s4wave/spacewave/resource/server"
 	s4wave_sobject "github.com/s4wave/spacewave/sdk/sobject"
 )
@@ -81,14 +82,16 @@ func (r *SharedObjectResource) MountSharedObjectBody(
 		}
 	}
 
-	// Mount the Space body.
+	// Mount the Space body, waiting for space/sobject on built-in Space body
+	// types so MountSharedObjectBody does not report a starting or restarting
+	// controller as ErrUnsupportedBodyType.
 	mountedSpace, mountedSpaceRef, err := sobject.ExMountSharedObjectBody[space.SpaceSharedObjectBody](
 		ctx,
 		r.sharedObject.GetBus(),
 		r.ref,
 		bodyType,
 		r.sharedObject,
-		true,
+		!space_sobject.HandlesBodyType(bodyType),
 		nil,
 	)
 	if err != nil {

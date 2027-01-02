@@ -8,6 +8,7 @@ import (
 	"github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/space"
+	space_sobject "github.com/s4wave/spacewave/core/space/sobject"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 )
 
@@ -126,7 +127,9 @@ func (r *SessionResource) MountSpace(
 		return nil, nil, errors.Wrap(err, "mount shared object")
 	}
 
-	// Mount the Space body on the SharedObject.
+	// Mount the Space body on the SharedObject, waiting for space/sobject on
+	// built-in Space body types so MountSpace does not report a starting or
+	// restarting controller as ErrUnsupportedBodyType.
 	bodyType := soListEntry.GetMeta().GetBodyType()
 	mountedSpace, bodyMountRef, err := sobject.ExMountSharedObjectBody[space.SpaceSharedObjectBody](
 		ctx,
@@ -134,7 +137,7 @@ func (r *SessionResource) MountSpace(
 		soRef,
 		bodyType,
 		so,
-		true,
+		!space_sobject.HandlesBodyType(bodyType),
 		nil,
 	)
 	if err != nil {

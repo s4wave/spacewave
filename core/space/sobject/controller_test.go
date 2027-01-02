@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/controller/resolver"
+	cdn_sharedobject "github.com/s4wave/spacewave/core/cdn/sharedobject"
 	"github.com/s4wave/spacewave/core/provider"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	"github.com/s4wave/spacewave/core/sobject"
@@ -17,6 +18,24 @@ import (
 	world_block "github.com/s4wave/spacewave/db/world/block"
 	"github.com/s4wave/spacewave/testbed"
 )
+
+// TestHandlesBodyType checks that HandlesBodyType matches the body types
+// Controller resolves and rejects empty or unknown types.
+func TestHandlesBodyType(t *testing.T) {
+	// Accept every built-in Space body type resolved by Controller.
+	for _, bodyType := range []string{space.SpaceBodyType, cdn_sharedobject.CdnBodyType} {
+		if !HandlesBodyType(bodyType) {
+			t.Fatalf("HandlesBodyType(%q) = false, want true", bodyType)
+		}
+	}
+
+	// Reject empty and unknown body types so callers do not hang on them.
+	for _, bodyType := range []string{"", "weird-body", "secret", "account-settings"} {
+		if HandlesBodyType(bodyType) {
+			t.Fatalf("HandlesBodyType(%q) = true, want false", bodyType)
+		}
+	}
+}
 
 func TestNewSpaceWorldEngineConfigDisablesChangelog(t *testing.T) {
 	// Build a shared object reference pointing at the test space.
