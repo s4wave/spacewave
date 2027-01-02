@@ -33,6 +33,11 @@ func buildWatchCommand() *cli.Command {
 			},
 		},
 		Action: func(c *cli.Context) error {
+			// Require an interval the ticker accepts.
+			if interval <= 0 {
+				return errors.Errorf("interval %s must be positive", interval)
+			}
+
 			// Keep the repeated JavaScript evaluations within the command lifetime.
 			ctx := c.Context
 			ticker := time.NewTicker(interval) //gostyle:timer deadline

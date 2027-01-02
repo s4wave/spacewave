@@ -34,7 +34,9 @@ const (
 
 // ClientArgs contains the client arguments and functions.
 type ClientArgs struct {
-	ctx    context.Context
+	ctx context.Context
+	// sock is the debug socket connection that conn and client run over.
+	sock   net.Conn
 	conn   srpc.Client
 	client s4wave_debug.SRPCDebugBridgeServiceClient
 
@@ -177,9 +179,19 @@ func (a *ClientArgs) BuildClient() (s4wave_debug.SRPCDebugBridgeServiceClient, e
 		conn.Close()
 		return nil, err
 	}
+	a.sock = conn
 	a.conn = client
 	a.client = s4wave_debug.NewSRPCDebugBridgeServiceClient(client)
 	return a.client, nil
+}
+
+// resetClient closes the debug socket connection and drops the cached clients,
+// so the next BuildClient dials again.
+func (a *ClientArgs) resetClient() {
+	if a.sock != nil {
+		_ = a.sock.Close()
+	}
+	a.sock, a.conn, a.client = nil, nil, nil
 }
 
 // DialPluginRpc opens a PluginRpc stream to the given plugin via the debug

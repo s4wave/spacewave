@@ -773,7 +773,8 @@ type pageResult struct {
 }
 
 // readRound reads the sorted queue with readers workers, merging runs of
-// adjacent pages into reads of up to 32 pages, and parses each page.
+// adjacent pages into reads of up to 32 pages, and parses each page. A page past
+// the end of the file is bad.
 func readRound(f io.ReaderAt, h header, queue []ccItem, readers int, lim *limiter, done func(uint32)) []pageResult {
 	// Give each reader a buffer large enough for the largest run.
 	type run struct{ lo, hi int } // queue[lo:hi]
@@ -790,14 +791,14 @@ func readRound(f io.ReaderAt, h header, queue []ccItem, readers int, lim *limite
 				n := queue[r.hi-1].pg - first + 1
 				b := buf[:n*h.pageSize]
 				lim.wait(len(b))
-				_, err := f.ReadAt(b, h.pageBytes(first-1))
+				read, err := f.ReadAt(b, h.pageBytes(first-1))
 				done(n)
 				for _, it := range queue[r.lo:r.hi] {
-					if err != nil && err != io.EOF {
+					off := (it.pg - first) * h.pageSize
+					if err != nil && (err != io.EOF || int(off+h.pageSize) > read) {
 						results[w] = append(results[w], pageResult{item: it, bad: "read: " + err.Error()})
 						continue
 					}
-					off := (it.pg - first) * h.pageSize
 					results[w] = append(results[w], parsePage(h, it, b[off:off+h.pageSize]))
 				}
 			}

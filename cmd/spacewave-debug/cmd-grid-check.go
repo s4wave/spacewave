@@ -65,7 +65,9 @@ func buildGridCheckCommand() *cli.Command {
 				heights []float64
 			}
 			var rows []gridRow
+			var evalErr string
 			if err := args.RunEvalJSON(c.Context, code, func(v *fastjson.Value) {
+				evalErr = string(v.GetStringBytes("error"))
 				for _, rv := range v.GetArray() {
 					var labels []string
 					for _, lv := range rv.GetArray("labels") {
@@ -79,6 +81,9 @@ func buildGridCheckCommand() *cli.Command {
 				}
 			}); err != nil {
 				return err
+			}
+			if evalErr != "" {
+				return errors.New(evalErr)
 			}
 
 			// Report each grid row and count inconsistent child heights.

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/aperturerobotics/fastjson"
 	"github.com/pkg/errors"
 )
 
@@ -200,9 +201,9 @@ func marshalEntrypointHandoffManifest(manifest *entrypointHandoffManifest) strin
 func writeEntrypointJSONField(b *strings.Builder, indent int, name, value string, trailing bool) {
 	// Write the named handoff field as an indented JSON string.
 	b.WriteString(strings.Repeat("  ", indent))
-	b.WriteString(strconv.Quote(name))
+	b.WriteString(jsonString(name))
 	b.WriteString(": ")
-	b.WriteString(strconv.Quote(value))
+	b.WriteString(jsonString(value))
 	if trailing {
 		b.WriteByte(',')
 	}
@@ -212,20 +213,27 @@ func writeEntrypointJSONField(b *strings.Builder, indent int, name, value string
 func writeEntrypointHandoffEntry(b *strings.Builder, entry *entrypointHandoffEntry) {
 	// Write the handoff entry path within its JSON record.
 	b.WriteString("{")
-	b.WriteString(strconv.Quote("path"))
+	b.WriteString(jsonString("path"))
 	b.WriteString(": ")
-	b.WriteString(strconv.Quote(entry.Path))
+	b.WriteString(jsonString(entry.Path))
 
 	// Write the handoff entry digest identifying its contents.
 	b.WriteString(", ")
-	b.WriteString(strconv.Quote("sha256"))
+	b.WriteString(jsonString("sha256"))
 	b.WriteString(": ")
-	b.WriteString(strconv.Quote(entry.SHA256))
+	b.WriteString(jsonString(entry.SHA256))
 
 	// Write the handoff entry size and close its JSON record.
 	b.WriteString(", ")
-	b.WriteString(strconv.Quote("size"))
+	b.WriteString(jsonString("size"))
 	b.WriteString(": ")
 	b.WriteString(strconv.FormatInt(entry.Size, 10))
 	b.WriteString("}")
+}
+
+// jsonString returns s as a JSON string. A Go quoted string is not one: JSON has
+// no \x7f or \U000e0001 escape.
+func jsonString(s string) string {
+	var a fastjson.Arena
+	return string(a.NewString(s).MarshalTo(nil))
 }

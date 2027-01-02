@@ -15,6 +15,7 @@ import (
 
 	devtool_store "github.com/s4wave/spacewave/bldr/devtool/store"
 
+	"github.com/aperturerobotics/fastjson"
 	"github.com/pkg/errors"
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
 	bldr_manifest_pack "github.com/s4wave/spacewave/bldr/manifest/pack"
@@ -269,17 +270,24 @@ func marshalManifestInventory(entries []manifestInventoryEntry) string {
 		}
 		sb.WriteString("  {")
 		sb.WriteString("\"manifest_id\":")
-		sb.WriteString(strconv.Quote(entry.manifestID))
+		sb.WriteString(jsonString(entry.manifestID))
 		sb.WriteString(",\"platform_id\":")
-		sb.WriteString(strconv.Quote(entry.platformID))
+		sb.WriteString(jsonString(entry.platformID))
 		sb.WriteString(",\"rev\":")
 		sb.WriteString(strconv.FormatUint(entry.rev, 10))
 		sb.WriteString(",\"ref\":")
-		sb.WriteString(strconv.Quote(entry.ref))
+		sb.WriteString(jsonString(entry.ref))
 		sb.WriteString("}")
 	}
 
 	// Close the array.
 	sb.WriteString("\n]\n")
 	return sb.String()
+}
+
+// jsonString returns s as a JSON string. A Go quoted string is not one: JSON has
+// no \x7f or \U000e0001 escape.
+func jsonString(s string) string {
+	var a fastjson.Arena
+	return string(a.NewString(s).MarshalTo(nil))
 }

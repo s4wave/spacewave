@@ -125,6 +125,19 @@ func TestMarshalManifestInventoryStable(t *testing.T) {
 	}
 }
 
+// TestMarshalManifestInventoryIsJSON checks that any text in an entry is
+// written as JSON that reads back unchanged.
+func TestMarshalManifestInventoryIsJSON(t *testing.T) {
+	const id = "a\x7f\x07\U000e0001\""
+	value, err := fastjson.Parse(marshalManifestInventory([]manifestInventoryEntry{{manifestID: id, platformID: "browser/js", rev: 1, ref: id}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(value.GetStringBytes("0", "manifest_id")); got != id {
+		t.Fatalf("manifest_id reads as %q, want %q", got, id)
+	}
+}
+
 func writePluginTestFile(t *testing.T, path string, data []byte) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

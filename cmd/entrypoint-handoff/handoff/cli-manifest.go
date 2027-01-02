@@ -334,23 +334,23 @@ func marshalCLIHandoffManifest(manifest *cliHandoffManifest) string {
 	for i, ref := range manifest.manifestRefs {
 		// Write the manifest and platform identities for this CLI reference.
 		b.WriteString("    {")
-		b.WriteString(strconv.Quote("manifest_id"))
+		b.WriteString(jsonString("manifest_id"))
 		b.WriteString(": ")
-		b.WriteString(strconv.Quote(ref.ManifestID))
+		b.WriteString(jsonString(ref.ManifestID))
 		b.WriteString(", ")
-		b.WriteString(strconv.Quote("platform_id"))
+		b.WriteString(jsonString("platform_id"))
 		b.WriteString(": ")
-		b.WriteString(strconv.Quote(ref.PlatformID))
+		b.WriteString(jsonString(ref.PlatformID))
 
 		// Write the revision and block reference for this CLI manifest.
 		b.WriteString(", ")
-		b.WriteString(strconv.Quote("rev"))
+		b.WriteString(jsonString("rev"))
 		b.WriteString(": ")
 		b.WriteString(strconv.FormatUint(ref.Rev, 10))
 		b.WriteString(", ")
-		b.WriteString(strconv.Quote("ref"))
+		b.WriteString(jsonString("ref"))
 		b.WriteString(": ")
-		b.WriteString(strconv.Quote(ref.Ref))
+		b.WriteString(jsonString(ref.Ref))
 
 		// Terminate the CLI reference record and separate it from the next record.
 		b.WriteByte('}')

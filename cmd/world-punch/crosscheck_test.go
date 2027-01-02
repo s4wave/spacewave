@@ -100,6 +100,29 @@ func TestCrosscheckCatches(t *testing.T) {
 	}
 }
 
+// TestReadRoundPastEnd checks that a page past the end of the file is bad, and
+// does not take the page the reader's buffer held before.
+func TestReadRoundPastEnd(t *testing.T) {
+	// Read pages 2 to 5 of a file that ends after page 3.
+	h := header{pageSize: 512, usable: 512}
+	file := make([]byte, 3*512)
+	for pg := range 3 {
+		file[pg*512] = 0x0d
+	}
+	queue := []ccItem{{pg: 2, kind: kindTree}, {pg: 3, kind: kindTree}, {pg: 4, kind: kindTree}, {pg: 5, kind: kindTree}}
+	results := readRound(bytes.NewReader(file), h, queue, 1, &limiter{}, func(uint32) {})
+
+	// The pages in the file parse, and the two past its end do not.
+	if len(results) != len(queue) {
+		t.Fatalf("%d results, want %d", len(results), len(queue))
+	}
+	for _, r := range results {
+		if past := r.item.pg > 3; (r.bad == "read: EOF") != past {
+			t.Errorf("page %d: bad %q, past the end %v", r.item.pg, r.bad, past)
+		}
+	}
+}
+
 // TestCrosscheckExplained checks that a conflict whose page has left the
 // freelist by the recheck is explained, not unexplained.
 func TestCrosscheckExplained(t *testing.T) {

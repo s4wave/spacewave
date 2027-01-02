@@ -122,6 +122,33 @@ func TestWriteEntrypointHandoffManifestRecordsStringRevisionAndFiles(t *testing.
 	}
 }
 
+// TestHandoffManifestsAreJSON checks that any text in a handoff is written as
+// JSON that reads back unchanged.
+func TestHandoffManifestsAreJSON(t *testing.T) {
+	// Marshal both handoffs with text that Go and JSON escape differently.
+	const text = "a\x7f\x07\U000e0001\""
+	entry := &entrypointHandoffEntry{Path: text, SHA256: "00", Size: 1}
+	entrypoint := marshalEntrypointHandoffManifest(&entrypointHandoffManifest{
+		opts: EntrypointHandoffOptions{Tag: text}, browserStaging: []*entrypointHandoffEntry{entry},
+	})
+	cli := marshalCLIHandoffManifest(&cliHandoffManifest{
+		opts: CLIHandoffOptions{Tag: text}, world: entry, artifacts: []*entrypointHandoffEntry{entry},
+		manifestRefs: []*cliHandoffManifestRef{{ManifestID: text, PlatformID: "desktop/linux/amd64", Rev: 1, Ref: text}},
+	})
+
+	// Both parse, and the tag is the one given.
+	for name, data := range map[string]string{"entrypoint": entrypoint, "cli": cli} {
+		value, err := fastjson.Parse(data)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if got := string(value.GetStringBytes("tag")); got != text {
+			t.Errorf("%s: tag reads as %q, want %q", name, got, text)
+		}
+	}
+}
+
 func TestWriteEntrypointHandoffManifestRejectsSymlink(t *testing.T) {
 	// Create a handoff whose browser staging tree holds a symlink.
 	root := t.TempDir()

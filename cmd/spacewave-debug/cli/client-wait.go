@@ -13,9 +13,12 @@ import (
 
 // RunWait polls until the debug bridge is ready and responds.
 func (a *ClientArgs) RunWait(c *cli.Context) error {
+	// Tell the user what the command waits for.
 	ctx := c.Context
 	w := os.Stderr
 	w.WriteString("waiting for debug bridge...")
+
+	// Probe the bridge until it responds.
 	for {
 		svc, err := a.BuildClient()
 		if err == nil {
@@ -25,10 +28,9 @@ func (a *ClientArgs) RunWait(c *cli.Context) error {
 			w.WriteString(" ready\n")
 			return nil
 		}
-		// Reset the cached client so the next iteration retries
-		// the socket.
-		a.client = nil
-		a.conn = nil
+
+		// Close the failed connection, so the next probe dials the socket again.
+		a.resetClient()
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
