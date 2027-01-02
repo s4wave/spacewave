@@ -52,15 +52,28 @@ func (t *Tx) Commit(ctx context.Context) error {
 	defer t.unlock()
 
 	// Write the tables and the catalog, then commit their root.
-	t.bcs.SetBlock(t.root, true)
-	if err := t.flushTables(ctx); err != nil {
-		return err
-	}
-	res, _, err := t.tx.Write(ctx, true)
+	res, err := t.writeRoot(ctx)
 	if err != nil {
 		return err
 	}
-	return t.store.commit(res, t.root.SizeVT() == 0)
+	return t.store.commit(res)
+}
+
+// writeRoot writes the open tables and the catalog and returns the reference of
+// their root, or nil for an empty catalog.
+func (t *Tx) writeRoot(ctx context.Context) (*block.BlockRef, error) {
+	// Write the tables first, whose references the catalog holds.
+	t.bcs.SetBlock(t.root, true)
+	if err := t.flushTables(ctx); err != nil {
+		return nil, err
+	}
+
+	// Write the catalog.
+	res, _, err := t.tx.Write(ctx, true)
+	if err != nil || t.root.SizeVT() == 0 {
+		return nil, err
+	}
+	return res, nil
 }
 
 // Discard cancels the transaction.

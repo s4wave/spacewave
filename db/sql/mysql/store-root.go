@@ -87,17 +87,12 @@ func (r *storeRoot) fetch(ctx context.Context, write bool) (
 }
 
 // commit confirms the written root res through commitFn, then advances the
-// cursor to it. An empty root commits an empty reference. When commitFn fails
-// the cursor stays at the previous root. The caller holds the gate for
-// writing.
-func (r *storeRoot) commit(res *block.BlockRef, empty bool) error {
+// cursor to it. An empty store commits a nil res. When commitFn fails the cursor
+// stays at the previous root. The caller holds the gate for writing.
+func (r *storeRoot) commit(res *block.BlockRef) error {
 	// Build the next root reference from the committed one, which GetRef clones.
 	nextRef := r.cursor.GetRef()
-	if !empty {
-		nextRef.RootRef = res.Clone()
-	} else {
-		nextRef.RootRef = nil
-	}
+	nextRef.RootRef = res.Clone()
 
 	// Confirm it, then advance.
 	if commitFn := r.commitFn; commitFn != nil {
