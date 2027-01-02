@@ -15,7 +15,16 @@ import (
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
 	s4wave_mount "github.com/s4wave/spacewave/sdk/mount"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
+	"golang.org/x/term"
 )
+
+// spaceBackupStream receives streamed SpaceBackupState updates from a run.
+type spaceBackupStream interface {
+	// Recv returns the next SpaceBackupState, or io.EOF when the stream ends.
+	Recv() (*account_settings.SpaceBackupState, error)
+	// Close releases the stream.
+	Close() error
+}
 
 // spaceBackupArgs holds the flags of the space backup commands.
 type spaceBackupArgs struct {
@@ -27,18 +36,23 @@ type spaceBackupArgs struct {
 	backend string
 	// backup selects one backup when a Space has several.
 	backup string
+	// runOutput selects the space backup run output format: pretty or plain.
+	runOutput string
 	// auto is the automatic switch set sets: on, off or empty to keep it.
 	auto string
 	// interval is the minimum interval set sets.
 	interval time.Duration
-	// out receives the set and status commands' text.
+	// out receives command output.
 	out io.Writer
+	// isTTY reports whether out is an interactive terminal; defaults to checking os.Stdout.
+	isTTY func() bool
+	// now returns the current time for progress timing; defaults to time.Now.
+	now func() time.Time
 	// connect runs fn with the session calls of the daemon's Session.
 	connect func(c *cli.Context, fn func(ctx context.Context, calls spaceBackupCalls) error) error
 }
 
-// spaceBackupCalls are the session calls the space backup set and status
-// commands make.
+// spaceBackupCalls are the session calls the space backup commands make.
 type spaceBackupCalls struct {
 	// resolveSpace resolves a Space name or ID to its ID.
 	resolveSpace func(ctx context.Context, space string) (string, error)
@@ -46,6 +60,8 @@ type spaceBackupCalls struct {
 	listBackups func(ctx context.Context) (*account_settings.SpaceBackupList, error)
 	// setBackup saves a backup's configuration.
 	setBackup func(ctx context.Context, conf *account_settings.SpaceBackup) (*account_settings.SpaceBackup, error)
+	// runBackup starts a backup pass and streams its states until settled.
+	runBackup func(ctx context.Context, backupID string) (spaceBackupStream, error)
 }
 
 // newSpaceBackupCalls returns the space backup session calls of sess.
@@ -58,6 +74,9 @@ func newSpaceBackupCalls(sess *s4wave_session.Session) spaceBackupCalls {
 			return readSpaceBackups(ctx, sess)
 		},
 		setBackup: sess.SetSpaceBackup,
+		runBackup: func(ctx context.Context, backupID string) (spaceBackupStream, error) {
+			return sess.RunSpaceBackup(ctx, backupID)
+		},
 	}
 }
 
@@ -94,8 +113,16 @@ func (a *spaceBackupArgs) command() *cli.Command {
 				Name:      "run",
 				Usage:     "run a backup now and follow it until it finishes",
 				ArgsUsage: "SPACE",
-				Flags:     []cli.Flag{backupFlag},
-				Action:    a.run,
+				Flags: []cli.Flag{
+					backupFlag,
+					&cli.StringFlag{
+						Name:        "output",
+						Aliases:     []string{"o"},
+						Usage:       "output format: pretty (default on a terminal) or plain",
+						Destination: &a.runOutput,
+					},
+				},
+				Action: a.run,
 			},
 			{
 				Name:      "set",
@@ -156,35 +183,61 @@ func (a *spaceBackupArgs) addBackup(ctx context.Context, sess *s4wave_session.Se
 	return err
 }
 
-// run runs a backup and prints its states until the pass settles. It fails
+// run runs a backup and displays its progress until the pass settles. It fails
 // unless the backup ends up to date.
 func (a *spaceBackupArgs) run(c *cli.Context) error {
-	// Check the arguments before connecting.
+	// Check the arguments and output mode before connecting.
 	if c.NArg() != 1 {
 		return errors.New("name one Space")
 	}
-
-	// Run the pass through the daemon's Session.
-	return withSession(c, *a.statePath, *a.sessionIdx, func(ctx context.Context, sess *s4wave_session.Session) error {
-		return a.runBackup(ctx, sess, c.Args().First())
-	})
-}
-
-// runBackup runs the named Space's backup and prints each state the daemon
-// streams until the pass settles.
-func (a *spaceBackupArgs) runBackup(ctx context.Context, sess *s4wave_session.Session, space string) error {
-	// Start the pass.
-	backup, err := a.find(ctx, newSpaceBackupCalls(sess), space)
+	pretty, err := a.usePrettyRunOutput()
 	if err != nil {
 		return err
 	}
-	stream, err := sess.RunSpaceBackup(ctx, backup.GetId())
+
+	// Run the pass through the daemon's Session.
+	return a.connect(c, func(ctx context.Context, calls spaceBackupCalls) error {
+		return a.runBackup(ctx, calls, c.Args().First(), pretty)
+	})
+}
+
+// usePrettyRunOutput resolves whether space backup run renders the live
+// rclone-style progress display or plain line-by-line output.
+func (a *spaceBackupArgs) usePrettyRunOutput() (bool, error) {
+	switch a.runOutput {
+	case "":
+		if a.isTTY != nil {
+			return a.isTTY(), nil
+		}
+		return term.IsTerminal(int(os.Stdout.Fd())), nil
+	case "pretty":
+		return true, nil
+	case "plain":
+		return false, nil
+	default:
+		return false, errors.New("--output takes pretty or plain")
+	}
+}
+
+// runBackup runs the named Space's backup and displays each state the daemon
+// streams until the pass settles.
+func (a *spaceBackupArgs) runBackup(ctx context.Context, calls spaceBackupCalls, space string, pretty bool) error {
+	// Start the pass.
+	backup, err := a.find(ctx, calls, space)
+	if err != nil {
+		return err
+	}
+	stream, err := calls.runBackup(ctx, backup.GetId())
 	if err != nil {
 		return err
 	}
 	defer stream.Close()
 
-	// Print each state until the pass settles.
+	// Render live rclone-style progress or plain lines until the pass settles.
+	var display *backupProgressDisplay
+	if pretty {
+		display = newBackupProgressDisplay(a.out, space, a.now)
+	}
 	for {
 		state, err := stream.Recv()
 		if err == io.EOF {
@@ -193,7 +246,11 @@ func (a *spaceBackupArgs) runBackup(ctx context.Context, sess *s4wave_session.Se
 		if err != nil {
 			return err
 		}
-		if _, err := os.Stdout.WriteString(spaceBackupStateText(state) + "\n"); err != nil {
+		if display != nil {
+			if err := display.Update(state); err != nil {
+				return err
+			}
+		} else if _, err := io.WriteString(a.out, spaceBackupStateText(state)+"\n"); err != nil {
 			return err
 		}
 		if state.GetCopying() == nil {

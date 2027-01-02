@@ -5,13 +5,36 @@ package spacewave_cli
 import (
 	"bytes"
 	"context"
+	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
 )
+
+// fakeSpaceBackupStream replays a slice of SpaceBackupState messages.
+type fakeSpaceBackupStream struct {
+	// states are the remaining states to return.
+	states []*account_settings.SpaceBackupState
+}
+
+// Recv returns the next state or io.EOF when exhausted.
+func (s *fakeSpaceBackupStream) Recv() (*account_settings.SpaceBackupState, error) {
+	if len(s.states) == 0 {
+		return nil, io.EOF
+	}
+	next := s.states[0]
+	s.states = s.states[1:]
+	return next, nil
+}
+
+// Close is a no-op for the in-memory stream.
+func (s *fakeSpaceBackupStream) Close() error {
+	return nil
+}
 
 // fakeSpaceBackups is a daemon's backup registry the space backup commands
 // talk to, holding one backup of Space "s1" named "docs".
@@ -20,6 +43,8 @@ type fakeSpaceBackups struct {
 	list *account_settings.SpaceBackupList
 	// sets records each saved configuration.
 	sets []*account_settings.SpaceBackup
+	// runStates are streamed by runBackup.
+	runStates []*account_settings.SpaceBackupState
 }
 
 // calls returns the session calls answered by the registry.
@@ -45,16 +70,29 @@ func (f *fakeSpaceBackups) calls() spaceBackupCalls {
 			}
 			return nil, errors.Errorf("no backup %q", conf.GetId())
 		},
+		runBackup: func(_ context.Context, _ string) (spaceBackupStream, error) {
+			return &fakeSpaceBackupStream{states: f.runStates}, nil
+		},
 	}
 }
 
 // runSpaceBackupCLI runs one space backup command line against the registry
 // and returns its text output.
 func runSpaceBackupCLI(t *testing.T, f *fakeSpaceBackups, args ...string) (string, error) {
+	return runSpaceBackupCLIWithTTY(t, f, false, nil, args...)
+}
+
+// runSpaceBackupCLIWithTTY runs one space backup command line with explicit
+// TTY and clock overrides.
+func runSpaceBackupCLIWithTTY(t *testing.T, f *fakeSpaceBackups, tty bool, now func() time.Time, args ...string) (string, error) {
 	// Build the command with the registry in place of the daemon.
 	t.Helper()
 	var out bytes.Buffer
-	ba := &spaceBackupArgs{out: &out}
+	ba := &spaceBackupArgs{
+		out:   &out,
+		isTTY: func() bool { return tty },
+		now:   now,
+	}
 	ba.connect = func(c *cli.Context, fn func(ctx context.Context, calls spaceBackupCalls) error) error {
 		return fn(c.Context, f.calls())
 	}
@@ -129,5 +167,73 @@ func TestSpaceBackupSetRejectsFlags(t *testing.T) {
 	}
 	if len(f.sets) != 0 {
 		t.Fatalf("saved %v", f.sets)
+	}
+}
+
+// TestSpaceBackupRunPrettyAndPlain renders rclone-style ANSI progress by
+// default on a TTY, plain line-by-line output with --output plain, and rejects
+// unknown --output values.
+func TestSpaceBackupRunPrettyAndPlain(t *testing.T) {
+	// Build a two-step copying stream followed by an up-to-date snapshot.
+	backup := &account_settings.SpaceBackup{Id: "b1", SpaceId: "s1", StorageBackendId: "d1"}
+	states := []*account_settings.SpaceBackupState{
+		{
+			Backup: backup,
+			State: &account_settings.SpaceBackupState_Copying{Copying: &account_settings.SpaceBackupProgress{
+				Read:         1000,
+				ReadBytes:    10 * 1024 * 1024,
+				Held:         250,
+				Written:      750,
+				WrittenBytes: 8 * 1024 * 1024,
+				Packs:        2,
+				Proven:       1000,
+			}},
+		},
+		{
+			Backup: backup,
+			State:  &account_settings.SpaceBackupState_UpToDate{UpToDate: &account_settings.SpaceBackupIndexInfo{Key: "snapshots/0001-abc"}},
+		},
+	}
+
+	// Default on a TTY renders the rclone-style pretty display with rates and units.
+	tick := 0
+	base := time.Unix(1_700_000_000, 0)
+	clock := func() time.Time {
+		t := base.Add(time.Duration(tick) * 2 * time.Second)
+		tick++
+		return t
+	}
+	f := &fakeSpaceBackups{
+		list:      &account_settings.SpaceBackupList{Backups: []*account_settings.SpaceBackupState{{Backup: backup}}},
+		runStates: states,
+	}
+	prettyOut, err := runSpaceBackupCLIWithTTY(t, f, true, clock, "run", "docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Backing up docs to Google Drive...", "8.00 MiB", "2 uploaded", "250 already in Drive", "1,000 blocks", "✓ Up to date:", "snapshots/0001-abc", "\x1b[5A"} {
+		if !strings.Contains(prettyOut, want) {
+			t.Fatalf("pretty output missing %q:\n%q", want, prettyOut)
+		}
+	}
+
+	// --output plain reproduces the legacy one-line-per-state text with no ANSI codes.
+	f.runStates = states
+	plainOut, err := runSpaceBackupCLIWithTTY(t, f, true, clock, "run", "--output", "plain", "docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(plainOut, "\x1b[") {
+		t.Fatalf("plain output contains ANSI escapes: %q", plainOut)
+	}
+	for _, want := range []string{"copying: read 1000 blocks, wrote 8388608 bytes in 2 packs", "up to date: snapshots/0001-abc"} {
+		if !strings.Contains(plainOut, want) {
+			t.Fatalf("plain output missing %q: %q", want, plainOut)
+		}
+	}
+
+	// Unknown --output values fail before connecting.
+	if _, err := runSpaceBackupCLIWithTTY(t, f, true, clock, "run", "--output", "bogus", "docs"); err == nil {
+		t.Fatal("expected error for unknown --output value")
 	}
 }
