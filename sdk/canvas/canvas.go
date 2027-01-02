@@ -18,6 +18,7 @@ import (
 	"maps"
 
 	"github.com/aperturerobotics/starpc/srpc"
+	"github.com/aperturerobotics/util/backoff"
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/aperturerobotics/util/routine"
 	"github.com/pkg/errors"
@@ -29,15 +30,37 @@ import (
 
 // CanvasResource implements the CanvasResourceService SRPC interface.
 type CanvasResource struct {
-	ws       world.WorldState
-	engine   world.Engine
-	objKey   string
-	state    *CanvasState
+	ws     world.WorldState
+	engine world.Engine
+	objKey string
+	// state is the current logical state. It is replaced, never changed in place.
+	state *CanvasState
+	// stored is the World revision state was read or written at, or nil while
+	// state is not known to be stored.
+	stored   *canvasRevision
 	watch    *routine.RoutineContainer
 	watchErr error
 	closed   bool
 	bcast    broadcast.Broadcast
 	mux      srpc.Mux
+}
+
+// canvasRevision is a Canvas state and the object revision that holds it.
+type canvasRevision struct {
+	// state is the logical state.
+	state *CanvasState
+	// root is the object's root block holding state.
+	root *block.BlockRef
+	// rev is the object revision of root, or an earlier one.
+	rev uint64
+}
+
+// EqualVT reports whether both revisions hold the same state at the same root.
+func (r *canvasRevision) EqualVT(other *canvasRevision) bool {
+	if r == nil || other == nil {
+		return r == other
+	}
+	return r.rev == other.rev && r.root.EqualVT(other.root) && r.state.EqualVT(other.state)
 }
 
 type canvasWatchSnapshot struct {
@@ -58,9 +81,10 @@ func NewCanvasResource(ws world.WorldState, engine world.Engine, objKey string, 
 		state:  state,
 	}
 
-	// Watch the World object when the Canvas resource has a backing World.
+	// Watch the World object when the Canvas resource has a backing World,
+	// watching again after a failed read.
 	if ws != nil && objKey != "" {
-		r.watch = routine.NewRoutineContainer()
+		r.watch = routine.NewRoutineContainer(routine.WithRetry(&backoff.Backoff{}))
 		r.watch.SetRoutine(r.watchCanvasWorld)
 		r.watch.SetContext(context.Background(), false)
 	}
@@ -98,16 +122,41 @@ func (r *CanvasResource) GetCanvasState(_ context.Context, _ *GetCanvasStateRequ
 	return &GetCanvasStateResponse{State: state}, nil
 }
 
-// UpdateCanvas applies a batch update to the canvas.
+// UpdateCanvas applies a batch update to the canvas. With a World engine it
+// applies to the stored state, so an edit made elsewhere since the last watch
+// event stands.
 func (r *CanvasResource) UpdateCanvas(ctx context.Context, req *UpdateCanvasRequest) (*UpdateCanvasResponse, error) {
-	// Apply mutations to a clone of the current state.
-	var previous *CanvasState
-	r.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		previous = r.state.CloneVT()
-	})
-	updated := previous.CloneVT()
+	// Without a World engine this resource holds the only copy of the state.
+	if r.engine == nil {
+		var updated *CanvasState
+		r.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+			updated = applyCanvasUpdate(r.state, req)
+			r.state = updated
+			broadcast()
+		})
+		return &UpdateCanvasResponse{State: updated.CloneVT()}, nil
+	}
 
-	// Prepare the Canvas node map to receive updates.
+	// Commit the update, then publish it unless a later revision already was.
+	updated, err := r.commitUpdate(ctx, req)
+	if err != nil {
+		return nil, errors.Wrap(err, "persist canvas state")
+	}
+	r.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		if r.stored != nil && r.stored.rev > updated.rev {
+			return
+		}
+		r.state = updated.state
+		r.stored = updated
+		broadcast()
+	})
+	return &UpdateCanvasResponse{State: updated.state.CloneVT()}, nil
+}
+
+// applyCanvasUpdate returns current with the changes req makes.
+func applyCanvasUpdate(current *CanvasState, req *UpdateCanvasRequest) *CanvasState {
+	// Prepare a copy of the state to receive updates.
+	updated := current.CloneVT()
 	if updated.Nodes == nil {
 		updated.Nodes = make(map[string]*CanvasNode)
 	}
@@ -192,20 +241,7 @@ func (r *CanvasResource) UpdateCanvas(ctx context.Context, req *UpdateCanvasRequ
 		delete(updated.LayoutMetadata, id)
 	}
 
-	// Persist to the world if engine is available.
-	if r.engine != nil {
-		if err := r.persistState(ctx, previous, updated); err != nil {
-			return nil, errors.Wrap(err, "persist canvas state")
-		}
-	}
-
-	// Update local state and broadcast.
-	r.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		r.state = updated
-		broadcast()
-	})
-
-	return &UpdateCanvasResponse{State: updated.CloneVT()}, nil
+	return updated
 }
 
 // WatchCanvasState streams canvas state changes.
@@ -226,9 +262,9 @@ func (r *CanvasResource) WatchCanvasState(_ *WatchCanvasStateRequest, strm SRPCC
 
 // watchCanvasWorld publishes the Canvas state each time its object changes.
 func (r *CanvasResource) watchCanvasWorld(ctx context.Context) error {
-	err := s4wave_world.WatchWorldObject(ctx, r.ws, r.objKey, r.readCanvasWorldState, func(state *CanvasState, changed bool) error {
+	err := s4wave_world.WatchWorldObject(ctx, r.ws, r.objKey, r.readCanvasWorldState, func(stored *canvasRevision, changed bool) error {
 		if changed {
-			r.setCanvasWatchState(state)
+			r.setCanvasWatchState(stored)
 		}
 		return nil
 	})
@@ -236,29 +272,40 @@ func (r *CanvasResource) watchCanvasWorld(ctx context.Context) error {
 	return err
 }
 
-func (r *CanvasResource) readCanvasWorldState(ctx context.Context, objState world.ObjectState) (*CanvasState, error) {
+// readCanvasWorldState reads the Canvas state from its World object.
+func (r *CanvasResource) readCanvasWorldState(ctx context.Context, objState world.ObjectState) (*canvasRevision, error) {
+	// Read the revision first, so a write between the two reads leaves it early
+	// and never late.
+	_, rev, err := objState.GetRootRef(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	// Read the Canvas logical state from the World object root.
-	var state *CanvasState
-	_, _, err := world.AccessObjectState(ctx, objState, false, func(bcs *block.Cursor) error {
+	stored := &canvasRevision{rev: rev}
+	_, _, err = world.AccessObjectState(ctx, objState, false, func(bcs *block.Cursor) error {
 		var uerr error
-		state, uerr = UnmarshalCanvasState(ctx, bcs)
+		stored.root = bcs.GetRef().Clone()
+		stored.state, uerr = UnmarshalCanvasState(ctx, bcs)
 		return uerr
 	})
 	if err != nil {
 		return nil, err
 	}
-	if state == nil {
-		state = &CanvasState{}
-	}
-	return state, nil
+	return stored, nil
 }
 
-func (r *CanvasResource) setCanvasWatchState(state *CanvasState) {
+// setCanvasWatchState publishes the revision the watch read.
+func (r *CanvasResource) setCanvasWatchState(stored *canvasRevision) {
 	r.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		// A closed resource publishes nothing more.
 		if r.closed {
 			return
 		}
-		r.state = state.CloneVT()
+
+		// Publish the state with the revision that holds it.
+		r.state = stored.state
+		r.stored = stored
 		r.watchErr = nil
 		broadcast()
 	})
@@ -297,33 +344,64 @@ func canvasWatchSnapshotsEqual(a, b *canvasWatchSnapshot) bool {
 	return a.state.EqualVT(b.state)
 }
 
-// persistState writes the canvas state to the world via a write transaction.
-func (r *CanvasResource) persistState(ctx context.Context, previous, next *CanvasState) error {
+// commitUpdate applies req to the stored Canvas state in one write transaction
+// and returns the committed revision.
+func (r *CanvasResource) commitUpdate(ctx context.Context, req *UpdateCanvasRequest) (*canvasRevision, error) {
 	// Open a write transaction and access the Canvas World object.
 	wtx, err := r.engine.NewTransaction(ctx, true)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	defer wtx.Discard()
 	writeState, found, err := wtx.GetObject(ctx, r.objKey)
 	defer world.ReleaseObjectState(writeState)
 	if err != nil {
-		wtx.Discard()
-		return err
+		return nil, err
 	}
 	if !found {
-		wtx.Discard()
-		return world.ErrObjectNotFound
+		return nil, world.ErrObjectNotFound
 	}
 
-	// Write the requested Canvas state before committing the transaction.
-	_, _, err = world.AccessObjectState(ctx, writeState, true, func(bcs *block.Cursor) error {
-		return WriteCanvasState(ctx, bcs, previous, next)
+	// Take the published revision, whose state is the stored one while the
+	// object keeps its root.
+	var published *canvasRevision
+	r.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		published = r.stored
+	})
+
+	// Apply the update to the stored state, reading it only when another writer
+	// changed it.
+	next := &canvasRevision{}
+	ref, _, err := world.AccessObjectState(ctx, writeState, true, func(bcs *block.Cursor) error {
+		// Find the state at the object's root. A root with no block is empty.
+		current := &CanvasState{}
+		if root := bcs.GetRef(); published != nil && published.root.EqualVT(root) {
+			current = published.state
+		} else if !root.GetEmpty() {
+			stored, err := UnmarshalCanvasState(ctx, bcs)
+			if err != nil {
+				return err
+			}
+			current = stored
+		}
+
+		// Write the updated state over it.
+		next.state = applyCanvasUpdate(current, req)
+		return WriteCanvasState(ctx, bcs, current, next.state)
 	})
 	if err != nil {
-		wtx.Discard()
-		return err
+		return nil, err
 	}
-	return wtx.Commit(ctx)
+
+	// Commit the new root at its revision.
+	next.root = ref.GetRootRef().Clone()
+	if _, next.rev, err = writeState.GetRootRef(ctx); err != nil {
+		return nil, err
+	}
+	if err := wtx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return next, nil
 }
 
 type hiddenGraphLinkKey struct {

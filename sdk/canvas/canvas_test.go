@@ -316,11 +316,11 @@ func TestCanvasResourceClosePreventsLateStatePublish(t *testing.T) {
 	resource.Close()
 
 	// Verify a late Canvas state cannot reopen the closed resource.
-	resource.setCanvasWatchState(&CanvasState{
+	resource.setCanvasWatchState(&canvasRevision{state: &CanvasState{
 		Nodes: map[string]*CanvasNode{
 			"late": {Id: "late"},
 		},
-	})
+	}})
 	late := newCanvasStateStream(t.Context())
 	if err := resource.WatchCanvasState(&WatchCanvasStateRequest{}, late); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled after late state publish, got %v", err)

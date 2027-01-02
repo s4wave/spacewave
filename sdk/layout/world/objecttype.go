@@ -7,6 +7,7 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/starpc/srpc"
+	"github.com/aperturerobotics/util/backoff"
 	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/aperturerobotics/util/routine"
 	resource_layout "github.com/s4wave/spacewave/core/resource/layout"
@@ -61,8 +62,9 @@ func ObjectLayoutFactory(
 	var pubMtx sync.Mutex
 	var writes uint64
 
-	// Follow later object revisions until the resource is released.
-	watch := routine.NewRoutineContainer()
+	// Follow later object revisions until the resource is released, reading
+	// again after a failed read.
+	watch := routine.NewRoutineContainer(routine.WithRetry(&backoff.Backoff{}))
 	watch.SetRoutine(func(ctx context.Context) error {
 		seen := seen
 		for {
